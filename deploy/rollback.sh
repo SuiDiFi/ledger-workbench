@@ -68,10 +68,12 @@ mv -f "$UPSTREAM_INC.tmp" "$UPSTREAM_INC"
 nginx -t
 systemctl reload nginx
 ln -sfn "$TARGET_DIR" "$BASE/current"
+systemctl enable "ledger-web@$NEXT_PORT" >/dev/null 2>&1 || true
 
 if [ -n "$ACTIVE_PORT" ] && [ "$OLD_PORT" != "$NEXT_PORT" ]; then
   sleep 3
   systemctl stop "ledger-web@$OLD_PORT" || true
+  systemctl disable "ledger-web@$OLD_PORT" >/dev/null 2>&1 || true
 fi
 
 echo "[$(date '+%F %T')] 回滚完成！当前线上版本: $(basename "$TARGET_DIR") (端口 $NEXT_PORT)"

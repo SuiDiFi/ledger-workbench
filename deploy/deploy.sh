@@ -131,11 +131,13 @@ mv -f "$TMP_INC" "$UPSTREAM_INC"
 nginx -t
 systemctl reload nginx
 ln -sfn "$REL_DIR" "$BASE/current"
+systemctl enable "ledger-web@$NEXT_PORT" >/dev/null 2>&1 || true
 
 if [ -n "$ACTIVE_PORT" ] && [ "$OLD_PORT" != "$NEXT_PORT" ]; then
   sleep 3
   echo "      优雅停止旧端口实例 ledger-web@$OLD_PORT ..."
   systemctl stop "ledger-web@$OLD_PORT" || true
+  systemctl disable "ledger-web@$OLD_PORT" >/dev/null 2>&1 || true
 fi
 
 # 清理过旧发布目录（保留最新 5 个，且不删任何 slot 正在指向的目录）
