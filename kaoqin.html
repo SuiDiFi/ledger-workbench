@@ -14,7 +14,6 @@
   header button.primary { background:#2e9e5b; border-color:#2e9e5b; }
   header button:hover { filter:brightness(1.15); }
   header button.expbtn { background:#2e7dd7; border-color:#2e7dd7; font-weight:600; }
-  header button.syncbtn { background:#b45309; border-color:#b45309; font-weight:600; }
   main { max-width:1500px; margin:16px auto; padding:0 14px; }
   .legend { background:#fff; border:1px solid #e2e7ee; border-radius:10px; padding:8px 14px; margin-bottom:12px; display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; color:#44576b; }
   .legend b { display:inline-block; padding:1px 7px; border-radius:4px; margin-right:4px; font-weight:600; }
@@ -113,7 +112,6 @@
   <button class="primary" onclick="document.getElementById('imp').click()">导入 Excel 考勤表</button>
   <input type="file" id="imp" accept=".xlsx">
   <button class="expbtn" onclick="exportKaoqin()" title="把当前考勤一键导出成 .xlsx（每个队伍一张明细表 + 出勤汇总 + 异常清单，带颜色和冻结表头）">⬇ 一键导出 Excel</button>
-  <button class="syncbtn" onclick="syncFromCloud()" title="用云端完整库校准本机数据；两台电脑各点一次即一致（考勤数据本来就在云端）">☁ 一键同步两台电脑</button>
   <span class="sp"></span>
   <span id="hint" class="muted" style="color:#9fb3c8"></span>
 </header>
@@ -1399,46 +1397,6 @@ async function exportKaoqin(){
   }catch(e){
     hint.textContent="导出失败："+e.message;
     alert("导出失败："+e.message);
-  }
-}
-
-/* ============ 一键同步：用云端完整库校准本机（两台电脑各点一次即一致） ============ */
-const SYNC_KEYS = ["weigh_sys_v1","wms_inout_v3","prod_stat_v1","scrapDB_v2","badge_v3","yy_prod_wb_v1","raw_register_v1"];
-async function syncFromCloud(){
-  const hint=document.getElementById("hint");
-  hint.textContent="正在读取云端完整库…";
-  try{
-    const r=await fetch("/api/ls/get?keys="+encodeURIComponent(SYNC_KEYS.join(","))).then(x=>x.json());
-    if(!r.ok) throw new Error("读取云端失败");
-    /* 安全铁律：云端主库必须完整，否则中止，绝不拿精简库覆盖历史 */
-    let wo=null; try{ const w=r.data["weigh_sys_v1"]; wo=w&&w.v?JSON.parse(w.v):null; }catch(e){}
-    const nWE=wo&&Array.isArray(wo.weighEntries)?wo.weighEntries.length:0;
-    if(nWE<1500){
-      hint.textContent="云端库不完整，已中止（未改动任何数据）";
-      alert("⚠ 云端主库不完整（weighEntries 需 ≥1500，实际 "+nWE+"），为防止覆盖历史，已中止同步。");
-      return;
-    }
-    const dirty=JSON.parse(localStorage.getItem("pgsync_v1_dirty")||"{}");
-    const dirtyKeys=Object.keys(dirty).filter(k=>dirty[k]);
-    const lines=SYNC_KEYS.map(k=>{
-      const d=r.data[k];
-      if(!d||d.v==null) return "  "+k+"：云端暂无";
-      return "  "+k+"："+(d.ts?new Date(d.ts).toLocaleString("zh-CN"):"-")+" / "+Math.round(d.v.length/1024)+"KB";
-    });
-    const msg="云端权威库校验通过：\n  weighEntries "+nWE+" 条 / 收进 "+((wo.shoujinEntries||[]).length)+" 条 / 回丝 "+((wo.huisiEntries||[]).length)+" 条\n\n云端各库：\n"+lines.join("\n")+
-      "\n\n"+(dirtyKeys.length?"⚠ 本机有未推送修改（"+dirtyKeys.join(",")+"），强制同步会丢弃这些本地改动！\n\n":"")+
-      "确定用云端数据覆盖本机缓存吗？（不会往云端写任何数据）";
-    if(!confirm(msg)){ hint.textContent="已取消同步，未改动任何数据"; return; }
-    let n=0;
-    SYNC_KEYS.forEach(k=>{ const d=r.data[k]; if(d&&d.v!=null){ localStorage.setItem(k,d.v); n++; } });
-    const st={}; SYNC_KEYS.forEach(k=>{ const d=r.data[k]; if(d&&d.ts) st[k]=d.ts; });
-    localStorage.setItem("pgsync_v1_state",JSON.stringify(st));
-    localStorage.setItem("pgsync_v1_dirty",JSON.stringify({}));
-    hint.textContent="已同步 "+n+" 个库（云端 → 本机）；考勤数据本就在云端，刷新即最新";
-    alert("同步完成：本机已对齐云端。\n\n另一台电脑：把新的 kaoqin.html 拷过去，打开 /kaoqin 点同一个「☁ 一键同步两台电脑」即可。\n\n注意：若另一台电脑有尚未上传的新数据，先让它打开称重页面等数据传完，再点同步，否则新数据会被云端版本覆盖。");
-  }catch(e){
-    hint.textContent="同步失败："+e.message;
-    alert("同步失败："+e.message);
   }
 }
 

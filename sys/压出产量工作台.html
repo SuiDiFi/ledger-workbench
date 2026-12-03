@@ -803,7 +803,7 @@ renderAll();
     if(c.grandTotal===0) notes.push('「'+(PROC_SHORT[k]||k)+'」当前没有任何每日产量数字');
   }
   if(notes.length) lines.push('<b>提示：</b>' + notes.join('；') + '，填入后该表会自动出汇总与曲线。');
-  lines.push('<b>离线说明：</b>本页不联网、无外部依赖，双击即可用；数据存在本机浏览器里，换电脑请用「导出数据 / 导入数据」。');
+  lines.push('<b>数据说明：</b>联网打开时数据实时同步云端，换电脑登录同一网址即可继续；离线双击打开时数据只存在本机浏览器，请用「导出数据 / 导入数据」迁移。');
   $('#footnote').innerHTML = lines.join('<br>');
 })();
 window.addEventListener('resize', ()=>{ if(active==='__all__') renderOverviewChart(); else renderChart(active); });
@@ -872,11 +872,19 @@ window.PG_SYNC_CFG = {
   try { st = JSON.parse(LS.getItem(STK) || '{}') || {}; } catch (e) { st = {}; }
   try { dirty = JSON.parse(LS.getItem('pgsync_v1_dirty') || '{}') || {}; } catch (e) { dirty = {}; }
   try { dirtyAt = JSON.parse(LS.getItem('pgsync_v1_dirtyat') || '{}') || {}; } catch (e) { dirtyAt = {}; }
+  var rescue = {};   /* 启动整理产生的待回写项：仅本实例内存可见，不写入共享 dirty，避免其他页面/标签误判并把旧副本回推云端 */
   function saveSt() {
     try {
+      var d = dirty, at = dirtyAt, any = false, rk;
+      for (rk in rescue) if (rescue[rk]) any = true;
+      if (any) {
+        d = {}; at = {};
+        for (rk in dirty) if (dirty[rk] && !rescue[rk]) d[rk] = true;
+        for (rk in dirtyAt) if (!rescue[rk]) at[rk] = dirtyAt[rk];
+      }
       LS.setItem(STK, JSON.stringify(st));
-      LS.setItem('pgsync_v1_dirty', JSON.stringify(dirty));
-      LS.setItem('pgsync_v1_dirtyat', JSON.stringify(dirtyAt));
+      LS.setItem('pgsync_v1_dirty', JSON.stringify(d));
+      LS.setItem('pgsync_v1_dirtyat', JSON.stringify(at));
     } catch (e) {}
   }
 
@@ -890,6 +898,7 @@ window.PG_SYNC_CFG = {
   function hasLocalPending() {
     return Object.keys(dirty).some(function (k) { return dirty[k]; });
   }
+  var reloadTimer = null;
   function safeReload(msg) {
     /* 关键保护：本地有未推送数据时不刷新，避免 bootPull 用云端旧版覆盖本地新数据 */
     if (hasLocalPending() || offline) {
@@ -898,8 +907,15 @@ window.PG_SYNC_CFG = {
     }
     try {
       var t = +(sessionStorage.getItem('pgs_r') || 0);
-      if (now() - t < 10000) return;
-      sessionStorage.setItem('pgs_r', String(now()));
+      var wait = 10000 - (Date.now() - t);
+      if (wait > 0) {
+        /* 刚刷新过：如实显示倒计时并按时重试，避免“刷新中…”一直挂着（限流只是本地时间间隔，用本机时钟即可） */
+        setBadge('云端数据已更新，' + Math.ceil(wait / 1000) + ' 秒后自动刷新…', '#fff1e6', '#c2410c');
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(function () { reloadTimer = null; safeReload(msg); }, wait + 300);
+        return;
+      }
+      sessionStorage.setItem('pgs_r', String(Date.now()));
     } catch (e) {}
     if (msg) setBadge('服务器有新数据，正在刷新…', '#fff1e6', '#c2410c');
     setTimeout(function () { location.reload(); }, 500);
@@ -946,7 +962,7 @@ window.PG_SYNC_CFG = {
           LS.setItem(k, d.v);
           lastSeen[k] = d.v;
           st[k] = cloudTs;
-          dirty[k] = false; delete dirtyAt[k];
+          dirty[k] = false; delete dirtyAt[k]; delete rescue[k];
           changed = true;
           continue;
         }
@@ -957,9 +973,25 @@ window.PG_SYNC_CFG = {
         continue;
       }
       if (d && d.v != null) {
-        if (local !== d.v) { LS.setItem(k, d.v); changed = true; }
+        var bfKey = 'pgs_bootfix_' + (C.label || '') + '_' + k;
+        var fixedBefore = false;
+        if (local !== d.v) {
+          try { fixedBefore = sessionStorage.getItem(bfKey) === String(d.ts || 0); } catch (e2) {}
+          if (fixedBefore) {
+            /* 上次启动已用云端版本覆盖、且云端此后未变，本机仍不同：这是应用启动时的正常整理
+               （如一次性数据迁移），以本机为准并回写云端，不再反复覆盖刷新 */
+            lastSeen[k] = local;
+            dirty[k] = true; dirtyAt[k] = now(); rescue[k] = true;
+            schedulePush(k); rescued++;
+          } else {
+            LS.setItem(k, d.v); changed = true;
+            try { sessionStorage.setItem(bfKey, String(d.ts || 0)); } catch (e2) {}
+          }
+        } else {
+          try { sessionStorage.removeItem(bfKey); } catch (e2) {}
+        }
         if ((d.ts || 0) > (st[k] || 0)) st[k] = d.ts;
-        lastSeen[k] = d.v;
+        if (!fixedBefore) lastSeen[k] = d.v;
       } else {
         /* 云端还没有该键 → 本机数据作为初始数据 */
         if (local != null) { lastSeen[k] = local; schedulePush(k); dirty[k] = true; }
@@ -969,7 +1001,7 @@ window.PG_SYNC_CFG = {
     saveSt();
     if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', '#fff1e6', '#c2410c'); return; }
     if (changed) { setBadge('已载入云端数据，刷新中…', '#fff1e6', '#c2410c'); safeReload(false); }
-    else setBadge(C.label + ' · 已连接本地库', '#e9f7ef', '#0f7a4a');
+    else setBadge(C.label + ' · 云端已同步', '#e9f7ef', '#0f7a4a');
   }
 
   /* —— 推送一个键 —— */
@@ -979,7 +1011,7 @@ window.PG_SYNC_CFG = {
     return xhr('POST', '/api/ls/put', { k: k, v: data }, false).then(function (r) {
       if ((r.ts || 0) > (st[k] || 0)) st[k] = r.ts;
       lastSeen[k] = data;
-      dirty[k] = false;          /* 上传成功，清除本地脏标记 */
+      dirty[k] = false; delete rescue[k];   /* 上传成功，清除本地脏标记 */
       delete dirtyAt[k];
       offline = false;
       saveSt();
@@ -1019,7 +1051,7 @@ window.PG_SYNC_CFG = {
         if (dirty[k] && LS.getItem(k) != null && d && d.v != null && cloudTs > (dirtyAt[k] || 0)) {
           LS.setItem(k, d.v);
           lastSeen[k] = d.v; st[k] = cloudTs;
-          dirty[k] = false; delete dirtyAt[k]; need = true;
+          dirty[k] = false; delete dirtyAt[k]; delete rescue[k]; need = true;
           continue;
         }
         if (d && d.v != null && cloudTs > (st[k] || 0) && !dirty[k]) {

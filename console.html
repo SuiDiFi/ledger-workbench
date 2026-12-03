@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-ledger-shell="1">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -215,6 +215,32 @@
     color: var(--ink-3); font-size: 11.5px; cursor: pointer;
   }
   .tab-tools button:hover { background: #e2e8f0; color: var(--ink); }
+
+  /* 二级视图条：承接子页自身的导航（报废 / 产量统计等带侧栏的页面，在操控台内不再重复一套侧栏） */
+  .subnav {
+    flex: none; background: var(--surface); border-bottom: 1px solid var(--line); padding: 0 12px;
+    container-type: inline-size;
+  }
+  .subnav-scroll { display: flex; align-items: center; flex-wrap: wrap; gap: 1px; padding: 5px 0; min-height: 37px; }
+  .sn-group { display: flex; align-items: center; gap: 1px; flex: none; }
+  .sn-title {
+    display: none; font-size: 11.5px; color: var(--ink-3); letter-spacing: 1px;
+    padding: 0 5px 0 2px; white-space: nowrap;
+  }
+  .sn-div { width: 1px; height: 14px; background: var(--line); margin: 0 6px 0 4px; flex: none; }
+  /* 宽屏空间充裕时，再把分组标题显示出来 */
+  @container (min-width: 1280px) { .sn-title { display: inline; } }
+  .sn-item {
+    border: 1px solid transparent; background: transparent; color: var(--ink-2); font-size: 12.5px;
+    padding: 4px 5px; border-radius: 6px; cursor: pointer; white-space: nowrap; line-height: 1.35;
+    transition: background .12s, color .12s;
+  }
+  .sn-item:hover { background: #eef2f7; color: var(--ink); }
+  .sn-item.active { background: var(--brand-soft); color: var(--brand); border-color: #bfdbfe; font-weight: 600; }
+  @media (max-width: 900px) {
+    .subnav-scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .subnav-scroll::-webkit-scrollbar { display: none; }
+  }
 
   /* 工作区容器 */
   .stage { flex: 1; position: relative; overflow: hidden; background: var(--bg); }
@@ -454,6 +480,11 @@
         <button onclick="closeOtherTabs()" title="关闭除当前页外的其他标签">关闭其他</button>
         <button onclick="closeAllTabs()" title="关闭所有子标签返回总览">全部关闭</button>
       </div>
+    </div>
+
+    <!-- 二级视图条：承接子页自身的导航（仅带侧栏的页面出现），消除“控制台里还有一个控制台”的套娃感 -->
+    <div class="subnav" id="subnavBar" style="display:none">
+      <div class="subnav-scroll" id="subnavList"></div>
     </div>
 
     <!-- 主内容舞台 -->
@@ -770,7 +801,36 @@ function activateTab(id, opts) {
   updateTopBar();
   closeMobileMenu();
   syncUrl(tab, opts);
+  renderSubnav();
 }
+
+/* ===== 二级视图条：承接子页自身的导航（由 shell-bridge.js 上报，点击后请子页切换视图） ===== */
+const subnavData = {};   // 模块路径 -> { groups, current }
+function renderSubnav() {
+  const bar = document.getElementById("subnavBar");
+  const tab = openTabs.find(t => t.id === activeId);
+  const data = tab ? subnavData[tab.path] : null;
+  if (!data || !data.groups.length) { bar.style.display = "none"; return; }
+  bar.style.display = "";
+  let started = false;
+  document.getElementById("subnavList").innerHTML = data.groups.filter(g => g.items.length).map(g => {
+    const lead = started ? '<i class="sn-div"></i>' : "";
+    started = true;
+    return `<div class="sn-group">${lead}${g.title ? `<span class="sn-title">${esc(g.title)}</span>` : ""}${g.items.map(it => `
+      <button class="sn-item${it.v === data.current ? " active" : ""}" data-v="${esc(it.v)}" title="${esc(g.title ? g.title + " · " + it.label : it.label)}">${esc(it.label)}</button>`).join("")}</div>`;
+  }).join("");
+}
+document.getElementById("subnavList").addEventListener("click", e => {
+  const b = e.target.closest(".sn-item");
+  if (!b || b.classList.contains("active")) return;
+  const tab = openTabs.find(t => t.id === activeId);
+  const iframe = tab ? document.querySelector(`#pane-${tab.id} iframe`) : null;
+  if (!iframe || !iframe.contentWindow) return;
+  // 先高亮点击项，子页切换后会回传真实状态再校正
+  document.querySelectorAll("#subnavList .sn-item.active").forEach(x => x.classList.remove("active"));
+  b.classList.add("active");
+  iframe.contentWindow.postMessage({ type: "ledger:subnav-set", v: b.dataset.v }, location.origin);
+});
 
 function openModule(rawUrl) {
   if (!rawUrl || rawUrl === "/") { activateHome(); return; }
@@ -812,6 +872,7 @@ function closeTab(id, ev) {
   if (ev) ev.stopPropagation();
   const idx = openTabs.findIndex(t => t.id === id);
   if (idx <= 0) return;
+  delete subnavData[openTabs[idx].path];
   openTabs.splice(idx, 1);
   const pane = document.getElementById("pane-" + id);
   if (pane) pane.remove();
@@ -974,6 +1035,11 @@ window.addEventListener("message", e => {
   }
   else if (d.type === "ledger:auth-expired" || d.type === "ledger:logout") {
     location.replace("/login");
+  }
+  else if (d.type === "ledger:subnav" && d.path) {
+    subnavData[d.path] = { groups: Array.isArray(d.groups) ? d.groups : [], current: d.current || "" };
+    const tab = openTabs.find(t => t.id === activeId);
+    if (tab && tab.path === d.path) renderSubnav();
   }
 });
 

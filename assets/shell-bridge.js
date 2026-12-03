@@ -6,6 +6,64 @@
     try { return window.self !== window.top && window.top.location.origin === window.location.origin; }
     catch (e) { return false; }
   })();
+  // 父窗口是否就是统一操控台：以操控台根节点上的标记为准（同源可同步读取、无闪烁）。
+  // 不能只用“父窗口 === 顶层窗口”判断——业务页被别的业务页内嵌时（如报废页内再嵌产量页），其父窗口也可能就是顶层。
+  const IN_CONSOLE = (function () {
+    try {
+      return window.self !== window.top && window.parent.document.documentElement.hasAttribute("data-ledger-shell");
+    } catch (e) { return false; }
+  })();
+
+  // 带自身侧栏的页面：在操控台内由外壳的「二级视图条」承接其导航，并隐藏页面自己的侧栏，
+  // 避免“控制台里还有一个控制台”的套娃观感；独立打开时页面侧栏照旧。
+  const SUBNAV_PAGES = {
+    "/badge": { items: "#nav button[data-v]", label: ".tx" },
+    "/prodembed": { items: '#nav button[data-act="nav"][data-v]', label: null }
+  };
+  const subnav = IN_CONSOLE ? SUBNAV_PAGES[window.location.pathname] : null;
+  let subnavRaf = 0;
+  let subnavSig = "";
+
+  // 读取页面自身导航（分组 + 视图 + 当前项），有变化才上报给操控台
+  function reportSubnav() {
+    subnavRaf = 0;
+    const nav = subnav && document.querySelector("#nav");
+    if (!nav) return;
+    const groups = [];
+    let cur = null;
+    Array.prototype.forEach.call(nav.children, function (node) {
+      const isTitle = node.tagName === "DIV" && node.classList.contains("g");
+      if (isTitle) { cur = { title: node.textContent.trim().replace(/\s+/g, ""), items: [] }; groups.push(cur); return; }
+      if (node.tagName !== "BUTTON" || !node.hasAttribute("data-v")) return;
+      if (!cur) { cur = { title: "", items: [] }; groups.push(cur); }
+      let label = node.textContent.trim();
+      if (subnav.label) {
+        const lab = node.querySelector(subnav.label);
+        if (lab) label = lab.textContent.trim();
+      } else {
+        const clone = node.cloneNode(true);
+        Array.prototype.forEach.call(clone.querySelectorAll(".ic"), function (x) { x.remove(); });
+        label = clone.textContent.trim();
+      }
+      cur.items.push({ v: node.getAttribute("data-v"), label: label, on: node.classList.contains("on") });
+    });
+    const sig = JSON.stringify(groups);
+    if (sig === subnavSig) return;
+    subnavSig = sig;
+    let current = "";
+    groups.forEach(function (g) { g.items.forEach(function (it) { if (it.on && !current) current = it.v; }); });
+    try {
+      window.parent.postMessage({
+        type: "ledger:subnav",
+        path: window.location.pathname,
+        groups: groups.map(function (g) {
+          return { title: g.title, items: g.items.map(function (it) { return { v: it.v, label: it.label }; }) };
+        }),
+        current: current
+      }, window.location.origin);
+    } catch (e) {}
+  }
+  function scheduleSubnav() { if (!subnavRaf) subnavRaf = requestAnimationFrame(reportSubnav); }
 
   const KNOWN_ROUTES = new Set([
     "/", "/panel", "/weigh", "/wms", "/prodembed", "/badge", "/gangxiao",
@@ -76,9 +134,19 @@
       style.textContent = [
         "header a[href='/'], nav a[href='/'] { display:none !important; }",
         "body > footer { display:none !important; }",
-        window.location.pathname === "/admin" ? "body > header { display:none !important; } body > main { margin-top:14px !important; }" : ""
+        window.location.pathname === "/admin" ? "body > header { display:none !important; } body > main { margin-top:14px !important; }" : "",
+        subnav ? "aside.side { display:none !important; }" : ""
       ].join("\n");
       document.head.appendChild(style);
+
+      // 带侧栏的页面：隐藏自身侧栏后，把它的导航结构上报给操控台的二级视图条，并持续跟踪当前视图变化
+      if (subnav) {
+        const nav = document.querySelector("#nav");
+        if (nav) {
+          new MutationObserver(scheduleSubnav).observe(nav, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+          reportSubnav();
+        }
+      }
     });
 
     // 3. 拦截站内跨模块链接点击，转为操控台标签切换（防止 iframe 套娃）
@@ -123,6 +191,16 @@
             window.parent.postMessage({ type: "ledger:logout" }, window.location.origin);
           };
         }
+      });
+    }
+
+    // 6. 响应操控台二级视图条的切换请求：等价于点击页面自身侧栏里的对应按钮
+    if (subnav) {
+      window.addEventListener("message", function (e) {
+        if (e.source !== window.parent || !e.data || e.data.type !== "ledger:subnav-set") return;
+        const v = String(e.data.v || "");
+        const btn = Array.prototype.find.call(document.querySelectorAll(subnav.items), function (b) { return b.getAttribute("data-v") === v; });
+        if (btn) btn.click();
       });
     }
   } else {

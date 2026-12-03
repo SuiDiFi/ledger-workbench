@@ -496,7 +496,7 @@ async function mirrorKey(k, raw) {
 function createHotBackup(tag = "manual") {
   if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const now = new Date();
-  const stamp = now.toISOString().replace(/[-:T]/g, "").slice(0, 15);
+  const stamp = now.toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
   const safeTag = String(tag || "manual").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24);
   const filename = `ledger_${stamp}_${safeTag}.db`;
   const dest = path.join(BACKUP_DIR, filename);
