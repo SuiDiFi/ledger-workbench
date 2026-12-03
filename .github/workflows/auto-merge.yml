@@ -1,0 +1,93 @@
+name: Auto Merge PR
+
+# 独立分支 PR 在 CI（语法检查 + 启动冒烟）通过后自动合并进 main，
+# 并紧接着同步到 Gitee 镜像 + 触发服务器蓝绿零停机自动更新（随时可在 /admin 一键回滚）。
+# 安全边界（公开仓库必须严格校验）：
+#   1. workflow_run 始终执行 main 上受信任的工作流代码，不受 PR 改动影响；
+#   2. 仅接受本仓库内分支（拒绝任何外部 Fork PR）；
+#   3. 仅接受显式白名单内的协作者账号，且非草稿 PR；
+#   4. GITHUB_TOKEN 无法合并修改 .github/workflows/* 的 PR，涉及工作流的改动仍需仓库管理员人工合并。
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-merge-main
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      merged: ${{ steps.do_merge.outputs.merged }}
+      merge_sha: ${{ steps.do_merge.outputs.merge_sha }}
+      pr_number: ${{ steps.do_merge.outputs.pr_number }}
+    steps:
+      - name: Verify allowlist and merge PR
+        id: do_merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          ALLOWED_USERS: "SuiDiFi,along23618"
+        run: |
+          set -euo pipefail
+          echo "merged=false" >> "$GITHUB_OUTPUT"
+
+          PR_JSON=$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=50" \
+            | jq -c --arg sha "$HEAD_SHA" '[.[] | select(.head.sha == $sha)][0] // empty')
+
+          if [ -z "$PR_JSON" ]; then
+            echo "未找到对应开放 PR（可能已手动合并或关闭），跳过。"
+            exit 0
+          fi
+
+          PR_NUM=$(echo "$PR_JSON" | jq -r '.number')
+          PR_USER=$(echo "$PR_JSON" | jq -r '.user.login')
+          PR_DRAFT=$(echo "$PR_JSON" | jq -r '.draft')
+          PR_HEAD_REPO=$(echo "$PR_JSON" | jq -r '.head.repo.full_name // ""')
+          PR_BASE_REF=$(echo "$PR_JSON" | jq -r '.base.ref')
+          echo "检测到 PR #${PR_NUM}: author=${PR_USER}, head_repo=${PR_HEAD_REPO}, base=${PR_BASE_REF}, draft=${PR_DRAFT}"
+
+          if [ "$PR_HEAD_REPO" != "$REPO" ]; then
+            echo "拒绝自动合并：来自外部仓库（${PR_HEAD_REPO}），仅允许本仓库分支。"
+            exit 0
+          fi
+          if [ "$PR_BASE_REF" != "main" ] || [ "$PR_DRAFT" = "true" ]; then
+            echo "跳过自动合并：目标不是 main 或仍为草稿。"
+            exit 0
+          fi
+          if ! echo ",${ALLOWED_USERS}," | grep -Fq ",${PR_USER},"; then
+            echo "拒绝自动合并：作者 ${PR_USER} 不在白名单（${ALLOWED_USERS}）内。"
+            exit 0
+          fi
+
+          gh pr merge "$PR_NUM" --repo "$REPO" --merge
+          MERGE_SHA=$(gh api "repos/${REPO}/pulls/${PR_NUM}" --jq '.merge_commit_sha // ""')
+          echo "自动合并成功：PR #${PR_NUM} -> ${MERGE_SHA}"
+          echo "merged=true" >> "$GITHUB_OUTPUT"
+          echo "merge_sha=${MERGE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "pr_number=${PR_NUM}" >> "$GITHUB_OUTPUT"
+
+  mirror:
+    needs: merge
+    if: needs.merge.outputs.merged == 'true'
+    uses: ./.github/workflows/mirror-gitee.yml
+    secrets: inherit
+
+  deploy:
+    needs: merge
+    if: needs.merge.outputs.merged == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      expected_sha: ${{ needs.merge.outputs.merge_sha }}
+    secrets: inherit

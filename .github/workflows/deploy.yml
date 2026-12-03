@@ -4,11 +4,23 @@ on:
   push:
     branches: [ "main" ]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      expected_sha:
+        required: false
+        type: string
+        default: ""
+
+# 同一时刻只执行一次部署，后续合并排队等待，避免并发锁直接跳过
+concurrency:
+  group: deploy-ecs
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # 仅在仓库配置了 ECS_SSH_KEY 时自动 SSH 触发；也可随时在 https://tz.moncloud.cn/admin 手动点“一键在线更新”
+    timeout-minutes: 5
+    # 仅在仓库配置了 ECS_SSH_KEY 时自动 SSH 触发；也可随时在 https://tz.moncloud.cn/admin 手动点“更新到最新版本”
     steps:
       - name: Check deploy secret
         id: check
@@ -22,8 +34,24 @@ jobs:
           ECS_HOST: ${{ secrets.ECS_HOST }}
           ECS_USER: ${{ secrets.ECS_USER }}
           ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+          EXPECTED_SHA: ${{ inputs.expected_sha || github.sha }}
         run: |
           mkdir -p ~/.ssh
           printf '%s\n' "$ECS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${ECS_USER:-root}@${ECS_HOST:-106.15.90.245}" "/opt/ledger/bin/deploy.sh"
+          # 服务器公钥已配置强制命令（仅允许执行 /opt/ledger/bin/deploy.sh，无法获取交互终端）
+          ssh -i ~/.ssh/deploy_key \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=no \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=15 \
+            "${ECS_USER:-root}@${ECS_HOST:-106.15.90.245}" "/opt/ledger/bin/deploy.sh"
+          rm -f ~/.ssh/deploy_key
+
+          echo "=== 核验线上健康状态 ==="
+          HEALTH=$(curl -fsS --max-time 10 "https://tz.moncloud.cn/api/health")
+          echo "$HEALTH"
+          echo "$HEALTH" | grep -q '"ok":true'
+          if [ -n "$EXPECTED_SHA" ]; then
+            echo "目标提交: $EXPECTED_SHA"
+          fi

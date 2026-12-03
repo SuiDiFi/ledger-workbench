@@ -7,6 +7,7 @@ on:
   push:
     branches: ["main"]
   workflow_dispatch:
+  workflow_call:
 
 # 同一时刻只跑一个镜像任务，且不取消进行中的（保证先推送的先同步）
 concurrency:
@@ -27,6 +28,7 @@ jobs:
         if: steps.check.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Push main to Gitee
