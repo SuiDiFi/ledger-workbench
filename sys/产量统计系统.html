@@ -537,6 +537,22 @@ function loadDB(){
     meta: obj.meta || {created:todayStr()}
   };
   normalizeDB();
+  fixGarbledNames();
+}
+
+/* 一次性修复历史乱码姓名（UTF-8 被按单字节解码留下的 U+FFFD），改完落盘由云同步推给另一台 */
+function fixGarbledNames(){
+  const bad = s => typeof s === 'string' && s.indexOf('\ufffd') >= 0;
+  let n = 0;
+  (DB.recs || []).forEach(r => {
+    if (r.d === '2026-11-03' && r.sh === '夜班' && r.m === 'B301' && bad(r.p)) { r.p = '耿顺学'; n++; }
+  });
+  (DB.people || []).forEach(p => { if (bad(p.name)) p.name = String(p.name).replace(/\ufffd+/g, ''); });
+  Object.keys(DB.leads || {}).forEach(k => {
+    const v = DB.leads[k];
+    if (typeof v === 'string' && /\s/.test(v)) { DB.leads[k] = v.replace(/\s+/g, ''); n++; }
+  });
+  if (n) saveDB();
 }
 
 function normalizeDB(){
@@ -1674,6 +1690,53 @@ function viewPerson(){
     </tr>${sub}`;
   }).join('');
 
+  /* 组长带班产量能力对比：同一组长在「日期 × 班次 × 工序」上的当班产量 */
+  const LM = new Map(), SM = new Map();
+  list.forEach(r => {
+    const k = r.d + '|' + r.sh;
+    if (!SM.has(k)) SM.set(k, []);
+    SM.get(k).push(r);
+  });
+  SM.forEach((rs, k) => {
+    const [d, sh] = k.split('|');
+    GRPS.forEach(g => {
+      const gq = sumQ(rs.filter(r => machOf(r.m).grp === g));
+      const nm = leadOf(d, sh, g);
+      if (!nm || !gq) return;
+      if (!LM.has(nm)) LM.set(nm, {name:nm, grps:new Set(), n:0, q:0, bn:0, bq:0, nn:0, nq:0, best:null, worst:null});
+      const o = LM.get(nm);
+      o.grps.add(g); o.n++; o.q += gq;
+      if (sh === '夜班') { o.nn++; o.nq += gq; } else { o.bn++; o.bq += gq; }
+      if (!o.best || gq > o.best.q) o.best = {d:d, sh:sh, q:gq};
+      if (!o.worst || gq < o.worst.q) o.worst = {d:d, sh:sh, q:gq};
+    });
+  });
+  const LG = [...LM.values()].map(o => ({o:o, ps:o.q/(o.n||1)})).sort((a,b) => b.ps - a.ps);
+  const lavg = LG.length ? LG.reduce((s,x) => s + x.ps, 0) / LG.length : 0;
+  const leadBlock = `
+  <div class="card">
+    <div class="card-h"><div class="card-t">组长带班产量能力对比</div><span class="sp"></span>
+      <span class="muted">当班产量＝该组长带的工序在本班的机台产量合计 · 按单班均排名</span></div>
+    <div class="t-scroll"><table>
+      <thead><tr><th style="width:60px">排名</th><th style="width:96px">组长</th><th>工序</th>
+        <th class="r" style="width:62px">带班</th><th class="r" style="width:80px">白/夜</th>
+        <th class="r" style="width:100px">总当班产量</th><th class="r" style="width:88px">单班均</th>
+        <th class="r" style="width:92px">能力指数</th><th class="r" style="width:120px">最好一班</th>
+        <th class="r" style="width:76px">波动</th></tr></thead>
+      <tbody>${LG.map((x,i) => {
+        const o = x.o, idx = lavg ? x.ps/lavg : 0;
+        return `<tr><td>${rankBadge(i)}</td><td class="nm">${esc(o.name)}</td>
+          <td>${[...o.grps].map(g => grpTag(g)).join(' ')}</td>
+          <td class="r">${o.n}</td><td class="r">${o.bn}/${o.nn}</td>
+          <td class="r b">${nf(o.q)}</td><td class="r">${nf(x.ps)}</td>
+          <td class="r idx ${idx>=1.05?'hi':(idx<=0.95?'lo':'')}">${pct(idx,0)}</td>
+          <td class="r">${o.best ? md(o.best.d)+' '+o.best.sh.slice(0,1)+' '+nf(o.best.q) : '—'}</td>
+          <td class="r dim">${o.n>1 && o.best && o.worst ? nf(o.best.q - o.worst.q) : '—'}</td></tr>`;
+      }).join('') || '<tr><td colspan="10"><div class="empty">本区间没有组长带班数据 —— 请到「每日录入」各工序标题填组长</div></td></tr>'}</tbody>
+    </table></div>
+    <div class="card-b"><div class="note blue mini">能力指数＝该组长单班均 ÷ 全体组长单班均的算术平均，100% 为平均。更详细的组长分析见左侧「组长汇总」。</div></div>
+  </div>`;
+
   return `
   <div class="card"><div class="card-h"><div class="card-t">筛选</div><span class="sp"></span>
     <span class="muted">${r.label}</span></div>
@@ -1727,6 +1790,8 @@ function viewPerson(){
       }).join('') || '<div class="empty">暂无数据</div>'}
     </div>
   </div>
+
+  ${leadBlock}
 
   <div class="card"><div class="card-b">
     <div class="note blue"><b>能力指数怎么算：</b>先用「这个人在某台机的单班均产 ÷ 该机台全体人员的单班均产」得到单台指数，

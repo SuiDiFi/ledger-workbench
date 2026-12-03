@@ -144,6 +144,16 @@
         <tbody id="bakTbody"></tbody>
       </table>
     </div>
+    <h2 style="margin-top:10px;">增量数据导入（JSON）</h2>
+    <div class="tip">支持多选导入 <code>cloud/badge_v3.json</code>、<code>cloud/prod_stat_v1.json</code> 等业务增量 JSON（格式 <code>{"k":"...","v":"..."}</code>）。导入前会自动执行一次 SQLite 热备份方便回滚；页面代码键（<code>webpage_*</code>）会自动跳过。</div>
+    <div class="form-row">
+      <div class="fg" style="flex:1;min-width:260px">
+        <label>选择增量备份 JSON 文件（可多选）</label>
+        <input id="incFiles" type="file" accept=".json,application/json" multiple>
+      </div>
+      <button class="btn green" id="btnIncImport" onclick="importIncrementalJson()">先热备再导入增量数据</button>
+    </div>
+    <pre class="logbox" id="incLogBox" style="display:none;max-height:200px;margin-bottom:18px"></pre>
     <h2 style="margin-top:10px;">最近操作审计日志</h2>
     <div style="overflow:auto;max-height:420px">
       <table>
@@ -397,6 +407,50 @@ async function createBackup() {
     loadSystem();
     loadAudit();
   } catch (e) { toast(e.message); }
+}
+
+async function importIncrementalJson() {
+  const inp = document.getElementById("incFiles");
+  const files = Array.from(inp.files || []);
+  if (!files.length) return toast("请先选择要导入的增量 JSON 文件");
+  const btn = document.getElementById("btnIncImport");
+  const box = document.getElementById("incLogBox");
+  const lines = [];
+  const log = (s) => { lines.push(s); box.style.display = ""; box.textContent = lines.join("\n"); };
+  btn.disabled = true;
+  try {
+    log("[1/2] 正在导入前自动热备份云端数据库...");
+    const bak = await api("/api/admin/backup", { method: "POST" });
+    log("      热备份完成：" + (bak.backup && bak.backup.filename ? bak.backup.filename : "成功"));
+    log("[2/2] 开始逐个导入增量数据文件（共 " + files.length + " 个）...");
+    let okCnt = 0, skipCnt = 0;
+    for (const f of files) {
+      const text = await f.text();
+      let obj;
+      try { obj = JSON.parse(text); } catch (e) { log("  [跳过] " + f.name + "：JSON 解析失败"); skipCnt++; continue; }
+      const k = obj && obj.k;
+      const v = obj && obj.v;
+      if (!k || typeof v !== "string") { log("  [跳过] " + f.name + "：缺少 k/v 字段"); skipCnt++; continue; }
+      if (String(k).startsWith("webpage_") || k === "server_js_b64") { log("  [跳过] " + f.name + "（" + k + "）：页面代码由 GitHub 管理"); skipCnt++; continue; }
+      const res = await api("/api/ls/put", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ k, v }),
+      });
+      log("  [成功] " + f.name + " -> " + k + "（" + v.length + " 字节，ts=" + res.ts + "）");
+      okCnt++;
+    }
+    log("全部完成：成功 " + okCnt + " 个，跳过 " + skipCnt + " 个。");
+    toast("增量导入完成（成功 " + okCnt + " 个）");
+    inp.value = "";
+    loadSystem();
+    loadAudit();
+  } catch (e) {
+    log("[失败] " + e.message);
+    toast("导入失败：" + e.message);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function loadAudit() {

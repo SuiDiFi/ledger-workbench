@@ -493,6 +493,7 @@ function load(){
   catch(e){ DB=seedDB(); }
   normalize();
   if(!DB.recs || !Object.keys(DB.recs).length){ DB = seedDB(); }
+  fixBadgeNames();
   // 旧版里手工填过的行照搬，不覆盖已有
   if(oldRecs) Object.keys(oldRecs).forEach(k=>{ if(!DB.recs[k]) DB.recs[k]=oldRecs[k]; });
   // 机台有增减时，先把已录数据按机台搬到新行号（同一份数据只搬一次）
@@ -559,6 +560,43 @@ function recFilled(r){
   const sEmpty=(r.s==null||r.s==='');
   const dEmpty=(r.d==null||r.d==='');
   return !!(r.o||r.a1||r.a2||r.a3||r.r||r.q||!sEmpty||!dEmpty);
+}
+/* 一次性修复历史姓名乱码（UTF-8 被按单字节解码残留 U+FFFD），修完由云同步推给另一台 */
+function fixBadgeNames(){
+  const bad = s => typeof s === 'string' && s.indexOf('\ufffd') >= 0;
+  const FIX = {
+    '2026-11-06|64': {a2:'李康康刘兴朝'},
+    '2026-11-18|28': {o:'李晓东'},
+    '2026-11-25|99': {o:'孔刘娟'},
+    '2026-11-25|53': {a2:'呼胖胖'},
+    '2026-11-19|105': {o:'陈川'},
+    '2026-11-25|11': {o:'张淼'}
+  };
+  /* 兜底：同一行号（同机台/岗位）同一列的历史高频姓名，用作未知乱码的推断值 */
+  const freq = {};
+  Object.keys(DB.recs).forEach(k => {
+    const i = +k.split('|')[1], r = DB.recs[k];
+    ['o','a1','a2','a3'].forEach(f => {
+      const v = r[f];
+      if (bad(v) || !v) return;
+      const key = i+'_'+f;
+      (freq[key] = freq[key] || {})[v] = (freq[key][v] || 0) + 1;
+    });
+  });
+  let n = 0;
+  Object.keys(DB.recs).forEach(k => {
+    const r = DB.recs[k], i = +k.split('|')[1];
+    ['o','a1','a2','a3'].forEach(f => {
+      if (!bad(r[f])) return;
+      let val = FIX[k] && FIX[k][f];
+      if (!val) {
+        const c = freq[i+'_'+f] || {};
+        val = Object.keys(c).sort((a,b) => c[b]-c[a])[0];
+      }
+      if (val) { r[f] = val; n++; }
+    });
+  });
+  if(n) flushSave();
 }
 
 /* ============================================================
@@ -771,6 +809,55 @@ function moveDay(from,to,keep){
   }
   ['早','夜'].forEach(sh=>{ syncProdShift(from,sh); syncProdShift(to,sh); });
   return {moved, skipped, from, to, keep:!!keep};
+}
+
+/* ---------- 班次整移：日期不变，把某一天某一班的数据按机台搬到另一班 ---------- */
+function shiftTidMap(){
+  const M={};
+  DB.tpl.forEach((t,i)=>{
+    if(!t.mid) return;
+    const key=t.sh+'|'+t.mid+'|'+(t.pt||'');
+    (M[key]=M[key]||[]).push(i);
+  });
+  return M;
+}
+function moveShift(date, from, to, keep, qtyOnly){
+  if(!date||!from||!to) return {err:'请先选好日期和班次'};
+  if(from===to) return {err:'两个班次一样，不用搬'};
+  const M=shiftTidMap();
+  let moved=0, skipped=0; const skipList=[];
+  DB.tpl.forEach((t,i)=>{
+    if(t.sh!==from||!t.mid) return;
+    const fk=date+'|'+i;
+    const src=DB.recs[fk];
+    const hasQty=!!(src && num(src.q)>0);
+    if(!recFilled(src)) return;
+    if(qtyOnly && !hasQty) return;   /* 只搬产量模式：没产量的行不动 */
+    const cands=(M[to+'|'+t.mid+'|'+(t.pt||'')]||[]).filter(j=>j!==i);
+    if(cands.length!==1){ skipped++; skipList.push(t.mid+'(目标班无唯一对应机台)'); return; }
+    const tk=date+'|'+cands[0];
+    const dst=DB.recs[tk]||{};
+    if(qtyOnly ? num(dst.q)>0 : recFilled(dst)){ skipped++; skipList.push(t.mid+'(目标班已填)'); return; }
+    if(qtyOnly){
+      if(!DB.recs[tk]) DB.recs[tk]={o:'',s:null,r:'',d:null,a1:'',a2:'',a3:''};
+      DB.recs[tk].q=src.q;
+      delete src.q;                  /* 只清产量，报废/人员/副手原样留在原班 */
+    }else{
+      DB.recs[tk]=JSON.parse(JSON.stringify(src));
+      if(!keep) delete DB.recs[fk];
+    }
+    moved++;
+  });
+  if(!keep && !qtyOnly){
+    Object.keys(DB.recs).forEach(k=>{
+      if(k.startsWith(date+'|')){
+        const i=+k.split('|')[1], t=DB.tpl[i];
+        if(t && t.sh===from && !recFilled(DB.recs[k])) delete DB.recs[k];
+      }
+    });
+  }
+  syncProdShift(date,from); syncProdShift(date,to);
+  return {moved, skipped, skipList, date, from, to, keep:!!keep, qtyOnly:!!qtyOnly};
 }
 
 /* ---------- 奖惩计算 ---------- */
@@ -1188,7 +1275,7 @@ function renderEntry(){
       <button data-act="colToggle" data-c="helper" class="${UI.ecols.helper?'on':''}" title="隐藏 副手2、副手3">副手2·3</button>
       <button data-act="colToggle" data-c="state" class="${UI.ecols.state?'on':''}" title="隐藏 状态列">状态</button>
     </div>
-    <button class="btn sm" data-act="goMove" title="发现填到别的日期了，把一整天整体挪到正确的日期">日期填错？整日搬移</button>
+    <button class="btn sm" data-act="goMove" title="白班填到夜班（或反过来）时，按机台把整班数据搬到正确班次">班次填错？整班搬移</button>
     <button class="btn sm" data-act="copy">沿用上一班人员</button>
     <button class="btn sm dan" data-act="clear">清空本班</button>
     <button class="btn sm pri" data-act="goBB">看当日公布 →</button>
@@ -2103,7 +2190,7 @@ function renderData(){
     <td class="r n ${moneyCls(t.all)}">${money(t.all)}</td>
     <td class="c">${n>=60?'<span class="tag gn">已填</span>':'<span class="tag g3">部分</span>'}</td>
     <td class="c"><button class="btn sm gho" data-act="openB" data-d="${d}">看公布</button>
-      <button class="btn sm gho" data-act="mPick" data-d="${d}" title="把这一天的填报整体挪到另一天">搬到…</button>
+      <button class="btn sm gho" data-act="mPick" data-d="${d}" title="把这一天的某个班整体挪到另一班">搬班…</button>
       <button class="btn sm gho dan" data-act="clearDay" data-d="${d}">清空</button></td></tr>`;
   }).join('');
   const mLast = ds.length ? ds[ds.length-1] : DB.month+'-01';
@@ -2143,18 +2230,22 @@ function renderData(){
     </div></div>
   </div>
   <div class="card" id="moveCard">
-    <div class="card-h"><div class="card-t">整日搬移 · 填错日期时用</div><span class="muted mini">只改日期，人员 / 报废 / 原因 / 脱节 原样搬过去</span></div>
+    <div class="card-h"><div class="card-t">班次整移 · 日期不变，填错班次时用</div><span class="muted mini">按机台号一一对应；人员 / 报废 / 原因 / 脱节 原样搬过去</span></div>
     <div class="card-b">
       <div class="fx">
         <span class="muted">把</span>
-        <input type="date" class="inp" id="mFrom" value="${mFrom}" oninput="mInfo()" onchange="mInfo()">
-        <span class="muted">这一天的数据，搬到</span>
-        <input type="date" class="inp" id="mTo" value="${mTo}" oninput="mInfo()" onchange="mInfo()">
-        <button class="btn pri" data-act="moveDay">确认搬移</button>
-        <label class="muted mini" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><input type="checkbox" id="mKeep"> 保留原来那天（只复制，不删除）</label>
+        <input type="date" class="inp" id="sDate" value="${mFrom}" oninput="mInfo()" onchange="mInfo()">
+        <select class="inp" id="sFrom" onchange="mInfo()"><option value="夜">夜班</option><option value="早">早班</option></select>
+        <span class="muted">的数据，搬到同一天的</span>
+        <select class="inp" id="sTo" onchange="mInfo()"><option value="早">早班</option><option value="夜">夜班</option></select>
+        <button class="btn pri" data-act="moveShift">确认整班搬移</button>
+      </div>
+      <div class="fx" style="margin-top:8px;gap:16px;flex-wrap:wrap">
+        <label class="muted mini" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><input type="checkbox" id="sKeep"> 保留原班（只复制，不删除）</label>
+        <label class="muted mini" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap"><input type="checkbox" id="sQtyOnly"> 只搬产量列（报废 / 人员 / 副手不动）</label>
       </div>
       <div id="mInfo" class="mini" style="margin-top:10px"></div>
-      <div class="note info mini" style="margin-top:10px">搬移只改日期，不动任何数字；不勾「保留」时，搬完原日期就空了。若目标日同一台机已填过，那一台会跳过并提示，不会被覆盖。搬完会直接跳到目标那天的当日公布，方便核对。</div>
+      <div class="note info mini" style="margin-top:10px">整班搬移只换班次、不改日期和数字；不勾「保留」时，搬完原班就空了。若目标班同一台机已填过，那一台会跳过并提示，不会被覆盖。勾上「只搬产量」是给「白班产量填进夜班」这类情况用的。搬完自动跳到当日公布，方便核对。</div>
     </div>
   </div>
   <div class="card">
@@ -2165,18 +2256,20 @@ function renderData(){
   mInfo();
 }
 
-/* 搬移卡片上的现状提示：这两天各有多少行、目前哪些日期有数据 */
+/* 搬移卡片上的现状提示：选中日期的早/夜班各有多少行、哪些日期有数据 */
 function mInfo(){
   const box=$('#mInfo'); if(!box) return;
-  const f=$('#mFrom'), t=$('#mTo');
-  const a=f?f.value:'', b=t?t.value:'';
-  const na=a?recCount(a):0, nb=b?recCount(b):0;
+  const d=$('#sDate')?$('#sDate').value:'';
+  const fs=$('#sFrom'), ts=$('#sTo');
+  const a=fs?fs.value:'夜', b=ts?ts.value:'早';
+  const cnt=sh=>{ let n=0; DB.tpl.forEach((t,i)=>{ if(t.sh===sh&&hasData(d,i)) n++; }); return n; };
+  const na=d?cnt(a):0, nb=d?cnt(b):0;
   const ds=datesWithData();
-  const list=ds.length?ds.map(d=>`${dmdd(d)}（${recCount(d)}行）`).join('、'):'还没有任何日期有数据';
-  let s=`<b>${a?dmdd(a):'—'}</b> 已填 <b>${na}</b> 行　→　<b>${b?dmdd(b):'—'}</b> 已填 <b>${nb}</b> 行`;
-  if(a && na===0) s+=`　<span style="color:#c0392b">左边这天没有数据，请确认是不是选错日期</span>`;
-  if(nb>0) s+=`　<span class="muted">（右边已有 ${nb} 行，同一台机不会重复写）</span>`;
-  s+=`<div class="muted" style="margin-top:6px">目前有数据的日期：${list}</div>`;
+  const list=ds.length?ds.map(x=>`${dmdd(x)}（早${(()=>{let n=0;DB.tpl.forEach((t,i)=>{if(t.sh==='早'&&hasData(x,i))n++;});return n;})()}行/夜${(()=>{let n=0;DB.tpl.forEach((t,i)=>{if(t.sh==='夜'&&hasData(x,i))n++;});return n;})()}行）`).join('、'):'还没有任何日期有数据';
+  let s=`<b>${d?dmdd(d):'—'}</b>　${a}班已填 <b>${na}</b> 行　→　${b}班已填 <b>${nb}</b> 行`;
+  if(d && na===0) s+=`　<span style="color:#c0392b">左边这个班没有数据，请确认是不是选错</span>`;
+  if(nb>0) s+=`　<span class="muted">（目标班已有 ${nb} 行，同一台机不会重复写）</span>`;
+  s+=`<div class="muted" style="margin-top:6px">有数据的日期（早/夜行数）：${list}</div>`;
   box.innerHTML=s;
 }
 
@@ -3503,30 +3596,28 @@ document.addEventListener('click', e=>{
     go('data');
     setTimeout(()=>{
       const c=$('#moveCard'); if(c) c.scrollIntoView({block:'center',behavior:'smooth'});
-      toast('在「把 / 搬到」两个框选好日期，再点「确认搬移」');
+      toast('选好日期和搬移方向（如夜班→早班），再点「确认整班搬移」');
     },60);
   }
   else if(act==='mPick'){
     const d=el.dataset.d;
-    const f=$('#mFrom'), t=$('#mTo');
+    const f=$('#sDate');
     if(f) f.value=d;
-    if(t) t.value=addDay(d,-1);
     mInfo();
     const c=$('#moveCard'); if(c) c.scrollIntoView({block:'center',behavior:'smooth'});
-    toast(`已选好 ${dmdd(d)}，确认「搬到」哪天后点「确认搬移」`);
+    toast(`已选好 ${dmdd(d)}，确认从哪个班搬到哪个班后点「确认整班搬移」`);
   }
-  else if(act==='moveDay'){
-    const f=$('#mFrom'), t=$('#mTo'), kk=$('#mKeep');
-    const keep=!!(kk&&kk.checked);
-    const r=moveDay(f?f.value:'', t?t.value:'', keep);
+  else if(act==='moveShift'){
+    const d=$('#sDate'), f=$('#sFrom'), t=$('#sTo'), kk=$('#sKeep'), qo=$('#sQtyOnly');
+    const r=moveShift(d?d.value:'', f?f.value:'夜', t?t.value:'早', !!(kk&&kk.checked), !!(qo&&qo.checked));
     if(r.err){ toast(r.err); return; }
     save(true);
-    /* 搬完把三处日期都指到目标日，避免"看不到刚搬的数据" */
-    UI.ed=r.to; UI.bd=r.to; UI.pdate=r.to;
+    /* 搬完把日期指到当天、班次指到目标班，避免"看不到刚搬的数据" */
+    UI.ed=r.date; UI.bd=r.date; UI.pdate=r.date; UI.esh=r.to;
     updateDL();
-    toast(keep
-      ? `已把 ${dmdd(r.from)} 的 ${r.moved} 行复制到 ${dmdd(r.to)}${r.skipped?`，${r.skipped} 行因目标日已有数据未动`:''}（原来那天保留）`
-      : `已把 ${dmdd(r.from)} 的 ${r.moved} 行搬到 ${dmdd(r.to)}${r.skipped?`，${r.skipped} 行因目标日已有数据未动`:''}`);
+    const way=r.from+'班→'+r.to+'班';
+    toast((r.qtyOnly?'已只搬产量 ':'已整班搬移 ')+dmdd(r.date)+' '+way+' 共 '+r.moved+' 行'
+      +(r.skipped?'，'+r.skipped+' 行因目标班已填或未唯一对应未动':'')+(r.keep?'（原班保留）':''));
     go('bulletin');
   }
   else if(act==='refillSeed'){
