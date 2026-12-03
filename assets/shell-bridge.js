@@ -15,12 +15,14 @@
   })();
 
   // 带自身导航的页面（侧栏 / 切换条）：在操控台内由外壳的「二级视图条」承接其导航，并隐藏页面自己的导航，
-  // 避免“控制台里还有一个控制台”的套娃观感；独立打开时页面导航照旧。hide = 在操控台内要隐藏的元素。
+  // 避免“控制台里还有一个控制台”的套娃观感；独立打开时页面导航照旧。
+  // nav = 导航容器选择器（默认 #nav）；items = 导航按钮；label = 按钮内文字的选择器（缺省取按钮文字）；hide = 在操控台内要隐藏的元素。
   const SUBNAV_PAGES = {
     "/badge": { items: "#nav button[data-v]", label: ".tx", hide: "aside.side" },
     "/prodembed": { items: '#nav button[data-act="nav"][data-v]', label: null, hide: "aside.side" },
     "/kaoqin-gangxiao": { items: "#nav button[data-v]", label: null, hide: "#comboBar" },
-    "/kaoqin-warn-kpi": { items: "#nav button[data-v]", label: null, hide: "#comboBar" }
+    "/kaoqin-warn-kpi": { items: "#nav button[data-v]", label: null, hide: "#comboBar" },
+    "/admin": { nav: "#adminNav", items: "#adminNav button[data-v]", label: ".nl", hide: "#adminNav" }
   };
   const subnav = IN_CONSOLE ? SUBNAV_PAGES[window.location.pathname] : null;
   let subnavRaf = 0;
@@ -29,7 +31,7 @@
   // 读取页面自身导航（分组 + 视图 + 当前项），有变化才上报给操控台
   function reportSubnav() {
     subnavRaf = 0;
-    const nav = subnav && document.querySelector("#nav");
+    const nav = subnav && document.querySelector(subnav.nav || "#nav");
     if (!nav) return;
     const groups = [];
     let cur = null;
@@ -144,7 +146,7 @@
 
       // 带侧栏的页面：隐藏自身侧栏后，把它的导航结构上报给操控台的二级视图条，并持续跟踪当前视图变化
       if (subnav) {
-        const nav = document.querySelector("#nav");
+        const nav = document.querySelector(subnav.nav || "#nav");
         if (nav) {
           new MutationObserver(scheduleSubnav).observe(nav, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
           reportSubnav();

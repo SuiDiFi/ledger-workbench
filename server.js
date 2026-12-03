@@ -45,6 +45,33 @@ const VERSION_INFO = (() => {
   return { commit: "local-dev", branch: "main", deployedAt: new Date(START_TS).toISOString(), message: "local" };
 })();
 
+/* ================= 版本号 =================
+ * 规则：v年.月.日-时分，取发布目录名里的发布时间（20261203_191247_b91d549 → v2026.12.03-1912），
+ * 由发布流程自动产生、无需人工维护；提交哈希作为“构建号”附带展示。本地开发没有发布目录，显示“开发版”。 */
+function versionLabel(v) {
+  const info = v || VERSION_INFO;
+  let m = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(String(info.release || ""));
+  if (!m && info.commit !== "local-dev" && info.deployedAt) {
+    const d = new Date(info.deployedAt);
+    const p = (n) => String(n).padStart(2, "0");
+    m = ["", String(d.getFullYear()), p(d.getMonth() + 1), p(d.getDate()), p(d.getHours()), p(d.getMinutes())];
+  }
+  return m ? `v${m[1]}.${m[2]}.${m[3]}-${m[4]}${m[5]}` : "开发版";
+}
+const VERSION_LABEL = versionLabel();
+function versionInfo() {
+  const c = String(VERSION_INFO.commit || "");
+  return {
+    commit: c,
+    short: c === "local-dev" ? "" : c.slice(0, 7),
+    label: versionLabel(),
+    branch: VERSION_INFO.branch,
+    message: VERSION_INFO.message,
+    release: VERSION_INFO.release || "",
+    deployedAt: VERSION_INFO.deployedAt,
+  };
+}
+
 // 表白名单：列 + 主键
 const TABLES = {
   prod_records:   { pk: ["id"], cols: ["id", "d", "sh", "m", "p", "q", "note"] },
@@ -496,7 +523,9 @@ async function mirrorKey(k, raw) {
 function createHotBackup(tag = "manual") {
   if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const now = new Date();
-  const stamp = now.toISOString().replace(/[-:T.Z]/g, "").slice(0, 14);
+  // 文件名时间与 deploy/backup.sh 保持一致：YYYYMMDD_HHMMSS，服务器本地时间
+  const p = (n) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}_${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
   const safeTag = String(tag || "manual").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24);
   const filename = `ledger_${stamp}_${safeTag}.db`;
   const dest = path.join(BACKUP_DIR, filename);
@@ -504,6 +533,86 @@ function createHotBackup(tag = "manual") {
   db.exec(`VACUUM INTO '${escaped}'`);
   const stat = fs.statSync(dest);
   return { filename, path: dest, size: stat.size, createdAt: now.toISOString() };
+}
+
+/* 历史发布版本：读取各发布目录里的 version.json，补出版本号与提交说明 */
+function releaseList() {
+  const cur = String(VERSION_INFO.release || "");
+  return listFilesSorted(RELEASES_DIR, (f) => !f.startsWith(".")).slice(0, 10).map((f) => {
+    let meta = {};
+    try { meta = JSON.parse(fs.readFileSync(path.join(RELEASES_DIR, f.name, "version.json"), "utf8")); } catch (e) {}
+    return {
+      name: f.name, mtime: f.mtime, current: f.name === cur,
+      commit: meta.commit || "", short: String(meta.commit || "").slice(0, 7), message: meta.message || "",
+      label: versionLabel(Object.assign({}, meta, { release: f.name })),
+    };
+  });
+}
+
+/* ================= 在线更新检查：比较 GitHub 远端分支与当前线上提交 ================= */
+const GIT_REPO_DIR = process.env.GIT_REPO_DIR || "/opt/ledger/repo";
+const GIT_SSH_CONFIG = process.env.GIT_SSH_CONFIG || "/opt/ledger/ssh/config";
+const UPDATE_CHECK_TTL = 5 * 60 * 1000;   // 检查结果缓存时长，避免每次打开页面都去连 GitHub
+let updateCheckCache = { at: 0, result: null };
+let updateCheckRunning = null;
+
+function runGit(args, timeoutMs) {
+  return new Promise((resolve) => {
+    // 与 deploy.sh 使用同一套 SSH 配置（只读部署密钥）；BatchMode 保证不会卡在交互提示上
+    const env = Object.assign({}, process.env, {
+      GIT_SSH_COMMAND: `ssh -F ${GIT_SSH_CONFIG} -o BatchMode=yes -o ConnectTimeout=15`,
+      GIT_TERMINAL_PROMPT: "0",
+    });
+    execFile("git", args, { timeout: timeoutMs || 25000, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", env }, (err, so, se) => {
+      resolve({ ok: !err, out: String(so || "").trim(), err: err ? (String(se || "").trim() || err.message) : "" });
+    });
+  });
+}
+
+async function checkRemoteUpdate(force) {
+  if (!force && updateCheckCache.result && Date.now() - updateCheckCache.at < UPDATE_CHECK_TTL) return updateCheckCache.result;
+  if (updateCheckRunning) return updateCheckRunning;
+  updateCheckRunning = (async () => {
+    const result = { supported: true, hasUpdate: false, ahead: 0, commits: [], checkedAt: Date.now(), current: versionInfo() };
+    if (!fs.existsSync(path.join(GIT_REPO_DIR, ".git"))) {
+      return Object.assign(result, { supported: false, error: "当前环境没有代码仓库，无法在线检查更新（仅云端服务器支持）" });
+    }
+    // 更新脚本运行期间不动仓库（它会 reset 到远端分支），等它结束再检查
+    if (fs.existsSync(DEPLOY_LOCK)) return Object.assign(result, { deploying: true, error: "更新任务正在执行，请稍后再检查" });
+    const branch = String(VERSION_INFO.branch || "main");
+    const cur = String(VERSION_INFO.commit || "");
+    const ref = `origin/${branch}`;
+    const fetched = await runGit(["-C", GIT_REPO_DIR, "fetch", "origin", branch]);
+    if (!fetched.ok) return Object.assign(result, { error: "连接 GitHub 失败：" + fetched.err.slice(0, 200) });
+    const head = await runGit(["-C", GIT_REPO_DIR, "rev-parse", ref]);
+    if (!head.ok) return Object.assign(result, { error: "读取远端版本失败：" + head.err.slice(0, 200) });
+    result.remote = { commit: head.out, short: head.out.slice(0, 7) };
+    if (cur && cur !== "local-dev" && head.out !== cur) {
+      const cnt = await runGit(["-C", GIT_REPO_DIR, "rev-list", "--count", `${cur}..${head.out}`]);
+      if (cnt.ok && /^\d+$/.test(cnt.out)) {
+        result.ahead = Number(cnt.out);
+        result.hasUpdate = result.ahead > 0;
+      }
+      if (result.hasUpdate) {
+        const lg = await runGit(["-C", GIT_REPO_DIR, "log", "--format=%h%x1f%s%x1f%ci", "-n", "20", `${cur}..${head.out}`]);
+        if (lg.ok) {
+          result.commits = lg.out.split("\n").map((l) => {
+            const [hash, subject, date] = l.split("\x1f");
+            return { hash, subject, date };
+          });
+        }
+      }
+    }
+    return result;
+  })();
+  try {
+    const r = await updateCheckRunning;
+    // 更新进行中 / 连接失败属于临时状态，不进缓存，下次请求会重新检查
+    if (!r.deploying && !r.error) updateCheckCache = { at: Date.now(), result: r };
+    return r;
+  } finally {
+    updateCheckRunning = null;
+  }
 }
 
 function triggerDetachedScript(scriptPath, args = []) {
@@ -642,6 +751,7 @@ const server = http.createServer(async (req, res) => {
         port: PORT,
         pid: process.pid,
         version: VERSION_INFO.commit,
+        versionLabel: VERSION_LABEL,
         branch: VERSION_INFO.branch,
         deployedAt: VERSION_INFO.deployedAt,
         uptimeSec: Math.floor((Date.now() - START_TS) / 1000),
@@ -700,7 +810,7 @@ const server = http.createServer(async (req, res) => {
 
     /* ---------- 3. 个人认证接口（任意已登录用户） ---------- */
     if (req.method === "GET" && pathname === "/api/auth/me") {
-      json(res, 200, { ok: true, user: currentUser, version: VERSION_INFO });
+      json(res, 200, { ok: true, user: currentUser, version: versionInfo() });
       return;
     }
 
@@ -823,11 +933,10 @@ const server = http.createServer(async (req, res) => {
         const sqliteVer = db.prepare("SELECT sqlite_version() AS v").get().v;
         const mem = process.memoryUsage();
         const backups = listFilesSorted(BACKUP_DIR, (f) => f.endsWith(".db")).slice(0, 30);
-        const releases = listFilesSorted(RELEASES_DIR, (f) => !f.startsWith(".")).slice(0, 10);
         const deploying = fs.existsSync(DEPLOY_LOCK);
         json(res, 200, {
           ok: true,
-          version: VERSION_INFO,
+          version: versionInfo(),
           runtime: {
             node: process.version,
             sqlite: sqliteVer,
@@ -840,10 +949,18 @@ const server = http.createServer(async (req, res) => {
             dbSizeMB: dbStat ? +(dbStat.size / 1048576).toFixed(2) : 0,
             canOnlineUpdate: fs.existsSync(DEPLOY_SCRIPT),
             deploying,
+            onlineCheck: fs.existsSync(path.join(GIT_REPO_DIR, ".git")),
           },
           backups,
-          releases,
+          releases: releaseList(),
         });
+        return;
+      }
+
+      // 检查 GitHub 上是否有比线上更新的提交（结果缓存 5 分钟；force=1 立即重新检查）
+      if (req.method === "GET" && pathname === "/api/admin/update/check") {
+        const r = await checkRemoteUpdate(url.searchParams.get("force") === "1");
+        json(res, 200, Object.assign({ ok: true }, r));
         return;
       }
 
@@ -896,7 +1013,7 @@ const server = http.createServer(async (req, res) => {
           const buf = fs.readFileSync(DEPLOY_LOG, "utf8");
           text = buf.length > 30000 ? buf.slice(-30000) : buf;
         }
-        json(res, 200, { ok: true, deploying: fs.existsSync(DEPLOY_LOCK), log: text, version: VERSION_INFO });
+        json(res, 200, { ok: true, deploying: fs.existsSync(DEPLOY_LOCK), log: text, version: versionInfo() });
         return;
       }
 

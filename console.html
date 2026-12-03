@@ -98,6 +98,13 @@
   .nav-item .lbl { overflow: hidden; text-overflow: ellipsis; }
   .nav-item .open-dot { width: 6px; height: 6px; border-radius: 50%; background: #38bdf8; margin-left: auto; flex: none; display: none; }
   .nav-item.opened .open-dot { display: block; }
+  /* 新版本提示：GitHub 上有尚未更新到线上的提交时，在「系统管理与在线更新」入口上标红 */
+  .nav-new { flex: none; background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; line-height: 1; padding: 3px 5px; border-radius: 999px; }
+  .shell.collapsed .nav-item.has-new::after {
+    content: ""; position: absolute; top: 6px; right: 12px; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--danger); box-shadow: 0 0 0 2px var(--side-bg);
+  }
+  .shell.collapsed .nav-new { display: none; }
   .shell.collapsed .nav-item { justify-content: center; padding: 10px 0; }
   .shell.collapsed .nav-item .lbl, .shell.collapsed .nav-item .open-dot { display: none; }
 
@@ -180,6 +187,7 @@
   .user-menu button:hover, .user-menu a:hover { background: #f1f5f9; }
   .user-menu button.danger { color: #dc2626; }
   .user-menu button.danger:hover { background: #fef2f2; }
+  .um-badge { margin-left: auto; flex: none; background: #fee2e2; color: #b91c1c; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
 
   /* 多标签页栏 */
   .tabbar {
@@ -459,6 +467,7 @@
           </div>
           <button id="umAdminBtn" style="display:none" onclick="openModule('/admin'); closeUserMenu();">
             <span>⚙</span><span>系统管理与在线更新</span>
+            <span class="um-badge" id="umUpBadge" style="display:none">有新版本</span>
           </button>
           <button onclick="openPwdModal(); closeUserMenu();">
             <span>🔑</span><span>修改登录密码</span>
@@ -685,6 +694,24 @@ function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "
 function isAdmin() { return currentUser && currentUser.role === "admin"; }
 function visibleModules() { return ALL_MODULES.filter(m => !m.adminOnly || isAdmin()); }
 
+/* ===== 新版本提示 =====
+   管理员打开操控台时向服务端询问 GitHub 上是否有尚未更新到线上的提交（服务端检查后缓存 5 分钟，之后每 30 分钟再问一次） */
+let updateAvailable = null;   // null = 未知
+async function refreshUpdateHint() {
+  if (!isAdmin()) return;
+  try {
+    const r = await getJson("/api/admin/update/check");
+    updateAvailable = !!(r && r.supported && r.hasUpdate);
+  } catch (e) { return; }
+  applyUpdateHint();
+}
+function applyUpdateHint() {
+  const on = updateAvailable === true;
+  const badge = document.getElementById("umUpBadge");
+  if (badge) badge.style.display = on ? "" : "none";
+  renderSidebar();
+}
+
 /* ===== 侧边栏与总览矩阵渲染 ===== */
 function renderSidebar() {
   const nav = document.getElementById("navScroll");
@@ -696,9 +723,11 @@ function renderSidebar() {
         .map(it => {
           const isAct = activeId === it.id;
           const isOpen = openTabs.some(t => t.id === it.id && t.id !== "home");
-          return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}" data-id="${it.id}" title="${esc(it.name)}" onclick="openModule('${it.path}')">
+          const isNew = it.id === "admin" && updateAvailable === true;
+        return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}${isNew ? " has-new" : ""}" data-id="${it.id}" title="${esc(it.name)}" onclick="openModule('${it.path}')">
             ${ICONS[it.icon] || ICONS.grid}
             <span class="lbl">${esc(it.name)}</span>
+            ${isNew ? '<span class="nav-new" title="GitHub 上有新版本可更新">新</span>' : ""}
             <i class="open-dot"></i>
           </button>`;
         }).join("");
@@ -1072,6 +1101,11 @@ window.addEventListener("message", e => {
     const tab = openTabs.find(t => t.id === activeId);
     if (tab && tab.path === d.path) renderSubnav();
   }
+  else if (d.type === "ledger:update-status") {
+    updateAvailable = !!d.hasUpdate;
+    applyUpdateHint();
+    if (d.version && typeof d.version === "object") applyVersionDisplay(d.version);
+  }
   else if (d.type === "ledger:ready") {
     // 子页已就绪：补发之前因未就绪而暂存的视图切换请求（合并页按旧地址打开时使用）
     const tab = openTabs.find(t => {
@@ -1137,6 +1171,15 @@ async function loadDashboardMetrics() {
   }).catch(() => {});
 }
 
+function applyVersionDisplay(vinfo) {
+  const v = vinfo || {};
+  const verLabel = v.label || (v.commit && v.commit !== "local-dev" ? "v" + String(v.commit).slice(0, 8) : "开发版");
+  const sideVerEl = document.getElementById("sideVer");
+  sideVerEl.textContent = verLabel;
+  sideVerEl.title = [v.short ? "构建号 " + v.short : "", v.message && v.message !== "local" ? "更新说明：" + v.message : ""].filter(Boolean).join(" · ") || "当前版本";
+  document.getElementById("heroVerChip").textContent = "云端版本 " + verLabel;
+}
+
 /* ===== 启动引导 ===== */
 (async function boot() {
   document.getElementById("sideHost").textContent = location.hostname;
@@ -1168,9 +1211,8 @@ async function loadDashboardMetrics() {
     document.getElementById("heroGreeting").textContent = `${greet}，${dn}`;
     document.getElementById("heroRoleChip").textContent = ROLE_DESC[currentUser.role] || roleLabel;
 
-    const verShort = d.version && d.version.commit ? String(d.version.commit).slice(0, 8) : "dev";
-    document.getElementById("sideVer").textContent = "v" + verShort;
-    document.getElementById("heroVerChip").textContent = "云端版本 v" + verShort;
+    // 版本号规则 v年.月.日-时分（由服务端按发布时间生成）；提交哈希作为构建号放在提示里
+    applyVersionDisplay(d.version || {});
   } catch (e) {
     location.replace("/login");
     return;
@@ -1182,6 +1224,8 @@ async function loadDashboardMetrics() {
   renderRecent();
   updateTopBar();
   loadDashboardMetrics();
+  refreshUpdateHint();
+  setInterval(refreshUpdateHint, 30 * 60 * 1000);
 
   // 支持 URL Hash 直达具体模块（如 /#/kaoqin 或 /#/weigh?view=registry）
   const initHash = location.hash ? location.hash.slice(1) : "";
