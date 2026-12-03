@@ -561,7 +561,8 @@ function resolvePythonExe() {
 
 /* ================= 页面路由表（仅从磁盘读取，已停用旧 PAGE_SYNC 覆写） ================= */
 const PAGE = {
-  "/": ["launcher.html", "text/html; charset=utf-8"],
+  "/": ["console.html", "text/html; charset=utf-8"],
+  "/classic": ["launcher.html", "text/html; charset=utf-8"],
   "/panel": ["index.html", "text/html; charset=utf-8"],
   "/weigh": ["sys/原料称重管理系统.html", "text/html; charset=utf-8"],
   "/wms": ["sys/物料收发存系统.html", "text/html; charset=utf-8"],
@@ -576,6 +577,23 @@ const PAGE = {
   "/kpi": ["kpi.html", "text/html; charset=utf-8"],
   "/huisi-fhj": ["huisi-fhj.html", "text/html; charset=utf-8"],
 };
+
+// 统一操控台桥接：所有子页在响应时注入 shell-bridge.js（不改动任何业务 HTML 源文件）
+// 注意：不能用 toLowerCase() 后的下标切原串（内嵌 JS 库含会改变串长的特殊字符，会造成错位），
+// 这里始终在原文上用正则定位，并要求该 </body> 处于所有 <script> 块之外。
+function injectShellBridge(html) {
+  const tag = '\n<script src="/assets/shell-bridge.js"></script>\n';
+  const re = /<\/body\s*>/gi;
+  let idx = -1;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    const before = html.slice(0, m.index);
+    const opens = (before.match(/<script\b/gi) || []).length;
+    const closes = (before.match(/<\/script\s*>/gi) || []).length;
+    if (opens === closes) idx = m.index;
+  }
+  if (idx >= 0) return html.slice(0, idx) + tag + html.slice(idx);
+  return html + tag;
+}
 
 // 角色保护：只读账号（viewer）禁止调用的所有业务写入接口
 const EDITOR_WRITE_PATHS = new Set([
@@ -603,6 +621,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && pathname === "/favicon.ico") {
       res.writeHead(204);
       res.end();
+      return;
+    }
+
+    // 统一操控台桥接脚本（公开静态资源，不含任何业务数据）
+    if (req.method === "GET" && pathname === "/assets/shell-bridge.js") {
+      const js = fs.readFileSync(path.join(__dirname, "assets", "shell-bridge.js"), "utf8");
+      res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(js);
       return;
     }
 
@@ -709,7 +735,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (req.method === "GET" && pathname === "/admin") {
-        const html = fs.readFileSync(path.join(__dirname, "admin.html"), "utf8");
+        const html = injectShellBridge(fs.readFileSync(path.join(__dirname, "admin.html"), "utf8"));
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
         res.end(html);
         return;
@@ -936,7 +962,9 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && PAGE[pathname]) {
       const [file, ct] = PAGE[pathname];
-      const html = fs.readFileSync(path.join(__dirname, file), "utf8");
+      let html = fs.readFileSync(path.join(__dirname, file), "utf8");
+      // 操控台本体不注入；其余子页注入统一桥接脚本
+      if (pathname !== "/") html = injectShellBridge(html);
       res.writeHead(200, { "Content-Type": ct, "Cache-Control": "no-store" });
       res.end(html);
       return;
@@ -944,7 +972,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && pathname === "/index.html") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(fs.readFileSync(path.join(__dirname, "index.html")));
+      res.end(injectShellBridge(fs.readFileSync(path.join(__dirname, "index.html"), "utf8")));
       return;
     }
 
@@ -1134,6 +1162,13 @@ const server = http.createServer(async (req, res) => {
       await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('kaoqinwarn_data_v1', ${qs(b64)}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
       writeAudit(currentUser, "kaoqinwarn_import", `${payload.length} bytes`, ip);
       json(res, 200, { ok: true, ts });
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/api/kaoqin/months") {
+      // 已录入考勤的月份列表（操控台总览据此自动选择最新月份）
+      const months = await exec("SELECT month, count(*) AS n FROM kaoqin_people GROUP BY month ORDER BY month DESC");
+      json(res, 200, { ok: true, months });
       return;
     }
 

@@ -76,7 +76,9 @@ document.getElementById("hostLabel").textContent = location.host;
 const params = new URLSearchParams(location.search);
 const nextUrl = (() => {
   const n = params.get("next") || "/";
-  return n.startsWith("/") && !n.startsWith("//") ? n : "/";
+  if (!n.startsWith("/") || n.startsWith("//")) return "/";
+  if (n === "/" || n === "/classic" || n.startsWith("/#")) return n;
+  return "/#" + n;
 })();
 
 document.getElementById("loginForm").addEventListener("submit", async (e) => {

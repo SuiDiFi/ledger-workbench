@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>车间台账 · 统一工作台操控台</title>
+<style>
+  :root {
+    --side-bg: #0f172a;
+    --side-hover: #1e293b;
+    --side-active: #1d4ed8;
+    --side-text: #cbd5e1;
+    --side-muted: #64748b;
+    --side-border: rgba(255,255,255,.08);
+    --side-w: 236px;
+    --side-mini: 62px;
+    --top-h: 50px;
+    --tab-h: 38px;
+    --bg: #f1f5f9;
+    --surface: #ffffff;
+    --line: #e2e8f0;
+    --ink: #0f172a;
+    --ink-2: #475569;
+    --ink-3: #94a3b8;
+    --brand: #2563eb;
+    --brand-soft: #eff6ff;
+    --ok: #16a34a;
+    --warn: #d97706;
+    --danger: #dc2626;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; font-family: "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); font-size: 14px; }
+
+  .shell { display: flex; height: 100vh; width: 100vw; overflow: hidden; }
+
+  /* ===== 左侧主导航 ===== */
+  .sidebar {
+    width: var(--side-w); flex: none; height: 100%; background: var(--side-bg); color: var(--side-text);
+    display: flex; flex-direction: column; border-right: 1px solid #0b1220;
+    transition: width .18s ease, transform .2s ease; z-index: 40; user-select: none;
+  }
+  .shell.collapsed .sidebar { width: var(--side-mini); }
+  .shell.focus-mode .sidebar { display: none; }
+
+  .brand {
+    height: var(--top-h); padding: 0 14px; display: flex; align-items: center; gap: 10px;
+    border-bottom: 1px solid var(--side-border); flex: none; overflow: hidden; cursor: pointer;
+  }
+  .brand-logo {
+    width: 32px; height: 32px; border-radius: 8px; flex: none;
+    background: linear-gradient(135deg, #2563eb, #0ea5e9);
+    display: flex; align-items: center; justify-content: center; color: #fff;
+    box-shadow: 0 4px 12px rgba(37,99,235,.35);
+  }
+  .brand-txt { white-space: nowrap; overflow: hidden; }
+  .brand-txt h1 { font-size: 15px; font-weight: 700; color: #f8fafc; letter-spacing: .4px; }
+  .brand-txt small { display: block; font-size: 11px; color: #94a3b8; margin-top: 1px; }
+  .shell.collapsed .brand-txt { display: none; }
+
+  .quick-find-wrap { padding: 10px 10px 4px; flex: none; }
+  .quick-find {
+    width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+    border-radius: 8px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08);
+    color: #94a3b8; font-size: 12.5px; cursor: pointer; transition: background .15s, color .15s;
+  }
+  .quick-find:hover { background: rgba(255,255,255,.11); color: #e2e8f0; }
+  .quick-find .kbd { margin-left: auto; font-size: 10.5px; padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,.08); color: #cbd5e1; font-family: Consolas, monospace; }
+  .shell.collapsed .quick-find { justify-content: center; padding: 8px 0; }
+  .shell.collapsed .quick-find span, .shell.collapsed .quick-find .kbd { display: none; }
+
+  .nav-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 6px 8px 14px; }
+  .nav-scroll::-webkit-scrollbar { width: 5px; }
+  .nav-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.14); border-radius: 4px; }
+
+  .nav-group { margin-top: 10px; }
+  .nav-group:first-child { margin-top: 2px; }
+  .nav-gtitle {
+    padding: 6px 10px 4px; font-size: 11px; font-weight: 600; color: var(--side-muted);
+    letter-spacing: .8px; text-transform: uppercase; white-space: nowrap;
+  }
+  .shell.collapsed .nav-gtitle { text-align: center; padding: 8px 0 4px; font-size: 0; }
+  .shell.collapsed .nav-gtitle::after { content: ""; display: inline-block; width: 18px; height: 1px; background: rgba(255,255,255,.14); vertical-align: middle; }
+
+  .nav-item {
+    position: relative; display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 8.5px 10px; margin: 2px 0; border-radius: 8px; border: none; background: transparent;
+    color: var(--side-text); font-size: 13.5px; cursor: pointer; text-align: left;
+    transition: background .12s, color .12s; white-space: nowrap; overflow: hidden;
+  }
+  .nav-item:hover { background: var(--side-hover); color: #fff; }
+  .nav-item.active { background: rgba(37,99,235,.22); color: #fff; font-weight: 600; }
+  .nav-item.active::before {
+    content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px;
+    border-radius: 0 3px 3px 0; background: #3b82f6;
+  }
+  .nav-item svg { width: 17px; height: 17px; flex: none; opacity: .88; }
+  .nav-item.active svg { opacity: 1; color: #60a5fa; }
+  .nav-item .lbl { overflow: hidden; text-overflow: ellipsis; }
+  .nav-item .open-dot { width: 6px; height: 6px; border-radius: 50%; background: #38bdf8; margin-left: auto; flex: none; display: none; }
+  .nav-item.opened .open-dot { display: block; }
+  .shell.collapsed .nav-item { justify-content: center; padding: 10px 0; }
+  .shell.collapsed .nav-item .lbl, .shell.collapsed .nav-item .open-dot { display: none; }
+
+  .side-foot {
+    flex: none; padding: 10px 12px; border-top: 1px solid var(--side-border);
+    display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #64748b;
+  }
+  .side-foot .ver { font-family: Consolas, monospace; color: #94a3b8; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
+  .side-foot .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; flex: none; box-shadow: 0 0 8px rgba(34,197,94,.7); }
+  .shell.collapsed .side-foot { justify-content: center; padding: 10px 0; }
+  .shell.collapsed .side-foot .ver-txt { display: none; }
+
+  /* ===== 右侧主体 ===== */
+  .main-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* 顶栏 */
+  .topbar {
+    height: var(--top-h); flex: none; background: var(--surface); border-bottom: 1px solid var(--line);
+    padding: 0 14px; display: flex; align-items: center; gap: 10px;
+  }
+  .shell.focus-mode .topbar, .shell.focus-mode .tabbar { display: none; }
+
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 7px; border: 1px solid transparent; background: transparent;
+    color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: background .12s, color .12s, border-color .12s; flex: none;
+  }
+  .icon-btn:hover { background: #f1f5f9; color: var(--ink); border-color: var(--line); }
+  .icon-btn svg { width: 17px; height: 17px; }
+
+  .crumb { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13.5px; }
+  .crumb .grp { color: var(--ink-3); white-space: nowrap; }
+  .crumb .sep { color: #cbd5e1; }
+  .crumb .cur { font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .back-home-btn {
+    display: none; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 7px;
+    border: 1px solid #cbd5e1; background: #f8fafc; color: #1e293b; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; white-space: nowrap; transition: all .12s;
+  }
+  .back-home-btn:hover { background: var(--brand-soft); border-color: #93c5fd; color: var(--brand); }
+  .back-home-btn.show { display: inline-flex; }
+
+  .top-sp { flex: 1; }
+  .top-actions { display: flex; align-items: center; gap: 4px; }
+
+  .user-pill {
+    position: relative; margin-left: 6px;
+  }
+  .user-trigger {
+    display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 6px;
+    border-radius: 999px; border: 1px solid var(--line); background: #f8fafc;
+    cursor: pointer; transition: border-color .12s, background .12s;
+  }
+  .user-trigger:hover { background: #fff; border-color: #cbd5e1; }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 50%; background: #1e3a8a; color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
+  }
+  .u-meta { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .r-tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; font-weight: 600; }
+  .r-admin { background: #fee2e2; color: #b91c1c; }
+  .r-editor { background: #dbeafe; color: #1d4ed8; }
+  .r-viewer { background: #e2e8f0; color: #475569; }
+
+  .user-menu {
+    position: absolute; right: 0; top: calc(100% + 6px); width: 200px; background: #fff;
+    border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(15,23,42,.15);
+    padding: 6px; display: none; z-index: 80;
+  }
+  .user-menu.open { display: block; }
+  .user-menu .um-head { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; margin-bottom: 4px; }
+  .user-menu .um-head b { display: block; font-size: 13.5px; }
+  .user-menu .um-head small { color: var(--ink-3); font-size: 11.5px; }
+  .user-menu button, .user-menu a {
+    width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 7px;
+    border: none; background: transparent; color: var(--ink); font-size: 13px; text-decoration: none;
+    cursor: pointer; text-align: left;
+  }
+  .user-menu button:hover, .user-menu a:hover { background: #f1f5f9; }
+  .user-menu button.danger { color: #dc2626; }
+  .user-menu button.danger:hover { background: #fef2f2; }
+
+  /* 多标签页栏 */
+  .tabbar {
+    height: var(--tab-h); flex: none; background: #f8fafc; border-bottom: 1px solid var(--line);
+    display: flex; align-items: flex-end; padding: 0 10px; gap: 4px;
+  }
+  .tabs-scroll {
+    flex: 1; display: flex; align-items: flex-end; gap: 4px; overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none; height: 100%;
+  }
+  .tabs-scroll::-webkit-scrollbar { display: none; }
+  .tab {
+    height: 31px; padding: 0 10px 0 12px; border-radius: 7px 7px 0 0;
+    border: 1px solid transparent; border-bottom: none;
+    background: transparent; color: var(--ink-2); font-size: 12.5px;
+    display: inline-flex; align-items: center; gap: 7px; cursor: pointer; white-space: nowrap;
+    transition: background .12s, color .12s; flex: none; max-width: 210px;
+  }
+  .tab:hover { background: #e2e8f0; color: var(--ink); }
+  .tab.active {
+    background: var(--surface); color: var(--brand); font-weight: 600;
+    border-color: var(--line); position: relative; top: 1px; height: 32px;
+  }
+  .tab .t-title { overflow: hidden; text-overflow: ellipsis; }
+  .tab .t-close {
+    width: 17px; height: 17px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; color: #94a3b8; line-height: 1;
+  }
+  .tab .t-close:hover { background: #e2e8f0; color: #0f172a; }
+  .tab-tools { display: flex; align-items: center; gap: 2px; padding-bottom: 4px; flex: none; }
+  .tab-tools button {
+    padding: 3px 8px; border-radius: 5px; border: 1px solid transparent; background: transparent;
+    color: var(--ink-3); font-size: 11.5px; cursor: pointer;
+  }
+  .tab-tools button:hover { background: #e2e8f0; color: var(--ink); }
+
+  /* 工作区容器 */
+  .stage { flex: 1; position: relative; overflow: hidden; background: var(--bg); }
+  .pane { position: absolute; inset: 0; display: none; width: 100%; height: 100%; }
+  .pane.active { display: block; }
+  .pane iframe { width: 100%; height: 100%; border: none; background: #fff; display: block; }
+
+  /* 专注全屏退出浮标 */
+  .focus-exit {
+    position: fixed; top: 10px; right: 16px; z-index: 90; display: none;
+    align-items: center; gap: 6px; padding: 6px 13px; border-radius: 999px;
+    background: rgba(15,23,42,.88); color: #fff; border: 1px solid rgba(255,255,255,.18);
+    font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.25);
+  }
+  .shell.focus-mode .focus-exit { display: inline-flex; }
+
+  /* ===== 首页总览仪表盘 ===== */
+  .dash { height: 100%; overflow-y: auto; padding: 20px 24px 36px; }
+  .dash-inner { max-width: 1280px; margin: 0 auto; }
+
+  .hero {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+    color: #fff; border-radius: 14px; padding: 20px 24px; margin-bottom: 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    box-shadow: 0 8px 24px rgba(15,23,42,.12);
+  }
+  .hero h2 { font-size: 19px; font-weight: 700; letter-spacing: .3px; }
+  .hero p { font-size: 13px; color: #cbd5e1; margin-top: 5px; }
+  .hero-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .hero-chip {
+    padding: 6px 12px; border-radius: 8px; background: rgba(255,255,255,.1);
+    border: 1px solid rgba(255,255,255,.14); font-size: 12.5px; color: #e2e8f0;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .hero-btn {
+    padding: 7px 14px; border-radius: 8px; border: none; background: #3b82f6; color: #fff;
+    font-size: 13px; font-weight: 600; cursor: pointer; transition: filter .12s;
+  }
+  .hero-btn:hover { filter: brightness(1.1); }
+
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .kpi-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px;
+    cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .kpi-card:hover { border-color: #93c5fd; box-shadow: 0 6px 20px rgba(37,99,235,.09); transform: translateY(-2px); }
+  .kpi-top { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--ink-2); font-weight: 600; }
+  .kpi-ico { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+  .kpi-val { font-size: 24px; font-weight: 700; color: var(--ink); letter-spacing: -.3px; }
+  .kpi-val small { font-size: 12.5px; font-weight: 500; color: var(--ink-3); margin-left: 4px; }
+  .kpi-sub { font-size: 12px; color: var(--ink-3); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .kpi-sub .ks-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kpi-sub .ks-link { flex: none; white-space: nowrap; color: var(--brand); font-weight: 600; }
+
+  .sec-title { font-size: 14px; font-weight: 700; color: var(--ink); margin: 6px 0 11px; display: flex; align-items: center; justify-content: space-between; }
+  .sec-title small { font-weight: 400; font-size: 12px; color: var(--ink-3); }
+
+  .recent-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+  .recent-chip {
+    display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--line); color: var(--ink); font-size: 13px;
+    cursor: pointer; transition: all .12s;
+  }
+  .recent-chip:hover { border-color: #93c5fd; background: var(--brand-soft); color: var(--brand); }
+  .recent-chip svg { width: 15px; height: 15px; color: var(--brand); }
+
+  .domain-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+  .domain-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .domain-hd { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #f1f5f9; }
+  .domain-hd .d-ico { width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+  .domain-hd b { font-size: 15px; color: var(--ink); display: block; }
+  .domain-hd small { font-size: 12px; color: var(--ink-3); }
+  .mod-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .mod-btn {
+    display: flex; flex-direction: column; gap: 4px; padding: 11px 12px; border-radius: 9px;
+    border: 1px solid #e8eef5; background: #f8fafc; color: var(--ink); text-align: left;
+    cursor: pointer; transition: all .12s;
+  }
+  .mod-btn:hover { background: var(--brand-soft); border-color: #93c5fd; }
+  .mod-btn .m-top { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; }
+  .mod-btn .m-top svg { width: 15px; height: 15px; color: var(--brand); flex: none; }
+  .mod-btn .m-desc { font-size: 11.5px; color: var(--ink-3); line-height: 1.4; }
+
+  /* ===== Ctrl+K 快速搜索弹窗 ===== */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(15,23,42,.5); backdrop-filter: blur(2px);
+    display: none; align-items: flex-start; justify-content: center; padding-top: 11vh; z-index: 100;
+  }
+  .modal-bg.open { display: flex; }
+  .palette {
+    width: 92%; max-width: 520px; background: #fff; border-radius: 14px; overflow: hidden;
+    box-shadow: 0 24px 60px rgba(15,23,42,.32); border: 1px solid var(--line);
+  }
+  .pal-in { display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--line); }
+  .pal-in svg { width: 18px; height: 18px; color: var(--ink-3); flex: none; }
+  .pal-in input { flex: 1; border: none; outline: none; font-size: 14.5px; color: var(--ink); background: transparent; }
+  .pal-list { max-height: 360px; overflow-y: auto; padding: 6px; }
+  .pal-item {
+    display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 8px;
+    cursor: pointer; transition: background .08s;
+  }
+  .pal-item.sel, .pal-item:hover { background: var(--brand-soft); }
+  .pal-item svg { width: 16px; height: 16px; color: var(--brand); flex: none; }
+  .pal-item .pi-name { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .pal-item .pi-grp { font-size: 11.5px; color: var(--ink-3); margin-left: auto; }
+  .pal-foot { padding: 8px 14px; background: #f8fafc; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink-3); display: flex; gap: 14px; }
+
+  /* 修改密码弹窗 */
+  .pwd-box {
+    width: 92%; max-width: 380px; background: #fff; border-radius: 14px; padding: 22px;
+    box-shadow: 0 24px 60px rgba(15,23,42,.3);
+  }
+  .pwd-box h3 { font-size: 16px; margin-bottom: 14px; }
+  .pwd-box .fg { margin-bottom: 12px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--ink-2); }
+  .pwd-box input { padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13.5px; outline: none; }
+  .pwd-box input:focus { border-color: var(--brand); }
+  .pwd-box .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .pwd-box button { padding: 8px 15px; border-radius: 8px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; }
+
+  /* 移动端抽屉适配 */
+  .mobile-mask { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 35; display: none; }
+  @media (max-width: 900px) {
+    .sidebar { position: fixed; left: 0; top: 0; bottom: 0; transform: translateX(-100%); width: 250px !important; }
+    .shell.mobile-open .sidebar { transform: translateX(0); }
+    .shell.mobile-open .mobile-mask { display: block; }
+    .crumb .grp, .crumb .sep, .u-meta .u-dn { display: none; }
+    .dash { padding: 14px; }
+    .domain-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="shell" id="shell">
+  <div class="mobile-mask" onclick="closeMobileMenu()"></div>
+
+  <!-- 左侧统一导航 -->
+  <aside class="sidebar">
+    <div class="brand" onclick="activateHome()" title="回到工作台总览">
+      <div class="brand-logo">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/>
+          <rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>
+        </svg>
+      </div>
+      <div class="brand-txt">
+        <h1>车间台账操控台</h1>
+        <small>云端统一工作台</small>
+      </div>
+    </div>
+
+    <div class="quick-find-wrap">
+      <button class="quick-find" onclick="openPalette()" title="快速搜索模块 (Ctrl+K)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>搜索模块…</span>
+        <span class="kbd">Ctrl K</span>
+      </button>
+    </div>
+
+    <nav class="nav-scroll" id="navScroll"></nav>
+
+    <div class="side-foot">
+      <div class="ver" title="云端运行状态与当前版本">
+        <i class="live-dot"></i>
+        <span class="ver-txt" id="sideVer">在线</span>
+      </div>
+      <span class="ver-txt" id="sideHost"></span>
+    </div>
+  </aside>
+
+  <!-- 右侧工作区 -->
+  <div class="main-col">
+    <header class="topbar">
+      <button class="icon-btn" onclick="toggleSidebar()" title="展开/收起导航栏">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+
+      <button class="back-home-btn" id="backHomeBtn" onclick="activateHome()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+        <span>返回总览</span>
+      </button>
+
+      <div class="crumb">
+        <span class="grp" id="crumbGrp">工作台</span>
+        <span class="sep">/</span>
+        <span class="cur" id="crumbCur">总览仪表盘</span>
+      </div>
+
+      <div class="top-sp"></div>
+
+      <div class="top-actions">
+        <button class="icon-btn" onclick="refreshActive()" title="刷新当前页面">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        </button>
+        <button class="icon-btn" id="btnPopout" onclick="openInNewTab()" title="在新浏览器标签独立打开当前模块" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        </button>
+        <button class="icon-btn" onclick="toggleFocus()" title="专注全屏模式（放大表格视野，按 ESC 退出）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+      </div>
+
+      <div class="user-pill" id="userPill">
+        <div class="user-trigger" onclick="toggleUserMenu(event)">
+          <div class="avatar" id="uAvatar">A</div>
+          <div class="u-meta">
+            <span class="u-dn" id="uDisplay">加载中</span>
+            <span class="r-tag r-editor" id="uRoleTag">-</span>
+          </div>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        </div>
+        <div class="user-menu" id="userMenu">
+          <div class="um-head">
+            <b id="umName">-</b>
+            <small id="umRoleDesc">-</small>
+          </div>
+          <button id="umAdminBtn" style="display:none" onclick="openModule('/admin'); closeUserMenu();">
+            <span>⚙</span><span>系统管理与在线更新</span>
+          </button>
+          <button onclick="openPwdModal(); closeUserMenu();">
+            <span>🔑</span><span>修改登录密码</span>
+          </button>
+          <a href="/classic" target="_blank">
+            <span>🗂</span><span>打开经典入口页</span>
+          </a>
+          <button class="danger" onclick="doLogout()">
+            <span>⏻</span><span>退出登录</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 多标签保活栏 -->
+    <div class="tabbar">
+      <div class="tabs-scroll" id="tabsScroll"></div>
+      <div class="tab-tools">
+        <button onclick="closeOtherTabs()" title="关闭除当前页外的其他标签">关闭其他</button>
+        <button onclick="closeAllTabs()" title="关闭所有子标签返回总览">全部关闭</button>
+      </div>
+    </div>
+
+    <!-- 主内容舞台 -->
+    <main class="stage" id="stage">
+      <!-- 固定首屏：工作台总览 -->
+      <section class="pane active" id="pane-home">
+        <div class="dash">
+          <div class="dash-inner">
+            <div class="hero">
+              <div>
+                <h2 id="heroGreeting">欢迎回到车间台账操控台</h2>
+                <p id="heroSub">所有模块在一个窗口内多标签保活切换，云端实时共库，随时随地办公</p>
+              </div>
+              <div class="hero-right">
+                <span class="hero-chip" id="heroRoleChip">权限核验中…</span>
+                <span class="hero-chip" id="heroVerChip">版本读取中…</span>
+                <button class="hero-btn" onclick="loadDashboardMetrics()">刷新实时指标</button>
+              </div>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi-card" onclick="openModule('/kaoqin')">
+                <div class="kpi-top">
+                  <span id="m-kq-title">在册考勤人数</span>
+                  <div class="kpi-ico" style="background:#fef2f2;color:#dc2626">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                  </div>
+                </div>
+                <div class="kpi-val" id="m-kq">--<small>人</small></div>
+                <div class="kpi-sub"><span class="ks-txt" id="m-kq-sub">正在读取考勤库…</span><span class="ks-link">进入考勤 →</span></div>
+              </div>
+
+              <div class="kpi-card" onclick="openModule('/kaoqin-warn')">
+                <div class="kpi-top">
+                  <span>连续出勤 / 加班预警</span>
+                  <div class="kpi-ico" style="background:#fffbeb;color:#d97706">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                  </div>
+                </div>
+                <div class="kpi-val" id="m-warn">--<small>人预警</small></div>
+                <div class="kpi-sub"><span class="ks-txt" id="m-warn-sub">正在读取预警快照…</span><span class="ks-link">查看 →</span></div>
+              </div>
+
+              <div class="kpi-card" onclick="openModule('/badge')">
+                <div class="kpi-top">
+                  <span id="m-scrap-title">半制品报废记录</span>
+                  <div class="kpi-ico" style="background:#eff6ff;color:#2563eb">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+                  </div>
+                </div>
+                <div class="kpi-val" id="m-scrap">--<small>条</small></div>
+                <div class="kpi-sub"><span class="ks-txt" id="m-scrap-sub">正在统计月度数据…</span><span class="ks-link">查看 →</span></div>
+              </div>
+
+              <div class="kpi-card" onclick="openModule('/huisi-fhj')">
+                <div class="kpi-top">
+                  <span>机台 / 回丝与称重库</span>
+                  <div class="kpi-ico" style="background:#ecfdf5;color:#16a34a">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+                  </div>
+                </div>
+                <div class="kpi-val" id="m-mach">--<small>台机台</small></div>
+                <div class="kpi-sub"><span class="ks-txt" id="m-mach-sub">正在校验云端库…</span><span class="ks-link">查看 →</span></div>
+              </div>
+            </div>
+
+            <div id="recentSection" style="display:none">
+              <div class="sec-title"><span>最近访问</span><small>点击秒切对应模块</small></div>
+              <div class="recent-bar" id="recentBar"></div>
+            </div>
+
+            <div class="sec-title"><span>全部业务模块</span><small>支持左侧导航随时切换，或按 Ctrl+K 关键词直达</small></div>
+            <div class="domain-grid" id="domainGrid"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <button class="focus-exit" onclick="toggleFocus()">退出专注模式 (ESC)</button>
+</div>
+
+<!-- Ctrl+K 快速搜索弹窗 -->
+<div class="modal-bg" id="paletteModal" onclick="if(event.target===this) closePalette()">
+  <div class="palette">
+    <div class="pal-in">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="palInput" placeholder="输入模块名称或拼音关键词（如 考勤 / 称重 / 回丝 / 岗效 / 更新）…" autocomplete="off">
+    </div>
+    <div class="pal-list" id="palList"></div>
+    <div class="pal-foot">
+      <span>↑↓ 选择</span>
+      <span>Enter 打开</span>
+      <span>ESC 关闭</span>
+    </div>
+  </div>
+</div>
+
+<!-- 修改密码弹窗 -->
+<div class="modal-bg" id="pwdModal" onclick="if(event.target===this) closePwdModal()">
+  <div class="pwd-box">
+    <h3>修改个人登录密码</h3>
+    <div class="fg"><label>当前密码</label><input id="oldPwd" type="password"></div>
+    <div class="fg"><label>新密码（至少 6 位）</label><input id="newPwd" type="password"></div>
+    <div class="fg"><label>确认新密码</label><input id="newPwd2" type="password"></div>
+    <div id="pwdMsg" style="font-size:12.5px;color:#dc2626;min-height:18px;"></div>
+    <div class="acts">
+      <button style="background:#e2e8f0;color:#334155" onclick="closePwdModal()">取消</button>
+      <button style="background:#2563eb;color:#fff" onclick="submitPwd()">保存新密码</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const ICONS = {
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+  scale: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>',
+  trend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>',
+  layers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+  film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+  award: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  factory: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>',
+  grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+};
+
+const GROUPS = [
+  {
+    id: "overview", title: "总览", desc: "核心指标与快捷导航", color: "#2563eb", bg: "#eff6ff", icon: "home",
+    items: [
+      { id: "home", path: "/", name: "工作台总览", desc: "全局运营指标与模块总控", icon: "home", kw: "home index dashboard 总览 首页" },
+    ]
+  },
+  {
+    id: "material", title: "物料与胶料", desc: "收发存、原料称重、回丝与隔离膜台账", color: "#059669", bg: "#ecfdf5", icon: "box",
+    items: [
+      { id: "wms", path: "/wms", name: "物料收发存系统", desc: "计划 / 进仓 / 领用 / 结存台账", icon: "box", kw: "wms wuliao 物料 收发存 进仓 领用" },
+      { id: "weigh", path: "/weigh", name: "原料称重管理系统", desc: "原料登记表、称重与收紧记录", icon: "scale", kw: "weigh chengzhong 原料 称重 登记" },
+      { id: "huisi", path: "/huisi", name: "回丝率分析看板", desc: "回丝率趋势分析与明细录入", icon: "trend", kw: "huisi 回丝率 分析 看板" },
+      { id: "huisi-fhj", path: "/huisi-fhj", name: "回丝与返回胶汇总", desc: "架数汇总、回丝与返回胶库存", icon: "layers", kw: "huisi fhj 返回胶 库存 汇总" },
+      { id: "glm", path: "/glm", name: "隔离膜台账看板", desc: "隔离膜消耗与月度指标看板", icon: "film", kw: "glm gelimo 隔离膜 月度" },
+    ]
+  },
+  {
+    id: "hr", title: "考勤与绩效", desc: "月度考勤录入、加班预警、KPI 与岗效报表", color: "#dc2626", bg: "#fef2f2", icon: "calendar",
+    items: [
+      { id: "kaoqin", path: "/kaoqin", name: "考勤统计系统", desc: "班组考勤录入、Excel 导入与校验", icon: "calendar", kw: "kaoqin kq 考勤 统计 班次" },
+      { id: "kaoqin-warn", path: "/kaoqin-warn", name: "加班预警看板", desc: "连续出勤监控与高风险人员预警", icon: "alert", kw: "warn jiaban 加班 预警 连续" },
+      { id: "kpi", path: "/kpi", name: "工序班次KPI汇总", desc: "每日出勤定员对比与周 KPI 汇总", icon: "target", kw: "kpi 工序 班次 定员" },
+      { id: "gangxiao", path: "/gangxiao", name: "半制品岗效报表", desc: "岗效工时、人员岗位产出分析", icon: "award", kw: "gangxiao gx 岗效 报表" },
+    ]
+  },
+  {
+    id: "prod", title: "生产与品质", desc: "报废脱节激励、压出产量与跨模块综合看板", color: "#7c3aed", bg: "#f5f3ff", icon: "factory",
+    items: [
+      { id: "badge", path: "/badge", name: "半制品报废与脱节", desc: "报废记录、脱节管理与报废日报", icon: "shield", kw: "badge baofei 报废 脱节 日激励" },
+      { id: "yywb", path: "/yywb", name: "压出产量工作台", desc: "压出车间各工序产量自动汇总", icon: "factory", kw: "yywb yachu 压出 产量 工作台" },
+      { id: "prodembed", path: "/prodembed", name: "产量统计系统", desc: "机台、班次与操作员产量明细", icon: "chart", kw: "prod chanliang 产量 统计 机台" },
+      { id: "panel", path: "/panel", name: "综合录入看板", desc: "五模块统一录入、明细查询与趋势", icon: "grid", kw: "panel zonghe 综合 看板 趋势" },
+    ]
+  },
+  {
+    id: "sys", title: "系统运维", desc: "多账号角色管理、GitHub 零停机在线更新与备份", color: "#b91c1c", bg: "#fef2f2", icon: "settings", adminOnly: true,
+    items: [
+      { id: "admin", path: "/admin", name: "系统管理与在线更新", desc: "账号权限、GitHub 更新、回滚与热备", icon: "settings", kw: "admin user update backup 管理 账号 更新 回滚 备份", adminOnly: true },
+    ]
+  }
+];
+
+const ALL_MODULES = [];
+const BY_PATH = {};
+for (const g of GROUPS) {
+  for (const it of g.items) {
+    const mod = Object.assign({}, it, { groupId: g.id, groupTitle: g.title });
+    ALL_MODULES.push(mod);
+    BY_PATH[it.path] = mod;
+  }
+}
+
+const ROLE_TEXT = { admin: "管理员", editor: "录入员", viewer: "只读查看员" };
+const ROLE_DESC = {
+  admin: "管理员 · 拥有全部业务读写与系统运维权限",
+  editor: "录入员 · 拥有全部业务台账查看与录入修改权限",
+  viewer: "只读查看员 · 仅可查看看板与数据，无法修改"
+};
+
+let currentUser = null;
+let openTabs = [{ id: "home", path: "/", url: "/", name: "工作台总览", groupTitle: "工作台", closable: false }];
+let activeId = "home";
+let palFiltered = [];
+let palIndex = 0;
+
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c])); }
+function isAdmin() { return currentUser && currentUser.role === "admin"; }
+function visibleModules() { return ALL_MODULES.filter(m => !m.adminOnly || isAdmin()); }
+
+/* ===== 侧边栏与总览矩阵渲染 ===== */
+function renderSidebar() {
+  const nav = document.getElementById("navScroll");
+  nav.innerHTML = GROUPS
+    .filter(g => !g.adminOnly || isAdmin())
+    .map(g => {
+      const itemsHtml = g.items
+        .filter(it => !it.adminOnly || isAdmin())
+        .map(it => {
+          const isAct = activeId === it.id;
+          const isOpen = openTabs.some(t => t.id === it.id && t.id !== "home");
+          return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}" data-id="${it.id}" title="${esc(it.name)}" onclick="openModule('${it.path}')">
+            ${ICONS[it.icon] || ICONS.grid}
+            <span class="lbl">${esc(it.name)}</span>
+            <i class="open-dot"></i>
+          </button>`;
+        }).join("");
+      return `<div class="nav-group"><div class="nav-gtitle">${esc(g.title)}</div>${itemsHtml}</div>`;
+    }).join("");
+}
+
+function renderDomainGrid() {
+  const grid = document.getElementById("domainGrid");
+  grid.innerHTML = GROUPS
+    .filter(g => g.id !== "overview" && (!g.adminOnly || isAdmin()))
+    .map(g => {
+      const mods = g.items.filter(it => !it.adminOnly || isAdmin()).map(it => `
+        <button class="mod-btn" onclick="openModule('${it.path}')">
+          <div class="m-top">${ICONS[it.icon] || ICONS.grid}<span>${esc(it.name)}</span></div>
+          <div class="m-desc">${esc(it.desc)}</div>
+        </button>
+      `).join("");
+      return `<section class="domain-card">
+        <div class="domain-hd">
+          <div class="d-ico" style="background:${g.bg};color:${g.color}">${ICONS[g.icon]}</div>
+          <div><b>${esc(g.title)}</b><small>${esc(g.desc)}</small></div>
+        </div>
+        <div class="mod-list">${mods}</div>
+      </section>`;
+    }).join("");
+}
+
+function recordRecent(path) {
+  if (!path || path === "/") return;
+  try {
+    let arr = JSON.parse(localStorage.getItem("ledger_recent_mods") || "[]");
+    arr = [path, ...arr.filter(x => x !== path)].slice(0, 6);
+    localStorage.setItem("ledger_recent_mods", JSON.stringify(arr));
+  } catch (e) {}
+  renderRecent();
+}
+
+function renderRecent() {
+  let arr = [];
+  try { arr = JSON.parse(localStorage.getItem("ledger_recent_mods") || "[]"); } catch (e) {}
+  const mods = arr.map(p => BY_PATH[p]).filter(m => m && (!m.adminOnly || isAdmin()));
+  const sec = document.getElementById("recentSection");
+  if (!mods.length) { sec.style.display = "none"; return; }
+  sec.style.display = "";
+  document.getElementById("recentBar").innerHTML = mods.map(m =>
+    `<button class="recent-chip" onclick="openModule('${m.path}')">${ICONS[m.icon] || ICONS.grid}<span>${esc(m.name)}</span></button>`
+  ).join("");
+}
+
+/* ===== 多标签保活管理 ===== */
+function renderTabs() {
+  const wrap = document.getElementById("tabsScroll");
+  wrap.innerHTML = openTabs.map(t => `
+    <div class="tab${t.id === activeId ? " active" : ""}" onclick="activateTab('${t.id}')" title="${esc(t.name)}">
+      <span class="t-title">${esc(t.name)}</span>
+      ${t.closable ? `<span class="t-close" onclick="closeTab('${t.id}', event)" title="关闭标签">&times;</span>` : ""}
+    </div>
+  `).join("");
+  const actEl = wrap.querySelector(".tab.active");
+  if (actEl) actEl.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+}
+
+function updateTopBar() {
+  const tab = openTabs.find(t => t.id === activeId) || openTabs[0];
+  document.getElementById("crumbGrp").textContent = tab.groupTitle || "工作台";
+  document.getElementById("crumbCur").textContent = tab.name;
+  document.getElementById("backHomeBtn").classList.toggle("show", activeId !== "home");
+  document.getElementById("btnPopout").style.display = activeId === "home" ? "none" : "";
+  document.title = activeId === "home" ? "车间台账 · 统一工作台操控台" : `${tab.name} · 车间台账操控台`;
+}
+
+function activateHome(opts) {
+  activateTab("home", opts);
+}
+
+// 同步地址栏与浏览历史：标签切换写入 history，浏览器「后退 / 前进」即可在标签间往返（全局返回）
+function syncUrl(tab, opts) {
+  if (opts && opts.noHistory) return;
+  const targetHash = tab.id === "home" ? "" : "#" + tab.url;
+  const st = { ledgerTab: tab.id };
+  if (location.hash === targetHash) {
+    // 地址已一致（前进/后退、外部 # 链接进入）：只补全状态，不新增历史记录
+    if (!(history.state && history.state.ledgerTab === tab.id)) history.replaceState(st, "", targetHash || "/");
+    return;
+  }
+  if (opts && opts.replace) history.replaceState(st, "", targetHash || "/");
+  else history.pushState(st, "", targetHash || "/");
+}
+
+function activateTab(id, opts) {
+  const tab = openTabs.find(t => t.id === id);
+  if (!tab) return;
+  activeId = id;
+  document.querySelectorAll(".stage .pane").forEach(p => p.classList.toggle("active", p.id === "pane-" + id));
+  renderTabs();
+  renderSidebar();
+  updateTopBar();
+  closeMobileMenu();
+  syncUrl(tab, opts);
+}
+
+function openModule(rawUrl) {
+  if (!rawUrl || rawUrl === "/") { activateHome(); return; }
+  const u = new URL(rawUrl, location.origin);
+  const basePath = u.pathname === "/wrms" ? "/weigh" : u.pathname;
+  const fullUrl = u.pathname === "/wrms" ? "/weigh?view=registry" : (u.pathname + u.search);
+  const mod = BY_PATH[basePath];
+  if (!mod) { window.open(fullUrl, "_blank"); return; }
+  if (mod.adminOnly && !isAdmin()) { alert("无权限访问系统管理后台"); return; }
+
+  let tab = openTabs.find(t => t.id === mod.id);
+  if (!tab) {
+    if (openTabs.length >= 11) {
+      // 自动关闭最早打开的非固定非当前标签
+      const victim = openTabs.find(t => t.closable && t.id !== activeId);
+      if (victim) closeTab(victim.id);
+    }
+    tab = { id: mod.id, path: mod.path, url: fullUrl, name: mod.name, groupTitle: mod.groupTitle, closable: true };
+    openTabs.push(tab);
+    const pane = document.createElement("section");
+    pane.className = "pane";
+    pane.id = "pane-" + mod.id;
+    const iframe = document.createElement("iframe");
+    iframe.src = fullUrl;
+    iframe.setAttribute("allowfullscreen", "true");
+    pane.appendChild(iframe);
+    document.getElementById("stage").appendChild(pane);
+  } else if (tab.url !== fullUrl) {
+    tab.url = fullUrl;
+    const iframe = document.querySelector(`#pane-${mod.id} iframe`);
+    if (iframe) iframe.src = fullUrl;
+  }
+
+  recordRecent(mod.path);
+  activateTab(mod.id);
+}
+
+function closeTab(id, ev) {
+  if (ev) ev.stopPropagation();
+  const idx = openTabs.findIndex(t => t.id === id);
+  if (idx <= 0) return;
+  openTabs.splice(idx, 1);
+  const pane = document.getElementById("pane-" + id);
+  if (pane) pane.remove();
+  if (activeId === id) {
+    const next = openTabs[Math.min(idx, openTabs.length - 1)] || openTabs[0];
+    activateTab(next.id, { replace: true });
+  } else {
+    renderTabs();
+    renderSidebar();
+  }
+}
+
+function closeOtherTabs() {
+  const keep = openTabs.filter(t => !t.closable || t.id === activeId);
+  for (const t of openTabs) {
+    if (!keep.includes(t)) {
+      const p = document.getElementById("pane-" + t.id);
+      if (p) p.remove();
+    }
+  }
+  openTabs = keep;
+  renderTabs();
+  renderSidebar();
+}
+
+function closeAllTabs() {
+  for (const t of openTabs) {
+    if (t.closable) {
+      const p = document.getElementById("pane-" + t.id);
+      if (p) p.remove();
+    }
+  }
+  openTabs = openTabs.filter(t => !t.closable);
+  activateHome({ replace: true });
+}
+
+function refreshActive() {
+  if (activeId === "home") { loadDashboardMetrics(); return; }
+  const iframe = document.querySelector(`#pane-${activeId} iframe`);
+  if (iframe) {
+    try { iframe.contentWindow.location.reload(); }
+    catch (e) { iframe.src = iframe.src; }
+  }
+}
+
+function openInNewTab() {
+  const tab = openTabs.find(t => t.id === activeId);
+  if (tab && tab.url && tab.id !== "home") window.open(tab.url, "_blank");
+}
+
+/* ===== 侧栏折叠 / 专注模式 / 移动端 ===== */
+function toggleSidebar() {
+  const sh = document.getElementById("shell");
+  if (window.innerWidth <= 900) {
+    sh.classList.toggle("mobile-open");
+  } else {
+    sh.classList.toggle("collapsed");
+    try { localStorage.setItem("ledger_side_collapsed", sh.classList.contains("collapsed") ? "1" : "0"); } catch (e) {}
+  }
+}
+function closeMobileMenu() { document.getElementById("shell").classList.remove("mobile-open"); }
+function toggleFocus() { document.getElementById("shell").classList.toggle("focus-mode"); }
+
+/* ===== 用户菜单与修改密码 ===== */
+function toggleUserMenu(e) {
+  e.stopPropagation();
+  document.getElementById("userMenu").classList.toggle("open");
+}
+function closeUserMenu() { document.getElementById("userMenu").classList.remove("open"); }
+document.addEventListener("click", closeUserMenu);
+
+function openPwdModal() {
+  document.getElementById("oldPwd").value = "";
+  document.getElementById("newPwd").value = "";
+  document.getElementById("newPwd2").value = "";
+  document.getElementById("pwdMsg").textContent = "";
+  document.getElementById("pwdModal").classList.add("open");
+}
+function closePwdModal() { document.getElementById("pwdModal").classList.remove("open"); }
+async function submitPwd() {
+  const oldPassword = document.getElementById("oldPwd").value;
+  const newPassword = document.getElementById("newPwd").value;
+  const newPassword2 = document.getElementById("newPwd2").value;
+  const msg = document.getElementById("pwdMsg");
+  if (newPassword.length < 6) { msg.textContent = "新密码不能少于 6 位"; return; }
+  if (newPassword !== newPassword2) { msg.textContent = "两次输入的新密码不一致"; return; }
+  const r = await fetch("/api/auth/password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ oldPassword, newPassword }),
+  });
+  const d = await r.json();
+  if (!r.ok || !d.ok) { msg.textContent = d.error || "修改失败"; return; }
+  closePwdModal();
+  alert("密码修改成功！");
+}
+async function doLogout() {
+  await fetch("/api/auth/logout", { method: "POST" });
+  location.replace("/login");
+}
+
+/* ===== Ctrl+K 快速搜索面板 ===== */
+function openPalette() {
+  const modal = document.getElementById("paletteModal");
+  const inp = document.getElementById("palInput");
+  modal.classList.add("open");
+  inp.value = "";
+  palIndex = 0;
+  renderPalette("");
+  setTimeout(() => inp.focus(), 20);
+}
+function closePalette() { document.getElementById("paletteModal").classList.remove("open"); }
+function renderPalette(q) {
+  const kw = String(q || "").trim().toLowerCase();
+  const list = visibleModules();
+  palFiltered = kw ? list.filter(m => (m.name + " " + m.desc + " " + m.kw + " " + m.groupTitle).toLowerCase().includes(kw)) : list;
+  if (palIndex >= palFiltered.length) palIndex = 0;
+  document.getElementById("palList").innerHTML = palFiltered.length ? palFiltered.map((m, i) => `
+    <div class="pal-item${i === palIndex ? " sel" : ""}" onclick="selectPalette(${i})">
+      ${ICONS[m.icon] || ICONS.grid}
+      <span class="pi-name">${esc(m.name)}</span>
+      <span class="pi-grp">${esc(m.groupTitle)}</span>
+    </div>
+  `).join("") : `<div style="padding:20px;text-align:center;color:#94a3b8;font-size:13px;">未找到匹配的模块</div>`;
+}
+function selectPalette(i) {
+  const m = palFiltered[i];
+  if (!m) return;
+  closePalette();
+  openModule(m.path);
+}
+document.getElementById("palInput").addEventListener("input", e => { palIndex = 0; renderPalette(e.target.value); });
+document.getElementById("palInput").addEventListener("keydown", e => {
+  if (e.key === "ArrowDown") { e.preventDefault(); palIndex = (palIndex + 1) % Math.max(palFiltered.length, 1); renderPalette(e.target.value); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); palIndex = (palIndex - 1 + Math.max(palFiltered.length, 1)) % Math.max(palFiltered.length, 1); renderPalette(e.target.value); }
+  else if (e.key === "Enter") { e.preventDefault(); selectPalette(palIndex); }
+  else if (e.key === "Escape") { closePalette(); }
+});
+
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "k") {
+    e.preventDefault();
+    openPalette();
+  } else if (e.key === "Escape") {
+    if (document.getElementById("paletteModal").classList.contains("open")) closePalette();
+    else if (document.getElementById("pwdModal").classList.contains("open")) closePwdModal();
+    else if (document.getElementById("shell").classList.contains("focus-mode")) toggleFocus();
+  }
+});
+
+/* ===== 接收来自子页 shell-bridge.js 的消息 ===== */
+window.addEventListener("message", e => {
+  if (e.origin !== location.origin || !e.data || typeof e.data !== "object") return;
+  const d = e.data;
+  if (d.type === "ledger:navigate" && d.url) openModule(d.url);
+  else if (d.type === "ledger:open-palette") openPalette();
+  else if (d.type === "ledger:escape") {
+    if (document.getElementById("paletteModal").classList.contains("open")) closePalette();
+    else if (document.getElementById("shell").classList.contains("focus-mode")) toggleFocus();
+  }
+  else if (d.type === "ledger:auth-expired" || d.type === "ledger:logout") {
+    location.replace("/login");
+  }
+});
+
+/* ===== 实时指标加载（月份自动取最新已录入数据，避免跨月后指标失真） ===== */
+function ym(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
+function prevYm(m) { const p = m.split("-").map(Number); return ym(new Date(p[0], p[1] - 2, 1)); }
+const getJson = (u) => fetch(u, { cache: "no-store" }).then((r) => r.json());
+
+async function loadDashboardMetrics() {
+  // 考勤人数：优先当前月份，否则取最新已录入月份
+  getJson("/api/kaoqin/months").then(async (d) => {
+    const list = (d.months || []).map((x) => x.month);
+    const cur = ym(new Date());
+    const m = list.includes(cur) ? cur : (list[0] || cur);
+    document.getElementById("m-kq-title").textContent = "在册考勤人数（" + m + "）";
+    const k = await getJson("/api/kaoqin/data?m=" + m);
+    const teams = k.teams || [];
+    const n = teams.reduce((a, t) => a + (t.people || []).length, 0);
+    document.getElementById("m-kq").innerHTML = `${n}<small>人</small>`;
+    document.getElementById("m-kq-sub").textContent = `覆盖 ${teams.length} 支班组队伍`;
+  }).catch(() => { document.getElementById("m-kq-sub").textContent = "考勤数据读取失败"; });
+
+  getJson("/api/kaoqin-warn/data").then((d) => {
+    if (d.error) { document.getElementById("m-warn-sub").textContent = d.error; return; }
+    const wc = Number(d.warnCount || 0);
+    const el = document.getElementById("m-warn");
+    el.innerHTML = `${wc}<small>人预警</small>`;
+    el.style.color = wc > 0 ? "#dc2626" : "#16a34a";
+    document.getElementById("m-warn-sub").textContent = `${(d.rows || []).length} 人受控 · 连班峰值 ${d.maxStreak || 0} 天`;
+  }).catch(() => {});
+
+  // 报废记录：当月暂无数据时自动回看上月
+  (async () => {
+    let m = ym(new Date());
+    let d = await getJson("/api/month?m=" + m);
+    let recs = (d.badgeByReason || []).reduce((s, x) => s + Number(x.n || 0), 0);
+    if (!recs && m !== prevYm(m)) {
+      d = await getJson("/api/month?m=" + prevYm(m));
+      recs = (d.badgeByReason || []).reduce((s, x) => s + Number(x.n || 0), 0);
+      if (recs) m = prevYm(m);
+    }
+    const kg = (d.badgeByReason || []).reduce((s, x) => s + Number(x.kg || 0), 0);
+    document.getElementById("m-scrap-title").textContent = "半制品报废记录（" + m + "）";
+    document.getElementById("m-scrap").innerHTML = `${recs}<small>条</small>`;
+    document.getElementById("m-scrap-sub").textContent = `报废脱节累计 ${Math.round(kg).toLocaleString("zh-CN")} kg`; document.getElementById("m-scrap-sub").title = `累计报废脱节 ${kg.toFixed(1)} kg`;
+  })().catch(() => { document.getElementById("m-scrap-sub").textContent = "月度数据读取失败"; });
+
+  Promise.all([getJson("/api/init"), getJson("/api/ls/get?keys=huisi_fhj_v1")]).then(([init, ls]) => {
+    const mc = init && init.machines ? init.machines.length : 0;
+    const hsLen = ls && ls.data && ls.data.huisi_fhj_v1 ? ls.data.huisi_fhj_v1.v.length : 0;
+    document.getElementById("m-mach").innerHTML = `${mc}<small>台机台</small>`;
+    document.getElementById("m-mach-sub").textContent = `人员 ${(init && init.people ? init.people.length : 0)} 名 · 回丝库 ${Math.round(hsLen / 1024)} KB`;
+  }).catch(() => {});
+}
+
+/* ===== 启动引导 ===== */
+(async function boot() {
+  document.getElementById("sideHost").textContent = location.hostname;
+  try {
+    if (localStorage.getItem("ledger_side_collapsed") === "1" && window.innerWidth > 900) {
+      document.getElementById("shell").classList.add("collapsed");
+    }
+  } catch (e) {}
+
+  try {
+    const r = await fetch("/api/auth/me", { cache: "no-store" });
+    if (r.status === 401) { location.replace("/login"); return; }
+    const d = await r.json();
+    if (!d.ok) { location.replace("/login"); return; }
+    currentUser = d.user;
+    const dn = currentUser.display_name || currentUser.username;
+    const roleLabel = ROLE_TEXT[currentUser.role] || currentUser.role;
+    document.getElementById("uAvatar").textContent = dn.slice(0, 1).toUpperCase();
+    document.getElementById("uDisplay").textContent = dn;
+    const tag = document.getElementById("uRoleTag");
+    tag.textContent = roleLabel;
+    tag.className = "r-tag r-" + currentUser.role;
+    document.getElementById("umName").textContent = `${dn} (${currentUser.username})`;
+    document.getElementById("umRoleDesc").textContent = ROLE_DESC[currentUser.role] || roleLabel;
+    if (isAdmin()) document.getElementById("umAdminBtn").style.display = "";
+
+    const h = new Date().getHours();
+    const greet = h < 12 ? "早上好" : h < 18 ? "下午好" : "晚上好";
+    document.getElementById("heroGreeting").textContent = `${greet}，${dn}`;
+    document.getElementById("heroRoleChip").textContent = ROLE_DESC[currentUser.role] || roleLabel;
+
+    const verShort = d.version && d.version.commit ? String(d.version.commit).slice(0, 8) : "dev";
+    document.getElementById("sideVer").textContent = "v" + verShort;
+    document.getElementById("heroVerChip").textContent = "云端版本 v" + verShort;
+  } catch (e) {
+    location.replace("/login");
+    return;
+  }
+
+  renderSidebar();
+  renderTabs();
+  renderDomainGrid();
+  renderRecent();
+  updateTopBar();
+  loadDashboardMetrics();
+
+  // 支持 URL Hash 直达具体模块（如 /#/kaoqin 或 /#/weigh?view=registry）
+  const initHash = location.hash ? location.hash.slice(1) : "";
+  if (initHash && initHash.startsWith("/") && initHash !== "/") {
+    openModule(initHash);
+  }
+})();
+
+// 浏览器后退 / 前进：按历史记录里的标签标识切回对应标签
+// 注意：Chromium 在脚本修改 location.hash 时也会派发一个状态为空的 popstate，
+// 因此这里延迟到下一拍、并以当时的 history.state 为准，避免误判而冲掉正常的 # 跳转。
+window.addEventListener("popstate", () => {
+  setTimeout(() => {
+    const cur = history.state && history.state.ledgerTab;
+    if (cur && openTabs.some((t) => t.id === cur)) {
+      if (cur !== activeId) activateTab(cur, { noHistory: true });
+      return;
+    }
+    activateTab("home", { noHistory: true });
+    syncUrl(openTabs[0], { replace: true });
+  }, 0);
+});
+
+// 手动修改地址 # 模块 / 从独立页签条回到操控台：按地址打开对应标签
+// （此时地址已变化，syncUrl 只补全状态，不会重复新增历史记录）
+window.addEventListener("hashchange", () => {
+  const h = location.hash ? location.hash.slice(1) : "";
+  if (!h || h === "/") activateHome({ replace: true });
+  else if (h.startsWith("/")) openModule(h);
+});
+</script>
+</body>
+</html>

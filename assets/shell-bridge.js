@@ -1,0 +1,156 @@
+(function () {
+  if (window.__LEDGER_SHELL_BRIDGE__) return;
+  window.__LEDGER_SHELL_BRIDGE__ = true;
+
+  const IN_SHELL = (function () {
+    try { return window.self !== window.top && window.top.location.origin === window.location.origin; }
+    catch (e) { return false; }
+  })();
+
+  const KNOWN_ROUTES = new Set([
+    "/", "/panel", "/weigh", "/wms", "/prodembed", "/badge", "/gangxiao",
+    "/yywb", "/huisi", "/glm", "/kaoqin", "/kaoqin-warn", "/kpi", "/huisi-fhj", "/admin"
+  ]);
+
+  function showNotice(msg, isErr) {
+    let el = document.getElementById("__ledger_bridge_toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "__ledger_bridge_toast";
+      el.style.cssText = [
+        "position:fixed;right:20px;bottom:22px;z-index:2147483647",
+        "padding:10px 16px;border-radius:9px;font-size:13px;font-weight:500",
+        "font-family:'Microsoft YaHei','PingFang SC',system-ui,sans-serif",
+        "box-shadow:0 8px 24px rgba(15,23,42,.24);transition:opacity .25s",
+        "pointer-events:none;opacity:0;max-width:380px;line-height:1.5"
+      ].join(";");
+      document.body.appendChild(el);
+    }
+    el.style.background = isErr ? "#b91c1c" : "#0f172a";
+    el.style.color = "#fff";
+    el.textContent = msg;
+    el.style.opacity = "1";
+    clearTimeout(el.__t);
+    el.__t = setTimeout(function () { el.style.opacity = "0"; }, 2800);
+  }
+
+  // 统一拦截 fetch 的 401（会话过期）与 403（只读账号拦截），确保良好反馈
+  if (typeof window.fetch === "function") {
+    const rawFetch = window.fetch.bind(window);
+    window.fetch = function () {
+      return rawFetch.apply(null, arguments).then(function (resp) {
+        if (resp.status === 401) {
+          if (IN_SHELL) {
+            window.parent.postMessage({ type: "ledger:auth-expired" }, window.location.origin);
+          } else {
+            window.location.href = "/login?next=" + encodeURIComponent(window.location.pathname + window.location.search);
+          }
+        } else if (resp.status === 403) {
+          resp.clone().json().then(function (d) {
+            if (d && d.error) showNotice(d.error, true);
+          }).catch(function () {});
+        }
+        return resp;
+      });
+    };
+  }
+
+  function onReady(fn) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn);
+    else fn();
+  }
+
+  if (IN_SHELL) {
+    // 1. 告知操控台当前子页已就绪与标题
+    try {
+      window.parent.postMessage({
+        type: "ledger:ready",
+        path: window.location.pathname + window.location.search,
+        title: document.title || ""
+      }, window.location.origin);
+    } catch (e) {}
+
+    // 2. 注入极简嵌入式样式优化：隐藏子页重复的“返回入口”链接、冗余外跳 footer 与 admin 重复头栏
+    onReady(function () {
+      const style = document.createElement("style");
+      style.textContent = [
+        "header a[href='/'], nav a[href='/'] { display:none !important; }",
+        "body > footer { display:none !important; }",
+        window.location.pathname === "/admin" ? "body > header { display:none !important; } body > main { margin-top:14px !important; }" : ""
+      ].join("\n");
+      document.head.appendChild(style);
+    });
+
+    // 3. 拦截站内跨模块链接点击，转为操控台标签切换（防止 iframe 套娃）
+    document.addEventListener("click", function (e) {
+      const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      if (!a) return;
+      const href = a.getAttribute("href") || "";
+      if (!href || href.startsWith("#") || href.startsWith("javascript:") || a.hasAttribute("download")) return;
+      try {
+        const u = new URL(href, window.location.origin);
+        if (u.origin !== window.location.origin) return;
+        if (u.pathname.startsWith("/api/")) return;
+        if (u.pathname === "/login") {
+          e.preventDefault();
+          window.parent.postMessage({ type: "ledger:logout" }, window.location.origin);
+          return;
+        }
+        if (KNOWN_ROUTES.has(u.pathname) || u.pathname === "/wrms") {
+          e.preventDefault();
+          const target = u.pathname === "/wrms" ? "/weigh?view=registry" : (u.pathname + u.search);
+          window.parent.postMessage({ type: "ledger:navigate", url: target }, window.location.origin);
+        }
+      } catch (err) {}
+    }, true);
+
+    // 4. 转发 Ctrl+K / Cmd+K 到操控台快速搜索，ESC 关闭面板
+    document.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "k") {
+        e.preventDefault();
+        window.parent.postMessage({ type: "ledger:open-palette" }, window.location.origin);
+      } else if (e.key === "Escape") {
+        window.parent.postMessage({ type: "ledger:escape" }, window.location.origin);
+      }
+    });
+
+    // 5. 覆盖 admin.html 里的 logout 跳转，防止 iframe 内跳到 /login
+    if (window.location.pathname === "/admin") {
+      onReady(function () {
+        if (typeof window.logout === "function") {
+          window.logout = async function () {
+            await fetch("/api/auth/logout", { method: "POST" });
+            window.parent.postMessage({ type: "ledger:logout" }, window.location.origin);
+          };
+        }
+      });
+    }
+  } else {
+    // 独立 URL 直接访问时，自动补一个精致统一的“返回统一操控台”悬浮胶囊
+    onReady(function () {
+      if (window.location.pathname === "/" || window.location.pathname === "/login") return;
+      const wrap = document.createElement("div");
+      wrap.id = "__ledger_floating_home";
+      // 贴左边缘、垂直居中的窄书签签条：只占表格最左侧约 22px，不遮挡编号/姓名等关键列
+      wrap.style.cssText = [
+        "position:fixed;left:0;top:46%;z-index:2147483640",
+        "transform:translateY(-50%)"
+      ].join(";");
+      const targetHash = "#" + window.location.pathname + window.location.search;
+      wrap.innerHTML =
+        '<a href="/' + targetHash + '" title="返回统一工作台操控台" ' +
+        'style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:11px 4px 13px;border-radius:0 10px 10px 0;' +
+        'background:rgba(15,23,42,.78);backdrop-filter:blur(6px);color:#f8fafc;text-decoration:none;' +
+        'box-shadow:4px 8px 24px rgba(15,23,42,.22);border:1px solid rgba(255,255,255,.14);border-left:none;' +
+        'transition:padding .15s ease,background .15s ease">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none">' +
+        '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/>' +
+        '<rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>' +
+        '<span style="writing-mode:vertical-rl;letter-spacing:3px;font-size:12px;font-weight:600;line-height:1">返回操控台</span></a>';
+      const link = wrap.querySelector("a");
+      link.addEventListener("mouseenter", function () { link.style.background = "#0f172a"; link.style.paddingLeft = "9px"; });
+      link.addEventListener("mouseleave", function () { link.style.background = "rgba(15,23,42,.78)"; link.style.paddingLeft = "4px"; });
+      document.body.appendChild(wrap);
+    });
+  }
+})();
