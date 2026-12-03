@@ -260,6 +260,8 @@ input.cell-film.price:focus{background:#fff;border-style:solid}
 input.cell-film[readonly]{background:#f2f4f8;border-color:#e3e8ef;color:#8a97a8;font-weight:600;cursor:not-allowed}
 /* 录入页单价锁定：只读展示，只能到「规格管理」里修改 */
 .price-lock{display:inline-block;min-width:56px;padding:3px 8px;border-radius:5px;background:#f4f6fa;border:1px solid #e4e9f2;color:#4a5a70;font-weight:600;font-variant-numeric:tabular-nums}
+/* 胶料收进：填了差异总和以后，平均值由系统算，这格变灰只读 */
+input.inp.sj-auto{background:#f2f4f8;border-color:#e3e8ef;color:#5a6a80;font-weight:700;cursor:default}
 
   .tag{
     display:inline-block;padding:1px 7px;border-radius:20px;font-size:11px;
@@ -9382,11 +9384,14 @@ function exportWeighRange(T,label,start,end){
 }
 
 /* ================= 收进汇总模板（胶料收进：每班收进/称重汇总） =================
-   数据：DB.shoujinEntries = [{id,t,d,sh,jin,cz,avg,ts}]
-   jin总收进(架) cz称重(架) avg平均值(kg/架)
-   口径：称重率=称重÷总收进；差异=总收进−称重(架)；总差异=平均值×总收进架数 */
+   数据：DB.shoujinEntries = [{id,t,d,sh,jin,cz,dsum,avg,ts}]
+   jin总收进(架) cz称重(架) dsum差异总和(kg，称过重量的架子 实称−手写，少为负) avg平均值(kg/架，少为正)
+   口径：称重率=称重÷总收进；差异=总收进−称重(架)；总差异=平均值×总收进架数
+         填了差异总和的班次：平均值=−差异总和÷称重架数（按原始精度算，avg 只存两位小数留作显示）；
+         没填的班次沿用以前手填的平均值 */
 const SJ_SHIFTS = ['早班','夜班'];
 const SJ_PRICE = 12.91; /* 补差异单价：元/kg */
+const SJ_DSUM_TITLE = '本班称过重量的架子：实称重量 − 手写重量 的合计。少为负数（如 -599）、多为正数。填了以后平均值自动算，不用手填';
 const SJ_SEED = [
   { d:'2026-11-07', sh:'早班', jin:108, cz:73, sn:59, skg:554, mn:14, mkg:86, avg:12 },
   { d:'2026-11-07', sh:'夜班', jin:188, cz:103, sn:93, skg:671, mn:12, mkg:53, avg:5.8 },
@@ -9406,27 +9411,52 @@ function sjSeed(db){
 }
 function sjN(v){ const n=Number(v); return (v===''||v==null||isNaN(n))?0:n; }
 function sjFilled(e,f){ return e && e[f]!=='' && e[f]!=null; }
+/* 差异总和：没填、或刚敲了个负号还没填完时返回 null */
+function sjDsum(e){
+  if(!sjFilled(e,'dsum')) return null;
+  const n=Number(e.dsum);
+  return isNaN(n)?null:n;
+}
+/* 页面口径的「少为正」公斤数 → 文字：少599 / 多50 / 持平 */
+function sjShortText(v){
+  const n=Math.round((Number(v)||0)*10)/10;
+  return n===0?'持平':(n<0?'多':'少')+n2(Math.abs(n),1);
+}
+/* 带符号的差异总和（少为负）：-599 / +50 / 0 */
+function sjSignedText(v){ const n=Math.round((Number(v)||0)*10)/10; return n>0?'+'+n2(n,1):n2(n,1); }
+function sjSignClass(v){ const n=Math.round((Number(v)||0)*10)/10; return n>0?'diff-pos':(n<0?'diff-neg':'diff-zero'); }
+/* 总差异里「实称」和「推算」各占多少：只有录了差异总和的班次才算得出实称那一部分 */
+function sjSplitText(agg){
+  if(agg.sn>=agg.n) return `实称${sjShortText(agg.skg)} + 其余推算${sjShortText(agg.zcy-agg.skg)}`;
+  return `${agg.sn} 班实称${sjShortText(agg.skg)}`;
+}
 function sjCalc(e){
-  if(!e) return { jin:0,cz:0,rate:null,diff:null,pct:null,avg:null,zcy:null };
+  if(!e) return { jin:0,cz:0,rate:null,diff:null,pct:null,avg:null,zcy:null,money:null,dsum:null };
   const jin=sjN(e.jin), cz=sjN(e.cz);
   const rate = sjFilled(e,'jin')&&jin>0 ? cz/jin : null;
   const diff = (sjFilled(e,'jin')||sjFilled(e,'cz')) ? jin-cz : null;
   const pct = (diff!=null&&jin>0) ? diff/jin : null;
+  const dsum=sjDsum(e);
   let avg=null;
-  if(sjFilled(e,'avg')) avg=sjN(e.avg);
+  if(dsum!=null) avg = cz>0 ? -dsum/cz : null;       /* 以差异总和为准，不先四舍五入 */
+  else if(sjFilled(e,'avg')) avg=sjN(e.avg);
   else if(sjFilled(e,'zcy')&&cz>0) avg=Math.round(sjN(e.zcy)/cz*10)/10; /* 兼容旧数据 */
   const zcy = (avg!=null&&jin>0) ? Math.round(avg*jin*10)/10 : null;
   const money = zcy!=null ? Math.round(zcy*SJ_PRICE*100)/100 : null;
-  return { jin, cz, rate, diff, pct, avg, zcy, money };
+  return { jin,cz,rate,diff,pct,avg,zcy,money,dsum };
 }
+/* skg 实称部分共少多少（少为正）、sn 有几班录了差异总和、hasS 是否算得出实称部分 */
 function sjAgg(list){
-  let jin=0,cz=0,zcy=0,money=0,hasZ=false;
-  list.forEach(e=>{ const c=sjCalc(e); jin+=sjN(e.jin); cz+=sjN(e.cz); if(c.zcy!=null){ zcy+=c.zcy; money+=c.money; hasZ=true; } });
+  let jin=0,cz=0,zcy=0,money=0,hasZ=false,skg=0,sn=0;
+  list.forEach(e=>{ const c=sjCalc(e); jin+=sjN(e.jin); cz+=sjN(e.cz);
+    if(c.dsum!=null){ skg+=-c.dsum; sn++; }
+    if(c.zcy!=null){ zcy+=c.zcy; money+=c.money; hasZ=true; } });
   const rate = jin>0 ? cz/jin : null;
   const diff = list.length ? jin-cz : null;
   const pct = (diff!=null&&jin>0) ? diff/jin : null;
   const avg = hasZ&&jin>0 ? Math.round(zcy/jin*10)/10 : null;
-  return { jin,cz,zcy,money:Math.round(money*100)/100,hasZ,rate,diff,pct,avg,n:list.length };
+  return { jin,cz,zcy,money:Math.round(money*100)/100,hasZ,rate,diff,pct,avg,n:list.length,
+    skg:Math.round(skg*10)/10, sn, hasS:sn>0 };
 }
 function sjGet(Tkey,d,sh){ return (DB.shoujinEntries||[]).find(e=>e.t===Tkey&&e.d===d&&(e.sh||'')===sh); }
 function sjTopTabs(types,T){
@@ -9446,7 +9476,7 @@ function sjStrip(agg,label,rng){
   if(!agg.jin&&!agg.cz&&!agg.n) return `【${label} ${rng}】该区间还没有收进数据。`;
   let s=`【${label} ${rng}】总收进 <b>${n2(agg.jin,0)}</b> 架，称重 <b>${n2(agg.cz,0)}</b> 架，称重率 <b>${agg.rate!=null?n2(agg.rate*100,1)+'%':'—'}</b>`;
   if(agg.diff!=null) s+=`；差异 <b style="color:#c00">${n2(agg.diff,0)}</b> 架，差异率 <b style="color:#c00">${agg.pct!=null?n2(agg.pct*100,1)+'%':'—'}</b>`;
-  if(agg.hasZ) s+=`；平均值 <b>${agg.avg!=null?n2(agg.avg,1):'—'}</b> kg/架，总差异 <b class="diff-neg">${n2(agg.zcy,1)}</b> kg，应补 <b class="diff-neg">${n2(agg.money,2)}</b> 元`;
+  if(agg.hasZ) s+=`；平均值 <b>${agg.avg!=null?n2(agg.avg,1):'—'}</b> kg/架，总差异 <b class="diff-neg">${n2(agg.zcy,1)}</b> kg${agg.hasS?`<span class="muted">（${sjSplitText(agg)} kg）</span>`:''}，应补 <b class="diff-neg">${n2(agg.money,2)}</b> 元`;
   return s;
 }
 function sjDayReportText(T){
@@ -9463,13 +9493,14 @@ function sjDayReportText(T){
     const c=sjCalc(e);
     let s=`${sh}：总收进${n2(c.jin,0)}架，称重${n2(c.cz,0)}架，称重率${c.rate!=null?n2(c.rate*100,1)+'%':'—'}`;
     if(c.diff!=null) s+=`，差异${n2(c.diff,0)}架（差异率${c.pct!=null?n2(c.pct*100,1)+'%':'—'}）`;
-    if(c.avg!=null) s+=`，平均${n2(c.avg,1)}kg/架`;
+    if(c.dsum!=null) s+=`，实称${sjShortText(-c.dsum)}kg`;
+    if(c.avg!=null) s+=`，平均${n2(c.avg,c.dsum!=null?2:1)}kg/架`;
     if(c.zcy!=null) s+=`，总差异${n2(c.zcy,1)}kg`;
     if(c.money!=null) s+=`，应补${n2(c.money,2)}元`;
     L.push(s);
   });
   const g=sjAgg(day);
-  if(g.jin||g.cz) L.push(`全天：总收进${n2(g.jin,0)}架，称重${n2(g.cz,0)}架，称重率${g.rate!=null?n2(g.rate*100,1)+'%':'—'}；差异${n2(g.diff,0)}架，差异率${g.pct!=null?n2(g.pct*100,1)+'%':'—'}，平均${g.avg!=null?n2(g.avg,1):'—'}kg/架，总差异${g.hasZ?n2(g.zcy,1):'—'}kg，应补差异金额${g.hasZ?n2(g.money,2):'—'}元。`);
+  if(g.jin||g.cz) L.push(`全天：总收进${n2(g.jin,0)}架，称重${n2(g.cz,0)}架，称重率${g.rate!=null?n2(g.rate*100,1)+'%':'—'}；差异${n2(g.diff,0)}架，差异率${g.pct!=null?n2(g.pct*100,1)+'%':'—'}，平均${g.avg!=null?n2(g.avg,1):'—'}kg/架，总差异${g.hasZ?n2(g.zcy,1):'—'}kg${g.hasS?`（${sjSplitText(g)}）`:''}，应补差异金额${g.hasZ?n2(g.money,2):'—'}元。`);
   return L.join('\n');
 }
 function sjKpis(agg){
@@ -9477,7 +9508,7 @@ function sjKpis(agg){
     <div class="kpi"><div class="kpi-label">总收进架数</div><div class="kpi-val"><span style="font-size:23px">${n2(agg.jin,0)}</span><span>架</span></div><div class="kpi-sub">共 ${agg.n} 班记录</div></div>
     <div class="kpi k3"><div class="kpi-label">称重架数</div><div class="kpi-val"><span style="font-size:23px">${n2(agg.cz,0)}</span><span>架</span></div><div class="kpi-sub">称重率 ${agg.rate!=null?n2(agg.rate*100,1)+'%':'—'}</div></div>
     <div class="kpi k6"><div class="kpi-label">差异</div><div class="kpi-val"><span style="font-size:23px">${agg.diff!=null?n2(agg.diff,0):'—'}</span><span>架</span></div><div class="kpi-sub">差异率 ${agg.pct!=null?n2(agg.pct*100,1)+'%':'—'}（差异÷总收进）</div></div>
-    <div class="kpi k4"><div class="kpi-label">总差异</div><div class="kpi-val"><span style="font-size:23px;color:#c00">${agg.hasZ?n2(agg.zcy,1):'—'}</span><span>kg</span></div><div class="kpi-sub">平均值 ${agg.avg!=null?n2(agg.avg,1):'—'} kg/架 × 总收进</div></div>
+    <div class="kpi k4"><div class="kpi-label">总差异</div><div class="kpi-val"><span style="font-size:23px;color:#c00">${agg.hasZ?n2(agg.zcy,1):'—'}</span><span>kg</span></div><div class="kpi-sub">平均值 ${agg.avg!=null?n2(agg.avg,1):'—'} kg/架 × 总收进${agg.hasS?`<br>${sjSplitText(agg)} kg`:''}</div></div>
     <div class="kpi k5"><div class="kpi-label">补差异金额</div><div class="kpi-val"><span style="font-size:23px;color:#c00">${agg.hasZ?n2(agg.money,2):'—'}</span><span>元</span></div><div class="kpi-sub">总差异 × ${SJ_PRICE} 元/kg</div></div>`;
 }
 function sjShiftAggRow(label,agg){
@@ -9487,13 +9518,16 @@ function sjShiftAggRow(label,agg){
     <td class="r">${agg.rate!=null?n2(agg.rate*100,1)+'%':'—'}</td>
     <td class="r"><b style="color:#c00">${agg.diff!=null?n2(agg.diff,0):'—'}</b></td>
     <td class="r" style="color:#c00">${agg.pct!=null?n2(agg.pct*100,1)+'%':'—'}</td>
+    <td class="r ${agg.hasS?sjSignClass(-agg.skg):''}">${agg.hasS?'<b>'+sjSignedText(-agg.skg)+'</b>':'<span class="muted">—</span>'}</td>
     <td class="r">${agg.avg!=null?n2(agg.avg,1):'—'}</td>
     <td class="r diff-neg"><b>${agg.hasZ?n2(agg.zcy,1):'—'}</b></td>
     <td class="r"><b>${agg.hasZ?n2(agg.money,2):'—'}</b></td></tr>`;
 }
 const SJ_TABLE_HEAD = `
   <th style="width:70px">班次/日期</th><th class="r">总收进(架)</th><th class="r">称重(架)</th><th class="r">称重率</th>
-  <th class="r" style="color:#c00">差异(架)</th><th class="r" style="color:#c00">差异率</th><th class="r">平均值(kg/架)</th><th class="r">总差异(kg)</th><th class="r">补差异金额(元)</th>`;
+  <th class="r" style="color:#c00">差异(架)</th><th class="r" style="color:#c00">差异率</th>
+  <th class="r" title="${SJ_DSUM_TITLE}">差异总和(kg)</th>
+  <th class="r" title="每架平均少多少（少为正）。填了差异总和的班次由系统自动算；没填的可以手填">平均值(kg/架)</th><th class="r">总差异(kg)</th><th class="r">补差异金额(元)</th>`;
 /* 收进模板软刷新：重渲染以更新汇总条/KPI，并把焦点送回原格子 */
 function sjSoftRefresh(el){
   const tr=el?el.closest('tr[data-sh]'):null;
@@ -9516,7 +9550,10 @@ function sjSync(el){
   const tr=el.closest('tr[data-sh]'); if(!tr) return;
   const sh=tr.dataset.sh, date=UI.wDate||todayStr();
   const get=f=>{ const i=tr.querySelector(`.sj-in[data-sj="${f}"]`); return i?i.value.trim():''; };
-  const vals={}; ['jin','cz','avg'].forEach(f=>vals[f]=get(f));
+  const vals={}; ['jin','cz','dsum','avg'].forEach(f=>vals[f]=get(f));
+  /* 填了差异总和：平均值不用手填，按 −差异总和 ÷ 称重架数 算（存两位小数；算钱时仍用差异总和的原始精度） */
+  const ds=Number(vals.dsum), czn=Number(vals.cz);
+  if(vals.dsum!==''&&!isNaN(ds)) vals.avg=(vals.cz!==''&&!isNaN(czn)&&czn>0)?String(Math.round(-ds/czn*100)/100):'';
   const has=Object.keys(vals).some(k=>vals[k]!=='');
   let e=sjGet(T.key,date,sh);
   if(!has){
@@ -9527,6 +9564,7 @@ function sjSync(el){
   Object.keys(vals).forEach(k=>{
     const v=vals[k];
     if(v===''){ e[k]=''; return; }
+    if(v==='-'||v==='-.'||v==='.'){ e[k]=v; return; } /* 刚敲了负号或小数点，原样保留，避免重渲染时被清掉 */
     if(v.endsWith('.')){ e[k]=v; return; } /* 正在输入小数点（如 "89."），原样保留避免被清掉 */
     const n=Number(v);
     e[k] = isNaN(n)?'':n;
@@ -9535,12 +9573,13 @@ function sjSync(el){
 }
 function sjRowCalc(tr,e){
   const c=sjCalc(e);
-  const rate=tr.querySelector('.sj-rate'), diff=tr.querySelector('.sj-diff'), pct=tr.querySelector('.sj-pct'), zcy=tr.querySelector('.sj-zcy'), money=tr.querySelector('.sj-money');
+  const rate=tr.querySelector('.sj-rate'), diff=tr.querySelector('.sj-diff'), pct=tr.querySelector('.sj-pct'), zcy=tr.querySelector('.sj-zcy'), money=tr.querySelector('.sj-money'), av=tr.querySelector('.sj-auto');
   if(rate) rate.innerHTML = c.rate!=null ? n2(c.rate*100,1)+'%' : '<span class="muted">—</span>';
   if(diff) diff.innerHTML = c.diff!=null ? '<b style="color:#c00">'+n2(c.diff,0)+'</b>' : '<span class="muted">—</span>';
   if(pct) pct.innerHTML = c.pct!=null ? '<span style="color:#c00">'+n2(c.pct*100,1)+'%</span>' : '<span class="muted">—</span>';
   if(zcy) zcy.innerHTML = c.zcy!=null ? '<b style="color:#c00">'+n2(c.zcy,1)+'</b>' : '<span class="muted">—</span>';
   if(money) money.innerHTML = c.money!=null ? '<b>'+n2(c.money,2)+'</b>' : '<span class="muted">—</span>';
+  if(av) av.value = c.avg!=null ? n2(c.avg,2) : '';
 }
 /** 类别切换（原料/回丝）可隐藏：状态存 localStorage，隐藏后留一个小按钮可再展开 */
 function sjKindFolded(){ try{ return localStorage.getItem('weigh_sjkind_folded')==='1'; }catch(_){ return false; } }
@@ -9566,13 +9605,19 @@ function renderShoujinDay(host,T,top){
     const c=sjCalc(e);
     const inp=(f,w)=>`<td><input class="inp sj-in" data-sj="${f}" type="text" inputmode="decimal" value="${e&&sjFilled(e,f)?e[f]:''}" autocomplete="off" style="width:${w}px;padding:5px 6px;text-align:right"></td>`;
     const fmt=v=>(v===''||v==null)?'':v;
+    /* 差异总和：手机上的数字小键盘没有负号，所以这格用全键盘 */
+    const dsumIn=`<td><input class="inp sj-in" data-sj="dsum" type="text" inputmode="text" placeholder="少填负" value="${e&&sjFilled(e,'dsum')?e.dsum:''}" autocomplete="off" title="${SJ_DSUM_TITLE}" style="width:92px;padding:5px 6px;text-align:right"></td>`;
+    /* 填了差异总和：平均值由系统算，这格只读；没填才手填 */
+    const avgIn=c.dsum!=null
+      ? `<td><input class="inp sj-in sj-auto" data-sj="avg" type="text" readonly tabindex="-1" value="${c.avg!=null?n2(c.avg,2):''}" title="由 差异总和 ÷ 称重架数 自动算出，不用手填；要手填请先清空差异总和" style="width:86px;padding:5px 6px;text-align:right"></td>`
+      : inp('avg',86);
     return `<tr data-sh="${sh}">
       <td><b>${sh}</b></td>
       ${inp('jin',84)}${inp('cz',84)}
       <td class="c sj-rate">${c.rate!=null?n2(c.rate*100,1)+'%':'<span class="muted">—</span>'}</td>
       <td class="r sj-diff">${c.diff!=null?'<b style="color:#c00">'+n2(c.diff,0)+'</b>':'<span class="muted">—</span>'}</td>
       <td class="c sj-pct">${c.pct!=null?'<span style="color:#c00">'+n2(c.pct*100,1)+'%</span>':'<span class="muted">—</span>'}</td>
-      ${inp('avg',86)}
+      ${dsumIn}${avgIn}
       <td class="r sj-zcy">${c.zcy!=null?'<b style="color:#c00">'+n2(c.zcy,1)+'</b>':'<span class="muted">—</span>'}</td>
       <td class="r sj-money">${c.money!=null?'<b>'+n2(c.money,2)+'</b>':'<span class="muted">—</span>'}</td>
     </tr>`;
@@ -9582,6 +9627,7 @@ function renderShoujinDay(host,T,top){
     <div class="card">
       <div class="card-head">
         <div class="card-title">${esc(T.name)} · 每日录入</div>
+        <span class="card-sub">差异总和 = 本班称过重量的架子里「实称 − 手写」的合计，照手写单填、少是负数；填了它平均值和金额自动算</span>
         <span class="spacer"></span>
         <button class="btn sm danger" data-wact="sj-clear">清空当日</button>
       </div>
@@ -9594,7 +9640,7 @@ function renderShoujinDay(host,T,top){
       <div class="tbl-scroll">
         <table>
           <thead><tr>${SJ_TABLE_HEAD}</tr></thead>
-          <tbody>${rows}${totalRow||`<tr><td colspan="9"><div class="empty"><b>${date} 还没有收进数据</b>在上面表格里填总收进和称重数</div></td></tr>`}</tbody>
+          <tbody>${rows}${totalRow||`<tr><td colspan="10"><div class="empty"><b>${date} 还没有收进数据</b>在上面表格里填总收进和称重数</div></td></tr>`}</tbody>
         </table>
       </div>
     </div>
@@ -10032,7 +10078,7 @@ function renderShoujinRange(host,T,top){
   const shiftTable=`<div class="tbl-scroll">
     <table>
       <thead><tr>${SJ_TABLE_HEAD}</tr></thead>
-      <tbody>${(zs.jin||ys.jin)?sjShiftAggRow('早班',zs)+sjShiftAggRow('夜班',ys)+sjShiftAggRow('合计',g):`<tr><td colspan="9"><div class="empty"><b>${start} ~ ${end} 还没有收进数据</b></div></td></tr>`}</tbody>
+      <tbody>${(zs.jin||ys.jin)?sjShiftAggRow('早班',zs)+sjShiftAggRow('夜班',ys)+sjShiftAggRow('合计',g):`<tr><td colspan="10"><div class="empty"><b>${start} ~ ${end} 还没有收进数据</b></div></td></tr>`}</tbody>
     </table>
   </div>`;
   host.innerHTML=`${top}
@@ -10129,7 +10175,7 @@ function renderShoujinWeek(host,T,top){
       <div class="tbl-scroll">
         <table>
           <thead><tr>${SJ_TABLE_HEAD}</tr></thead>
-          <tbody>${(zs.jin||ys.jin)?sjShiftAggRow('早班',zs)+sjShiftAggRow('夜班',ys)+sjShiftAggRow('合计',g):`<tr><td colspan="9"><div class="empty"><b>本周还没有数据</b>切到「每日录入」填几班试试</div></td></tr>`}</tbody>
+          <tbody>${(zs.jin||ys.jin)?sjShiftAggRow('早班',zs)+sjShiftAggRow('夜班',ys)+sjShiftAggRow('合计',g):`<tr><td colspan="10"><div class="empty"><b>本周还没有数据</b>切到「每日录入」填几班试试</div></td></tr>`}</tbody>
         </table>
       </div>
     </div>
@@ -10311,7 +10357,7 @@ function sjGoalSection(){
         <rect x="${pL}" y="2" width="10" height="10" rx="2" fill="#4a7dc9"/><text x="${pL+14}" y="11" fill="#5a6474">原料补差(元)</text>
         <rect x="${pL+92}" y="2" width="10" height="10" rx="2" fill="#3aa06b"/><text x="${pL+106}" y="11" fill="#5a6474">回丝(元)</text>
         <line x1="${pL+168}" y1="7" x2="${pL+192}" y2="7" stroke="#c0392b" stroke-width="2"/><circle cx="${pL+180}" cy="7" r="3" fill="#c0392b"/><text x="${pL+198}" y="11" fill="#c0392b">累计完成(元)</text>
-        <line x1="${pL+286}" y1="7" x2="${pL+310}" y2="7" stroke="#b45309" stroke-width="1.6" stroke-dasharray="6 4"/><text x="${pL+316}" y="11" fill="#b45309">目标节奏线(100万)</text>
+        <line x1="${pL+286}" y1="7" x2="${pL+310}" y2="7" stroke="#b45309" stroke-width="1.6" stroke-dasharray="6 4"/><text x="${pL+316}" y="11" fill="#b45309">目标节奏线(${fmtWan(totalTg)}万)</text>
       </g>
     </svg>`;
   }
@@ -10322,12 +10368,12 @@ function sjGoalSection(){
 一、总体目标：本月盈利目标 ${fmtWan(totalTg)}万元，其中原料补差 ${fmtWan(tg.yl)}万元、回丝 ${fmtWan(tg.hs)}万元。
 二、累计完成：截至${label.slice(5)}月${Number(ref.slice(8))}日，累计完成 ${fmtWan(done)}万元（对应差异重量 ${n2(doneTon,2)}吨），目标完成率 ${pct(rate)}；其中原料补差 ${fmtWan(ylMoney)}万元（完成 ${pct(ylRate)}）、回丝 ${fmtWan(hsA.money)}万元（完成 ${pct(hsRate)}）。
 三、剩余任务：剩余 ${fmtWan(left)}万元，本月剩余 ${daysLeft} 天，日均需完成 ${fmtWan(needPerDay)}万元；按当前日均节奏（${fmtWan(avgPerDay)}万元/天）测算，月底预计完成约 ${fmtWan(forecast)}万元（完成率 ${pct(fcRate)}），${onTrack?'进度符合时序要求。':'进度慢于时序要求（时序进度 '+pct(paceRate)+'），需加大称重抽查覆盖与差异追补力度，尽快缩小缺口。'}
-四、数据口径：原料补差＝每日（班次平均差异kg×收进架数）×12.91元/kg 之和，数据取自「胶料收进」台账；回丝＝每日录入的回丝金额合计。`;
+四、数据口径：原料补差＝每日（班次平均差异kg×收进架数）×12.91元/kg 之和，数据取自「胶料收进」台账（录了差异总和的班次，平均差异＝差异总和÷称重架数，不四舍五入）；回丝＝每日录入的回丝金额合计。`;
   return `
     <div class="card" style="margin-top:16px;border-top:3px solid #c0392b">
       <div class="card-head">
         <div class="card-title">月度盈利目标进度（${label}）</div>
-        <span class="card-sub">原料 65万 + 回丝 35万 = 100万 · 点击下方目标金额可调整</span>
+        <span class="card-sub">原料 ${fmtWan(tg.yl)}万 + 回丝 ${fmtWan(tg.hs)}万 = ${fmtWan(totalTg)}万 · 点击下方目标金额可调整</span>
         <span class="spacer"></span>
         <button class="btn sm" data-wact="copy-goal">复制说明文字</button>
       </div>
@@ -11209,16 +11255,17 @@ function exportShoujinRange(T,label,start,end){
   const L=[];
   L.push([`${T.name} ${label}（${start} ~ ${end}）`]);
   L.push(['导出时间', new Date().toLocaleString('zh-CN')]);
-  L.push(['口径','称重率=称重÷总收进；差异=总收进−称重(架)；差异率=差异÷总收进；总差异=平均值×总收进架数(kg)；补差异金额=总差异×'+SJ_PRICE+'元/kg']);
+  L.push(['口径','称重率=称重÷总收进；差异=总收进−称重(架)；差异率=差异÷总收进；差异总和=称过重量的架子(实称−手写)的合计，少为负；平均值=−差异总和÷称重架数(没填差异总和的为手填值)；总差异=平均值×总收进架数(kg)；补差异金额=总差异×'+SJ_PRICE+'元/kg']);
   L.push([]);
-  L.push(['日期','星期','班次','总收进(架)','称重(架)','称重率','差异(架)','差异率','平均值(kg/架)','总差异(kg)','补差异金额(元)']);
+  L.push(['日期','星期','班次','总收进(架)','称重(架)','称重率','差异(架)','差异率','差异总和(kg)','平均值(kg/架)','总差异(kg)','补差异金额(元)']);
   list.slice().sort((a,b)=>(a.d+(a.sh||'')).localeCompare(b.d+(b.sh||''))).forEach(e=>{
     const c=sjCalc(e);
     L.push([e.d, weekdayCN(e.d), e.sh, sjN(e.jin), sjN(e.cz),
       c.rate!=null?Number((c.rate*100).toFixed(1))+'%':'',
       c.diff!=null?Number(c.diff.toFixed(0)):'',
       c.pct!=null?Number((c.pct*100).toFixed(1))+'%':'',
-      c.avg!=null?Number(c.avg.toFixed(1)):'',
+      c.dsum!=null?Number(c.dsum.toFixed(1)):'',
+      c.avg!=null?Number(c.avg.toFixed(c.dsum!=null?2:1)):'',
       c.zcy!=null?Number(c.zcy.toFixed(1)):'',
       c.money!=null?Number(c.money.toFixed(2)):'']);
   });
@@ -11226,6 +11273,7 @@ function exportShoujinRange(T,label,start,end){
   L.push(['合计','','',g.jin,g.cz,g.rate!=null?Number((g.rate*100).toFixed(1))+'%':'',
     g.diff!=null?Number(g.diff.toFixed(0)):'',
     g.pct!=null?Number((g.pct*100).toFixed(1))+'%':'',
+    g.hasS?Number((-g.skg).toFixed(1)):'',
     g.avg!=null?Number(g.avg.toFixed(1)):'',g.hasZ?Number(g.zcy.toFixed(1)):'',g.hasZ?Number(g.money.toFixed(2)):'']);
   download(`${T.name}_${label}.csv`, '\ufeff'+L.map(r=>r.map(csvCell).join(',')).join('\r\n'), 'text/csv;charset=utf-8');
   toast('已导出 '+label+' CSV');
