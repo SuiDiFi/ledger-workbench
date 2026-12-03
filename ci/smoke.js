@@ -84,6 +84,16 @@ async function waitForServer(child) {
       else ok(name);
     }
 
+    // 报废系统内嵌产量报表用的地址：页面与路由必须保留
+    r = await fetch(BASE + "/prodembed?embed=1&view=daily", { headers: { Cookie: cookie } });
+    const embedBody = r.status === 200 ? await r.text() : "";
+    if (r.status === 200 && embedBody.includes("html.embed-mode")) ok("GET /prodembed?embed=1（报废系统内嵌的产量报表）");
+    else fail("GET /prodembed?embed=1", "status " + r.status);
+    // 已下线的页面：旧地址要跳到接替它的页面，而不是 404
+    r = await fetch(BASE + "/yywb", { headers: { Cookie: cookie }, redirect: "manual" });
+    if (r.status === 302 && r.headers.get("location") === "/badge") ok("GET /yywb（已下线页面 → 302 /badge）");
+    else fail("GET /yywb 旧地址跳转", "status " + r.status + " location " + r.headers.get("location"));
+
     const hdr = { Cookie: cookie };
     const me = await (await fetch(BASE + "/api/auth/me", { headers: hdr })).json();
     if (me.ok && me.user && me.user.role === "admin") ok("GET /api/auth/me"); else fail("GET /api/auth/me", JSON.stringify(me).slice(0, 200));

@@ -19,7 +19,6 @@
   // nav = 导航容器选择器（默认 #nav）；items = 导航按钮；label = 按钮内文字的选择器（缺省取按钮文字）；hide = 在操控台内要隐藏的元素。
   const SUBNAV_PAGES = {
     "/badge": { items: "#nav button[data-v]", label: ".tx", hide: "aside.side" },
-    "/prodembed": { items: '#nav button[data-act="nav"][data-v]', label: null, hide: "aside.side" },
     "/kaoqin-gangxiao": { items: "#nav button[data-v]", label: null, hide: "#comboBar" },
     "/kaoqin-warn-kpi": { items: "#nav button[data-v]", label: null, hide: "#comboBar" },
     "/admin": { nav: "#adminNav", items: "#adminNav button[data-v]", label: ".nl", hide: "#adminNav" }
@@ -69,9 +68,10 @@
   }
   function scheduleSubnav() { if (!subnavRaf) subnavRaf = requestAnimationFrame(reportSubnav); }
 
+  // /prodembed（产量统计系统）已不在侧栏，但路由保留：报废系统内嵌它出产量报表
   const KNOWN_ROUTES = new Set([
     "/", "/panel", "/weigh", "/wms", "/prodembed", "/badge", "/gangxiao",
-    "/yywb", "/huisi", "/glm", "/kaoqin", "/kaoqin-warn", "/kpi", "/huisi-fhj", "/admin",
+    "/huisi", "/glm", "/kaoqin", "/kaoqin-warn", "/kpi", "/huisi-fhj", "/admin",
     "/kaoqin-gangxiao", "/kaoqin-warn-kpi"
   ]);
 
@@ -202,12 +202,26 @@
     }
 
     // 6. 响应操控台二级视图条的切换请求：等价于点击页面自身侧栏里的对应按钮
+    //    子页一加载就上报了就绪，所以这个请求可能在页面还在加载时就到达：此时导航按钮要么还没渲染出来，
+    //    要么页面自己的脚本还没给按钮绑定点击处理，立即点击都会落空 —— 加载期间一律先记下，等 DOM 就绪后再点
+    let pendingSubnav = "";
+    function clickSubnav(v) {
+      const btn = Array.prototype.find.call(document.querySelectorAll(subnav.items), function (b) { return b.getAttribute("data-v") === v; });
+      if (btn) btn.click();
+    }
     if (subnav) {
       window.addEventListener("message", function (e) {
         if (e.source !== window.parent || !e.data || e.data.type !== "ledger:subnav-set") return;
         const v = String(e.data.v || "");
-        const btn = Array.prototype.find.call(document.querySelectorAll(subnav.items), function (b) { return b.getAttribute("data-v") === v; });
-        if (btn) btn.click();
+        if (!v) return;
+        if (document.readyState === "loading") pendingSubnav = v;
+        else clickSubnav(v);
+      });
+      onReady(function () {
+        if (!pendingSubnav) return;
+        const v = pendingSubnav;
+        pendingSubnav = "";
+        clickSubnav(v);
       });
     }
   } else {

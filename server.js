@@ -414,7 +414,6 @@ const M = {
   "prod_stat_v1": { tables: "prod",  meta: "sys_meta",  arrays: [] },
   "scrapDB_v2":   { tables: "scrap", meta: "sys_meta",  arrays: [] },
   "badge_v3":     { tables: "badge", meta: "sys_meta",  arrays: ["recs_dict"] },
-  "yy_prod_wb_v1":{ tables: "yywb",  meta: "sys_meta",  arrays: [] },
 };
 
 const VALS = {
@@ -512,10 +511,6 @@ async function mirrorKey(k, raw) {
       ["badge_month", j.month ?? ""], ["badge_params", j.params ?? {}],
       ["badge_people", j.people ?? []], ["badge_reasons", j.reasons ?? []], ["badge_tpl", j.tpl ?? []],
     ]);
-  } else if (cfg.tables === "yywb") {
-    const pairs = [["yywb_t", j.t ?? null], ["yywb_unit", j.unit ?? ""]];
-    for (const [name, p] of Object.entries(j.procs || {})) pairs.push(["yywb_proc_" + name, p]);
-    await upsertMeta("sys_meta", pairs);
   }
 }
 
@@ -717,7 +712,6 @@ const PAGE = {
   "/prodembed": ["sys/产量统计系统.html", "text/html; charset=utf-8"],
   "/badge": ["sys/半制品报废与脱节系统.html", "text/html; charset=utf-8"],
   "/gangxiao": ["sys/半制品岗效报表.html", "text/html; charset=utf-8"],
-  "/yywb": ["sys/压出产量工作台.html", "text/html; charset=utf-8"],
   "/huisi": ["sys/回丝率分析看板.html", "text/html; charset=utf-8"],
   "/glm": ["sys/隔离膜台账看板.html", "text/html; charset=utf-8"],
   "/kaoqin": ["kaoqin.html", "text/html; charset=utf-8"],
@@ -1126,6 +1120,13 @@ const server = http.createServer(async (req, res) => {
     /* ---------- 6. 业务页面路由（始终读取磁盘文件） ---------- */
     if (req.method === "GET" && (pathname === "/wrms" || pathname === "/wrms/")) {
       res.writeHead(302, { Location: "/weigh?view=registry" });
+      res.end();
+      return;
+    }
+
+    // 已下线的页面：压出产量工作台（各工序产量汇总改由报废系统内的产量统计承接）。旧书签 / 旧链接改开报废系统
+    if (req.method === "GET" && (pathname === "/yywb" || pathname === "/yywb/")) {
+      res.writeHead(302, { Location: "/badge" });
       res.end();
       return;
     }

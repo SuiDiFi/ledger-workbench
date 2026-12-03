@@ -651,11 +651,10 @@ const GROUPS = [
     ]
   },
   {
-    id: "prod", title: "生产与品质", desc: "报废脱节激励、压出产量与跨模块综合看板", color: "#7c3aed", bg: "#f5f3ff", icon: "factory",
+    id: "prod", title: "生产与品质", desc: "报废脱节激励、产量统计与跨模块综合看板", color: "#7c3aed", bg: "#f5f3ff", icon: "factory",
     items: [
-      { id: "badge", path: "/badge", name: "半制品报废与脱节", desc: "报废记录、脱节管理与报废日报", icon: "shield", kw: "badge baofei 报废 脱节 日激励" },
-      { id: "yywb", path: "/yywb", name: "压出产量工作台", desc: "压出车间各工序产量自动汇总", icon: "factory", kw: "yywb yachu 压出 产量 工作台" },
-      { id: "prodembed", path: "/prodembed", name: "产量统计系统", desc: "机台、班次与操作员产量明细", icon: "chart", kw: "prod chanliang 产量 统计 机台" },
+      // 产量统计报表内嵌在本页（原「产量统计系统」独立入口已下线），关键词里保留产量以便搜索
+      { id: "badge", path: "/badge", name: "半制品报废与脱节", desc: "报废记录、脱节管理、产量统计与报废日报", icon: "shield", kw: "badge baofei 报废 脱节 日激励 prodembed prod chanliang 产量统计 产量日报 机台产能 组长汇总" },
       { id: "panel", path: "/panel", name: "综合录入看板", desc: "五模块统一录入、明细查询与趋势", icon: "grid", kw: "panel zonghe 综合 看板 趋势" },
     ]
   },
@@ -864,9 +863,13 @@ const MERGED_INTO = {
   "/kaoqin": ["/kaoqin-gangxiao", "kaoqin"],
   "/gangxiao": ["/kaoqin-gangxiao", "gangxiao"],
   "/kaoqin-warn": ["/kaoqin-warn-kpi", "kaoqin-warn"],
-  "/kpi": ["/kaoqin-warn-kpi", "kpi"]
+  "/kpi": ["/kaoqin-warn-kpi", "kpi"],
+  // 已下线的侧栏入口（旧书签、旧链接仍可能用到）：改开报废系统里对应的产量报表
+  "/prodembed": ["/badge", "q_daily"],   // 产量统计系统：报表已并入报废系统，页面文件仍由报废系统内嵌
+  "/yywb": ["/badge", "q_daily"]         // 压出产量工作台：页面与路由均已删除
 };
-const COMBO_PAGES = new Set(Object.values(MERGED_INTO).map(m => m[0]));
+// 二合一页面：地址自带 ?view= 时只切换视图、不重载
+const COMBO_PAGES = new Set(["/kaoqin-gangxiao", "/kaoqin-warn-kpi"]);
 
 // 请合并页切到指定视图；子页还没上报就绪（ledger:ready）时先记下，就绪后再发
 function showModuleView(tab, view) {
