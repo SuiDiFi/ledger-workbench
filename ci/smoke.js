@@ -15,7 +15,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const USER = "ci_admin";
 const PASS = "ci-pass-" + Math.random().toString(36).slice(2);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ledger-ci-"));
-// 除操控台本体（/）外，服务端会在 </body> 前注入桥接脚本
+// 除操控台本体（/）外，服务端会在 </head> 前（无 </head> 时退回 </body> 前）注入桥接脚本
 const BRIDGE_TAG = '\n<script src="/assets/shell-bridge.js"></script>\n';
 let failed = 0;
 const ok = (name) => console.log("ok   " + name);

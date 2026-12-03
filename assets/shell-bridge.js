@@ -133,18 +133,20 @@
       }, window.location.origin);
     } catch (e) {}
 
-    // 2. 注入极简嵌入式样式优化：隐藏子页重复的“返回入口”链接、冗余外跳 footer 与 admin 重复头栏
-    onReady(function () {
-      const style = document.createElement("style");
-      style.textContent = [
-        "header a[href='/'], nav a[href='/'] { display:none !important; }",
-        "body > footer { display:none !important; }",
-        window.location.pathname === "/admin" ? "body > header { display:none !important; } body > main { margin-top:14px !important; }" : "",
-        subnav ? subnav.hide + " { display:none !important; }" : ""
-      ].join("\n");
-      document.head.appendChild(style);
+    // 2. 注入极简嵌入式样式优化：隐藏子页重复的“返回入口”链接、冗余外跳 footer 与 admin 重复头栏。
+    //    桥接脚本由服务端注入在 </head> 前并在 head 阶段同步执行，这里必须立即注入样式（不等 DOMContentLoaded），
+    //    让“操控台内需隐藏的页面自身导航”（如 /badge 的 aside.side）在首帧绘制前就不可见，彻底消除侧栏闪烁。
+    const style = document.createElement("style");
+    style.textContent = [
+      "header a[href='/'], nav a[href='/'] { display:none !important; }",
+      "body > footer { display:none !important; }",
+      window.location.pathname === "/admin" ? "body > header { display:none !important; } body > main { margin-top:14px !important; }" : "",
+      subnav ? subnav.hide + " { display:none !important; }" : ""
+    ].join("\n");
+    (document.head || document.documentElement).appendChild(style);
 
-      // 带侧栏的页面：隐藏自身侧栏后，把它的导航结构上报给操控台的二级视图条，并持续跟踪当前视图变化
+    // 带侧栏的页面：隐藏自身侧栏后，把它的导航结构上报给操控台的二级视图条，并持续跟踪当前视图变化
+    onReady(function () {
       if (subnav) {
         const nav = document.querySelector(subnav.nav || "#nav");
         if (nav) {
