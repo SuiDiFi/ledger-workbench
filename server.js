@@ -549,10 +549,12 @@ function releaseList() {
   });
 }
 
-/* ================= 在线更新检查：比较 GitHub 远端分支与当前线上提交 ================= */
+/* ================= 在线更新检查：比较远端仓库（GitHub / Gitee 双线路）与当前线上提交 ================= */
 const GIT_REPO_DIR = process.env.GIT_REPO_DIR || "/opt/ledger/repo";
 const GIT_SSH_CONFIG = process.env.GIT_SSH_CONFIG || "/opt/ledger/ssh/config";
-const UPDATE_CHECK_TTL = 5 * 60 * 1000;   // 检查结果缓存时长，避免每次打开页面都去连 GitHub
+const UPDATE_CHECK_TTL = 5 * 60 * 1000;   // 检查结果缓存时长，避免每次打开页面都去连远端仓库
+const REMOTE_LABEL = { origin: "GitHub", gitee: "Gitee" };   // 其余远端按原名显示
+const REMOTE_ORDER = ["origin", "gitee"];                    // 两路提交相同时的优先级（与 deploy.sh 一致）
 let updateCheckCache = { at: 0, result: null };
 let updateCheckRunning = null;
 
@@ -560,20 +562,47 @@ function runGit(args, timeoutMs) {
   return new Promise((resolve) => {
     // 与 deploy.sh 使用同一套 SSH 配置（只读部署密钥）；BatchMode 保证不会卡在交互提示上
     const env = Object.assign({}, process.env, {
-      GIT_SSH_COMMAND: `ssh -F ${GIT_SSH_CONFIG} -o BatchMode=yes -o ConnectTimeout=15`,
+      GIT_SSH_COMMAND: `ssh -F ${GIT_SSH_CONFIG} -o BatchMode=yes -o ConnectTimeout=8`,
       GIT_TERMINAL_PROMPT: "0",
     });
-    execFile("git", args, { timeout: timeoutMs || 25000, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", env }, (err, so, se) => {
-      resolve({ ok: !err, out: String(so || "").trim(), err: err ? (String(se || "").trim() || err.message) : "" });
+    execFile("git", args, { timeout: timeoutMs || 20000, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", env }, (err, so, se) => {
+      resolve({ ok: !err, out: String(so || "").trim(), timedOut: Boolean(err && err.killed), err: err ? (String(se || "").trim() || err.message) : "" });
     });
   });
+}
+
+// 从 git 的报错里挑出最能说明原因的一行（连接超时 / 被拒绝 / 认证失败等），截短后给页面显示
+function gitErrorSummary(r) {
+  if (r.timedOut) return "连接超时";
+  const lines = String(r.err || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  const pick = lines.find((l) => /ssh:|unable to access|could not resolve|timed out|refused|Authentication failed|could not read|verification failed|not found|does not exist/i.test(l)) || lines[0] || "";
+  return pick.replace(/^((fatal|error|warning):\s*)+/i, "").slice(0, 120);
+}
+
+// 拉取一路远端：成功时带回该远端分支的最新提交及其提交时间
+async function fetchRemoteLine(remote, branch) {
+  const line = { name: remote, label: REMOTE_LABEL[remote] || remote, ok: false, ms: 0, commit: "", short: "", time: 0, error: "" };
+  const t0 = Date.now();
+  // --no-write-fetch-head：多路并行拉取时互不写 FETCH_HEAD，避免锁冲突
+  const f = await runGit(["-C", GIT_REPO_DIR, "fetch", "--quiet", "--no-write-fetch-head", remote, branch]);
+  line.ms = Date.now() - t0;
+  if (!f.ok) { line.error = gitErrorSummary(f); return line; }
+  const ref = `refs/remotes/${remote}/${branch}`;
+  const head = await runGit(["-C", GIT_REPO_DIR, "rev-parse", "--verify", "--quiet", ref]);
+  if (!head.ok || !/^[0-9a-f]{40}$/.test(head.out)) { line.error = `读取远端 ${branch} 分支失败`; return line; }
+  line.commit = head.out;
+  line.short = head.out.slice(0, 7);
+  line.ok = true;
+  const ct = await runGit(["-C", GIT_REPO_DIR, "log", "-1", "--format=%ct", head.out]);
+  line.time = ct.ok && /^\d+$/.test(ct.out) ? Number(ct.out) * 1000 : 0;
+  return line;
 }
 
 async function checkRemoteUpdate(force) {
   if (!force && updateCheckCache.result && Date.now() - updateCheckCache.at < UPDATE_CHECK_TTL) return updateCheckCache.result;
   if (updateCheckRunning) return updateCheckRunning;
   updateCheckRunning = (async () => {
-    const result = { supported: true, hasUpdate: false, ahead: 0, commits: [], checkedAt: Date.now(), current: versionInfo() };
+    const result = { supported: true, hasUpdate: false, ahead: 0, commits: [], checkedAt: Date.now(), current: versionInfo(), lines: [], source: "", sourceLabel: "" };
     if (!fs.existsSync(path.join(GIT_REPO_DIR, ".git"))) {
       return Object.assign(result, { supported: false, error: "当前环境没有代码仓库，无法在线检查更新（仅云端服务器支持）" });
     }
@@ -581,20 +610,30 @@ async function checkRemoteUpdate(force) {
     if (fs.existsSync(DEPLOY_LOCK)) return Object.assign(result, { deploying: true, error: "更新任务正在执行，请稍后再检查" });
     const branch = String(VERSION_INFO.branch || "main");
     const cur = String(VERSION_INFO.commit || "");
-    const ref = `origin/${branch}`;
-    const fetched = await runGit(["-C", GIT_REPO_DIR, "fetch", "origin", branch]);
-    if (!fetched.ok) return Object.assign(result, { error: "连接 GitHub 失败：" + fetched.err.slice(0, 200) });
-    const head = await runGit(["-C", GIT_REPO_DIR, "rev-parse", ref]);
-    if (!head.ok) return Object.assign(result, { error: "读取远端版本失败：" + head.err.slice(0, 200) });
-    result.remote = { commit: head.out, short: head.out.slice(0, 7) };
-    if (cur && cur !== "local-dev" && head.out !== cur) {
-      const cnt = await runGit(["-C", GIT_REPO_DIR, "rev-list", "--count", `${cur}..${head.out}`]);
+    const listed = await runGit(["-C", GIT_REPO_DIR, "remote"]);
+    if (!listed.ok || !listed.out) return Object.assign(result, { supported: false, error: "代码仓库没有配置远端仓库，无法在线检查更新" });
+    const rank = (r) => { const i = REMOTE_ORDER.indexOf(r); return i < 0 ? REMOTE_ORDER.length : i; };
+    const remotes = listed.out.split("\n").map((s) => s.trim()).filter(Boolean)
+      .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    // 各线路并行拉取、互不等待；某一路失败不影响其他线路
+    result.lines = await Promise.all(remotes.map((r) => fetchRemoteLine(r, branch)));
+    const usable = result.lines.filter((l) => l.ok);
+    if (!usable.length) {
+      return Object.assign(result, { error: "所有更新线路均无法连接：" + result.lines.map((l) => `${l.label} ${l.error || "失败"}`).join("；") });
+    }
+    // 取提交最新的一路（镜像同步有延迟时以提交更新的那路为准）；提交时间相同保留排在前面的
+    const best = usable.reduce((a, b) => (b.time > a.time ? b : a));
+    result.source = best.name;
+    result.sourceLabel = best.label;
+    result.remote = { commit: best.commit, short: best.short };
+    if (cur && cur !== "local-dev" && best.commit !== cur) {
+      const cnt = await runGit(["-C", GIT_REPO_DIR, "rev-list", "--count", `${cur}..${best.commit}`]);
       if (cnt.ok && /^\d+$/.test(cnt.out)) {
         result.ahead = Number(cnt.out);
         result.hasUpdate = result.ahead > 0;
       }
       if (result.hasUpdate) {
-        const lg = await runGit(["-C", GIT_REPO_DIR, "log", "--format=%h%x1f%s%x1f%ci", "-n", "20", `${cur}..${head.out}`]);
+        const lg = await runGit(["-C", GIT_REPO_DIR, "log", "--format=%h%x1f%s%x1f%ci", "-n", "20", `${cur}..${best.commit}`]);
         if (lg.ok) {
           result.commits = lg.out.split("\n").map((l) => {
             const [hash, subject, date] = l.split("\x1f");

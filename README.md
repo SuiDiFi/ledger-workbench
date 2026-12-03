@@ -11,7 +11,11 @@
 - **多账号三级角色权限**：`admin`（管理员）、`editor`（录入员）、`viewer`（只读查看员），密码使用 `scrypt` 随机盐哈希存储，会话采用 `HttpOnly + Secure` 签名 Cookie；操控台对非管理员自动隐藏「系统运维」入口。
 - **代码与数据物理隔离**：代码通过 GitHub 管理，数据库存放于独立路径 `DB_PATH`（默认 `/opt/ledger/data/ledger_local.db`），已停用旧版 `PAGE_SYNC` 覆写机制。
 - **版本号规则 `v年.月.日-时分`**：由发布流程自动产生，无需人工维护。取自发布目录名里的发布时间（`20261203_191247_b91d549` → `v2026.12.03-1912`），提交哈希作为「构建号」附带展示（侧栏底部悬停可见更新说明）；本地开发没有发布目录时显示「开发版」。显示位置：操控台侧栏底部与首页「云端版本」、管理后台「当前线上版本」、历史版本列表。接口字段：`/api/health` 的 `versionLabel`，`/api/auth/me` / `/api/admin/system` / `/api/admin/update/log` 的 `version.label`。
-- **新版本提醒**：服务端用与发布脚本相同的只读部署密钥执行 `git fetch`，把 GitHub 远端分支与线上提交比对（结果缓存 5 分钟；更新进行中或连接失败属临时状态，不入缓存）。有新提交时：管理后台「在线更新」页首屏显示「发现新版本 · N 个新提交」及提交列表，导航「在线更新」上出现「新」角标；操控台侧栏「系统管理与在线更新」出现「新」角标、右上角用户菜单的「管理后台」旁出现「有新版本」提示（仅管理员可见，打开后台或每 30 分钟自动刷新一次）。接口：`GET /api/admin/update/check[?force=1]`（仅管理员；返回 `supported / hasUpdate / ahead / commits[] / remote / current / checkedAt / error`）。
+- **双仓库更新线路（GitHub 主 / Gitee 备）**：`git push origin main` 后，GitHub Actions（`.github/workflows/mirror-gitee.yml`）自动把 `main` 强制推送到 Gitee 仓库，Gitee 只作为只读镜像（以 GitHub 为准，请勿直接在 Gitee 上提交）。服务器同时登记两个远端：`origin`（GitHub，SSH 只读部署密钥）和 `gitee`（Gitee，SSH 只读部署密钥，走 `ssh.gitee.com:443`），服务器上不保存任何令牌。
+  - **选路规则**：更新与检查时两路都尝试，取「能连通且提交最新」的一路；两路提交相同取 GitHub。因此 Gitee 同步有几十秒延迟时不会误判「已是最新」，GitHub 连不上时自动改用 Gitee；两路都连不上时报错且不改动线上。
+  - **服务器配置**：`/opt/ledger/ssh/id_ed25519_gitee`（部署私钥，公钥登记为 Gitee 仓库的只读「部署公钥」）、`/opt/ledger/ssh/config` 里的 `Host gitee.com` 段、`env.conf` 里的 `GITEE_REPO=git@gitee.com:<用户名>/<仓库>.git`（配置后 `deploy.sh` 会自动登记 `gitee` 远端）。可用 `bash /opt/ledger/bin/deploy.sh --fetch-only` 只拉取并打印所选线路，用于验证线路而不更新。
+  - **GitHub 配置**：仓库 Settings → Secrets and variables → Actions 里的 `GITEE_TOKEN`（Gitee 私人令牌，勾选 `projects` 权限；注意不是「企业令牌」）。未配置时镜像步骤自动跳过。
+- **新版本提醒**：服务端用与发布脚本相同的只读部署密钥并行 `git fetch` 各远端，取提交最新的一路与线上提交比对（结果缓存 5 分钟；更新进行中或全部线路失败属临时状态，不入缓存）。有新提交时：管理后台「在线更新」页首屏显示「发现新版本 · N 个新提交」及提交列表，导航「在线更新」上出现「新」角标；操控台侧栏「系统管理与在线更新」出现「新」角标、右上角用户菜单的「管理后台」旁出现「有新版本」提示（仅管理员可见，打开后台或每 30 分钟自动刷新一次）。接口：`GET /api/admin/update/check[?force=1]`（仅管理员；返回 `supported / hasUpdate / ahead / commits[] / remote / current / checkedAt / source / sourceLabel / error`，以及 `lines[]`＝每路远端的 `name / label / ok / ms / short / error`）。管理后台用状态条显示每条线路是否可用与耗时；主线路不通而由 Gitee 提供结果时会提示「GitHub 线路当前不通，本次经由 Gitee 线路更新」，更新完成的结果条上标记「经 Gitee 线路」。
 - **蓝绿零停机在线更新**：管理后台 `/admin` 分为「在线更新 / 账号与角色 / 备份与审计」三页。在「在线更新」点击「更新到最新版本」（或服务器执行 `/opt/ledger/bin/deploy.sh`），页面按「拉取代码 → 构建发布目录 → 语法预检 → 启动新版本 → 健康检查 → 备份并切换」六步实时显示进度，完成后给出 `旧版本 → 新版本` 与用时；新版本健康检查失败时线上版本保持不变，页面显示失败原因。更新任务在别处（另一位管理员或服务器命令行）启动时，已打开的页面会自动跟随显示进度与结果。「历史版本」列出服务器保留的最近发布，可一键「回滚到此版本」（只切换程序版本、不动数据，同样零停机）。
 
 ## 本地调试启动
@@ -32,4 +36,6 @@ node server.js
 ## 日常更新流程
 1. 本地修改代码并测试通过；
 2. `git add . && git commit -m "说明" && git push origin main`；
-3. 打开云端管理后台 `/admin` → 「在线更新」：页面会自动比对 GitHub，显示「发现新版本 · N 个新提交」与提交列表 → 点击「更新到最新版本」，等待六步进度走完并显示「✓ 更新完成 v旧 → v新」即可（或配置 GitHub Actions Secrets 后自动触发）。更新后其他已打开的页面仍是旧版代码，点结果条上的「刷新页面」或刷新浏览器即可。
+3. 推送完成后，GitHub Actions 会在约 1 分钟内把 `main` 自动镜像到 Gitee（Actions 页面可查看「Mirror to Gitee」任务；必要时可手动触发重新同步）。
+4. 打开云端管理后台 `/admin` → 「在线更新」：页面会自动检查远端仓库（GitHub / Gitee 两路状态条），显示「发现新版本 · N 个新提交」与提交列表 → 点击「更新到最新版本」，等待六步进度走完并显示「✓ 更新完成 v旧 → v新」即可（或配置 GitHub Actions Secrets 后自动触发）。更新后其他已打开的页面仍是旧版代码，点结果条上的「刷新页面」或刷新浏览器即可。
+5. 刚推送完就检查时，如果 Gitee 状态条显示的还是旧提交，说明镜像尚未同步，不影响：系统会自动取更新的那一路（GitHub）。

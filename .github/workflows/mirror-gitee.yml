@@ -1,0 +1,41 @@
+name: Mirror to Gitee
+
+# 把 main 分支自动镜像到 Gitee，作为在线更新的备用线路：服务器更新时 GitHub / Gitee 哪个可用且最新就用哪个。
+# 需要在本仓库 Settings → Secrets and variables → Actions 配置 GITEE_TOKEN（Gitee 私人令牌，勾选 projects 权限）；
+# 未配置时下面的推送步骤会自动跳过，不影响其他工作流。也可在 Actions 页面手动触发一次重新同步。
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+# 同一时刻只跑一个镜像任务，且不取消进行中的（保证先推送的先同步）
+concurrency:
+  group: mirror-gitee
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Gitee token
+        id: check
+        env:
+          HAS_TOKEN: ${{ secrets.GITEE_TOKEN != '' }}
+        run: echo "enabled=$HAS_TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Check out full history
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push main to Gitee
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_REPO: SuiDiFi/ledger-workbench
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          # Gitee 仓库是只读镜像：以 GitHub 为准，强制推送，历史被改写时保持一致
+          git push --force "https://oauth2:${GITEE_TOKEN}@gitee.com/${GITEE_REPO}.git" HEAD:refs/heads/main
+          echo "已同步到 https://gitee.com/${GITEE_REPO}"

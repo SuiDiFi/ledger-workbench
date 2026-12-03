@@ -660,9 +660,9 @@ const GROUPS = [
     ]
   },
   {
-    id: "sys", title: "系统运维", desc: "多账号角色管理、GitHub 零停机在线更新与备份", color: "#b91c1c", bg: "#fef2f2", icon: "settings", adminOnly: true,
+    id: "sys", title: "系统运维", desc: "多账号角色管理、零停机在线更新（GitHub / Gitee 双线路）与备份", color: "#b91c1c", bg: "#fef2f2", icon: "settings", adminOnly: true,
     items: [
-      { id: "admin", path: "/admin", name: "系统管理与在线更新", desc: "账号权限、GitHub 更新、回滚与热备", icon: "settings", kw: "admin user update backup 管理 账号 更新 回滚 备份", adminOnly: true },
+      { id: "admin", path: "/admin", name: "系统管理与在线更新", desc: "账号权限、在线更新、回滚与热备", icon: "settings", kw: "admin user update backup 管理 账号 更新 回滚 备份", adminOnly: true },
     ]
   }
 ];
@@ -727,7 +727,7 @@ function renderSidebar() {
         return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}${isNew ? " has-new" : ""}" data-id="${it.id}" title="${esc(it.name)}" onclick="openModule('${it.path}')">
             ${ICONS[it.icon] || ICONS.grid}
             <span class="lbl">${esc(it.name)}</span>
-            ${isNew ? '<span class="nav-new" title="GitHub 上有新版本可更新">新</span>' : ""}
+            ${isNew ? '<span class="nav-new" title="有新版本可更新">新</span>' : ""}
             <i class="open-dot"></i>
           </button>`;
         }).join("");

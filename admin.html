@@ -73,6 +73,15 @@
   .chip-ok { background:var(--ok-soft); color:var(--ok); border:1px solid var(--ok-line); }
   .chip-new { background:var(--brand); color:#fff; }
 
+  /* 更新线路（GitHub / Gitee） */
+  .lines { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .line { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#fff; border:1px solid var(--ok-line); color:var(--ok); white-space:nowrap; }
+  .line i { width:7px; height:7px; border-radius:50%; background:var(--ok); flex:none; }
+  .line.bad { border-color:var(--danger-line); color:var(--danger); background:#fff; max-width:100%; }
+  .line.bad i { background:var(--danger); }
+  .line .ms { font-weight:500; opacity:.8; }
+  .lines-t { font-size:12px; color:var(--ink-3); }
+
   /* 当前版本 */
   .ver-card { display:flex; gap:24px; align-items:stretch; flex-wrap:wrap; }
   .ver-main { flex:1 1 320px; min-width:0; }
@@ -173,7 +182,7 @@
       <div class="card-h">
         <div>
           <div class="card-t">检查更新</div>
-          <div class="card-d">比较 GitHub 仓库与线上版本，有新提交时在这里提示</div>
+          <div class="card-d">自动比较 GitHub / Gitee 仓库与线上版本，有新提交时在这里提示；更新时自动选择可用线路</div>
         </div>
         <div class="ops">
           <button class="btn ghost" id="btnCheck" onclick="checkUpdate(true)">检查更新</button>
@@ -557,12 +566,36 @@ async function checkUpdate(force) {
 
 const commitList = (arr) => (arr && arr.length) ? `<ul class="bn-commits">${arr.map(x => `
   <li><code>${esc(x.hash)}</code><span class="s">${esc(x.subject)}</span><span class="d">${esc(fmtCommitDate(x.date))}</span></li>`).join("")}</ul>` : "";
+const LINE_LABEL = { origin: "GitHub", gitee: "Gitee" };
+const lineName = (r) => LINE_LABEL[r] || String(r || "");
+const fmtMs = (ms) => (ms ? (ms < 1000 ? ms + "ms" : (ms / 1000).toFixed(1) + "s") : "");
+/* 线路不可用的简短原因（完整报错放在悬停提示里） */
+function shortLineError(e) {
+  const s = String(e || "");
+  if (/timed out|超时/i.test(s)) return "连接超时";
+  if (/Permission denied|Authentication failed|认证|权限/i.test(s)) return "无访问权限";
+  if (/couldn't find remote ref|分支失败|does not exist|not found/i.test(s)) return "分支不存在";
+  if (/Could not read|unable to access|could not resolve|refused/i.test(s)) return "无法连接";
+  return (s || "连接失败").slice(0, 24);
+}
+/* 更新线路状态条：每路一个胶囊，可用显示耗时，不可用显示原因 */
+function linesHtml(c) {
+  if (!c || !Array.isArray(c.lines) || !c.lines.length) return "";
+  const anyOk = c.lines.some((l) => l.ok);
+  return `<div class="lines">${c.lines.map((l) => l.ok
+    ? `<span class="line" title="可用 · 耗时 ${fmtMs(l.ms)}"><i></i>${esc(l.label)}<span class="ms">${fmtMs(l.ms)}</span></span>`
+    : `<span class="line bad" title="${esc(l.error || "连接失败")}"><i></i>${esc(l.label)} · ${esc(shortLineError(l.error))}</span>`).join("")}${anyOk ? `<span class="lines-t">更新时自动选择可用线路</span>` : ""}</div>`;
+}
+/* 主线路（GitHub）不可用、改由 Gitee 提供结果时的提示语 */
+const fallbackNote = (c) => ((c.lines || []).some((l) => l.name === "origin" && !l.ok)
+  ? "GitHub 线路当前不通，本次经由 Gitee 线路更新。" : "");
 const newHtml = (c) => `
   <div class="banner new">
     <div class="bn-top"><b>发现新版本</b><span class="chip chip-new">${c.ahead} 个新提交</span>
-      <span class="bn-sub">GitHub 最新提交 <code>${esc((c.remote || {}).short || "")}</code> · 检查于 ${fmtClock(c.checkedAt)}</span></div>
+      <span class="bn-sub">远端最新提交 <code>${esc((c.remote || {}).short || "")}</code> · 经 ${esc(c.sourceLabel || "远端仓库")} · 检查于 ${fmtClock(c.checkedAt)}</span></div>
+    ${linesHtml(c)}
     ${commitList(c.commits)}
-    <div class="bn-note">点击「更新到最新版本」即可升级，全程约 10 秒、零停机。</div>
+    <div class="bn-note">点击「更新到最新版本」即可升级，全程约 10 秒、零停机。${fallbackNote(c)}</div>
   </div>`;
 
 function busyHtml() {
@@ -583,8 +616,8 @@ function resultHtml(r) {
     return `<div class="banner ok">
       <div class="bn-top"><b>✓ ${name}完成</b>
         <span class="ver-jump">${esc(r.from || "—")}<i>→</i><b>${esc(r.to || "")}</b></span>
-        <span class="bn-sub">用时 ${r.seconds} 秒</span></div>
-      ${r.redeploy ? `<div class="bn-note">GitHub 上没有新提交，本次为重新发布当前版本。</div>` : commitList(r.commits)}
+        <span class="bn-sub">用时 ${r.seconds} 秒</span>${r.via && lineName(r.via) ? `<span class="chip">经 ${lineName(r.via)} 线路</span>` : ""}</div>
+      ${r.redeploy ? `<div class="bn-note">远端仓库没有新提交，本次为重新发布当前版本。</div>` : commitList(r.commits)}
       <div class="bn-note">其他已打开的页面仍是旧版代码。<button class="btn sm ghost" onclick="reloadAll()">刷新页面</button></div>
     </div>`;
   }
@@ -609,18 +642,18 @@ function renderBanner() {
     if (!UP.lastResult.ok && c && c.hasUpdate) el.innerHTML += newHtml(c);
     return;
   }
-  if (UP.checking) { el.innerHTML = `<div class="banner muted"><span class="spin"></span>正在连接 GitHub 检查新版本…</div>`; return; }
+  if (UP.checking) { el.innerHTML = `<div class="banner muted"><span class="spin"></span>正在检查远端仓库的新版本…</div>`; return; }
   if (!c) { el.innerHTML = ""; return; }
   if (!c.supported) { el.innerHTML = `<div class="banner muted">当前环境不支持在线检查更新（仅云端服务器支持）。</div>`; return; }
   if (c.error) {
-    el.innerHTML = `<div class="banner err"><b>检查更新失败</b><div class="bn-sub">${esc(c.error)}</div>
+    el.innerHTML = `<div class="banner err"><b>检查更新失败</b><div class="bn-sub">${esc(c.error)}</div>${linesHtml(c)}
       <div class="bn-note"><button class="btn sm ghost" onclick="checkUpdate(true)">重试</button></div></div>`;
     return;
   }
   if (c.hasUpdate) { el.innerHTML = newHtml(c); return; }
   const curLab = (c.current && c.current.label) || (UP.sys && UP.sys.version && UP.sys.version.label) || "";
   el.innerHTML = `<div class="banner ok"><div class="bn-top"><b>✓ 已是最新版本</b>
-    <span class="bn-sub">线上${curLab ? " " + esc(curLab) + " " : ""}与 GitHub 一致（最新提交 <code>${esc((c.remote || {}).short || "")}</code>）· 检查于 ${fmtClock(c.checkedAt)}</span></div></div>`;
+    <span class="bn-sub">线上${curLab ? " " + esc(curLab) + " " : ""}与远端一致（最新提交 <code>${esc((c.remote || {}).short || "")}</code> · 经 ${esc(c.sourceLabel || "")}）· 检查于 ${fmtClock(c.checkedAt)}</span></div>${linesHtml(c)}</div>`;
 }
 
 /* ===================== 在线更新：执行与进度 ===================== */
@@ -630,10 +663,14 @@ function logMarks(text) {
   const startLine = idx >= 0 ? text.slice(text.lastIndexOf("\n", idx) + 1) : "";
   const tm = /\[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})\]/.exec(startLine);
   const startedAt = tm ? new Date(tm[1] + "T" + tm[2]).getTime() : 0;
-  const iSkip = text.lastIndexOf("跳过");
-  const skLine = iSkip > idx ? text.slice(text.lastIndexOf("\n", iSkip) + 1, iSkip + 2) : "";
-  const sk = /\[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})\]\s*已有更新[^\n]*跳过/.exec(skLine);
-  const skipAt = sk ? new Date(sk[1] + "T" + sk[2]).getTime() : 0;
+  // 只认“已有更新任务正在运行”那一行（线路日志里也有“跳过”字样，不能用作判断依据）
+  const iSkip = text.lastIndexOf("已有更新任务正在运行");
+  let skipAt = 0;
+  if (iSkip > idx) {
+    const line = text.slice(text.lastIndexOf("\n", iSkip) + 1).split("\n", 1)[0];
+    const sk = /\[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})\]\s*已有更新任务正在运行/.exec(line);
+    if (sk) skipAt = new Date(sk[1] + "T" + sk[2]).getTime();
+  }
   return { run: startLine, startedAt: Number.isFinite(startedAt) ? startedAt : 0, skipAt: Number.isFinite(skipAt) ? skipAt : 0 };
 }
 
@@ -642,12 +679,14 @@ function parseRun(text, sinceMs, prevStartedAt, prevSkipAt) {
   const m = logMarks(text);
   const isFresh = m.startedAt > 0 && (prevStartedAt > 0 ? m.startedAt > prevStartedAt : m.startedAt >= sinceMs - 5 * 60 * 1000);
   const skipped = m.skipAt > 0 && (prevSkipAt > 0 ? m.skipAt > prevSkipAt : m.skipAt >= sinceMs - 5 * 60 * 1000);
-  if (!isFresh) return { isFresh: false, step: 0, done: "", failed: "", skipped };
+  if (!isFresh) return { isFresh: false, step: 0, done: "", failed: "", via: "", skipped };
   let step = 0;
   for (const x of m.run.matchAll(/\[(\d)\/6\]/g)) step = Math.max(step, Number(x[1]));
   const done = /(更新完成|回滚完成)[！!]\s*当前线上版本:\s*(\S+)/.exec(m.run);
   const failed = /\[错误\]\s*(.+)/.exec(m.run);
-  return { isFresh: true, step, done: done ? done[2] : "", failed: failed ? failed[1] : "", skipped: !done && !failed && skipped };
+  // deploy.sh 的“使用线路: origin|gitee”：说明本次是经哪条线路拉到的代码
+  const via = /使用线路:\s*(\S+)/.exec(m.run);
+  return { isFresh: true, step, done: done ? done[2] : "", failed: failed ? failed[1] : "", via: via ? via[1] : "", skipped: !done && !failed && skipped };
 }
 
 function startPoll() { stopPoll(); UP.pollTimer = setInterval(() => { if (UP.deploying) loadUpdateLog(); }, 1500); }
@@ -696,7 +735,7 @@ async function finishRun(p) {
   const base = { op, from: UP.labelBefore, seconds: Math.max(1, Math.round((Date.now() - UP.startedAt) / 1000)) };
   if (p.done) {
     const redeploy = !!(v.commit && UP.commitBefore && v.commit === UP.commitBefore);
-    UP.lastResult = Object.assign(base, { ok: true, to: v.label || labelFromName(p.done), redeploy,
+    UP.lastResult = Object.assign(base, { ok: true, to: v.label || labelFromName(p.done), redeploy, via: op === "update" ? p.via : "",
       commits: op === "update" && !redeploy && UP.check && UP.check.hasUpdate ? UP.check.commits : [] });
     toast(op === "rollback" ? "回滚完成" : "更新完成");
   } else if (p.skipped) {
@@ -727,11 +766,11 @@ function beginRun(op, label) {
 async function triggerUpdate() {
   const c = UP.check;
   const v = (UP.sys && UP.sys.version) || {};
-  let msg = "将从 GitHub 拉取最新代码并执行蓝绿零停机更新。确定开始？";
+  let msg = "将从远端仓库（GitHub / Gitee，自动选择可用线路）拉取最新代码并执行蓝绿零停机更新。确定开始？";
   if (c && c.hasUpdate) {
     msg = `发现 ${c.ahead} 个新提交：\n\n${(c.commits || []).slice(0, 5).map(x => "· " + x.hash + " " + x.subject).join("\n")}\n\n将把线上 ${v.label || ""} 更新到最新版本，过程约 10 秒、零停机。确定开始？`;
   } else if (c && c.supported && !c.error) {
-    msg = `GitHub 上没有比线上（${v.label || ""}）更新的提交。\n仍要重新发布当前版本吗？（会重启服务，零停机，约 10 秒）`;
+    msg = `远端仓库没有比线上（${v.label || ""}）更新的提交。\n仍要重新发布当前版本吗？（会重启服务，零停机，约 10 秒）`;
   }
   if (!confirm(msg)) return;
   try {

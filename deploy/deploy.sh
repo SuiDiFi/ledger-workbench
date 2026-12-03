@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 蓝绿双端口零停机在线更新脚本（从 GitHub SSH 拉取 -> 预检 -> 备用端口启新 -> 热切流 -> 停旧端口）
+# 蓝绿双端口零停机在线更新脚本（双线路拉取 GitHub / Gitee -> 预检 -> 备用端口启新 -> 热切流 -> 停旧端口）
 set -euo pipefail
 
-BASE="/opt/ledger"
+BASE="${LEDGER_BASE:-/opt/ledger}"
 ENV_FILE="$BASE/env.conf"
 LOG_FILE="$BASE/logs/deploy.log"
 LOCK_FILE="$BASE/deploy.lock"
@@ -11,39 +11,96 @@ UPSTREAM_INC="$BASE/nginx-upstream.inc"
 REPO_DIR="$BASE/repo"
 RELEASES_DIR="$BASE/releases"
 
+# 双线路：远端名按优先级排列。origin = GitHub（代码主仓库），gitee = Gitee（只读镜像，由 GitHub Actions 自动同步）。
+# 拉取时逐个尝试，取“能连通且提交最新”的一路（镜像同步有延迟时以提交更新的那路为准）；两路提交相同取排在前面的。
+# 未配置的远端自动跳过；env.conf 里配置了 GITEE_REPO 时会自动登记 gitee 远端。
+REMOTE_ORDER="${GIT_REMOTE_ORDER:-origin gitee}"
+FETCH_TIMEOUT="${GIT_FETCH_TIMEOUT:-30}"
+
+# --fetch-only：只执行“拉取 + 选路”并打印结果（用于验证线路），不写更新日志、不改动线上。
+#   bash /opt/ledger/bin/deploy.sh --fetch-only
+FETCH_ONLY=0
+if [ "${1:-}" = "--fetch-only" ]; then FETCH_ONLY=1; fi
+
+remote_label() { case "$1" in origin) echo "GitHub";; gitee) echo "Gitee";; *) echo "$1";; esac; }
+
 mkdir -p "$BASE/logs" "$RELEASES_DIR" "$BASE/backups"
 
 # 并发锁（非阻塞，防止重复点击）
 exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
-  echo "[$(date '+%F %T')] 已有更新任务正在运行，跳过" | tee -a "$LOG_FILE"
+  MSG="[$(date '+%F %T')] 已有更新任务正在运行，跳过"
+  if [ "$FETCH_ONLY" = "1" ]; then echo "$MSG"; else echo "$MSG" | tee -a "$LOG_FILE"; fi
   exit 0
 fi
 trap 'rm -f "$LOCK_FILE"' EXIT
 
-exec >>"$LOG_FILE" 2>&1
-echo ""
-echo "============================================================"
-echo "[$(date '+%F %T')] 开始执行 GitHub 蓝绿零停机更新"
+if [ "$FETCH_ONLY" = "1" ]; then
+  echo "[$(date '+%F %T')] 检查更新线路（仅拉取，不更新）"
+else
+  exec >>"$LOG_FILE" 2>&1
+  echo ""
+  echo "============================================================"
+  echo "[$(date '+%F %T')] 开始执行在线更新（蓝绿零停机 · 双线路）"
+fi
 
 if [ -f "$ENV_FILE" ]; then
   # shellcheck disable=SC1090
   source "$ENV_FILE"
 fi
-
-GIT_REPO="${GIT_REPO:?请在 /opt/ledger/env.conf 配置 GIT_REPO}"
 GIT_BRANCH="${GIT_BRANCH:-main}"
-export GIT_SSH_COMMAND="ssh -F $BASE/ssh/config"
+export GIT_SSH_COMMAND="ssh -F $BASE/ssh/config -o BatchMode=yes -o ConnectTimeout=15"
+export GIT_TERMINAL_PROMPT=0
 
-# 1. 拉取 GitHub 最新代码
-if [ ! -d "$REPO_DIR/.git" ]; then
-  echo "[1/6] 首次克隆私有仓库 ($GIT_BRANCH)..."
-  git clone --branch "$GIT_BRANCH" --single-branch "$GIT_REPO" "$REPO_DIR"
-else
-  echo "[1/6] 从 GitHub 拉取最新提交 ($GIT_BRANCH)..."
-  git -C "$REPO_DIR" fetch origin "$GIT_BRANCH"
-  git -C "$REPO_DIR" reset --hard "origin/$GIT_BRANCH"
+# 登记备用线路远端（env.conf 配置 GITEE_REPO；仓库里还没有这个远端时补上）
+if [ -d "$REPO_DIR/.git" ] && [ -n "${GITEE_REPO:-}" ] && ! git -C "$REPO_DIR" remote get-url gitee >/dev/null 2>&1; then
+  git -C "$REPO_DIR" remote add gitee "$GITEE_REPO" || echo "[警告] 登记 gitee 远端失败，本次仅使用主仓库"
 fi
+
+# 1. 拉取最新代码（双线路）
+echo "[1/6] 拉取最新提交（线路：$REMOTE_ORDER，自动选择可用且最新的一路）..."
+if [ ! -d "$REPO_DIR/.git" ]; then
+  : "${GIT_REPO:?请在 $BASE/env.conf 配置 GIT_REPO}"
+  echo "      首次克隆主仓库 ($GIT_BRANCH)..."
+  git clone --branch "$GIT_BRANCH" --single-branch "$GIT_REPO" "$REPO_DIR"
+  if [ -n "${GITEE_REPO:-}" ]; then git -C "$REPO_DIR" remote add gitee "$GITEE_REPO" || true; fi
+fi
+
+BEST_REMOTE=""; BEST_COMMIT=""; BEST_TS=0
+for r in $REMOTE_ORDER; do
+  if ! git -C "$REPO_DIR" remote get-url "$r" >/dev/null 2>&1; then
+    echo "      [线路] $(remote_label "$r")：未配置，跳过"
+    continue
+  fi
+  if ! timeout "$FETCH_TIMEOUT" git -C "$REPO_DIR" fetch --quiet "$r" "$GIT_BRANCH" 2>/dev/null; then
+    echo "      [线路] $(remote_label "$r")：拉取失败（无法连接），跳过"
+    continue
+  fi
+  c=$(git -C "$REPO_DIR" rev-parse --verify --quiet "refs/remotes/$r/$GIT_BRANCH" 2>/dev/null) || c=""
+  if [ -z "$c" ]; then
+    echo "      [线路] $(remote_label "$r")：拉取失败（未取到 $GIT_BRANCH 分支），跳过"
+    continue
+  fi
+  ts=$(git -C "$REPO_DIR" log -1 --format=%ct "$c" 2>/dev/null || echo 0)
+  echo "      [线路] $(remote_label "$r")：可用，最新提交 ${c:0:7}"
+  # 提交时间更新的一路优先；时间相同保留先遇到的一路（即优先级更高的）
+  if [ -z "$BEST_REMOTE" ] || [ "${ts:-0}" -gt "$BEST_TS" ]; then
+    BEST_REMOTE="$r"; BEST_COMMIT="$c"; BEST_TS="${ts:-0}"
+  fi
+done
+
+if [ -z "$BEST_REMOTE" ]; then
+  echo "[错误] 所有更新线路均拉取失败（$(for r in $REMOTE_ORDER; do printf '%s ' "$(remote_label "$r")"; done)），更新未执行，线上版本保持不变。请稍后重试或检查服务器网络。"
+  exit 1
+fi
+echo "      使用线路: $BEST_REMOTE ($(remote_label "$BEST_REMOTE"))"
+
+if [ "$FETCH_ONLY" = "1" ]; then
+  echo "结果：可用线路 = $(remote_label "$BEST_REMOTE")，最新提交 ${BEST_COMMIT:0:7}"
+  exit 0
+fi
+
+git -C "$REPO_DIR" reset --hard "$BEST_COMMIT"
 
 COMMIT=$(git -C "$REPO_DIR" rev-parse HEAD)
 SHORT_COMMIT=$(git -C "$REPO_DIR" rev-parse --short HEAD)
