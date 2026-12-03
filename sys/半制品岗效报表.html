@@ -66,6 +66,9 @@ td.miss{color:#b45309;background:#fff8e8}
 .n{font-variant-numeric:tabular-nums}
 .muted{color:#8a9aad;font-size:12px}
 .empty{padding:40px;text-align:center;color:#8a9aad}
+.wkrow{cursor:pointer}
+.wkrow:hover td{background:#f4f9ff}
+.wkrow.onrow td{background:#eef6ee}
 @media print{header,.bar,.tools{display:none}main{max-width:none}table{font-size:10px}th,td{padding:2px 4px}}
 </style>
 </head>
@@ -92,10 +95,12 @@ td.miss{color:#b45309;background:#fff8e8}
     </div>
     <div id="tbl"></div>
     <div class="muted" style="margin-top:10px">
-      说明：岗位标准岗效 / 考核奖罚（元）/ 实得岗效为人工填写，填写后自动保存并同步；报废脱节奖罚（元）自动提取自报废·脱节系统「个人查询」的本月累计奖惩，随产量/报废/脱节数据更新（约 30 秒自动刷新），无需填写；在岗天数取考勤表出勤代码（含半天 0.5），休息天数＝考勤已录入区间内未出勤天数；
+      说明：数据源＝报废·脱节系统云台账（每日产量/报废/脱节记录与奖惩参数）＋考勤统计系统；全页约 30 秒自动刷新（含周视图），也可手动「刷新数据」。岗位标准岗效 / 考核奖罚（元）/ 实得岗效为人工填写，填写后自动保存并同步；报废奖罚 / 脱节奖罚 / 奖罚合计（元·自动）按报废·脱节系统「个人查询」口径自动提取（主手全额、副手连带比例），随台账更新实时重算，无需填写；在岗天数取考勤表出勤代码（含半天 0.5），休息天数＝考勤已录入区间内未出勤天数；
       日均＝总量÷在岗天数（考勤未匹配人员按有产量记录天数计算，标黄，可在「姓名对照表」里映射到考勤表姓名）。机台产量只归主手，副手不承担产量、仅连带承担报废/脱节奖罚；组长/值班长产量为其所辖机台合计，报废/脱节优先取汇总行手填值，未填则按机台合计。
+      周维度：下方「周汇总 + 周考勤明细」卡片按自然周（周一起始）切分本月；点击周按钮或周汇总行，上方主表联动只统计该周（产量/报废/脱节/奖罚按周重算，在岗/休息按周考勤实算）；Excel 确认在岗天数为月度口径，仅「全月」视图生效，周视图按考勤代码实算。
     </div>
   </div>
+  <div class="card" id="weekCard"></div>
   <div id="aliasPanel">
     <div class="box">
       <h2>姓名对照表 · 考勤未匹配人员</h2>
@@ -107,8 +112,8 @@ td.miss{color:#b45309;background:#fff8e8}
   </div>
 </main>
 <script>
-/* ==== 奖惩计算（与报废·脱节系统「个人查询」同口径，自动带出） ==== */
-window.RewardCalc=function(DB){
+/* ==== 奖惩计算（与报废·脱节系统「个人查询」同口径，自动带出；dates 可传日期子集用于周视图） ==== */
+window.RewardCalc=function(DB,dates){
 const rxPad2=n=>String(n).padStart(2,'0');
 function rxPeekRec(date,tid){return DB.recs[date+'|'+tid]||null;}
 
@@ -403,7 +408,7 @@ function rxDaysInMonth(ym){const [y,m]=ym.split('-').map(Number);return new Date
 
 
 function rxMonthDays(ym){const n=rxDaysInMonth(ym);const a=[];for(let i=1;i<=n;i++)a.push(ym+'-'+rxPad2(i));return a;}
-return {pmap:rxRangeCalc(rxMonthDays(DB.month)).pmap};
+return {pmap:rxRangeCalc((dates&&dates.length)?dates:rxMonthDays(DB.month)).pmap};
 };
 /* ==== /奖惩计算 ==== */
 const WORK={'Y1':1,'Y':1,'Y11':1,'Y3':1,'3':1,'Y3Y':1,'3Y':1,'Y2':1,'1':1,'H/2':.5};
@@ -412,6 +417,16 @@ const ALIAS_KEY='gangxiao_alias_v1';
 const XL_KEY='kaoqin_xldays_v1'; // Excel 表确认的「在岗天数」（用户核对过，优先于代码实算）
 let DB=null,KQ=null,EFF={},ALIAS={},XLDAYS={},MON='',GRP='__all',ORD=[];
 let ALIAS_OPTS=[],ALIAS_SET=new Set();
+let WK=0,WEEKS=[],TODAY=0; // WK: 0=全月，1..n=本月内第 n 个自然周（周一起始，月初/月末不足一周并入首尾周）
+const rxR=v=>Math.round(v*100)/100;
+/* 自然周切分：周一起始；仅统计本月内日期 */
+function monthWeeksOf(ym){
+  const [y,m]=ym.split('-').map(Number);const n=new Date(y,m,0).getDate();const a=[];let s=1;
+  for(let d=2;d<=n;d++){if(new Date(y,m-1,d).getDay()===1){a.push({s:s,e:d-1});s=d;}}
+  a.push({s:s,e:n});return a;
+}
+function weekName(i){const w=WEEKS[i-1];return '第'+i+'周('+String(w.s).padStart(2,'0')+'~'+String(w.e).padStart(2,'0')+'日)';}
+function dayInWeek(dstr,wk){const d=+dstr.slice(8);const w=WEEKS[wk-1];return !!w&&d>=w.s&&d<=w.e;}
 function loadXL(json){try{const d=json&&json.data&&json.data[XL_KEY];XLDAYS=d&&d.v?JSON.parse(d.v):{};}catch(e){XLDAYS={};}}
 
 function nf(v,d){ if(v==null||isNaN(v))return '—'; const n=Number(v); return d==null? String(Math.round(n)) : n.toFixed(d); }
@@ -474,6 +489,8 @@ async function boot(){
   const now=new Date(); const cur=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
   if(!sel.options.length){for(let m=-3;m<=0;m++){const d=new Date(now.getFullYear(),now.getMonth()+m,1);const v=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o);}sel.value=cur;}
   MON=sel.value;
+  WEEKS=monthWeeksOf(MON);
+  const tn=new Date();TODAY=(tn.getFullYear()+'-'+String(tn.getMonth()+1).padStart(2,'0')===MON)?tn.getDate():0;
   document.getElementById('bar').innerHTML='正在加载 '+MON+' 数据…';
   const [br,kr,er,ar,xr]=await Promise.all([
     fetch('/api/ls/get?keys=badge_v3').then(r=>r.json()).catch(()=>null),
@@ -662,9 +679,14 @@ async function saveAlias(){
     barNote(n>0?('已同步 '+n+' 处姓名到报废·脱节台账'):(n<0?'对照表已保存，台账回写失败，请刷新后重试':'对照表已保存'));
   }catch(e){alert('保存失败，请重试');}
 }
-function personStat(p,maxDay){
+function personStat(p,maxDay,wk){
   const days=p.days||{};let on=0,maxHas=0;
   Object.keys(days).forEach(d=>{const n=+d;if(n>0&&n<=maxDay&&WORK[days[d]]){on+=WORK[days[d]];if(n>maxHas)maxHas=n;}});
+  if(wk){ /* 周视图：按周区间实算出勤与已录入天数（Excel 确认值为月度口径，不适用） */
+    const w=WEEKS[wk-1];let rec=0;on=0;
+    for(let d=w.s;d<=w.e;d++){const c=days[d];if(c==null||d>maxDay)continue;rec++;if(WORK[c])on+=WORK[c];}
+    return {on,off:Math.max(0,rec-on),maxHas};
+  }
   /* Excel 表确认的「在岗天数」优先（用户已核对），按 队伍|姓名 匹配；匹配不到才用代码实算 */
   const mm=XLDAYS[MON]||{};
   const g=p._grp||'';
@@ -673,14 +695,16 @@ function personStat(p,maxDay){
   if(xl!=null&&!isNaN(Number(xl))){on=Number(xl);}
   return {on,off:Math.max(0,maxDay-on),maxHas};
 }
-function aggregate(){
+function aggregate(wk){
+  wk=wk||0;
   const tpl=DB.tpl,recs=DB.recs||{},LM=leaderMachines(tpl);
-  const dates=[...new Set(Object.keys(recs).map(k=>k.split('|')[0]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d.slice(0,7)===MON))].sort();
+  const allDates=[...new Set(Object.keys(recs).map(k=>k.split('|')[0]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d.slice(0,7)===MON))].sort();
+  const dates=wk?allDates.filter(d=>dayInWeek(d,wk)):allDates;
   const {M:kqM,maxDay}=kqIndex();
   let rwIdx={};
   try{
-    const pm=(window.RewardCalc?RewardCalc(DB).pmap:{});
-    Object.values(pm).forEach(p=>{rwIdx[nameKey(p.name)]=p.t;});
+    const pm=(window.RewardCalc?RewardCalc(DB,dates).pmap:{});
+    Object.values(pm).forEach(p=>{rwIdx[nameKey(p.name)]={t:p.t,s:p.s,d:rxR(p.dm+p.da)};});
   }catch(e){}
   const agg={};
   dates.forEach(d=>{
@@ -705,7 +729,7 @@ function aggregate(){
     });
   });
   const list=Object.values(agg).map(a=>{
-    const st=a.kq?personStat(a.kq,maxDay):null;
+    const st=a.kq?personStat(a.kq,maxDay,wk):null;
     a.on=st?st.on:a.days.size;
     a.off=st?st.off:0;
     a.miss=!st;
@@ -716,17 +740,19 @@ function aggregate(){
     let e={s:'',a:'',r:'',w:''};
     if(typeof rawEff==='string') e.s=rawEff; else if(rawEff&&typeof rawEff==='object') e={s:rawEff.s||'',a:rawEff.a||'',r:rawEff.r||'',w:rawEff.w||''};
     a.e=e;
-    a.rw=rwIdx[nameKey(a.name)]==null?null:rwIdx[nameKey(a.name)];
+    const rv=rwIdx[nameKey(a.name)];
+    a.rw=rv?rv.t:null; a.rwS=rv?rv.s:null; a.rwD=rv?rv.d:null;
     return a;
   });
   return {list,maxDay,dates};
 }
 const GORDER=['值班长','压出','钢丝圈','带束','帘布'];
 function render(){
-  const {list,maxDay,dates}=aggregate();
+  const {list,maxDay,dates}=aggregate(WK);
   ORD=[...new Set(list.map(a=>a.grp))].sort((a,b)=>GORDER.indexOf(a)-GORDER.indexOf(b));
-  document.getElementById('bar').innerHTML=`<span class="dot"></span>统计区间：<b>${MON}-01 ~ ${MON}-${String(maxDay).padStart(2,'0')}</b>（考勤已录入至 ${maxDay} 日）
-    <span>报废数据 ${dates.length} 天</span><span>人员 <b>${list.length}</b> 人</span><span>岗位 <b>${ORD.length}</b> 类</span>
+  const rangeTxt=WK?('第'+WK+'周（'+MON+'-'+String(WEEKS[WK-1].s).padStart(2,'0')+' ~ '+MON+'-'+String(WEEKS[WK-1].e).padStart(2,'0')+'）'):('全月 '+MON+'-01 ~ '+MON+'-'+String(maxDay).padStart(2,'0'));
+  document.getElementById('bar').innerHTML=`<span class="dot"></span>统计区间：<b>${rangeTxt}</b>（考勤已录入至 ${maxDay} 日）
+    <span>报废数据 ${dates.length} 天${WK?'（本周）':''}</span><span>人员 <b>${list.length}</b> 人</span><span>岗位 <b>${ORD.length}</b> 类</span>
     <span class="warn">考勤未匹配 ${list.filter(a=>a.miss).length} 人（标黄）</span>`;
   const tq=list.reduce((s,a)=>s+a.q,0),ts=list.reduce((s,a)=>s+a.s,0),tx=list.reduce((s,a)=>s+a.x,0);
   document.getElementById('kpis').innerHTML=`
@@ -743,16 +769,16 @@ function render(){
   /* 固定顺序：值班长 → 各工序内 组长 → 主手 → 副手 */
   rows.sort((a,b)=>GORDER.indexOf(a.grp)-GORDER.indexOf(b.grp)||roleOrder(a.post)-roleOrder(b.post)||b.q-a.q);
   if(!rows.length){document.getElementById('tbl').innerHTML='<div class="empty">暂无数据</div>';return;}
-  let html='<table><thead><tr><th style="width:88px">工序</th><th style="width:88px">岗位</th><th style="width:88px">姓名</th><th style="width:80px">岗位标准岗效</th><th style="width:80px">考核奖罚（元）</th><th style="width:76px">实得岗效</th><th style="width:66px">在岗天数</th><th style="width:66px">休息天数</th><th style="width:94px">总产量</th><th style="width:84px">日均产量(米)</th><th style="width:94px" title="自动提取自报废·脱节系统个人查询，每日更新，无需填写">报废脱节奖罚（元·自动）</th><th style="width:84px">总报废(kg)</th><th style="width:84px">日均报废(kg)</th><th style="width:90px">总脱节(分钟)</th><th style="width:88px">日均脱节(分钟)</th></tr></thead><tbody>';
+  let html='<table><thead><tr><th style="width:88px">工序</th><th style="width:88px">岗位</th><th style="width:88px">姓名</th><th style="width:80px">岗位标准岗效</th><th style="width:80px">考核奖罚（元）</th><th style="width:76px">实得岗效</th><th style="width:66px">在岗天数</th><th style="width:66px">休息天数</th><th style="width:94px">总产量</th><th style="width:84px">日均产量(米)</th><th style="width:82px" title="自动提取自报废·脱节系统「个人查询」口径：报废环节奖惩（主手全额+副手连带），随台账更新实时重算，无需填写">报废奖罚(元·自动)</th><th style="width:82px" title="脱节环节奖惩（主手全额+副手连带），自动提取无需填写">脱节奖罚(元·自动)</th><th style="width:82px" title="报废奖罚+脱节奖罚合计，自动提取无需填写">奖罚合计(元·自动)</th><th style="width:84px">总报废(kg)</th><th style="width:84px">日均报废(kg)</th><th style="width:90px">总脱节(分钟)</th><th style="width:88px">日均脱节(分钟)</th></tr></thead><tbody>';
   let lastG=null,lastK=null,sub={};
   rows.forEach(a=>{
     const rk=roleKind(a.post);
     if(a.grp!==lastG||rk!==lastK){
       if(lastG!==null) html+=subRow(sub,lastK);
-      if(a.grp!==lastG){html+=`<tr class="grp"><td colspan="15">${esc(a.grp)}</td></tr>`;lastG=a.grp;}
-      lastK=rk;sub={q:0,s:0,x:0,w:0,n:0};
+      if(a.grp!==lastG){html+=`<tr class="grp"><td colspan="17">${esc(a.grp)}</td></tr>`;lastG=a.grp;}
+      lastK=rk;sub={q:0,s:0,x:0,w:0,sw:0,dw:0,n:0};
     }
-    sub.q+=a.q;sub.s+=a.s;sub.x+=a.x;sub.w+=a.rw||0;sub.n++;
+    sub.q+=a.q;sub.s+=a.s;sub.x+=a.x;sub.w+=a.rw||0;sub.sw+=a.rwS||0;sub.dw+=a.rwD||0;sub.n++;
     const k=a.grp+'|'+a.post+'|'+a.name;
     html+=`<tr>
       <td class="l">${esc(a.grp)}</td><td class="l">${esc(a.post)}</td>
@@ -762,18 +788,23 @@ function render(){
       <td class="eff"><input data-k="${esc(k)}" data-f="r" value="${esc(a.e.r)}" placeholder="填"></td>
       <td class="n">${nf(a.on,1)}</td><td class="n">${nf(a.off,1)}</td>
       <td class="n">${a.post.indexOf('副手')>=0?'—':nf(a.q)}</td><td class="n">${a.post.indexOf('副手')>=0?'—':nf(a.avgQ)}</td>
-      <td class="rwv ${a.rw>0?'pos':(a.rw<0?'neg':'')}" title="自动提取，无需填写">${mf(a.rw)}</td>
+      <td class="rwv ${a.rwS>0?'pos':(a.rwS<0?'neg':'')}" title="报废环节奖惩，自动提取无需填写">${mf(a.rwS)}</td>
+      <td class="rwv ${a.rwD>0?'pos':(a.rwD<0?'neg':'')}" title="脱节环节奖惩，自动提取无需填写">${mf(a.rwD)}</td>
+      <td class="rwv ${a.rw>0?'pos':(a.rw<0?'neg':'')}" title="报废奖罚+脱节奖罚，自动提取，无需填写">${mf(a.rw)}</td>
       <td class="n">${nf(a.s,1)}</td><td class="n">${nf(a.avgS,1)}</td>
       <td class="n">${nf(a.x,1)}</td><td class="n">${nf(a.avgX,1)}</td></tr>`;
   });
   html+=subRow(sub,lastK);
   html+=`<tr class="total"><td colspan="6">合计（${rows.length} 人）</td><td></td><td></td>
     <td class="n">${nf(rows.reduce((s,a)=>s+a.q,0))}</td><td></td>
+    <td class="n">${mf(rows.reduce((s,a)=>s+(a.rwS||0),0))}</td>
+    <td class="n">${mf(rows.reduce((s,a)=>s+(a.rwD||0),0))}</td>
     <td class="n">${mf(rows.reduce((s,a)=>s+(a.rw||0),0))}</td>
     <td class="n">${nf(rows.reduce((s,a)=>s+a.s,0),1)}</td><td></td>
     <td class="n">${nf(rows.reduce((s,a)=>s+a.x,0),1)}</td><td></td></tr>`;
   html+='</tbody></table>';
   document.getElementById('tbl').innerHTML=html;
+  renderWeekly(kw);
   document.querySelectorAll('td.eff input').forEach(inp=>{
     inp.onchange=async()=>{
       if(!EFF[MON])EFF[MON]={};
@@ -796,9 +827,59 @@ function roleOrder(post){
 }
 function roleKind(post){return post.indexOf('副手')>=0?'副手':(post.indexOf('主手')>=0?'主手':post);}
 function subRow(s,label){
-  return `<tr class="sub"><td colspan="8">小计（${label?label+' · ':''}${s.n} 人）</td><td class="n">${nf(s.q)}</td><td></td><td class="n">${mf(s.w)}</td><td class="n">${nf(s.s,1)}</td><td></td><td class="n">${nf(s.x,1)}</td><td></td></tr>`;
+  return `<tr class="sub"><td colspan="8">小计（${label?label+' · ':''}${s.n} 人）</td><td class="n">${nf(s.q)}</td><td></td><td class="n">${mf(s.sw)}</td><td class="n">${mf(s.dw)}</td><td class="n">${mf(s.w)}</td><td class="n">${nf(s.s,1)}</td><td></td><td class="n">${nf(s.x,1)}</td><td></td></tr>`;
 }
-document.getElementById('mon').onchange=()=>{GRP='__all';boot();};
+/* 周维度卡片：周过滤按钮（联动主表） + 周汇总 + 周考勤明细 */
+function renderWeekly(kw){
+  const box=document.getElementById('weekCard');if(!box)return;
+  const list0=aggregate(0).list;
+  const rows0=list0.filter(a=>inGrp(a)&&(!kw||a.name.includes(kw)||a.post.includes(kw)||a.grp.includes(kw)));
+  rows0.sort((a,b)=>GORDER.indexOf(a.grp)-GORDER.indexOf(b.grp)||roleOrder(a.post)-roleOrder(b.post)||b.q-a.q);
+  let tools='<span style="font-weight:700;color:#1d3a5c;margin-right:4px">周视图（联动主表）：</span>';
+  tools+=`<button data-wk="0" class="${WK===0?'on':''}">全月</button>`;
+  WEEKS.forEach((w,i)=>{
+    const nowMark=(TODAY>=w.s&&TODAY<=w.e)?' ·今':'';
+    tools+=`<button data-wk="${i+1}" class="${WK===i+1?'on':''}">${weekName(i+1)}${nowMark}</button>`;
+  });
+  const {maxDay}=kqIndex();
+  let wh='<table><thead><tr><th>周区间</th><th>出勤人数</th><th>在岗天数</th><th>总产量</th><th>总报废(kg)</th><th>总脱节(分钟)</th><th>报废奖罚(元)</th><th>脱节奖罚(元)</th><th>奖罚合计(元)</th><th>报废天数</th></tr></thead><tbody>';
+  WEEKS.forEach((w,i)=>{
+    const ag=aggregate(i+1);
+    const onPeople=ag.list.filter(a=>a.on>0).length;
+    const onDays=ag.list.reduce((s,a)=>s+a.on,0);
+    const sw=ag.list.reduce((s,a)=>s+(a.rwS||0),0),dw=ag.list.reduce((s,a)=>s+(a.rwD||0),0),tw=ag.list.reduce((s,a)=>s+(a.rw||0),0);
+    wh+=`<tr data-wk="${i+1}" class="wkrow${WK===i+1?' onrow':''}" title="点击联动主表切换到该周">
+      <td class="l">${esc(weekName(i+1))}${(TODAY>=w.s&&TODAY<=w.e)?' <span class="warn">今</span>':''}</td>
+      <td class="n">${onPeople}</td><td class="n">${nf(onDays,1)}</td>
+      <td class="n">${nf(ag.list.reduce((s,a)=>s+a.q,0))}</td>
+      <td class="n">${nf(ag.list.reduce((s,a)=>s+a.s,0),1)}</td>
+      <td class="n">${nf(ag.list.reduce((s,a)=>s+a.x,0),1)}</td>
+      <td class="n">${mf(sw)}</td><td class="n">${mf(dw)}</td><td class="n">${mf(tw)}</td>
+      <td class="n">${ag.dates.length}</td></tr>`;
+  });
+  wh+='</tbody></table>';
+  let ph='<table><thead><tr><th style="width:88px">工序</th><th style="width:88px">岗位</th><th style="width:88px">姓名</th>';
+  WEEKS.forEach((w,i)=>{ph+=`<th>${'第'+(i+1)+'周'}</th>`;});
+  ph+='<th style="width:70px">合计在岗</th><th style="width:70px">休息</th></tr></thead><tbody>';
+  rows0.forEach(a=>{
+    ph+=`<tr><td class="l">${esc(a.grp)}</td><td class="l">${esc(a.post)}</td><td class="l ${a.miss?'miss':''}" title="${a.miss?'考勤未匹配，周出勤无法统计':''}">${esc(a.name)}</td>`;
+    WEEKS.forEach((w,i)=>{
+      const st=a.kq?personStat(a.kq,maxDay,i+1):null;
+      ph+=`<td class="n">${st?nf(st.on,1):'—'}</td>`;
+    });
+    ph+=`<td class="n">${nf(a.on,1)}</td><td class="n">${a.miss?'—':nf(a.off,1)}</td></tr>`;
+  });
+  ph+='</tbody></table>';
+  const missN=rows0.filter(a=>a.miss).length;
+  box.innerHTML=`<div class="tools" id="wkTools">${tools}</div>
+    <div class="muted" style="margin-bottom:8px">数据来源：产量/报废/脱节取自报废·脱节系统云台账（按记录日期归周），奖罚与主表同口径按周重算；每周出勤天数取自考勤模块出勤代码折算（含半天 0.5）。Excel 确认在岗天数为月度口径，仅「全月」视图生效。全页约 30 秒自动刷新，周视图同步更新。<b>点击周按钮或周汇总行，上方主表即联动切换到该周。</b>${missN?`<span class="warn">考勤未匹配 ${missN} 人（标黄）</span>`:''}</div>
+    <h3 style="font-size:13.5px;color:#1d3a5c;margin:6px 0 8px">周汇总（${MON}）</h3>${wh}
+    <h3 style="font-size:13.5px;color:#1d3a5c;margin:12px 0 8px">周考勤明细（每人每周出勤天数）</h3>${ph}`;
+  box.querySelectorAll('#wkTools button').forEach(b=>b.onclick=()=>setWk(+b.dataset.wk));
+  box.querySelectorAll('tr.wkrow').forEach(tr=>tr.onclick=()=>setWk(+tr.dataset.wk));
+}
+function setWk(w){WK=w;render();}
+document.getElementById('mon').onchange=()=>{GRP='__all';WK=0;boot();};
 document.getElementById('reload').onclick=()=>boot();
 document.getElementById('kw').oninput=()=>render();
 function setGrp(g){GRP=g;render();document.querySelectorAll('.tools button[data-grp],#grpBtns button').forEach(b=>b.classList.toggle('on',b.dataset.grp===GRP));}
@@ -843,12 +924,12 @@ document.getElementById('aliasSave').onclick=saveAlias;
   document.addEventListener('mousedown',e=>{if(!e.target.closest('#aliasPanel .ac'))aliasCloseMenus();});
 })();
 document.getElementById('exp').onclick=()=>{
-  const {list}=aggregate();const kw=document.getElementById('kw').value.trim();
+  const {list}=aggregate(WK);const kw=document.getElementById('kw').value.trim();
   const rows=list.filter(a=>inGrp(a)&&(!kw||a.name.includes(kw)||a.post.includes(kw)||a.grp.includes(kw)));
-  const head=['工序','岗位','姓名','岗位标准岗效','考核奖罚（元）','实得岗效','在岗天数','休息天数','总产量','日均产量(米)','报废脱节奖罚（元·自动）','总报废(kg)','日均报废(kg)','总脱节(分钟)','日均脱节(分钟)'];
-  const body=rows.map(a=>[a.grp,a.post,a.name,a.e.s,a.e.a,a.e.r,a.on,a.off,a.post.indexOf('副手')>=0?'':Math.round(a.q),a.post.indexOf('副手')>=0?'':Math.round(a.avgQ),a.rw==null?'':a.rw,a.s.toFixed(1),a.avgS.toFixed(1),a.x.toFixed(1),a.avgX.toFixed(1)].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));
+  const head=['工序','岗位','姓名','岗位标准岗效','考核奖罚（元）','实得岗效','在岗天数','休息天数','总产量','日均产量(米)','报废奖罚(元·自动)','脱节奖罚(元·自动)','奖罚合计(元·自动)','总报废(kg)','日均报废(kg)','总脱节(分钟)','日均脱节(分钟)'];
+  const body=rows.map(a=>[a.grp,a.post,a.name,a.e.s,a.e.a,a.e.r,a.on,a.off,a.post.indexOf('副手')>=0?'':Math.round(a.q),a.post.indexOf('副手')>=0?'':Math.round(a.avgQ),a.rwS==null?'':a.rwS,a.rwD==null?'':a.rwD,a.rw==null?'':a.rw,a.s.toFixed(1),a.avgS.toFixed(1),a.x.toFixed(1),a.avgX.toFixed(1)].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));
   const blob=new Blob(['\ufeff'+head.join(',')+'\n'+body.join('\n')],{type:'text/csv;charset=utf-8'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='半制品岗效报表_'+MON+'.csv';a.click();
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='半制品岗效报表_'+MON+(WK?'_'+weekName(WK).replace(/[()]/g,'').replace('~','-'):'')+'.csv';a.click();
 };
 boot();
 </script>
