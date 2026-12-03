@@ -1,0 +1,24 @@
+name: CI
+
+# 每次 Pull Request 以及合并进 main 后自动运行：语法检查 + 启动冒烟测试。
+# PR 页面会显示通过 / 不通过；本地可直接运行同样的检查：node ci/check-syntax.js && node ci/smoke.js
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax check
+        run: node ci/check-syntax.js
+      - name: Smoke test
+        run: node ci/smoke.js

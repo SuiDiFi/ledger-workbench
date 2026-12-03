@@ -32,6 +32,8 @@ node server.js
 - `launcher.html`：经典卡片入口页（`/classic`）
 - `sys/` 与根目录其余 `*.html`：各业务子系统页面（原有功能与 URL 保持不变）
 - `deploy/`：蓝绿零停机发布 / 回滚 / 热备脚本与 systemd、Nginx 模板
+- `ci/`：提交前与 CI 共用的自动检查脚本（`check-syntax.js` 语法检查、`smoke.js` 启动冒烟测试）
+- `.github/workflows/`：`ci.yml`（PR 与 main 的自动检查）、`mirror-gitee.yml`（自动镜像到 Gitee）、`deploy.yml`（可选的自动触发部署，默认未启用）
 
 ## 日常更新流程
 1. 本地修改代码并测试通过；
@@ -39,3 +41,13 @@ node server.js
 3. 推送完成后，GitHub Actions 会在约 1 分钟内把 `main` 自动镜像到 Gitee（Actions 页面可查看「Mirror to Gitee」任务；必要时可手动触发重新同步）。
 4. 打开云端管理后台 `/admin` → 「在线更新」：页面会自动检查远端仓库（GitHub / Gitee 两路状态条），显示「发现新版本 · N 个新提交」与提交列表 → 点击「更新到最新版本」，等待六步进度走完并显示「✓ 更新完成 v旧 → v新」即可（或配置 GitHub Actions Secrets 后自动触发）。更新后其他已打开的页面仍是旧版代码，点结果条上的「刷新页面」或刷新浏览器即可。
 5. 刚推送完就检查时，如果 Gitee 状态条显示的还是旧提交，说明镜像尚未同步，不影响：系统会自动取更新的那一路（GitHub）。
+
+## 多人协作：提交代码的标准流程（Pull Request）
+代码只以 GitHub 的 `main` 分支为准，Gitee 是自动镜像，**不要直接往 Gitee 提交**。只有合并进 `main` 的提交才会出现在管理后台；合并不会自动上线，部署始终由管理员在后台手动触发。
+
+1. **一次性准备**：仓库所有者在 GitHub 仓库 → Settings → Collaborators → Add people 添加同事，对方在邮件里接受邀请。
+2. **开发**：同事克隆仓库，新建分支开发（`git checkout -b feature-xxx`），不要直接修改 `main`。
+3. **自检**：提交前运行 `node ci/check-syntax.js && node ci/smoke.js`（约 5 秒，CI 也会自动运行同样的检查）。
+4. **提交 PR**：`git push origin feature-xxx`，然后在 GitHub 页面点 Open a pull request，填写改动说明。
+5. **合并**：所有者在 PR 页面查看改动内容和自动检查结果（通过 / 不通过），确认后点 Merge pull request。
+6. **上线**：合并后自动镜像到 Gitee；管理后台「在线更新」会显示新的提交，点击「更新到最新版本」即可。
