@@ -33,7 +33,7 @@ jobs:
         if: steps.check.outputs.enabled == 'true'
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-          GITEE_REPO: SuiDiFi/ledger-workbench
+          GITEE_REPO: airuan/ledger-workbench   # Gitee 账号与 GitHub 不同，这里是 Gitee 上的仓库名
           GIT_TERMINAL_PROMPT: "0"
         run: |
           # Gitee 仓库是只读镜像：以 GitHub 为准，强制推送，历史被改写时保持一致
