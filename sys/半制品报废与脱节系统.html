@@ -1017,14 +1017,16 @@ function dayCalc(date){
     const r=peekRec(date,i)||{};
     rows[i]={i,t,r,c:calcRow(t,r,P),q:num(r.q)};
   }
-  /* 2. 组长行：报废指标/实际=向前连续机台行之和；脱节实际=抽查机台 */
+  /* 2. 组长行：报废指标/实际=向前连续机台行之和（压出组长仅合计胎面、胎侧、内衬三道工序，不含垫胶、薄通）；脱节实际=抽查机台 */
+  const YACHU_SUM_PTS = new Set(['胎面', '胎侧', '内衬']);
   const claimed = new Set();   /* 已被某个组长认领的机台行，避免值班长重复累加 */
   for(let i=0;i<N;i++){
     const t=DB.tpl[i];
     if(t.rt!=='组长') continue;
     const ms = GRP[i]||[];
+    const sumMs = t.pj==='压出' ? ms.filter(j=>YACHU_SUM_PTS.has((DB.tpl[j]||{}).pt)) : ms;
     let si=0,sq=0,sAny=false,nM=ms.length, qSum=0;
-    ms.forEach(j=>{
+    sumMs.forEach(j=>{
       const tt=DB.tpl[j]; claimed.add(j);
       if(tt.si!=null) si+=tt.si;
       const rr=peekRec(date,j); const v=num(rr&&rr.s);
@@ -1038,7 +1040,7 @@ function dayCalc(date){
     let dq=0,dAny=false;
     if(pk===null){
       /* 未配置抽查机台：该组全部机台相加 */
-      ms.forEach(j=>{
+      sumMs.forEach(j=>{
         const rr=peekRec(date,j); const v=num(rr&&rr.d);
         if(v!=null){ dq+=v; dAny=true; }
       });
@@ -1046,7 +1048,15 @@ function dayCalc(date){
       pk.forEach(mid=>{
         const j=DB.tpl.findIndex((x,k)=>x.sh===t.sh && x.mid===mid && x.rt==='机台');
         if(j<0) return;
-        const rr=peekRec(date,j); const v=num(rr&&rr.d);
+        let rr=peekRec(date,j); let v=num(rr&&rr.d);
+        /* 压出组长：若抽查机台留空（如 B403 未开），自动回退取同工序（胎面/胎侧/内衬）其他已填机台的脱节值 */
+        if(v==null && t.pj==='压出'){
+          const pt=(DB.tpl[j]||{}).pt;
+          if(YACHU_SUM_PTS.has(pt)){
+            const fb=sumMs.find(k=>(DB.tpl[k]||{}).pt===pt && num((peekRec(date,k)||{}).d)!=null);
+            if(fb!=null) v=num((peekRec(date,fb)||{}).d);
+          }
+        }
         if(v!=null){ dq+=v; dAny=true; }
       });
     }
