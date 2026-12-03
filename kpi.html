@@ -67,7 +67,7 @@
     </div>
     <div class="tip">定员一栏留空由你填写，填完自动保存。实际出勤按解析出的名单人数计，多出的人会在下面说明（学徒标姓名）。</div>
     <div class="cards" id="dayCards"></div>
-    <div class="bar"><b id="detailTitle">出勤人员岗位明细</b><span class="meta">按工序班次汇总在上方卡片</span></div>
+    <div class="bar"><b id="detailTitle">出勤人员岗位明细</b><span class="meta">按工序班次汇总在上方卡片 · 机台行岗位固定顺序：主手 → 供料 → 卷曲 → 其余（名单原顺序）</span></div>
     <div class="wrap"><table id="detailTbl"></table></div>
   </div>
 
@@ -199,6 +199,10 @@ function renderDay(){
   }).join('');
   // 按 Excel 样板：工序×班次 一块，组长单独一行；下面各机台行「岗位|姓名」成对横向展开，不再重复组长
   const APPR=['学徒','徒弟','新员工','实习','见学'];
+  // 岗位固定顺序：主手 → 供料 → 卷曲，其余岗位保持名单原顺序依次排在其后（同岗位多人相邻，内部仍按名单原顺序）
+  const ROLE_ORDER=['主手','供料','卷曲'];
+  const roleRank=r=>{const i=ROLE_ORDER.indexOf(String(r||'').trim());return i<0?ROLE_ORDER.length:i};
+  const byRoleOrder=es=>es.map((e,i)=>({e,i})).sort((a,b)=>roleRank(a.e.role)-roleRank(b.e.role)||a.i-b.i).map(x=>x.e);
   const keyOf=d=>d.process+'|'+d.shift;
   const leaders={};
   for(const d of rows) for(const e of d.entries)
@@ -215,9 +219,9 @@ function renderDay(){
       gm.get(m).push(e);
     }
     const machines=[];
-    for(const [m,es] of gm) if(es.length) machines.push({machine:m,es});
+    for(const [m,es] of gm) if(es.length) machines.push({machine:m,es:byRoleOrder(es)});
     if(!machines.length&&!aux.length) continue;
-    blocks.push({d,leader:leaders[keyOf(d)]||'',machines,aux});
+    blocks.push({d,leader:leaders[keyOf(d)]||'',machines,aux:byRoleOrder(aux)});
   }
   let maxCols=0;
   for(const b of blocks){ for(const g of b.machines) maxCols=Math.max(maxCols,g.es.length); maxCols=Math.max(maxCols,b.aux.length); }
