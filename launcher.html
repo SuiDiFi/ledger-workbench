@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>车间台账 · 系统入口</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:"Microsoft YaHei","PingFang SC",sans-serif; background:#eef1f6; color:#22303f; font-size:15px; }
+  header { background:#1c2b3a; color:#fff; padding:14px 24px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:19px; font-weight:600; letter-spacing:1px; }
+  header .tag { font-size:12px; padding:3px 10px; border-radius:10px; background:#2e9e5b; }
+  header .sp { flex:1; }
+  header .userbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; }
+  header .role-pill { padding:2px 9px; border-radius:10px; background:rgba(255,255,255,.15); font-size:12px; }
+  header .hbtn { color:#fff; text-decoration:none; padding:5px 11px; border-radius:6px; border:1px solid rgba(255,255,255,.25); background:rgba(255,255,255,.08); font-size:12.5px; cursor:pointer; }
+  header .hbtn:hover { background:rgba(255,255,255,.18); }
+  header .hbtn.admin { background:#c0392b; border-color:#e74c3c; font-weight:600; }
+  main { max-width:1040px; margin:24px auto; padding:0 16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:16px; align-items:start; }
+  .group-card { background:#fff; border:1px solid #e2e7ee; border-radius:12px; padding:18px 20px; }
+  .group-card .gtitle { font-size:17px; font-weight:600; display:flex; align-items:center; margin-bottom:5px; }
+  .group-card .gdesc { color:#68798c; font-size:12.5px; line-height:1.5; margin-bottom:13px; }
+  .sub-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; }
+  .sub-list a { display:flex; align-items:center; gap:7px; padding:10px 11px; border:1px solid #e5eaf1; border-radius:8px; text-decoration:none; color:#22303f; font-size:13px; background:#fafbfd; transition:background .12s,border-color .12s; }
+  .sub-list a:hover { background:#eef4ff; border-color:#b9cdf5; }
+  a.card { display:flex; flex-direction:column; justify-content:center; min-height:118px; background:#fff; border:1px solid #e2e7ee; border-radius:12px; padding:20px 22px; text-decoration:none; color:#22303f; transition:box-shadow .15s, transform .15s; }
+  a.card:hover { box-shadow:0 6px 18px rgba(28,43,58,.14); transform:translateY(-2px); }
+  a.card b { display:block; font-size:17px; margin-bottom:6px; }
+  a.card small { color:#68798c; font-size:13px; line-height:1.55; display:block; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; flex:none; }
+  footer { text-align:center; color:#8a9aad; font-size:12.5px; margin:26px 0 34px; }
+  .syncbar { background:#fff; border:1px solid #d7e3da; border-left:4px solid #2e9e5b; border-radius:10px; padding:12px 18px; margin-bottom:18px; font-size:13.5px; color:#46604d; display:flex; flex-wrap:wrap; gap:10px 24px; align-items:center; }
+  .syncbar b { color:#1e7a3d; }
+  .syncbar .ok { color:#2e9e5b; font-weight:600; }
+  .syncbar code { background:#eef4f0; padding:2px 8px; border-radius:5px; color:#1e7a3d; }
+  .modal-bg { position:fixed; inset:0; background:rgba(15,25,38,.45); display:none; align-items:center; justify-content:center; z-index:50; padding:16px; }
+  .modal-bg.show { display:flex; }
+  .modal { background:#fff; border-radius:12px; padding:20px; width:100%; max-width:360px; }
+  .modal h3 { margin-bottom:14px; font-size:16px; }
+  .modal .fg { margin-bottom:12px; display:flex; flex-direction:column; gap:5px; font-size:13px; }
+  .modal input { padding:8px 10px; border:1px solid #cfd8e3; border-radius:6px; font-size:13px; }
+  .modal .acts { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+  .modal button { padding:7px 14px; border:none; border-radius:6px; cursor:pointer; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>车间台账 · 系统入口</h1>
+  <span class="tag">云端版 · 随时随地</span>
+  <span class="sp"></span>
+  <div class="userbar">
+    <span id="u-name">加载中…</span>
+    <span class="role-pill" id="u-role">-</span>
+    <a class="hbtn admin" id="btn-admin" href="/admin" style="display:none">系统管理 / 在线更新</a>
+    <button class="hbtn" onclick="openPwdModal()">修改密码</button>
+    <button class="hbtn" onclick="doLogout()">退出</button>
+  </div>
+</header>
+<main>
+  <div class="syncbar" id="syncbar">
+    <span>☁️ 云端数据实时同步</span>
+    <span>当前地址 <code id="sb-host">-</code></span>
+    <span>考勤人数 <b id="sb-kq">读取中…</b></span>
+    <span>回丝汇总 <b id="sb-hs">读取中…</b></span>
+    <span>版本 <code id="sb-ver">-</code></span>
+    <span class="ok" id="sb-tip">公司与家里实时共用同一份云端数据</span>
+  </div>
+  <div class="grid">
+    <section class="group-card">
+      <div class="gtitle"><i class="dot" style="background:#188a4c"></i>物料收发与胶料系统</div>
+      <div class="gdesc">计划 / 进仓 / 领用 / 结存 · 原料称重 · 回丝率与库存 · 隔离膜指标（与称重同源）</div>
+      <div class="sub-list">
+        <a href="/wms"><i class="dot" style="background:#188a4c"></i>物料收发存系统</a>
+        <a href="/weigh"><i class="dot" style="background:#1f5eff"></i>原料称重管理系统</a>
+        <a href="/huisi"><i class="dot" style="background:#8e44ad"></i>回丝率分析看板</a>
+        <a href="/huisi-fhj"><i class="dot" style="background:#b9770e"></i>回丝与返回胶库存汇总</a>
+        <a href="/glm"><i class="dot" style="background:#0e7a5f"></i>隔离膜台账月度看板</a>
+      </div>
+    </section>
+
+    <section class="group-card">
+      <div class="gtitle"><i class="dot" style="background:#c0392b"></i>考勤与班组管理系统</div>
+      <div class="gdesc">班次录入 · 异常出勤 · 加班预警 · 工序班次KPI · 岗效报表</div>
+      <div class="sub-list">
+        <a href="/kaoqin"><i class="dot" style="background:#c0392b"></i>考勤统计系统</a>
+        <a href="/kaoqin-warn"><i class="dot" style="background:#d68910"></i>加班预警看板</a>
+        <a href="/kpi"><i class="dot" style="background:#7d3c98"></i>工序班次KPI汇总</a>
+        <a href="/gangxiao"><i class="dot" style="background:#2e6fbd"></i>半制品岗效报表</a>
+      </div>
+    </section>
+
+    <a class="card" href="/badge"><b><i class="dot" style="background:#d0332e"></i>半制品报废与脱节系统</b><small>报废记录 · 脱节管理 · 报废日报合并模块（胶料/纤维帘布/带束帘布/钢丝圈 已并入此系统）</small></a>
+    <a class="card" href="/panel"><b><i class="dot" style="background:#0f7a4a"></i>综合看板（新）</b><small>五模块统一录入 · 明细查询 · 月度汇总 · 跨系统趋势图表</small></a>
+  </div>
+</main>
+<footer id="footText">云端集中存储 · 每日自动热备 · 公司、家里与手机浏览器登录即可共用同一份实时数据</footer>
+
+<div class="modal-bg" id="pwdModal">
+  <div class="modal">
+    <h3>修改登录密码</h3>
+    <div class="fg"><label>原密码</label><input id="oldPwd" type="password"></div>
+    <div class="fg"><label>新密码（至少6位）</label><input id="newPwd" type="password"></div>
+    <div class="fg"><label>确认新密码</label><input id="newPwd2" type="password"></div>
+    <div id="pwdMsg" style="font-size:12.5px;color:#cf1322;min-height:18px;"></div>
+    <div class="acts">
+      <button style="background:#eef2f7;color:#2b3d4f" onclick="closePwdModal()">取消</button>
+      <button style="background:#1c2b3a;color:#fff" onclick="submitPwd()">确认修改</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const ROLE_MAP = { admin: "管理员", editor: "录入员", viewer: "只读查看员" };
+  document.getElementById("sb-host").textContent = location.host;
+
+  fetch("/api/auth/me", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((d) => {
+      if (!d.ok) return;
+      document.getElementById("u-name").textContent = d.user.display_name || d.user.username;
+      document.getElementById("u-role").textContent = ROLE_MAP[d.user.role] || d.user.role;
+      if (d.user.role === "admin") document.getElementById("btn-admin").style.display = "";
+      if (d.user.role === "viewer") document.getElementById("sb-tip").textContent = "当前为只读账号（仅浏览报表与看板，无修改权限）";
+      if (d.version && d.version.commit) document.getElementById("sb-ver").textContent = String(d.version.commit).slice(0, 8);
+    })
+    .catch(() => {});
+
+  fetch("/api/kaoqin/data?m=2026-11", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((d) => {
+      const n = (d.teams || []).reduce((a, t) => a + (t.people || []).length, 0);
+      document.getElementById("sb-kq").textContent = n + " 人";
+    })
+    .catch(() => (document.getElementById("sb-kq").textContent = "读取失败"));
+
+  fetch("/api/ls/get?keys=huisi_fhj_v1", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((d) => {
+      const v = d.data && d.data.huisi_fhj_v1;
+      document.getElementById("sb-hs").textContent = v ? (v.v.length + " 字节") : "空";
+    })
+    .catch(() => (document.getElementById("sb-hs").textContent = "读取失败"));
+})();
+
+function openPwdModal() {
+  document.getElementById("oldPwd").value = "";
+  document.getElementById("newPwd").value = "";
+  document.getElementById("newPwd2").value = "";
+  document.getElementById("pwdMsg").textContent = "";
+  document.getElementById("pwdModal").classList.add("show");
+}
+function closePwdModal() { document.getElementById("pwdModal").classList.remove("show"); }
+async function submitPwd() {
+  const oldPassword = document.getElementById("oldPwd").value;
+  const newPassword = document.getElementById("newPwd").value;
+  const newPassword2 = document.getElementById("newPwd2").value;
+  const msg = document.getElementById("pwdMsg");
+  if (newPassword.length < 6) { msg.textContent = "新密码不能少于 6 位"; return; }
+  if (newPassword !== newPassword2) { msg.textContent = "两次输入的新密码不一致"; return; }
+  const r = await fetch("/api/auth/password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ oldPassword, newPassword }),
+  });
+  const d = await r.json();
+  if (!r.ok || !d.ok) { msg.textContent = d.error || "修改失败"; return; }
+  closePwdModal();
+  alert("密码修改成功！");
+}
+async function doLogout() {
+  await fetch("/api/auth/logout", { method: "POST" });
+  location.href = "/login";
+}
+</script>
+</body>
+</html>

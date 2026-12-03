@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>半制品岗效报表</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;background:#f2f5f9;color:#16202c;font-size:13px}
+header{background:linear-gradient(90deg,#12243a,#1d3a5c);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:sticky;top:0;z-index:20;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+header h1{font-size:17px;font-weight:600;letter-spacing:1px}
+header .sp{flex:1}
+header select,header button{padding:6px 11px;border-radius:6px;border:1px solid #3d5878;background:#25405f;color:#fff;font-size:13px;cursor:pointer}
+header button:hover{filter:brightness(1.15)}
+header button.pri{background:#2e9e5b;border-color:#2e9e5b;font-weight:600}
+main{max-width:1680px;margin:14px auto;padding:0 14px}
+.bar{background:#fff;border:1px solid #e1e7ef;border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:#5a6b7d}
+.bar b{color:#1d3a5c}
+.bar .dot{width:8px;height:8px;border-radius:50%;background:#2e9e5b;display:inline-block;margin-right:5px}
+.bar .warn{color:#b45309}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:#fff;border:1px solid #e1e7ef;border-radius:10px;padding:12px 14px;border-left:4px solid #2e6fbd}
+.kpi b{display:block;font-size:21px;color:#12243a;line-height:1.25}
+.kpi b small{font-size:11px;color:#7a8b9c;font-weight:400;margin-left:3px}
+.kpi span{font-size:11.5px;color:#8797a8}
+.kpi.g{border-left-color:#2e9e5b}.kpi.o{border-left-color:#d98a1b}.kpi.r{border-left-color:#c0392b}.kpi.p{border-left-color:#8e44ad}
+.card{background:#fff;border:1px solid #e1e7ef;border-radius:10px;padding:14px;margin-bottom:14px;overflow:auto}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.tools button{padding:6px 12px;border:1px solid #d6dde6;background:#f7fafc;border-radius:6px;cursor:pointer;color:#22303f;font-size:12.5px}
+.tools button.on{background:#1d3a5c;color:#fff;border-color:#1d3a5c}
+.tools input{padding:5px 9px;border:1px solid #d6dde6;border-radius:6px;width:180px}
+.tools button.alt{background:#fff7e6;border-color:#e6c88a;color:#8a5a00}
+#aliasPanel{display:none;position:fixed;inset:0;background:rgba(15,25,40,.45);z-index:50;align-items:center;justify-content:center}
+#aliasPanel.on{display:flex}
+#aliasPanel .box{background:#fff;border-radius:12px;width:min(860px,94vw);max-height:86vh;overflow:auto;padding:18px 20px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+#aliasPanel h2{font-size:16px;color:#1d3a5c;margin-bottom:6px}
+#aliasPanel p{font-size:12.5px;color:#64748b;margin-bottom:12px;line-height:1.6}
+#aliasPanel .aliasTools{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+#aliasPanel .aliasTools input{width:260px;padding:6px 9px;border:1px solid #d6dde6;border-radius:6px;font-size:12.5px}
+#aliasPanel .aliasTools span{font-size:12px;color:#64748b}
+#aliasPanel .ac{position:relative;width:230px}
+#aliasPanel .ac input{width:100%;padding:4px 7px;border:1px solid #d6dde6;border-radius:5px;font-size:12.5px;outline:none}
+#aliasPanel .ac input:focus{border-color:#2e6fbd;box-shadow:0 0 0 2px rgba(46,111,189,.12)}
+#aliasPanel .ac-menu{display:none;position:absolute;left:0;right:0;top:calc(100% + 2px);max-height:230px;overflow:auto;background:#fff;border:1px solid #d6dde6;border-radius:5px;box-shadow:0 8px 20px rgba(15,25,40,.16);z-index:60;text-align:left}
+#aliasPanel .ac-menu.on{display:block}
+#aliasPanel .ac-opt{padding:5px 8px;cursor:pointer;white-space:nowrap;font-size:12.5px}
+#aliasPanel .ac-opt:hover,#aliasPanel .ac-opt.sel{background:#e7f1fd;color:#1d3a5c}
+#aliasPanel .ac-none{padding:7px 8px;color:#8a9aad;font-size:12px}
+#aliasPanel .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+#aliasPanel .acts button{padding:7px 14px;border-radius:6px;border:1px solid #d6dde6;background:#f7fafc;cursor:pointer;color:#22303f}
+#aliasPanel .acts button.pri{background:#1d3a5c;color:#fff;border-color:#1d3a5c}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{border:1px solid #dde4ec;padding:5px 8px;text-align:center;white-space:nowrap}
+th{background:#eef3f9;position:sticky;top:0;z-index:3;color:#1d3a5c;font-weight:600}
+td.l,th.l{text-align:left}
+tr.grp td{background:#e3ecf7!important;font-weight:700;color:#1d3a5c;text-align:left;padding:6px 10px;letter-spacing:.5px;border-left:3px solid #2e6fbd}
+tr.sub td{background:#f7f9fc;font-weight:700;color:#2c4a6b}
+tr.total td{background:#1d3a5c;color:#fff;font-weight:700}
+tr:hover td:not(.grp):not(.sub){background:#f4f9ff}
+td.eff{background:#fffbe8;cursor:text;min-width:62px}
+td.eff input{width:58px;border:none;background:transparent;text-align:center;font:inherit;color:#a05a00;font-weight:700;outline:none}
+td.eff input:focus{background:#fff3c4}
+td.rwv{background:#f2fbf5;font-weight:700}
+td.rwv.pos{color:#15803d}td.rwv.neg{color:#c0392b}
+td.miss{color:#b45309;background:#fff8e8}
+.n{font-variant-numeric:tabular-nums}
+.muted{color:#8a9aad;font-size:12px}
+.empty{padding:40px;text-align:center;color:#8a9aad}
+@media print{header,.bar,.tools{display:none}main{max-width:none}table{font-size:10px}th,td{padding:2px 4px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>半制品岗效报表</h1>
+  <select id="mon"></select>
+  <button class="pri" id="reload">刷新数据</button>
+  <span class="sp"></span>
+  <span class="muted" style="color:#bcd0e6">数据源：报废·脱节系统 + 考勤统计系统</span>
+</header>
+<main>
+  <div class="bar" id="bar">正在加载…</div>
+  <div class="kpis" id="kpis"></div>
+  <div class="card">
+    <div class="tools">
+      <button data-grp="__all" class="on">全部岗位</button>
+      <button data-grp="__leaders">所有组长</button>
+      <span id="grpBtns" style="display:flex;gap:6px;flex-wrap:wrap"></span>
+      <span class="sp" style="flex:1"></span>
+      <input id="kw" placeholder="搜索姓名 / 岗位">
+      <button id="aliasBtn" class="alt">姓名对照表</button>
+      <button id="exp">导出 Excel(CSV)</button>
+    </div>
+    <div id="tbl"></div>
+    <div class="muted" style="margin-top:10px">
+      说明：岗位标准岗效 / 考核奖罚（元）/ 实得岗效为人工填写，填写后自动保存并同步；报废脱节奖罚（元）自动提取自报废·脱节系统「个人查询」的本月累计奖惩，随产量/报废/脱节数据更新（约 30 秒自动刷新），无需填写；在岗天数取考勤表出勤代码（含半天 0.5），休息天数＝考勤已录入区间内未出勤天数；
+      日均＝总量÷在岗天数（考勤未匹配人员按有产量记录天数计算，标黄，可在「姓名对照表」里映射到考勤表姓名）。机台产量只归主手，副手不承担产量、仅连带承担报废/脱节奖罚；组长/值班长产量为其所辖机台合计，报废/脱节优先取汇总行手填值，未填则按机台合计。
+    </div>
+  </div>
+  <div id="aliasPanel">
+    <div class="box">
+      <h2>姓名对照表 · 考勤未匹配人员</h2>
+      <p>左侧是报废·脱节台账里出现、但考勤表找不到对应的人。选出考勤表里的正确姓名后保存，报表就会按对照表读取在岗/休息天数；对照表保存在云端，另一台电脑同步可见。映射只影响本报表，不改考勤表和台账原始数据。<b>上方搜索框可快速定位台账姓名；在「对应考勤姓名」框里输入姓名即可筛选候选项，点选或按回车确认。</b></p>
+      <div class="aliasTools"><input id="aliasFilter" placeholder="搜索台账姓名，快速定位行" autocomplete="off"><span id="aliasCount"></span></div>
+      <table><thead><tr><th style="width:180px">台账姓名</th><th style="width:90px">出现次数</th><th>对应考勤姓名（可输入搜索）</th></tr></thead><tbody id="aliasBody"></tbody></table>
+      <div class="acts"><button id="aliasClose">取消</button><button id="aliasSave" class="pri">保存对照表</button></div>
+    </div>
+  </div>
+</main>
+<script>
+/* ==== 奖惩计算（与报废·脱节系统「个人查询」同口径，自动带出） ==== */
+window.RewardCalc=function(DB){
+const rxPad2=n=>String(n).padStart(2,'0');
+function rxPeekRec(date,tid){return DB.recs[date+'|'+tid]||null;}
+
+function rxNum(v){ if(v===null||v===undefined||v==='') return null; const n=Number(v); return isNaN(n)?null:n; }
+
+
+function rxRound(v){ return Math.round(v*100)/100; }
+
+
+function rxCalcScrap(si, sq, P){
+  if(si==null || sq==null) return null;
+  if(sq < si) return rxRound(Math.min((si-sq)*P.sLow, P.sCapLow));
+  if(sq > si) return rxRound(-Math.min((sq-si)*P.sHigh, P.sCapHigh));
+  return 0;
+}
+
+
+function rxCalcDisc(di, dq, P){
+  if(di==null || dq==null) return null;
+  if(dq < di) return rxRound(Math.min((di-dq)*P.dLow, P.dCapLow));
+  if(dq > di) return rxRound(-Math.min((dq-di)*P.dHigh, P.dCapHigh));
+  return 0;
+}
+
+
+function rxCalcRow(t, r, P){
+  const rr = r || {};
+  const sa = rxCalcScrap(t.si, rxNum(rr.s), P);
+  const da = rxCalcDisc(t.di, rxNum(rr.d), P);
+  const subs = [rr.a1,rr.a2,rr.a3].filter(Boolean);
+  const nSub = subs.length;
+  const auxSa = sa==null ? null : rxRound(sa*P.aux);
+  const auxDa = da==null ? null : rxRound(da*P.aux);
+  let x = 0, any=false;
+  if(sa!=null){ x+=sa; any=true; }
+  if(da!=null){ x+=da; any=true; }
+  if(nSub){
+    if(da!=null){ x+=auxDa*nSub; any=true; }
+    if(sa!=null){ x+=auxSa*nSub; any=true; }
+  } else if(t.rt==='机台' && da!=null){
+    x += rxRound(da*P.aux); any=true;
+  }
+  const sStat = (t.si==null||rxNum(rr.s)==null) ? '' : (rxNum(rr.s)<=t.si ? '达标':'超标');
+  const dStat = (t.di==null||rxNum(rr.d)==null) ? '' : (rxNum(rr.d)<=t.di ? '达标':'超标');
+  return {sa,da,auxSa,auxDa,subs,x:any?rxRound(x):null,sStat,dStat};
+}
+
+
+function rxPickKey(t){
+  return t.pt==='压出' ? '压出' : (t.pt==='带束' ? '带束' : (t.pt==='帘布' ? '帘布' : (t.pt==='钢丝圈' ? '钢丝圈' : t.pt)));
+}
+
+
+function rxPicksOf(t){
+  const cfg = DB.params.picks || {};
+  const k = rxPickKey(t);
+  if(cfg[k]==null) return null;
+  return String(cfg[k]).split(/[,，\s]+/).filter(Boolean);
+}
+
+
+function rxLeaderGroups(tpl){
+  const segs = [];
+  let run = [];
+  function flush(){
+    if(!run.length) return;
+    const local = [];
+    let cur = [];
+    run.forEach(function(r){
+      if(r.rt==='组长'){ local.push({lead:r.i, ms:cur}); cur=[]; }
+      else cur.push(r.i);
+    });
+    if(cur.length){
+      const empty = local.filter(function(s){ return !s.ms.length; })[0];
+      if(empty) empty.ms = cur.slice();
+    }
+    local.forEach(function(s){ segs.push(s); });
+    run = [];
+  }
+  for(let i=0;i<tpl.length;i++){
+    const t = tpl[i];
+    if(!t) continue;
+    if(t.rt!=='机台' && t.rt!=='组长'){ flush(); continue; }
+    const p = run.length ? tpl[run[run.length-1].i] : null;
+    if(p && (p.sh!==t.sh || p.pj!==t.pj)) flush();
+    run.push({i:i, rt:t.rt});
+  }
+  flush();
+  segs.sort(function(a,b){ return a.lead - b.lead; });
+  return segs;
+}
+
+
+function rxBlockSegs(tpl){
+  return rxLeaderGroups(tpl).map(function(sg){ return {lead:sg.lead, ms:sg.ms}; });
+}
+
+
+function rxDayCalc(date){
+  const P = DB.params;
+  const N = DB.tpl.length;
+  const rows = new Array(N);
+  /* 分组：组长行下标 -> 本组机台行下标 */
+  const GRP = {};
+  rxBlockSegs(DB.tpl).forEach(sg=>{ GRP[sg.lead] = sg.ms; });
+
+  /* 1. 机台行 */
+  for(let i=0;i<N;i++){
+    const t=DB.tpl[i];
+    if(t.rt!=='机台') continue;
+    const r=rxPeekRec(date,i)||{};
+    rows[i]={i,t,r,c:rxCalcRow(t,r,P),q:rxNum(r.q)};
+  }
+  /* 2. 组长行：报废指标/实际=向前连续机台行之和；脱节实际=抽查机台 */
+  const claimed = new Set();   /* 已被某个组长认领的机台行，避免值班长重复累加 */
+  for(let i=0;i<N;i++){
+    const t=DB.tpl[i];
+    if(t.rt!=='组长') continue;
+    const ms = GRP[i]||[];
+    let si=0,sq=0,sAny=false,nM=ms.length, qSum=0;
+    ms.forEach(j=>{
+      const tt=DB.tpl[j]; claimed.add(j);
+      if(tt.si!=null) si+=tt.si;
+      const rr=rxPeekRec(date,j); const v=rxNum(rr&&rr.s);
+      if(v!=null){ sq+=v; sAny=true; }
+      const qv=rxNum(rr&&rr.q); if(qv!=null) qSum+=qv;
+    });
+    /* 组长行若手填了报废实际值则优先（台账里组长行是 SUM，但新增行可能没进范围） */
+    const rs0=rxNum((rxPeekRec(date,i)||{}).s);
+    if(rs0!=null){ sq=rs0; sAny=true; }
+    const pk=rxPicksOf(t);
+    let dq=0,dAny=false;
+    if(pk===null){
+      /* 未配置抽查机台：该组全部机台相加 */
+      ms.forEach(j=>{
+        const rr=rxPeekRec(date,j); const v=rxNum(rr&&rr.d);
+        if(v!=null){ dq+=v; dAny=true; }
+      });
+    } else if(pk.length){
+      pk.forEach(mid=>{
+        const j=DB.tpl.findIndex((x,k)=>x.sh===t.sh && x.mid===mid && x.rt==='机台');
+        if(j<0) return;
+        const rr=rxPeekRec(date,j); const v=rxNum(rr&&rr.d);
+        if(v!=null){ dq+=v; dAny=true; }
+      });
+    }
+    /* pk=[] 表示该组不考核脱节（如钢丝圈），dq 保持 0 */
+    const r=rxPeekRec(date,i)||{};
+    /* 组长行若手填了脱节实际值（如钢丝圈 0.14*60），以手填为准 */
+    const ro=rxNum(r.d);
+    if(ro!=null){ dq=ro; dAny=true; }
+    const c={
+      sa: sAny?rxCalcScrap(si,rxRound(sq),P):null,
+      da: dAny?rxCalcDisc(t.di,rxRound(dq),P):null,
+      x:null, subs:[], auxSa:null, auxDa:null,
+      sStat: sAny? ((si?rxRound(sq)<=si:true)?'达标':'超标') : '',
+      dStat: dAny? (rxRound(dq)<=t.di?'达标':'超标') : ''
+    };
+    if(c.sa!=null) c.x=(c.x||0)+c.sa;
+    if(c.da!=null) c.x=(c.x||0)+c.da;
+    rows[i]={i,t,r,c,si,sq:rxRound(sq),dq:rxRound(dq),nM,q:qSum||null};
+  }
+  /* 3. 值班长：报废=本班各组长之和 + 未归组的机台（如压延）；脱节=本班组长行之和 */
+  for(let i=0;i<N;i++){
+    const t=DB.tpl[i];
+    if(t.rt!=='值班长') continue;
+    let si=0,sq=0,sAny=false,dq=0,dAny=false, qSum=0;
+    for(let j=0;j<N;j++){
+      const tt=DB.tpl[j];
+      if(tt.sh!==t.sh) continue;
+      if(tt.rt==='机台'){
+        const rr0=rxPeekRec(date,j); const qv0=rxNum(rr0&&rr0.q); if(qv0!=null) qSum+=qv0;
+        if(claimed.has(j)) continue;          /* 已计入所在组长行 */
+        if(tt.si!=null) si+=tt.si;
+        const rr=rxPeekRec(date,j); const v=rxNum(rr&&rr.s);
+        if(v!=null){ sq+=v; sAny=true; }
+      } else if(tt.rt==='组长' && rows[j]){
+        if(rows[j].si!=null) si+=rows[j].si;
+        if(rows[j].sq!=null && rows[j].c.sa!=null){ sq+=rows[j].sq; sAny=true; }
+        if(rows[j].dq!=null && rows[j].c.da!=null){ dq+=rows[j].dq; dAny=true; }
+      }
+    }
+    const r=rxPeekRec(date,i)||{};
+    /* 值班长行手填了脱节实际值则以手填为准（报废仍按全部机台汇总，保证日合计真实） */
+    const ro=rxNum(r.d);
+    if(ro!=null){ dq=ro; dAny=true; }
+    const c={
+      sa: sAny?rxCalcScrap(si,rxRound(sq),P):null,
+      da: dAny?rxCalcDisc(t.di,rxRound(dq),P):null,
+      x:null, subs:[], auxSa:null, auxDa:null,
+      sStat: sAny? (rxRound(sq)<=si?'达标':'超标') : '',
+      dStat: dAny? (rxRound(dq)<=t.di?'达标':'超标') : ''
+    };
+    if(c.sa!=null) c.x=(c.x||0)+c.sa;
+    if(c.da!=null) c.x=(c.x||0)+c.da;
+    rows[i]={i,t,r,c,si,sq:rxRound(sq),dq:rxRound(dq),q:qSum||null};
+  }
+  /* 4. 日合计：两个值班长相加 */
+  for(let i=0;i<N;i++){
+    const t=DB.tpl[i];
+    if(t.rt!=='日合计') continue;
+    let si=0,sq=0,sAny=false,dq=0,dAny=false, qSum=0;
+    for(let j=0;j<N;j++){
+      const tt=DB.tpl[j]; if(tt.rt!=='值班长'||!rows[j]) continue;
+      if(tt.si!=null) si+=tt.si;
+      if(rows[j].sq!=null && rows[j].c.sa!=null){ sq+=rows[j].sq; sAny=true; }
+      if(rows[j].dq!=null && rows[j].c.da!=null){ dq+=rows[j].dq; dAny=true; }
+      if(rows[j].q!=null) qSum+=rows[j].q;
+    }
+    const c={
+      sa: sAny?rxCalcScrap(si,rxRound(sq),P):null,
+      da: dAny?rxCalcDisc(t.di,rxRound(dq),P):null,
+      x:null, subs:[], auxSa:null, auxDa:null,
+      sStat: sAny? (rxRound(sq)<=si?'达标':'超标') : '',
+      dStat: dAny? (rxRound(dq)<=t.di?'达标':'超标') : ''
+    };
+    if(c.sa!=null) c.x=(c.x||0)+c.sa;
+    if(c.da!=null) c.x=(c.x||0)+c.da;
+    rows[i]={i,t,r:{},c,si,sq:rxRound(sq),dq:rxRound(dq),q:qSum||null};
+  }
+
+  /* 5. 按人汇总 */
+  const pmap = {};
+  const P_ = (n)=>{ if(!pmap[n]) pmap[n]={name:n,s:0,dm:0,da:0,t:0,nMain:0,nAux:0,lines:[]}; return pmap[n]; };
+  rows.forEach((row,idx)=>{
+    if(!row) return;
+    const {t,r,c}=row;
+    const subs=[r.a1,r.a2,r.a3].filter(Boolean);
+    if(r.o){
+      const p=P_(r.o);
+      if(c.sa!=null){ p.s+=c.sa; }
+      if(c.da!=null){ p.dm+=c.da; }
+      p.nMain++;
+      p.lines.push({row,t,role:'主手',sa:c.sa,da:c.da});
+    }
+    subs.forEach((n,k)=>{
+      const p=P_(n);
+      if(c.auxSa!=null) p.s+=c.auxSa;
+      if(c.auxDa!=null) p.da+=c.auxDa;
+      p.nAux++;
+      p.lines.push({row,t,role:'辅助'+(k+1),sa:c.auxSa,da:c.auxDa});
+    });
+  });
+  Object.values(pmap).forEach(p=>{ p.s=rxRound(p.s); p.dm=rxRound(p.dm); p.da=rxRound(p.da); p.t=rxRound(p.s+p.dm+p.da); });
+
+  /* 6. 当日合计 */
+  const tot={si:0,sq:0,di:0,dq:0,sa:0,da:0,all:0,q:0,nMach:0,nMachFilled:0,nBad:0,nGood:0};
+  rows.forEach((row,idx)=>{
+    if(!row) return;
+    if(row.t.rt==='机台'){
+      tot.nMach++;
+      if(row.c.sa!=null||row.c.da!=null) tot.nMachFilled++;
+      if(row.c.sStat==='超标') tot.nBad++;
+      if(row.c.sStat==='达标') tot.nGood++;
+    }
+    if(row.t.rt==='日合计'){ tot.si=row.si; tot.sq=row.sq; tot.di=row.t.di; tot.dq=row.dq; tot.q=row.q||0; }
+  });
+  Object.values(pmap).forEach(p=>{ tot.sa+=p.s; tot.da+=p.dm+p.da; });
+  tot.sa=rxRound(tot.sa); tot.da=rxRound(tot.da); tot.all=rxRound(tot.sa+tot.da);
+  /* 日合计行：奖惩显示为当日按人合计（不是再算一遍奖惩） */
+  rows.forEach(row=>{
+    if(!row || row.t.rt!=='日合计') return;
+    row.c={sa:tot.sa, da:tot.da, x:tot.all, subs:[], auxSa:null, auxDa:null, sStat:'', dStat:''};
+  });
+
+  const filled=rows.filter(x=>x&&x.t.rt!=='日合计'&&(x.c.sa!=null||x.c.da!=null)).length;
+  return {rows, pmap, tot, filled};
+}
+
+
+function rxRangeCalc(dates){
+  const acc={s:0,dm:0,da:0,t:0,days:{},pmap:{},tot:{si:0,sq:0,di:0,dq:0,all:0,nBad:0,nGood:0,nMach:0,nFill:0},dayList:[]};
+  dates.forEach(d=>{
+    const r=rxDayCalc(d);
+    if(!r.filled) return;
+    acc.dayList.push({d,...r.tot});
+    acc.tot.si+=r.tot.si; acc.tot.sq+=r.tot.sq; acc.tot.di+=r.tot.di; acc.tot.dq+=r.tot.dq;
+    acc.tot.nBad+=r.tot.nBad; acc.tot.nGood+=r.tot.nGood; acc.tot.nMach+=r.tot.nMach; acc.tot.nFill+=r.filled;
+    acc.tot.all=rxRound(acc.tot.all+r.tot.all);
+    Object.values(r.pmap).forEach(p=>{
+      if(!acc.pmap[p.name]) acc.pmap[p.name]={name:p.name,s:0,dm:0,da:0,t:0,days:0,nMain:0,nAux:0};
+      const a=acc.pmap[p.name];
+      a.s=rxRound(a.s+p.s); a.dm=rxRound(a.dm+p.dm); a.da=rxRound(a.da+p.da); a.t=rxRound(a.t+p.t);
+      a.days++; a.nAux+=p.nAux; a.nMain+=p.nMain;
+    });
+  });
+  return acc;
+}
+
+
+function rxDaysInMonth(ym){const [y,m]=ym.split('-').map(Number);return new Date(y,m,0).getDate();}
+
+
+function rxMonthDays(ym){const n=rxDaysInMonth(ym);const a=[];for(let i=1;i<=n;i++)a.push(ym+'-'+rxPad2(i));return a;}
+return {pmap:rxRangeCalc(rxMonthDays(DB.month)).pmap};
+};
+/* ==== /奖惩计算 ==== */
+const WORK={'Y1':1,'Y':1,'Y11':1,'Y3':1,'3':1,'Y3Y':1,'3Y':1,'Y2':1,'1':1,'H/2':.5};
+const EFF_KEY='gangxiao_eff_v1';
+const ALIAS_KEY='gangxiao_alias_v1';
+const XL_KEY='kaoqin_xldays_v1'; // Excel 表确认的「在岗天数」（用户核对过，优先于代码实算）
+let DB=null,KQ=null,EFF={},ALIAS={},XLDAYS={},MON='',GRP='__all',ORD=[];
+let ALIAS_OPTS=[],ALIAS_SET=new Set();
+function loadXL(json){try{const d=json&&json.data&&json.data[XL_KEY];XLDAYS=d&&d.v?JSON.parse(d.v):{};}catch(e){XLDAYS={};}}
+
+function nf(v,d){ if(v==null||isNaN(v))return '—'; const n=Number(v); return d==null? String(Math.round(n)) : n.toFixed(d); }
+function mf(v){ if(v==null||isNaN(v))return '—'; const n=Math.round(Number(v)*100)/100; return (n>0?'+':'')+n.toFixed(2).replace(/\.00$/,'').replace(/(\.\d)0$/,'$1'); }
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function clean(s){return String(s||'').replace(/\s/g,'');}
+/* 姓名归一：去掉尾部多打的 -、—、· 等符号，梁采平 / 梁采平- 视为同一人 */
+function nameKey(s){return clean(s).replace(/[\-—－–·•.,，。、:_+]+$/g,'');}
+function num(v){return (v==null||v==='')?null:(Number(v)||0);}
+
+/* 分类：一级工序 + 岗位 */
+function category(t,role){
+  if(t.rt==='值班长') return ['值班长','值班长'];
+  if(t.rt==='组长'){
+    if(t.pj==='压出') return ['压出','组长'];
+    if(t.pj==='钢丝圈') return ['钢丝圈','组长'];
+    if(t.pj==='裁断'&&t.pt==='带束') return ['带束','组长'];
+    if(t.pj==='裁断'&&t.pt==='帘布') return ['帘布','组长'];
+  }
+  if(t.rt==='机台'){
+    if(t.pj==='压出') return ['压出',role];
+    /* 钢丝圈工序：按报废·脱节里的实际岗位细分，不再单列「裸钢圈」 */
+    if(t.pj==='钢丝圈'){
+      const pt=t.pt||'';
+      if(['钢丝缠绕','立贴','卧贴','三复合卧贴','包布'].includes(pt)) return ['钢丝圈',pt+role];
+      return ['钢丝圈',role];
+    }
+    if(t.pj==='裁断'&&t.pt==='带束') return ['带束',role];
+    if(t.pj==='裁断'&&t.pt==='帘布') return ['帘布',role];
+    if(t.pj==='裁断'&&['大冠带','小冠带'].includes(t.pt)) return ['帘布','冠带'+role];
+    if(t.pj==='裁断'&&t.pt==='45度包布') return ['帘布','45°包布'+role];
+  }
+  return null;
+}
+/* 组长所辖机台：同班次同工序，向前连续机台行 */
+function leaderMachines(tpl){
+  const M={};
+  tpl.forEach((t,i)=>{
+    if(t.rt!=='组长')return;
+    const ms=[];
+    for(let j=i-1;j>=0;j--){const p=tpl[j];if(p.rt!=='机台'||p.sh!==t.sh||p.pj!==t.pj)break;ms.push(j);}
+    M[i]=ms;
+  });
+  return M;
+}
+function rowVals(tpl,recs,LM,d,i){
+  const t=tpl[i],r=recs[d+'|'+i]||{};
+  if(t.rt==='机台') return {q:num(r.q)||0,s:num(r.s)||0,x:num(r.d)||0};
+  const ms=LM[i]||[];
+  let q=0,s=0,x=0;
+  ms.forEach(j=>{const rr=recs[d+'|'+j]||{};q+=num(rr.q)||0;s+=num(rr.s)||0;x+=num(rr.d)||0;});
+  if(t.rt==='值班长') tpl.forEach((tt,j)=>{if(tt.rt==='机台'&&tt.sh===t.sh){const rr=recs[d+'|'+j]||{};q+=num(rr.q)||0;}});
+  const rs=num(r.s),rd=num(r.d);
+  if(rs!=null)s=rs; if(rd!=null)x=rd;
+  return {q,s,x};
+}
+
+async function boot(){
+  const sel=document.getElementById('mon');
+  const now=new Date(); const cur=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+  if(!sel.options.length){for(let m=-3;m<=0;m++){const d=new Date(now.getFullYear(),now.getMonth()+m,1);const v=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o);}sel.value=cur;}
+  MON=sel.value;
+  document.getElementById('bar').innerHTML='正在加载 '+MON+' 数据…';
+  const [br,kr,er,ar,xr]=await Promise.all([
+    fetch('/api/ls/get?keys=badge_v3').then(r=>r.json()).catch(()=>null),
+    fetch('/api/kaoqin/data?m='+MON).then(r=>r.json()).catch(()=>null),
+    fetch('/api/ls/get?keys='+EFF_KEY).then(r=>r.json()).catch(()=>null),
+    fetch('/api/ls/get?keys='+ALIAS_KEY).then(r=>r.json()).catch(()=>null),
+    fetch('/api/ls/get?keys='+XL_KEY).then(r=>r.json()).catch(()=>null)
+  ]);
+  const parse=v=>{try{return JSON.parse(typeof v==='string'&&v.charAt(0)==='['?JSON.parse(v)[0]:v);}catch(e){return null;}};
+  DB=(br&&br.data&&br.data.badge_v3&&br.data.badge_v3.v)?parse(br.data.badge_v3.v):null;
+  KQ=(kr&&kr.ok)?kr:null;
+  loadXL(xr);
+  if(er&&er.data&&er.data[EFF_KEY]&&er.data[EFF_KEY].v){try{EFF=parse(er.data[EFF_KEY].v)||{};}catch(e){EFF={};}}
+  if(ar&&ar.data&&ar.data[ALIAS_KEY]&&ar.data[ALIAS_KEY].v){try{ALIAS=parse(ar.data[ALIAS_KEY].v)||{};}catch(e){ALIAS={};}}
+  if(!DB||DB.month!==MON){document.getElementById('bar').innerHTML='<span class="warn">'+MON+' 报废·脱节数据未找到</span>';return;}
+  render();
+  /* 云端若被其他页面的旧缓存覆盖，这里立即按对照表自动修回 */
+  const fx=await autoFixBadge(DB);if(fx>0)render();
+  if(!window.__gxTimer){
+    window.__gxTimer=setInterval(()=>refreshSilent(),30000);
+    window.addEventListener('focus',()=>refreshSilent());
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshSilent();});
+  }
+}
+/* 自动刷新：产量 / 报废 / 脱节 / 考勤更新后约 30 秒内本页自动重算，保留人工填写的岗效 */
+async function refreshSilent(){
+  if(document.activeElement&&document.activeElement.tagName==='INPUT') return;
+  try{
+    document.querySelectorAll('td.eff input').forEach(inp=>{
+      if(!EFF[MON])EFF[MON]={};
+      const k=inp.dataset.k,f=inp.dataset.f;
+      let o=EFF[MON][k];
+      if(typeof o==='string')o={s:o,a:'',r:''};
+      if(!o||typeof o!=='object')o={s:'',a:'',r:''};
+      o[f]=inp.value.trim();
+      if(!Object.values(o).some(v=>v!==''))delete EFF[MON][k]; else EFF[MON][k]=o;
+    });
+    const [br,kr,ar,xr]=await Promise.all([
+      fetch('/api/ls/get?keys=badge_v3').then(r=>r.json()),
+      fetch('/api/kaoqin/data?m='+MON).then(r=>r.json()),
+      fetch('/api/ls/get?keys='+ALIAS_KEY).then(r=>r.json()),
+      fetch('/api/ls/get?keys='+XL_KEY).then(r=>r.json())
+    ]);
+    const parse=v=>{try{return JSON.parse(typeof v==='string'&&v.charAt(0)==='['?JSON.parse(v)[0]:v);}catch(e){return null;}};
+    const nb=(br&&br.data&&br.data.badge_v3&&br.data.badge_v3.v)?parse(br.data.badge_v3.v):null;
+    if(!nb||nb.month!==MON) return;
+    DB=nb; if(kr&&kr.ok)KQ=kr; loadXL(xr);
+    let aliasChanged=false;
+    if(ar&&ar.data&&ar.data[ALIAS_KEY]&&ar.data[ALIAS_KEY].v&&!document.getElementById('aliasPanel').classList.contains('on')){
+      try{const v=JSON.parse(ar.data[ALIAS_KEY].v)||{};if(JSON.stringify(v)!==JSON.stringify(ALIAS)){ALIAS=v;aliasChanged=true;}}catch(e){}
+    }
+    if(aliasChanged){const n=await syncAliasToBadge(ALIAS);if(n>0)barNote('已同步 '+n+' 处姓名到台账');}
+    else {const fx=await autoFixBadge(nb);if(fx>0)render();}
+    render();
+    const el=document.getElementById('bar');
+    if(el){const s=document.createElement('span');s.textContent=' · 自动刷新 '+new Date().toLocaleTimeString('zh-CN',{hour12:false});el.appendChild(s);}
+  }catch(e){}
+}
+function kqIndex(){
+  const M=new Map();let maxDay=0;
+  (KQ&&KQ.teams||[]).forEach(t=>(t.people||[]).forEach(p=>{
+    p._grp=t.grp; // 带上队伍，便于匹配 Excel 确认在岗天数（队伍|姓名）
+    M.set(clean(p.name),p);
+    Object.keys(p.days||{}).forEach(d=>{if(+d>maxDay)maxDay=+d;});
+  }));
+  return {M,maxDay};
+}
+function aliasName(name){
+  const n=clean(name),k=nameKey(name);
+  if(ALIAS[n])return clean(ALIAS[n]);
+  if(ALIAS[k])return clean(ALIAS[k]);
+  for(const [a,v] of Object.entries(ALIAS)){if(nameKey(a)===k)return clean(v);}
+  return k;
+}
+function findKQ(M,name){
+  const n=aliasName(name);
+  if(M.has(n))return M.get(n);
+  for(const [k,v] of M){if(k&&n&&(k.indexOf(n)>=0||n.indexOf(k)>=0))return v;}
+  return null;
+}
+function inGrp(a){return GRP==='__all'||(GRP==='__leaders'?a.post.indexOf('组长')>=0:a.grp===GRP);}
+function rawUnmatched(){
+  const {M}=kqIndex(),tpl=DB.tpl,recs=DB.recs||{},names={};
+  Object.entries(recs).forEach(([k,v])=>{
+    if(!v||!k.startsWith(MON+'-'))return;
+    const t=tpl[+k.split('|')[1]];if(!t)return;
+    if(!category(t,t.rt==='机台'?'主手':(t.rt==='值班长'?'值班长':'组长')))return;
+    [v.o,v.a1,v.a2,v.a3].forEach(n=>{
+      if(!n)return;const key=nameKey(n);
+      if(M.has(key))return;
+      for(const kk of M.keys()){if(kk&&key&&(kk.indexOf(key)>=0||key.indexOf(kk)>=0))return;}
+      names[key]=(names[key]||0)+1;
+    });
+  });
+  return Object.entries(names).sort((a,b)=>b[1]-a[1]);
+}
+/* 姓名对照表：可搜索下拉 + 台账姓名行过滤 */
+function aliasShowMenu(inp){
+  const menu=inp.closest('.ac').querySelector('.ac-menu');
+  const q=clean(inp.value);
+  const list=ALIAS_OPTS.filter(o=>!q||o.indexOf(q)>=0).slice(0,300);
+  menu.innerHTML=list.length?list.map(o=>`<div class="ac-opt${o===inp.dataset.v?' sel':''}" data-v="${esc(o)}">${esc(o)}</div>`).join(''):'<div class="ac-none">没有匹配的考勤姓名</div>';
+  menu.classList.add('on');
+}
+function aliasCloseMenus(){document.querySelectorAll('#aliasBody .ac-menu.on').forEach(m=>m.classList.remove('on'));}
+function aliasChoose(opt){
+  const inp=opt.closest('.ac').querySelector('.ac-inp');
+  inp.value=opt.dataset.v;inp.dataset.v=opt.dataset.v;
+  aliasCloseMenus();
+}
+function aliasUpdateCount(){
+  const q=clean(document.getElementById('aliasFilter').value);
+  let n=0,tot=0;
+  document.querySelectorAll('#aliasBody tr[data-n]').forEach(tr=>{
+    tot++;const ok=!q||clean(tr.dataset.n).indexOf(q)>=0;
+    tr.style.display=ok?'':'none';if(ok)n++;
+  });
+  document.getElementById('aliasCount').textContent='显示 '+n+' / '+tot+' 人';
+}
+function openAlias(){
+  const un=rawUnmatched();const {M}=kqIndex();
+  ALIAS_OPTS=[...M.keys()].sort((a,b)=>a.localeCompare(b,'zh'));
+  ALIAS_SET=new Set(ALIAS_OPTS);
+  document.getElementById('aliasBody').innerHTML=un.length?un.map(([n,c])=>`<tr data-n="${esc(n)}"><td class="l">${esc(n)}</td><td class="n">${c}</td><td><div class="ac"><input class="ac-inp" data-a="${esc(n)}" value="${esc(ALIAS[n]||'')}" placeholder="输入姓名搜索" autocomplete="off"><div class="ac-menu"></div></div></td></tr>`).join(''):'<tr><td colspan="3" class="empty">当前没有未匹配姓名</td></tr>';
+  document.getElementById('aliasFilter').value='';
+  aliasUpdateCount();
+  document.getElementById('aliasPanel').classList.add('on');
+}
+/* 保存对照表时自动把错名回写到报废·脱节台账，实时生效，无需人工再改原始数据 */
+async function syncAliasToBadge(o,src){
+  if(!o||!Object.keys(o).length)return 0;
+  try{
+    let b=src;
+    if(!b){
+      const br=await fetch('/api/ls/get?keys=badge_v3').then(r=>r.json());
+      const raw=br&&br.data&&br.data.badge_v3&&br.data.badge_v3.v;
+      if(!raw)return -1;
+      b=typeof raw==='string'&&raw.charAt(0)==='['?JSON.parse(raw)[0]:(typeof raw==='string'?JSON.parse(raw):raw);
+    }
+    if(!b||!b.recs)return -1;
+    let n=0;
+    Object.values(b.recs).forEach(r=>{
+      if(!r)return;
+      ['o','a1','a2','a3'].forEach(f=>{const v=r[f];if(v&&o[v]&&o[v]!==v){r[f]=o[v];n++;}});
+    });
+    if(n){
+      const res=await fetch('/api/ls/put',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:'badge_v3',v:JSON.stringify(b)})});
+      if(!res.ok)return -1;
+      DB=b;
+      /* 同源 localStorage 同步更新，避免报废·脱节页面用旧缓存再覆盖云端 */
+      try{localStorage.setItem('badge_v3',JSON.stringify(b));}catch(e){}
+    }
+    return n;
+  }catch(e){return -1;}
+}
+async function autoFixBadge(b){
+  if(!b||!b.recs||!ALIAS||!Object.keys(ALIAS).length)return 0;
+  let bad=0;
+  Object.values(b.recs).forEach(r=>{
+    if(!r)return;
+    ['o','a1','a2','a3'].forEach(f=>{const v=r[f];if(v&&ALIAS[v]&&ALIAS[v]!==v)bad++;});
+  });
+  if(!bad)return 0;
+  const n=await syncAliasToBadge(ALIAS,b);
+  if(n>0)barNote('检测到台账旧数据，已自动修正 '+n+' 处姓名');
+  return n;
+}
+function barNote(msg){
+  const el=document.getElementById('bar');if(!el)return;
+  const s=document.createElement('span');s.style.color='#0f9d58';s.textContent=' · '+msg;el.appendChild(s);
+  setTimeout(()=>s.remove(),8000);
+}
+async function saveAlias(){
+  const o=Object.assign({},ALIAS),bad=[];
+  document.querySelectorAll('#aliasBody .ac-inp').forEach(inp=>{
+    const k=inp.dataset.a,v=clean(inp.value);
+    if(!v){delete o[k];return;}
+    if(!ALIAS_SET.has(v)){bad.push(k);return;}
+    o[k]=v;
+  });
+  if(bad.length){alert('以下姓名不在考勤表中，请从候选项里重新选择：\n'+bad.slice(0,10).join('、')+(bad.length>10?' 等':''));return;}
+  try{
+    await fetch('/api/ls/put',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:ALIAS_KEY,v:JSON.stringify(o)})});
+    const n=await syncAliasToBadge(o);
+    ALIAS=o;document.getElementById('aliasPanel').classList.remove('on');render();
+    barNote(n>0?('已同步 '+n+' 处姓名到报废·脱节台账'):(n<0?'对照表已保存，台账回写失败，请刷新后重试':'对照表已保存'));
+  }catch(e){alert('保存失败，请重试');}
+}
+function personStat(p,maxDay){
+  const days=p.days||{};let on=0,maxHas=0;
+  Object.keys(days).forEach(d=>{const n=+d;if(n>0&&n<=maxDay&&WORK[days[d]]){on+=WORK[days[d]];if(n>maxHas)maxHas=n;}});
+  /* Excel 表确认的「在岗天数」优先（用户已核对），按 队伍|姓名 匹配；匹配不到才用代码实算 */
+  const mm=XLDAYS[MON]||{};
+  const g=p._grp||'';
+  let xl=mm[g+'|'+clean(p.name)];
+  if(xl==null) xl=mm[clean(p.name)]; // 兼容仅姓名键
+  if(xl!=null&&!isNaN(Number(xl))){on=Number(xl);}
+  return {on,off:Math.max(0,maxDay-on),maxHas};
+}
+function aggregate(){
+  const tpl=DB.tpl,recs=DB.recs||{},LM=leaderMachines(tpl);
+  const dates=[...new Set(Object.keys(recs).map(k=>k.split('|')[0]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d.slice(0,7)===MON))].sort();
+  const {M:kqM,maxDay}=kqIndex();
+  let rwIdx={};
+  try{
+    const pm=(window.RewardCalc?RewardCalc(DB).pmap:{});
+    Object.values(pm).forEach(p=>{rwIdx[nameKey(p.name)]=p.t;});
+  }catch(e){}
+  const agg={};
+  dates.forEach(d=>{
+    tpl.forEach((t,i)=>{
+      const r=recs[d+'|'+i]||{};
+      const c=rowVals(tpl,recs,LM,d,i);
+      let roles=[];
+      if(t.rt==='机台'){
+        if(r.o)roles.push(['主手',r.o]);
+        [r.a1,r.a2,r.a3].forEach(a=>{if(a)roles.push(['副手',a]);});
+      } else if(r.o) roles.push([t.rt==='值班长'?'值班长':'组长',r.o]);
+      roles.forEach(([role,name])=>{
+        const cat=category(t,role); if(!cat||!name)return;
+        const nk=nameKey(aliasName(name));
+        const key=cat[0]+'|'+cat[1]+'|'+nk;
+        if(!agg[key])agg[key]={grp:cat[0],post:cat[1],name:nk,q:0,s:0,x:0,days:new Set(),kq:findKQ(kqM,nk)};
+        const a=agg[key];
+        /* 机台产量只归主手；副手不承担产量，只连带报废/脱节扣款 */
+        a.q+=(t.rt==='机台'&&role==='副手')?0:c.q;
+        a.s+=c.s;a.x+=c.x;a.days.add(d);
+      });
+    });
+  });
+  const list=Object.values(agg).map(a=>{
+    const st=a.kq?personStat(a.kq,maxDay):null;
+    a.on=st?st.on:a.days.size;
+    a.off=st?st.off:0;
+    a.miss=!st;
+    a.avgQ=a.on?a.q/a.on:0; a.avgS=a.on?a.s/a.on:0; a.avgX=a.on?a.x/a.on:0;
+    const effs=EFF[MON]||{};
+    let rawEff=effs[a.grp+'|'+a.post+'|'+a.name];
+    if(!rawEff){for(const [k,v] of Object.entries(effs)){const ps=k.split('|');if(ps[0]===a.grp&&ps[1]===a.post&&nameKey(aliasName(ps[2]||''))===a.name){rawEff=v;break;}}}
+    let e={s:'',a:'',r:'',w:''};
+    if(typeof rawEff==='string') e.s=rawEff; else if(rawEff&&typeof rawEff==='object') e={s:rawEff.s||'',a:rawEff.a||'',r:rawEff.r||'',w:rawEff.w||''};
+    a.e=e;
+    a.rw=rwIdx[nameKey(a.name)]==null?null:rwIdx[nameKey(a.name)];
+    return a;
+  });
+  return {list,maxDay,dates};
+}
+const GORDER=['值班长','压出','钢丝圈','带束','帘布'];
+function render(){
+  const {list,maxDay,dates}=aggregate();
+  ORD=[...new Set(list.map(a=>a.grp))].sort((a,b)=>GORDER.indexOf(a)-GORDER.indexOf(b));
+  document.getElementById('bar').innerHTML=`<span class="dot"></span>统计区间：<b>${MON}-01 ~ ${MON}-${String(maxDay).padStart(2,'0')}</b>（考勤已录入至 ${maxDay} 日）
+    <span>报废数据 ${dates.length} 天</span><span>人员 <b>${list.length}</b> 人</span><span>岗位 <b>${ORD.length}</b> 类</span>
+    <span class="warn">考勤未匹配 ${list.filter(a=>a.miss).length} 人（标黄）</span>`;
+  const tq=list.reduce((s,a)=>s+a.q,0),ts=list.reduce((s,a)=>s+a.s,0),tx=list.reduce((s,a)=>s+a.x,0);
+  document.getElementById('kpis').innerHTML=`
+    <div class="kpi"><b>${list.length}</b><span>在册岗位人员</span></div>
+    <div class="kpi g"><b>${nf(tq)}<small>kg/米/个</small></b><span>总产量（按人员累计）</span></div>
+    <div class="kpi o"><b>${nf(ts,1)}<small>kg</small></b><span>总报废</span></div>
+    <div class="kpi r"><b>${nf(tx,1)}<small>分钟</small></b><span>总脱节</span></div>
+    <div class="kpi p"><b>${nf(list.filter(a=>a.miss).length)}<small>人</small></b><span>考勤未匹配</span></div>`;
+  const gb=document.getElementById('grpBtns');
+  gb.innerHTML=ORD.map(g=>`<button data-grp="${esc(g)}" class="${GRP===g?'on':''}">${esc(g)}</button>`).join('');
+  gb.querySelectorAll('button').forEach(b=>b.onclick=()=>setGrp(b.dataset.grp));
+  const kw=document.getElementById('kw').value.trim();
+  let rows=list.filter(a=>inGrp(a)&&(!kw||a.name.includes(kw)||a.post.includes(kw)||a.grp.includes(kw)));
+  /* 固定顺序：值班长 → 各工序内 组长 → 主手 → 副手 */
+  rows.sort((a,b)=>GORDER.indexOf(a.grp)-GORDER.indexOf(b.grp)||roleOrder(a.post)-roleOrder(b.post)||b.q-a.q);
+  if(!rows.length){document.getElementById('tbl').innerHTML='<div class="empty">暂无数据</div>';return;}
+  let html='<table><thead><tr><th style="width:88px">工序</th><th style="width:88px">岗位</th><th style="width:88px">姓名</th><th style="width:80px">岗位标准岗效</th><th style="width:80px">考核奖罚（元）</th><th style="width:76px">实得岗效</th><th style="width:66px">在岗天数</th><th style="width:66px">休息天数</th><th style="width:94px">总产量</th><th style="width:84px">日均产量(米)</th><th style="width:94px" title="自动提取自报废·脱节系统个人查询，每日更新，无需填写">报废脱节奖罚（元·自动）</th><th style="width:84px">总报废(kg)</th><th style="width:84px">日均报废(kg)</th><th style="width:90px">总脱节(分钟)</th><th style="width:88px">日均脱节(分钟)</th></tr></thead><tbody>';
+  let lastG=null,lastK=null,sub={};
+  rows.forEach(a=>{
+    const rk=roleKind(a.post);
+    if(a.grp!==lastG||rk!==lastK){
+      if(lastG!==null) html+=subRow(sub,lastK);
+      if(a.grp!==lastG){html+=`<tr class="grp"><td colspan="15">${esc(a.grp)}</td></tr>`;lastG=a.grp;}
+      lastK=rk;sub={q:0,s:0,x:0,w:0,n:0};
+    }
+    sub.q+=a.q;sub.s+=a.s;sub.x+=a.x;sub.w+=a.rw||0;sub.n++;
+    const k=a.grp+'|'+a.post+'|'+a.name;
+    html+=`<tr>
+      <td class="l">${esc(a.grp)}</td><td class="l">${esc(a.post)}</td>
+      <td class="l ${a.miss?'miss':''}" title="${a.miss?'考勤未匹配，在岗天数按有产量记录天数计':''}">${esc(a.name)}</td>
+      <td class="eff"><input data-k="${esc(k)}" data-f="s" value="${esc(a.e.s)}" placeholder="填"></td>
+      <td class="eff"><input data-k="${esc(k)}" data-f="a" value="${esc(a.e.a)}" placeholder="填"></td>
+      <td class="eff"><input data-k="${esc(k)}" data-f="r" value="${esc(a.e.r)}" placeholder="填"></td>
+      <td class="n">${nf(a.on,1)}</td><td class="n">${nf(a.off,1)}</td>
+      <td class="n">${a.post.indexOf('副手')>=0?'—':nf(a.q)}</td><td class="n">${a.post.indexOf('副手')>=0?'—':nf(a.avgQ)}</td>
+      <td class="rwv ${a.rw>0?'pos':(a.rw<0?'neg':'')}" title="自动提取，无需填写">${mf(a.rw)}</td>
+      <td class="n">${nf(a.s,1)}</td><td class="n">${nf(a.avgS,1)}</td>
+      <td class="n">${nf(a.x,1)}</td><td class="n">${nf(a.avgX,1)}</td></tr>`;
+  });
+  html+=subRow(sub,lastK);
+  html+=`<tr class="total"><td colspan="6">合计（${rows.length} 人）</td><td></td><td></td>
+    <td class="n">${nf(rows.reduce((s,a)=>s+a.q,0))}</td><td></td>
+    <td class="n">${mf(rows.reduce((s,a)=>s+(a.rw||0),0))}</td>
+    <td class="n">${nf(rows.reduce((s,a)=>s+a.s,0),1)}</td><td></td>
+    <td class="n">${nf(rows.reduce((s,a)=>s+a.x,0),1)}</td><td></td></tr>`;
+  html+='</tbody></table>';
+  document.getElementById('tbl').innerHTML=html;
+  document.querySelectorAll('td.eff input').forEach(inp=>{
+    inp.onchange=async()=>{
+      if(!EFF[MON])EFF[MON]={};
+      const k=inp.dataset.k,f=inp.dataset.f;
+      let o=EFF[MON][k];
+      if(typeof o==='string')o={s:o,a:'',r:'',w:''};
+      if(!o||typeof o!=='object')o={s:'',a:'',r:'',w:''};
+      o[f]=inp.value.trim();
+      if(!Object.values(o).some(v=>v!==''))delete EFF[MON][k]; else EFF[MON][k]=o;
+      try{await fetch('/api/ls/put',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:EFF_KEY,v:JSON.stringify(EFF)})});}catch(e){}
+    };
+  });
+}
+function roleOrder(post){
+  if(post==='值班长')return 0;
+  if(post.indexOf('组长')>=0)return 1;
+  if(post.indexOf('主手')>=0)return 2;
+  if(post.indexOf('副手')>=0)return 3;
+  return 4;
+}
+function roleKind(post){return post.indexOf('副手')>=0?'副手':(post.indexOf('主手')>=0?'主手':post);}
+function subRow(s,label){
+  return `<tr class="sub"><td colspan="8">小计（${label?label+' · ':''}${s.n} 人）</td><td class="n">${nf(s.q)}</td><td></td><td class="n">${mf(s.w)}</td><td class="n">${nf(s.s,1)}</td><td></td><td class="n">${nf(s.x,1)}</td><td></td></tr>`;
+}
+document.getElementById('mon').onchange=()=>{GRP='__all';boot();};
+document.getElementById('reload').onclick=()=>boot();
+document.getElementById('kw').oninput=()=>render();
+function setGrp(g){GRP=g;render();document.querySelectorAll('.tools button[data-grp],#grpBtns button').forEach(b=>b.classList.toggle('on',b.dataset.grp===GRP));}
+document.querySelector('.tools button[data-grp="__all"]').onclick=()=>setGrp('__all');
+document.querySelector('.tools button[data-grp="__leaders"]').onclick=()=>setGrp('__leaders');
+document.getElementById('aliasBtn').onclick=openAlias;
+document.getElementById('aliasClose').onclick=()=>{aliasCloseMenus();document.getElementById('aliasPanel').classList.remove('on');};
+document.getElementById('aliasSave').onclick=saveAlias;
+(()=>{
+  const panel=document.getElementById('aliasPanel');
+  panel.addEventListener('input',e=>{
+    if(e.target.id==='aliasFilter'){aliasUpdateCount();return;}
+    if(e.target.classList.contains('ac-inp')){delete e.target.dataset.v;aliasShowMenu(e.target);}
+  });
+  panel.addEventListener('focusin',e=>{if(e.target.classList.contains('ac-inp'))aliasShowMenu(e.target);});
+  panel.addEventListener('click',e=>{
+    const opt=e.target.closest('.ac-opt');
+    if(opt){aliasChoose(opt);return;}
+    if(!e.target.closest('.ac'))aliasCloseMenus();
+  });
+  panel.addEventListener('keydown',e=>{
+    if(!e.target.classList.contains('ac-inp'))return;
+    const menu=e.target.closest('.ac').querySelector('.ac-menu');
+    const opts=[...menu.querySelectorAll('.ac-opt')];
+    if(!menu.classList.contains('on')){
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){aliasShowMenu(e.target);e.preventDefault();}
+      return;
+    }
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      const cur=opts.findIndex(o=>o.classList.contains('sel'));
+      const next=e.key==='ArrowDown'?Math.min(opts.length-1,cur+1):Math.max(0,cur<0?opts.length-1:cur-1);
+      opts.forEach((o,i)=>o.classList.toggle('sel',i===next));
+      if(opts[next])opts[next].scrollIntoView({block:'nearest'});
+      e.preventDefault();
+    }else if(e.key==='Enter'){
+      const sel=menu.querySelector('.ac-opt.sel')||opts[0];
+      if(sel){aliasChoose(sel);e.preventDefault();}
+    }else if(e.key==='Escape'){
+      aliasCloseMenus();e.preventDefault();
+    }
+  });
+  document.addEventListener('mousedown',e=>{if(!e.target.closest('#aliasPanel .ac'))aliasCloseMenus();});
+})();
+document.getElementById('exp').onclick=()=>{
+  const {list}=aggregate();const kw=document.getElementById('kw').value.trim();
+  const rows=list.filter(a=>inGrp(a)&&(!kw||a.name.includes(kw)||a.post.includes(kw)||a.grp.includes(kw)));
+  const head=['工序','岗位','姓名','岗位标准岗效','考核奖罚（元）','实得岗效','在岗天数','休息天数','总产量','日均产量(米)','报废脱节奖罚（元·自动）','总报废(kg)','日均报废(kg)','总脱节(分钟)','日均脱节(分钟)'];
+  const body=rows.map(a=>[a.grp,a.post,a.name,a.e.s,a.e.a,a.e.r,a.on,a.off,a.post.indexOf('副手')>=0?'':Math.round(a.q),a.post.indexOf('副手')>=0?'':Math.round(a.avgQ),a.rw==null?'':a.rw,a.s.toFixed(1),a.avgS.toFixed(1),a.x.toFixed(1),a.avgX.toFixed(1)].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));
+  const blob=new Blob(['\ufeff'+head.join(',')+'\n'+body.join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='半制品岗效报表_'+MON+'.csv';a.click();
+};
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>车间台账工作台</title>
+<style>
+  :root { --bg:#f4f6f9; --card:#fff; --line:#e2e7ee; --tx:#22303f; --tx2:#68798c; --blue:#1f5eff; --green:#188a4c; --red:#d0332e; --orange:#c98a1b; --purple:#7a5bd6; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:"Microsoft YaHei","PingFang SC",sans-serif; background:var(--bg); color:var(--tx); font-size:15px; }
+  header { background:#1c2b3a; color:#fff; padding:14px 22px; display:flex; align-items:center; gap:14px; }
+  header h1 { font-size:19px; font-weight:600; letter-spacing:1px; }
+  header #conn { font-size:12px; padding:3px 10px; border-radius:10px; background:#31465c; }
+  header #conn.ok { background:#188a4c; }
+  nav { display:flex; gap:4px; background:var(--card); border-bottom:2px solid var(--line); padding:0 14px; overflow-x:auto; }
+  nav button { border:none; background:none; padding:13px 18px; font-size:15px; cursor:pointer; color:var(--tx2); border-bottom:3px solid transparent; white-space:nowrap; font-family:inherit; }
+  nav button.on { color:var(--blue); border-bottom-color:var(--blue); font-weight:600; }
+  main { max-width:1200px; margin:16px auto; padding:0 14px; }
+  .panel { display:none; }
+  .panel.on { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:14px; }
+  .card h3 { font-size:15px; margin-bottom:12px; color:var(--tx); }
+  .form { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; align-items:end; }
+  .fld label { display:block; font-size:12px; color:var(--tx2); margin-bottom:4px; }
+  .fld input,.fld select,.fld textarea { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:6px; font-size:15px; font-family:inherit; background:#fbfcfe; }
+  .fld input:focus,.fld select:focus { outline:none; border-color:var(--blue); background:#fff; }
+  .btn { background:var(--blue); color:#fff; border:none; border-radius:6px; padding:10px 22px; font-size:15px; cursor:pointer; font-family:inherit; }
+  .btn:hover { filter:brightness(1.08); }
+  .btn.gray { background:#8a9aad; }
+  .btn.red { background:var(--red); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th,td { padding:7px 9px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+  th { background:#f0f3f8; color:var(--tx2); font-weight:600; font-size:13px; position:sticky; top:0; }
+  td.num,th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  tr:hover td { background:#f6f9ff; }
+  .tblbox { max-height:420px; overflow:auto; border:1px solid var(--line); border-radius:8px; }
+  .del { color:var(--red); cursor:pointer; background:none; border:none; font-size:13px; font-family:inherit; }
+  .edit { color:var(--blue); cursor:pointer; background:none; border:none; font-size:13px; font-family:inherit; margin-right:6px; }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin-bottom:10px; }
+  .toolbar .fld { min-width:140px; }
+  .stat { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+  .stat .box { flex:1; min-width:150px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .stat .box b { display:block; font-size:24px; font-variant-numeric:tabular-nums; }
+  .stat .box span { font-size:12px; color:var(--tx2); }
+  .stat .box small { font-size:12px; color:var(--tx2); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:900px){ .grid2{ grid-template-columns:1fr; } }
+  .toast { position:fixed; bottom:26px; left:50%; transform:translateX(-50%); background:#22303f; color:#fff; padding:10px 22px; border-radius:8px; font-size:14px; display:none; z-index:99; }
+  .chart { width:100%; overflow-x:auto; }
+  .kbad { display:inline-block; padding:1px 8px; border-radius:9px; font-size:12px; }
+  .k-plan { background:#eef2ff; color:#1f5eff; } .k-stock { background:#e8f6ee; color:#188a4c; } .k-in { background:#fff3e6; color:#c98a1b; }
+  .muted { color:var(--tx2); font-size:13px; }
+  .mt8 { margin-top:8px; }
+  .tgt { font-size:12px; color:var(--tx2); }
+</style>
+</head>
+<body>
+<header>
+  <h1>车间台账工作台</h1>
+  <span id="conn">连接中…</span>
+</header>
+<nav id="nav"></nav>
+<main>
+
+<!-- ============ 产量录入 ============ -->
+<section class="panel" id="p-prod">
+  <div class="card">
+    <h3>产量录入</h3>
+    <div class="form">
+      <div class="fld"><label>日期</label><input type="date" id="prod-d"></div>
+      <div class="fld"><label>班次</label><select id="prod-sh"><option>白班</option><option>夜班</option></select></div>
+      <div class="fld"><label>机台</label><input list="dl-machines" id="prod-m" placeholder="B201"></div>
+      <div class="fld"><label>操作人</label><input list="dl-people" id="prod-p"></div>
+      <div class="fld"><label>产量（米/公斤）</label><input type="number" step="0.1" id="prod-q"></div>
+      <div class="fld"><label>备注</label><input id="prod-note"></div>
+      <div class="fld"><button class="btn" onclick="saveProd()">保 存</button> <button class="btn gray" onclick="resetForm('prod')">清空</button></div>
+    </div>
+    <div class="muted mt8" id="prod-unit-hint"></div>
+  </div>
+  <div class="card"><h3>本月产量记录</h3><div class="tblbox"><table id="prod-tbl"></table></div></div>
+</section>
+
+<!-- ============ 物料收发 ============ -->
+<section class="panel" id="p-wms">
+  <div class="card">
+    <h3>物料收发录入（胶料台账）</h3>
+    <div class="form">
+      <div class="fld"><label>日期</label><input type="date" id="wms-d"></div>
+      <div class="fld"><label>类别</label><select id="wms-k"><option value="plan">计划量</option><option value="stock">进仓</option><option value="in">领用</option></select></div>
+      <div class="fld"><label>编号</label><input list="dl-jl" id="wms-s" placeholder="JL-001"></div>
+      <div class="fld"><label>数量（公斤）</label><input type="number" step="0.1" id="wms-qty"></div>
+      <div class="fld"><label>班次</label><select id="wms-sh"><option value="">—</option><option>白班</option><option>夜班</option></select></div>
+      <div class="fld"><label>单据号</label><input id="wms-doc"></div>
+      <div class="fld"><label>单位</label><input id="wms-party"></div>
+      <div class="fld"><label>备注</label><input id="wms-rm"></div>
+      <div class="fld"><button class="btn" onclick="saveWms()">保 存</button> <button class="btn gray" onclick="resetForm('wms')">清空</button></div>
+    </div>
+  </div>
+  <div class="card"><h3>本月收发流水</h3><div class="tblbox"><table id="wms-tbl"></table></div></div>
+</section>
+
+<!-- ============ 半制品报废 ============ -->
+<section class="panel" id="p-badge">
+  <div class="card">
+    <h3>半制品报废录入</h3>
+    <div class="form">
+      <div class="fld"><label>日期</label><input type="date" id="bg-d"></div>
+      <div class="fld"><label>操作工</label><input list="dl-bpeople" id="bg-o"></div>
+      <div class="fld"><label>车数</label><input type="number" step="1" id="bg-s"></div>
+      <div class="fld"><label>报废重量（kg）</label><input type="number" step="0.1" id="bg-dkg"></div>
+      <div class="fld"><label>原因</label><input list="dl-reasons" id="bg-r"></div>
+      <div class="fld"><label>见证人1</label><input list="dl-bpeople" id="bg-a1"></div>
+      <div class="fld"><label>见证人2</label><input list="dl-bpeople" id="bg-a2"></div>
+      <div class="fld"><label>见证人3</label><input list="dl-bpeople" id="bg-a3"></div>
+      <div class="fld"><button class="btn" onclick="saveBadge()">保 存</button> <button class="btn gray" onclick="resetForm('bg')">清空</button></div>
+    </div>
+  </div>
+  <div class="card"><h3>本月报废记录</h3><div class="tblbox"><table id="bg-tbl"></table></div></div>
+</section>
+
+<!-- ============ 报废日报 ============ -->
+<section class="panel" id="p-scrap">
+  <div class="card">
+    <h3>报废日报录入</h3>
+    <div class="form">
+      <div class="fld"><label>日期</label><input type="date" id="sc-d"></div>
+      <div class="fld"><label>类别</label><select id="sc-cat"><option value="jl">胶料</option><option value="xw">纤维帘布</option><option value="ds">带束帘布</option><option value="gs">钢丝圈</option></select></div>
+      <div class="fld"><label>账面（kg）</label><input type="number" step="0.1" id="sc-zh"></div>
+      <div class="fld"><label>实数（kg）</label><input type="number" step="0.1" id="sc-ns"></div>
+      <div class="fld"><label>报废（kg）</label><input type="number" step="0.1" id="sc-a"></div>
+      <div class="fld"><label>备注</label><input id="sc-note"></div>
+      <div class="fld"><button class="btn" onclick="saveScrap()">保 存</button> <button class="btn gray" onclick="resetForm('sc')">清空</button></div>
+    </div>
+    <div class="muted mt8" id="sc-target-hint"></div>
+  </div>
+  <div class="card"><h3>本月报废日报</h3><div class="tblbox"><table id="sc-tbl"></table></div></div>
+</section>
+
+<!-- ============ 称重架次 ============ -->
+<section class="panel" id="p-weigh">
+  <div class="card">
+    <h3>称重架次录入</h3>
+    <div class="form">
+      <div class="fld"><label>日期</label><input type="date" id="we-d"></div>
+      <div class="fld"><label>班次</label><select id="we-sh"><option value="">—</option><option>早班</option><option>中班</option><option>夜班</option><option>白班</option></select></div>
+      <div class="fld"><label>机台号</label><input list="dl-entrym" id="we-m"></div>
+      <div class="fld"><label>偏差（公斤，正=多 / 负=少）</label><input type="number" step="0.1" id="we-v"></div>
+      <div class="fld"><label>备注</label><input id="we-rm"></div>
+      <div class="fld"><button class="btn" onclick="saveWeigh()">保 存</button> <button class="btn gray" onclick="resetForm('we')">清空</button></div>
+    </div>
+  </div>
+  <div class="card"><h3>本月称重架次</h3><div class="tblbox"><table id="we-tbl"></table></div></div>
+</section>
+
+<!-- ============ 明细查询 ============ -->
+<section class="panel" id="p-query">
+  <div class="card">
+    <h3>明细查询</h3>
+    <div class="toolbar">
+      <div class="fld"><label>数据表</label><select id="q-table">
+        <option value="prod_records">产量记录</option>
+        <option value="weigh_records">物料收发流水</option>
+        <option value="weigh_entries">称重架次</option>
+        <option value="shoujin_entries">收进台账</option>
+        <option value="badge_records">半制品报废</option>
+        <option value="scrap_days">报废日报</option>
+      </select></div>
+      <div class="fld"><label>起</label><input type="date" id="q-from"></div>
+      <div class="fld"><label>止</label><input type="date" id="q-to"></div>
+      <div class="fld"><label>关键词</label><input id="q-kw" placeholder="机台/人员/编号…"></div>
+      <div class="fld"><button class="btn" onclick="doQuery()">查 询</button>
+      <button class="btn gray" onclick="exportCsv()">导出 CSV</button></div>
+    </div>
+    <div class="muted" id="q-count"></div>
+  </div>
+  <div class="card"><div class="tblbox"><table id="q-tbl"></table></div></div>
+</section>
+
+<!-- ============ 月度汇总 ============ -->
+<section class="panel" id="p-month">
+  <div class="card">
+    <h3>月度汇总</h3>
+    <div class="toolbar">
+      <div class="fld"><label>月份</label><input type="month" id="mo-m"></div>
+      <div class="fld"><button class="btn" onclick="loadMonth()">查 看</button></div>
+    </div>
+  </div>
+  <div id="mo-body"></div>
+</section>
+
+<!-- ============ 趋势图表 ============ -->
+<section class="panel" id="p-trend">
+  <div class="card">
+    <h3>趋势图表（近 6 个月）</h3>
+    <div class="toolbar">
+      <div class="fld"><button class="btn" onclick="loadTrend()">刷 新</button></div>
+    </div>
+  </div>
+  <div id="tr-body"></div>
+</section>
+
+</main>
+<div class="toast" id="toast"></div>
+
+<!-- 数据源下拉 -->
+<datalist id="dl-machines"></datalist>
+<datalist id="dl-people"></datalist>
+<datalist id="dl-jl"></datalist>
+<datalist id="dl-bpeople"></datalist>
+<datalist id="dl-reasons"></datalist>
+<datalist id="dl-entrym"></datalist>
+
+<script>
+/* ================= 基础 ================= */
+const $ = (id) => document.getElementById(id);
+const today = () => new Date().toISOString().slice(0,10);
+const curMonth = () => today().slice(0,7);
+const CATN = { jl:"胶料", xw:"纤维帘布", ds:"带束帘布", gs:"钢丝圈" };
+const KMAP = { plan:["计划量","k-plan"], stock:["进仓","k-stock"], in:["领用","k-in"] };
+const COLN = {
+  prod_records:  { id:"ID", d:"日期", sh:"班次", m:"机台", p:"操作人", q:"产量", note:"备注" },
+  weigh_records: { id:"ID", d:"日期", k:"类别", s:"编号", qty:"数量(kg)", sh:"班次", doc:"单据号", party:"单位", rm:"备注" },
+  weigh_entries: { id:"ID", d:"日期", sh:"班次", m:"机台号", v:"偏差(kg)", rm:"备注" },
+  shoujin_entries:{ id:"ID", d:"日期", sh:"班次", jin:"收进(架)", cz:"称重(架)", sn:"差异(架)", skg:"收进(kg)", mn:"多(kg)", mkg:"少(kg)", avg:"均(kg/架)" },
+  badge_records: { id:"ID", d:"日期(id)", o:"操作工", s:"车数", d:"报废(kg)", r:"原因", a1:"见证人1", a2:"见证人2", a3:"见证人3" },
+  scrap_days:    { id:"日期", d:"日期", cat:"类别", zh:"账面(kg)", ns:"实数(kg)", a:"报废(kg)", note:"备注" },
+};
+let META = null, editing = null; // editing = {table, pk}
+
+function toast(msg, bad) {
+  const t = $("toast"); t.textContent = msg;
+  t.style.background = bad ? "#d0332e" : "#188a4c";
+  t.style.display = "block"; clearTimeout(t._h);
+  t._h = setTimeout(() => t.style.display = "none", 2200);
+}
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || "接口错误");
+  return j;
+}
+const num = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
+const fmt = (v, f = 1) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "—" : Number(v).toLocaleString("zh-CN", { maximumFractionDigits: f }));
+
+/* ================= 导航 ================= */
+const TABS = [["prod","产量录入"],["wms","物料收发"],["badge","半制品报废"],["scrap","报废日报"],["weigh","称重架次"],["query","明细查询"],["month","月度汇总"],["trend","趋势图表"]];
+const nav = $("nav");
+TABS.forEach(([k, label], i) => {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = () => showTab(k);
+  b.dataset.k = k;
+  nav.appendChild(b);
+});
+function showTab(k) {
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
+  document.querySelectorAll(".panel").forEach((p) => p.classList.remove("on"));
+  $("p-" + k).classList.add("on");
+  if (k === "query" && !$("q-tbl").innerHTML) doQuery();
+  if (k === "month") loadMonth();
+  if (k === "trend") loadTrend();
+}
+
+/* ================= 初始化 ================= */
+async function init() {
+  try {
+    META = await api("/api/init");
+    $("conn").textContent = "已连接云端 PG";
+    $("conn").classList.add("ok");
+    const fill = (id, arr) => $(id).innerHTML = arr.map((x) => `<option value="${x}">`).join("");
+    fill("dl-machines", META.machines.map((m) => `${m.id}（${m.name}）`));
+    fill("dl-people", META.people.map((p) => p.name));
+    fill("dl-jl", META.jlList);
+    fill("dl-bpeople", META.badgePeople);
+    fill("dl-reasons", META.badgeReasons);
+    fill("dl-entrym", META.entryM);
+    $("sc-target-hint").textContent = "指标： " + META.targets.map((t) => `${CATN[t.cat] || t.cat} ${fmt(t.value,0)}kg`).join(" ｜ ");
+  } catch (e) {
+    $("conn").textContent = "连接失败：" + e.message;
+    toast("初始化失败：" + e.message, true);
+    return;
+  }
+  $("prod-d").value = today(); $("wms-d").value = today(); $("bg-d").value = today();
+  $("sc-d").value = today(); $("we-d").value = today();
+  $("q-from").value = curMonth() + "-01"; $("q-to").value = today();
+  $("mo-m").value = curMonth();
+  showTab("prod");
+  loadProd(); loadWms(); loadBadge(); loadScrap(); loadWeigh();
+}
+$("prod-m").addEventListener("input", () => {
+  const id = $("prod-m").value.split("（")[0];
+  const mc = META && META.machines.find((m) => m.id === id);
+  $("prod-unit-hint").textContent = mc ? `机台：${mc.name}｜类别：${mc.cat}｜单位：${mc.unit || "米"}` : "";
+});
+
+/* ================= 通用保存/删除/列表 ================= */
+async function post(body) { return api("/api/save", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body) }); }
+async function delRow(table, pk, reload) {
+  if (!confirm("确定删除这条记录？")) return;
+  await api("/api/del", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ table, pk }) });
+  toast("已删除"); reload();
+}
+function resetForm(p) {
+  const panel = { prod:"prod", wms:"wms", bg:"badge", sc:"scrap", we:"weigh" }[p] || p;
+  document.querySelectorAll(`#p-${panel} .form input, #p-${panel} .form textarea`).forEach((i) => {
+    if (i.type === "date") i.value = today(); else i.value = "";
+  });
+  editing = null;
+}
+function renderRows(tbl, rows, cols, opts = {}) {
+  const head = "<tr>" + (opts.actions ? "<th>操作</th>" : "") + cols.map((c) => `<th${opts.numCols && opts.numCols.includes(c) ? ' class="num"' : ""}>${opts.names[c] || c}</th>`).join("") + "</tr>";
+  const body = rows.map((r) => {
+    const tds = cols.map((c) => {
+      let v = r[c];
+      if (opts.render) v = opts.render(r, c, v);
+      return `<td${opts.numCols && opts.numCols.includes(c) ? ' class="num"' : ""}>${v === null || v === undefined || v === "" ? "—" : v}</td>`;
+    }).join("");
+    const act = opts.actions ? `<td><button class="edit" onclick='editRow(${JSON.stringify(JSON.stringify(opts.editData(r)))})'>改</button><button class="del" onclick='delRow("${opts.table}", ${JSON.stringify(JSON.stringify(opts.pkOf(r)))}, ${opts.reload})'>删</button></td>` : "";
+    return "<tr>" + act + tds + "</tr>";
+  }).join("");
+  $(tbl).innerHTML = head + (body || '<tr><td colspan="9" class="muted">暂无数据</td></tr>');
+}
+
+/* ================= 产量 ================= */
+function prodRowFromForm(over) {
+  const mid = $("prod-m").value.split("（")[0].trim();
+  return Object.assign({ d:$("prod-d").value, sh:$("prod-sh").value, m:mid, p:$("prod-p").value, q:num($("prod-q").value), note:$("prod-note").value }, over || {});
+}
+async function saveProd() {
+  const row = prodRowFromForm();
+  if (!row.d || !row.m || row.q === null) return toast("日期 / 机台 / 产量 必填", true);
+  if (editing) { row.id = editing.pk.id; editing = null; }
+  await post({ table:"prod_records", row });
+  toast("已保存到云端 PG"); resetForm("prod"); loadProd();
+}
+async function loadProd() {
+  const m = curMonth();
+  const j = await api(`/api/rows?table=prod_records&from=${m}-01&to=${m}-31&limit=500`);
+  renderRows("prod-tbl", j.rows, ["d","sh","m","p","q","note"], {
+    names: COLN.prod_records, numCols:["q"], actions:true, table:"prod_records", reload:loadProd,
+    pkOf:(r) => ({ id:r.id }), editData:(r) => ({ prefix:"prod", row:{ id:r.id, d:r.d, sh:r.sh, m:r.m, p:r.p, q:r.q, note:r.note } }),
+    render:(r,c,v) => (c === "m" && META ? `${v}（${(META.machines.find((x) => x.id === v) || {}).name || ""}）` : v),
+  });
+}
+
+/* ================= 物料收发 ================= */
+async function saveWms() {
+  const row = { d:$("wms-d").value, k:$("wms-k").value, s:$("wms-s").value.trim().toUpperCase(), qty:num($("wms-qty").value), sh:$("wms-sh").value, doc:$("wms-doc").value, party:$("wms-party").value, rm:$("wms-rm").value, m:"compound" };
+  if (!row.d || !row.s || row.qty === null) return toast("日期 / 编号 / 数量 必填", true);
+  if (editing) { row.id = editing.pk.id; editing = null; }
+  await post({ table:"weigh_records", row });
+  toast("已保存到云端 PG"); resetForm("wms"); loadWms();
+  if (META && !META.jlList.includes(row.s)) { META.jlList.push(row.s); $("dl-jl").innerHTML += `<option value="${row.s}">`; }
+}
+async function loadWms() {
+  const m = curMonth();
+  const j = await api(`/api/rows?table=weigh_records&from=${m}-01&to=${m}-31&limit=500`);
+  renderRows("wms-tbl", j.rows, ["d","k","s","qty","sh","doc","party","rm"], {
+    names: COLN.weigh_records, numCols:["qty"], actions:true, table:"weigh_records", reload:loadWms,
+    pkOf:(r) => ({ id:r.id }),
+    editData:(r) => ({ prefix:"wms", row:{ id:r.id, d:r.d, k:r.k, s:r.s, qty:r.qty, sh:r.sh, doc:r.doc, party:r.party, rm:r.rm } }),
+    render:(r,c,v) => (c === "k" ? `<span class="kbad ${KMAP[v] ? KMAP[v][1] : ""}">${KMAP[v] ? KMAP[v][0] : v}</span>` : v),
+  });
+}
+
+/* ================= 半制品报废 ================= */
+async function saveBadge() {
+  const d = $("bg-d").value;
+  const o = $("bg-o").value.trim(), kg = num($("bg-dkg").value);
+  if (!d || !o || kg === null) return toast("日期 / 操作工 / 报废重量 必填", true);
+  const id = editing ? editing.pk.id : (d + "|" + Date.now().toString(36).slice(-4));
+  const row = { id, o, s:num($("bg-s").value), r:$("bg-r").value.trim(), d:kg, a1:$("bg-a1").value.trim(), a2:$("bg-a2").value.trim(), a3:$("bg-a3").value.trim() };
+  await post({ table:"badge_records", row });
+  toast("已保存到云端 PG"); editing = null; resetForm("bg"); loadBadge();
+}
+async function loadBadge() {
+  const m = curMonth();
+  const j = await api(`/api/rows?table=badge_records&from=${m}-01&to=${m}-31&limit=1000`);
+  renderRows("bg-tbl", j.rows, ["d","o","s","d","r","a1","a2","a3"], {
+    names: COLN.badge_records, numCols:["s","d"], actions:true, table:"badge_records", reload:loadBadge,
+    pkOf:(r) => ({ id:r.id }),
+    editData:(r) => ({ prefix:"bg", row:{ id:r.id, d:r.id.split("|")[0], o:r.o, s:r.s, dkg:r.d, r:r.r, a1:r.a1, a2:r.a2, a3:r.a3 } }),
+  });
+}
+
+/* ================= 报废日报 ================= */
+async function saveScrap() {
+  const row = { d:$("sc-d").value, cat:$("sc-cat").value, zh:num($("sc-zh").value), ns:num($("sc-ns").value), a:num($("sc-a").value), note:$("sc-note").value };
+  if (!row.d || row.a === null) return toast("日期 / 报废 必填", true);
+  await post({ table:"scrap_days", row });
+  toast("已保存到云端 PG"); resetForm("sc"); loadScrap();
+}
+async function loadScrap() {
+  const m = curMonth();
+  const j = await api(`/api/rows?table=scrap_days&from=${m}-01&to=${m}-31&limit=500`);
+  renderRows("sc-tbl", j.rows, ["d","cat","zh","ns","a","note"], {
+    names: COLN.scrap_days, numCols:["zh","ns","a"], actions:true, table:"scrap_days", reload:loadScrap,
+    pkOf:(r) => ({ d:r.d, cat:r.cat }),
+    editData:(r) => ({ prefix:"sc", row:{ d:r.d, cat:r.cat, zh:r.zh, ns:r.ns, a:r.a, note:r.note }, isUpdate:true }),
+    render:(r,c,v) => (c === "cat" ? CATN[v] || v : v),
+  });
+}
+
+/* ================= 称重架次 ================= */
+async function saveWeigh() {
+  const row = { d:$("we-d").value, sh:$("we-sh").value, m:$("we-m").value.trim(), v:num($("we-v").value), rm:$("we-rm").value, t:"compound" };
+  if (!row.d || row.v === null) return toast("日期 / 偏差 必填", true);
+  if (editing) { row.id = editing.pk.id; editing = null; }
+  await post({ table:"weigh_entries", row });
+  toast("已保存到云端 PG"); resetForm("we"); loadWeigh();
+}
+async function loadWeigh() {
+  const m = curMonth();
+  const j = await api(`/api/rows?table=weigh_entries&from=${m}-01&to=${m}-31&limit=1000`);
+  renderRows("we-tbl", j.rows, ["d","sh","m","v","rm"], {
+    names: COLN.weigh_entries, numCols:["v"], actions:true, table:"weigh_entries", reload:loadWeigh,
+    pkOf:(r) => ({ id:r.id }),
+    editData:(r) => ({ prefix:"we", row:{ id:r.id, d:r.d, sh:r.sh, m:r.m, v:r.v, rm:r.rm } }),
+    render:(r,c,v) => (c === "v" ? `<span style="color:${Number(v) < 0 ? "var(--green)" : Number(v) > 0 ? "var(--red)" : "inherit"}">${fmt(v)}</span>` : v),
+  });
+}
+
+/* ================= 编辑填充 ================= */
+function fillEdit({ prefix, row, isUpdate }) {
+  const map = { prod:"prod", wms:"wms", bg:"bg", sc:"sc", we:"we" };
+  const p = map[prefix] || prefix;
+  for (const [k, v] of Object.entries(row)) {
+    const el = $(p + "-" + k.replace(/_e$/, ""));
+    if (el && v !== null && v !== undefined) el.value = v;
+  }
+  editing = isUpdate ? { pk:{ d:row.d, cat:row.cat } } : { pk:{ id:row.id } };
+  toast("已载入表单，修改后保存即更新");
+}
+window.editRow = (j2) => {
+  const r = JSON.parse(j2);
+  const p = r.prefix;
+  for (const [k, v] of Object.entries(r.row)) {
+    const el = $(p + "-" + k);
+    if (el && v !== null && v !== undefined) el.value = v;
+  }
+  editing = r.isUpdate ? { pk:{ d:r.row.d, cat:r.row.cat }, table:"scrap_days" } : { pk:{ id:r.row.id } };
+  window.scrollTo({ top:0, behavior:"smooth" });
+  toast("已载入表单，修改后保存即更新");
+};
+window.delRow = (table, pkj, reloadName) => {
+  const pk = JSON.parse(pkj);
+  if (!confirm("确定删除这条记录？删除不可恢复。")) return;
+  api("/api/del", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ table, pk }) })
+    .then(() => { toast("已删除"); window[reloadName](); })
+    .catch((e) => toast(e.message, true));
+};
+
+/* ================= 明细查询 ================= */
+let lastQuery = null;
+async function doQuery() {
+  const t = $("q-table").value;
+  const p = new URLSearchParams({ table:t, from:$("q-from").value, to:$("q-to").value, kw:$("q-kw").value.trim(), limit:1000 });
+  const j = await api("/api/rows?" + p);
+  const cols = Object.keys(COLN[t]).filter((c) => c !== "id" || t === "badge_records" || t === "shoujin_entries");
+  lastQuery = { t, cols, rows:j.rows };
+  $("q-count").textContent = `共 ${j.rows.length} 条（最多显示 1000 条）`;
+  renderRows("q-tbl", j.rows, cols, {
+    names: COLN[t], numCols:["q","qty","v","zh","ns","a","s","d","jin","cz","skg","mn","mkg","avg"],
+    render:(r,c,v) => {
+      if (c === "cat") return CATN[v] || v;
+      if (t === "weigh_records" && c === "k") return KMAP[v] ? KMAP[v][0] : v;
+      return v;
+    },
+  });
+}
+function exportCsv() {
+  if (!lastQuery) return;
+  const { t, cols, rows } = lastQuery;
+  const esc = (s) => '"' + String(s === null || s === undefined ? "" : s).replace(/"/g, '""') + '"';
+  const csv = "\ufeff" + [cols.map((c) => esc(COLN[t][c] || c)).join(",")]
+    .concat(rows.map((r) => cols.map((c) => esc(r[c])).join(","))).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type:"text/csv" }));
+  a.download = `${t}_${today()}.csv`; a.click();
+}
+
+/* ================= SVG 图表 ================= */
+function svgChart({ labels, series, title, unit, type }) {
+  const W = 720, H = 300, PL = 60, PR = 20, PT = 40, PB = 46;
+  const iw = W - PL - PR, ih = H - PT - PB;
+  const maxV = Math.max(1, ...series.flatMap((s) => s.data.map((v) => Number(v) || 0)));
+  const nice = Math.ceil(maxV / 5) * 5 || 5;
+  const x = (i, n = labels.length) => PL + (iw / n) * (i + 0.5);
+  const y = (v) => PT + ih - (Number(v) || 0) / nice * ih;
+  let g = "";
+  for (let i = 0; i <= 5; i++) {
+    const vv = (nice / 5) * i, yy = y(vv);
+    g += `<line x1="${PL}" y1="${yy}" x2="${W - PR}" y2="${yy}" stroke="#e7ecf3"/><text x="${PL - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="#8a9aad">${fmt(vv, 0)}</text>`;
+  }
+  labels.forEach((lb, i) => g += `<text x="${x(i)}" y="${H - PB + 18}" text-anchor="middle" font-size="12" fill="#5b6b7d">${lb}</text>`);
+  if (type === "bar") {
+    const n = series.length, bw = (iw / labels.length) / (n + 1);
+    series.forEach((s, si) => s.data.forEach((v, i) => {
+      const yy = y(v), xx = PL + (iw / labels.length) * i + bw * (si + 0.5);
+      g += `<rect x="${xx}" y="${yy}" width="${bw * 0.86}" height="${Math.max(1, PT + ih - yy)}" rx="3" fill="${s.color}"/>`;
+      if (Number(v)) g += `<text x="${xx + bw * 0.43}" y="${yy - 5}" text-anchor="middle" font-size="10" fill="#5b6b7d">${fmt(v, 0)}</text>`;
+    }));
+  } else {
+    series.forEach((s) => {
+      const pts = s.data.map((v, i) => `${x(i)},${y(v)}`).join(" ");
+      g += `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round"/>`;
+      s.data.forEach((v, i) => {
+        g += `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#fff" stroke="${s.color}" stroke-width="2"/>`;
+        g += `<text x="${x(i)}" y="${y(v) - 9}" text-anchor="middle" font-size="10" fill="#5b6b7d">${fmt(v, 0)}</text>`;
+      });
+    });
+  }
+  let lg = "", lx = PL;
+  series.forEach((s) => {
+    g += "";
+    lg += `<span style="color:${s.color};font-weight:700">■</span> ${s.name}　`;
+    lx += 0;
+  });
+  return `<div class="card"><h3>${title}${unit ? ` <small class="muted">单位：${unit}</small>` : ""}</h3>
+    <div class="muted mb8">${lg}</div>
+    <div class="chart"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${g}</svg></div></div>`;
+}
+
+/* ================= 月度汇总 ================= */
+async function loadMonth() {
+  const m = $("mo-m").value || curMonth();
+  const j = await api("/api/month?m=" + m);
+  const d = j;
+  const prodTotal = d.prodByM.reduce((a, r) => a + (Number(r.q) || 0), 0);
+  const shiftN = d.prodByShift.reduce((a, r) => a + (Number(r.n) || 0), 0);
+  const wk = {}; d.weighByK.forEach((r) => wk[r.k] = Number(r.qty) || 0);
+  const badgeKg = d.badgeByReason.reduce((a, r) => a + (Number(r.kg) || 0), 0);
+  const badgeN = d.badgeByReason.reduce((a, r) => a + (Number(r.n) || 0), 0);
+  const tgt = {}; d.targets.forEach((r) => tgt[r.cat] = Number(r.value));
+  const sc = {}; d.scrapByCat.forEach((r) => sc[r.cat] = r);
+  const ent = d.entriesStat, sj = d.shoujinStat;
+
+  let h = `<div class="stat">
+    <div class="box"><span>月产量合计</span><b>${fmt(prodTotal, 0)}</b><small>记录 ${shiftN} 条</small></div>
+    <div class="box"><span>胶料进仓</span><b>${fmt(wk.stock, 1)}</b><small>计划 ${fmt(wk.plan, 1)} ／ 领用 ${fmt(wk.in, 1)}</small></div>
+    <div class="box"><span>半制品报废</span><b>${fmt(badgeKg, 1)} kg</b><small>${badgeN} 条记录</small></div>
+    <div class="box"><span>称重架次</span><b>${fmt(ent.n, 0)}</b><small>偏差合计 ${fmt(ent.v, 1)} ／ 均值 ${fmt(ent.avg, 2)}</small></div>
+  </div>`;
+
+  // 报废日报 vs 指标
+  h += `<div class="card"><h3>报废日报 vs 月度指标（kg）</h3><div class="tblbox"><table>
+    <tr><th>类别</th><th class="num">账面合计</th><th class="num">实数合计</th><th class="num">报废合计</th><th class="num">月指标</th><th class="num">完成率</th><th>天数</th></tr>
+    ${["jl","xw","ds","gs"].map((c) => {
+      const r = sc[c] || {}, t = tgt[c];
+      const rate = t && Number(r.a) ? ((Number(r.a) / t) * 100).toFixed(1) + "%" : "—";
+      const col = t && Number(r.a) > t ? "var(--red)" : "var(--green)";
+      return `<tr><td>${CATN[c]}</td><td class="num">${fmt(r.zh)}</td><td class="num">${fmt(r.ns)}</td><td class="num">${fmt(r.a)}</td><td class="num">${t ? fmt(t, 0) : "—"}</td><td class="num" style="color:${col}">${rate}</td><td>${r.days || 0}</td></tr>`;
+    }).join("")}</table></div>
+    ${(sc.jl && sc.jl.a) ? "" : '<div class="muted mt8">提示：当月尚无报废日报数据时显示 —。</div>'}</div>`;
+
+  // 收发 JL 对比
+  h += `<div class="card"><h3>胶料计划 vs 进仓 vs 领用</h3><div class="tblbox"><table>
+    <tr><th>编号</th><th class="num">计划量</th><th class="num">进仓</th><th class="num">领用</th><th class="num">进仓-计划</th><th class="num">完成率</th></tr>
+    ${d.weighByJL.map((r) => {
+      const diff = (Number(r.stock) || 0) - (Number(r.plan) || 0);
+      const rate = Number(r.plan) ? ((Number(r.stock) / r.plan) * 100).toFixed(1) + "%" : "—";
+      return `<tr><td>${r.s}</td><td class="num">${fmt(r.plan)}</td><td class="num">${fmt(r.stock)}</td><td class="num">${fmt(r.used)}</td><td class="num" style="color:${diff < 0 ? "var(--red)" : "var(--green)"}">${fmt(diff)}</td><td class="num">${rate}</td></tr>`;
+    }).join("") || '<tr><td colspan="6" class="muted">本月无胶料流水</td></tr>'}</table></div></div>`;
+
+  // 产量按机台
+  const byM = {}; d.prodByM.forEach((r) => byM[r.machine] = (byM[r.machine] || 0) + (Number(r.q) || 0));
+  const mSorted = Object.entries(byM).sort((a, b) => b[1] - a[1]);
+  h += `<div class="grid2"><div class="card"><h3>机台产量</h3><div class="tblbox"><table>
+    <tr><th>机台</th><th class="num">产量合计</th></tr>
+    ${mSorted.map(([mm, q]) => `<tr><td>${mm}（${(META.machines.find((x) => x.id === mm) || {}).name || ""}）</td><td class="num">${fmt(q, 0)}</td></tr>`).join("") || '<tr><td class="muted">本月无产量记录</td></tr>'}</table></div></div>`;
+
+  // 半制品报废：原因 + 人员
+  h += `<div class="card"><h3>半制品报废：原因 / 人员</h3><div class="tblbox"><table>
+    <tr><th>原因</th><th class="num">次数</th><th class="num">kg</th></tr>
+    ${d.badgeByReason.slice(0, 10).map((r) => `<tr><td>${r.r || "—"}</td><td class="num">${r.n}</td><td class="num">${fmt(r.kg)}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">本月无记录</td></tr>'}</table>
+    <table class="mt8"><tr><th>操作工</th><th class="num">次数</th><th class="num">kg</th></tr>
+    ${d.badgeTop.map((r) => `<tr><td>${r.o}</td><td class="num">${r.n}</td><td class="num">${fmt(r.kg)}</td></tr>`).join("")}</table></div></div></div>`;
+
+  // 收进台账
+  h += `<div class="card"><h3>收进台账（月）</h3><div class="tblbox"><table>
+    <tr><th class="num">记录数</th><th class="num">收进(skg)</th><th class="num">存放(mkg)</th></tr>
+    <tr><td class="num">${fmt(sj.n, 0)}</td><td class="num">${fmt(sj.skg)}</td><td class="num">${fmt(sj.mkg)}</td></tr></table></div></div>`;
+
+  $("mo-body").innerHTML = h;
+}
+
+/* ================= 趋势 ================= */
+async function loadTrend() {
+  const j = await api("/api/trend?n=6");
+  const labels = j.months.map((m) => m.slice(2)); // 26-11
+  const S = j.series;
+  $("tr-body").innerHTML =
+    svgChart({ labels, title:"月产量趋势", unit:"米", type:"bar", series:[{ name:"产量", color:"#1f5eff", data:labels.map((_, i) => S[j.months[i]].prod) }] }) +
+    svgChart({ labels, title:"胶料 计划 vs 进仓 vs 领用", unit:"公斤", type:"line", series:[
+      { name:"计划量", color:"#1f5eff", data:labels.map((_, i) => S[j.months[i]].plan) },
+      { name:"进仓", color:"#188a4c", data:labels.map((_, i) => S[j.months[i]].stock) },
+      { name:"领用", color:"#c98a1b", data:labels.map((_, i) => S[j.months[i]].used) }] }) +
+    svgChart({ labels, title:"报废日报各类别趋势", unit:"公斤", type:"line", series:[
+      { name:"胶料", color:"#1f5eff", data:labels.map((_, i) => S[j.months[i]].scrapJL) },
+      { name:"纤维帘布", color:"#2e9e5b", data:labels.map((_, i) => S[j.months[i]].scrapXW) },
+      { name:"带束帘布", color:"#c98a1b", data:labels.map((_, i) => S[j.months[i]].scrapDS) },
+      { name:"钢丝圈", color:"#7a5bd6", data:labels.map((_, i) => S[j.months[i]].scrapGS) }] }) +
+    svgChart({ labels, title:"半制品报废趋势", unit:"公斤", type:"bar", series:[{ name:"报废", color:"#d0332e", data:labels.map((_, i) => S[j.months[i]].badge) }] }) +
+    svgChart({ labels, title:"称重架次数趋势", unit:"架次", type:"bar", series:[{ name:"架次", color:"#7a5bd6", data:labels.map((_, i) => S[j.months[i]].entries) }] });
+}
+
+init();
+</script>
+</body>
+</html>

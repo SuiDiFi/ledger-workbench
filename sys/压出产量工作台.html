@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>压出车间 · 产量自动汇总工作台</title>
+<style>
+  *{box-sizing:border-box}
+  :root{
+    --bg:#eef1f6; --card:#fff; --line:#dde3ec; --line2:#eef1f6;
+    --tx:#1f2d3d; --tx2:#5a6b82; --mut:#93a1b5; --brand:#2563eb; --brand2:#eff4ff;
+    --ok:#059669; --warn:#d97706; --red:#dc2626; --zero:#c3cbd8;
+  }
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--tx);
+    font:13px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1560px;margin:0 auto;padding:18px 20px 60px}
+  header.top{
+    background:linear-gradient(135deg,#1e3a8a,#2563eb 55%,#3b82f6);
+    color:#fff;border-radius:14px;padding:18px 22px;box-shadow:0 6px 22px rgba(37,99,235,.22);
+    display:flex;align-items:center;gap:18px;flex-wrap:wrap
+  }
+  header.top h1{margin:0;font-size:19px;font-weight:700;letter-spacing:.3px}
+  header.top .sub{font-size:12px;opacity:.85;margin-top:3px}
+  header.top .grow{flex:1}
+  .tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .btn{
+    background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35);
+    border-radius:8px;padding:7px 12px;font-size:12.5px;cursor:pointer;transition:.15s;font-family:inherit
+  }
+  .btn:hover{background:rgba(255,255,255,.28)}
+  .btn.solid{background:#fff;color:#1e40af;border-color:#fff;font-weight:600}
+  .btn.solid:hover{background:#e8efff}
+  .unitbox{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.95}
+  .unitbox input{width:56px;border-radius:7px;border:1px solid rgba(255,255,255,.4);
+    background:rgba(255,255,255,.16);color:#fff;padding:6px 8px;font-size:12.5px;font-family:inherit}
+  .unitbox input::placeholder{color:rgba(255,255,255,.6)}
+
+  nav.tabs{display:flex;gap:8px;margin:16px 0 14px;flex-wrap:wrap}
+  nav.tabs button{
+    background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 20px;
+    font-size:13.5px;cursor:pointer;color:var(--tx2);font-family:inherit;font-weight:500;transition:.15s
+  }
+  nav.tabs button:hover{border-color:#b9c8e4;color:var(--brand)}
+  nav.tabs button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600;
+    box-shadow:0 4px 12px rgba(37,99,235,.28)}
+
+  .pane{display:none}
+  .pane.on{display:block;animation:fade .22s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:14px 16px 16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(20,40,80,.05)}
+  section.card>h2{margin:0 0 12px;font-size:14px;font-weight:700;color:var(--tx);
+    display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  section.card>h2 .n{background:var(--brand2);color:var(--brand);border-radius:6px;
+    padding:2px 8px;font-size:11.5px;font-weight:700;letter-spacing:.5px}
+  h2 .hint{font-weight:400;font-size:11.5px;color:var(--mut);margin-left:auto}
+
+  .scroll{overflow:auto;border:1px solid var(--line);border-radius:9px;max-height:560px;background:#fff}
+  table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:12px}
+  th,td{border-bottom:1px solid var(--line2);border-right:1px solid var(--line2);
+    padding:5px 7px;white-space:nowrap;background:#fff}
+  thead th{position:sticky;top:0;z-index:5;background:#f4f7fc;color:#33456b;font-weight:600;
+    font-size:11.5px;text-align:center;border-bottom:1px solid var(--line)}
+  tbody td{text-align:right;font-variant-numeric:tabular-nums}
+  tbody td.c-idx,tbody td.c-act{text-align:center;color:var(--mut)}
+  tbody td.c-pos,tbody td.c-name{text-align:left}
+  tbody tr:hover td{background:#f8fbff}
+  tbody tr:hover td.stick{background:#f8fbff}
+  .stick{position:sticky;z-index:4}
+  thead th.stick{z-index:7}
+
+  /* 明细表固定列宽 */
+  table.detail .c-idx{width:44px;min-width:44px;left:0}
+  table.detail .c-pos{width:106px;min-width:106px;left:44px}
+  table.detail .c-name{width:84px;min-width:84px;left:150px}
+  table.detail .c-day{width:62px;min-width:62px}
+  table.detail .c-tot{width:92px;min-width:92px;background:#fffbeb;font-weight:600;color:#92400e}
+  table.detail .c-act{width:42px;min-width:42px}
+  thead th.c-tot{background:#fdf3d8;color:#92400e}
+  table.detail input.ip{
+    width:100%;border:1px solid transparent;background:transparent;border-radius:5px;
+    padding:3px 5px;font:inherit;font-size:12px;color:inherit;font-family:inherit;text-align:right;font-variant-numeric:tabular-nums
+  }
+  table.detail input.ip:hover{border-color:var(--line)}
+  table.detail input.ip:focus{outline:none;border-color:var(--brand);background:#fff;box-shadow:0 0 0 2px rgba(37,99,235,.13)}
+  table.detail input.ip.txt{text-align:left}
+  button.del{border:0;background:transparent;color:#cbd3e0;cursor:pointer;font-size:15px;line-height:1;padding:2px 5px;border-radius:5px}
+  button.del:hover{background:#fee2e2;color:var(--red)}
+
+  /* 汇总表 */
+  table.sum .c-pos{width:132px;min-width:132px;left:0;font-weight:600}
+  table.sum .c-day{width:62px;min-width:62px}
+  table.sum tbody td.zero{color:var(--zero)}
+  table.sum td.tot,table.sum th.tot{background:#fffbeb;font-weight:700;color:#92400e}
+  table.sum tr.grand td{background:#fff1e6;font-weight:700;color:#9a3412}
+  table.sum tr.grand td.stick{background:#fff1e6}
+  table.sum tr.grand td.tot{background:#ffe4cc;color:#9a3412}
+
+  /* 周汇总表 */
+  table.wk .c-wk{width:74px;min-width:74px;left:0;font-weight:700}
+  table.wk .c-range{width:96px;min-width:96px;left:74px;color:var(--tx2)}
+  table.wk .c-p{width:112px;min-width:112px}
+  table.wk td.tot,table.wk th.tot{background:#f0fdf4;font-weight:700;color:#166534}
+  table.wk tr.grand td{background:#fff1e6;font-weight:700;color:#9a3412}
+  table.wk tr.grand td.tot{background:#ffe4cc}
+  table.wk tbody td{text-align:right}
+  table.wk tbody td.c-wk,table.wk tbody td.c-range{text-align:left}
+  table.wk tbody td.c-wk{text-align:center}
+
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:14px}
+  .kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:13px 15px;
+    box-shadow:0 1px 3px rgba(20,40,80,.05);position:relative;overflow:hidden}
+  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--brand)}
+  .kpi.g::before{background:var(--ok)}.kpi.o::before{background:var(--warn)}.kpi.r::before{background:var(--red)}
+  .kpi .k{font-size:11.5px;color:var(--mut);letter-spacing:.4px}
+  .kpi .v{font-size:23px;font-weight:700;margin-top:5px;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
+  .kpi .d{font-size:11.5px;color:var(--tx2);margin-top:3px}
+
+  .chartbox{position:relative}
+  .chartbox svg{display:block;width:100%;height:auto}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;padding-top:11px;border-top:1px dashed var(--line)}
+  .legend .li{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2)}
+  .legend .li i{width:14px;height:3px;border-radius:2px;display:inline-block}
+  .tip{position:absolute;pointer-events:none;background:rgba(23,35,54,.94);color:#fff;border-radius:8px;
+    padding:8px 11px;font-size:11.5px;line-height:1.65;white-space:nowrap;opacity:0;transition:opacity .12s;
+    box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:20;font-variant-numeric:tabular-nums}
+  .tip b{display:block;margin-bottom:4px;font-size:11.5px;color:#bcd0f7;font-weight:600}
+  .tip .row{display:flex;justify-content:space-between;gap:16px}
+  .tip .row i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+
+  .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+  .btn2{background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 13px;font-size:12.5px;
+    cursor:pointer;color:var(--tx2);font-family:inherit;transition:.15s}
+  .btn2:hover{border-color:var(--brand);color:var(--brand);background:var(--brand2)}
+  .btn2.pri{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+  .btn2.pri:hover{background:#1d4ed8;color:#fff}
+  .save{font-size:11.5px;color:var(--mut);margin-left:auto}
+  .note{font-size:11.5px;color:var(--mut);line-height:1.75;margin-top:10px}
+  .note b{color:var(--tx2)}
+  .empty{padding:26px;text-align:center;color:var(--mut);font-size:12.5px}
+  @media print{
+    body{background:#fff}.tools,nav.tabs,.bar,.note{display:none!important}
+    .pane{display:block!important;page-break-inside:avoid}section.card{box-shadow:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div>
+      <h1>压出车间 · 产量自动汇总工作台</h1>
+      <div class="sub">离线可用 · 明细录入后自动汇总（每日各岗位产量 / 每日总产量 / 周汇总 / 周曲线）</div>
+    </div>
+    <div class="grow"></div>
+    <div class="tools">
+      <div class="unitbox">单位<input id="unit" placeholder="条" value=""></div>
+      <button class="btn solid" id="btn-export">导出数据</button>
+      <button class="btn" id="btn-import">导入数据</button>
+      <button class="btn" id="btn-csv">导出 CSV</button>
+      <button class="btn" id="btn-print">打印</button>
+      <button class="btn" id="btn-reset">恢复初始数据</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs"></nav>
+
+  <div id="panes"></div>
+
+  <div class="note" id="footnote"></div>
+</div>
+
+<script>
+/* ============================================================
+   压出车间产量自动汇总工作台（单文件离线版）
+   - 所有计算在前端完成，不联网、无外部依赖
+   - 数据保存在浏览器 localStorage，关掉再打开仍在
+   ============================================================ */
+
+const INIT_DATA = {"压出产量":{"dates":["09-01","09-02","09-03","09-04","09-05","09-06","09-07","09-08","09-09","09-10","09-11","09-12","09-13","09-14","09-15","09-16","09-17","09-18","09-19","09-20","09-21","09-22","09-23","09-24","09-25","09-26","09-27","09-28","09-29","09-30"],"rows":[{"pos":"半钢胎面","name":"顾洪能","v":[13912.0,13615.0,null,null,12937.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢胎面","name":"师占民","v":[null,null,11342.0,13116.0,13129.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,14145.0,null,null,null,null,null,null,null,null,null]},{"pos":"半钢胎面","name":"马德磊","v":[12352.0,12328.0,12542.0,13297.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,11930.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢胎面","name":"张新海","v":[6192.0,7232.0,6474.0,6543.0,7557.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,7065.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢胎面","name":"蔡忠平","v":[6810.0,5715.0,null,6711.0,6996.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"全钢胎面","name":"景小红","v":[2934.0,null,7513.0,3316.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,5733.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢胎面","name":"沈宇","v":[4211.0,4115.0,3094.0,null,3716.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3778.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢胎面","name":"刘宽","v":[null,3245.0,4000.0,3445.0,3187.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,4660.0,null,null,null,null,null,null,null,null,null]},{"pos":"半钢胎侧","name":"杨英杜","v":[8167.0,10984.0,12484.0,11274.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,11741.0,null,null,null,null,null,null,null,null,null]},{"pos":"半钢胎侧","name":"吴泗高","v":[13114.0,12875.0,null,10991.0,10911.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"全钢胎侧","name":"张校军","v":[3760.0,null,10327.0,4720.0,12020.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"全钢胎侧","name":"耿顺学","v":[4560.0,4960.0,4560.0,null,5440.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3581.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢胎侧","name":"张剑峰","v":[null,4160.0,5120.0,5840.0,5360.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3137.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢胎侧","name":"高腾云","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,11980.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢内衬","name":"任波","v":[5153.0,6282.0,5120.0,5510.0,5624.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3581.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢内衬","name":"马彪","v":[7081.0,6810.0,7012.0,6677.0,6889.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"全钢内衬","name":"张崇武","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"全钢内衬","name":"陈耿航","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,5530.0,null,null,null,null,null,null,null,null,null]},{"pos":"半钢内衬","name":"李辉辉","v":[null,null,null,10065.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢内衬","name":"王豹","v":[8739.0,8366.0,9715.0,8829.0,7865.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,6686.0,null,null,null,null,null,null,null,null,null]},{"pos":"半钢内衬","name":"何政委","v":[8310.0,7522.0,7694.0,null,7695.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢内衬","name":"王向聪","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,8552.0,null,null,null,null,null,null,null,null,null]},{"pos":"半钢内衬（胶片）","name":"王向聪","v":[11.0,6.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢内衬（胶片）","name":"王豹","v":[null,null,16.0,14.0,19.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢内衬（胶片）","name":"何政委","v":[19.0,19.0,19.0,null,20.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢内衬（胶片）","name":"王向聪","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢内衬（胶片）","name":"李辉辉","v":[null,null,null,16.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"全钢垫胶","name":"武福宁","v":[3300.0,3500.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3150.0,null,null,null,null,null,null,null,null,null]}]},"帘布产量":{"dates":["09-01","09-02","09-03","09-04","09-05","09-06","09-07","09-08","09-09","09-10","09-11","09-12","09-13","09-14","09-15","09-16","09-17","09-18","09-19","09-20","09-21","09-22","09-23","09-24","09-25","09-26","09-27","09-28","09-29","09-30"],"rows":[{"pos":"全钢帘布","name":"马林玉","v":[2569.0,3850.0,2614.0,4600.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3100.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢帘布","name":"唐仁君","v":[4000.0,3600.0,3800.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3750.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢帘布","name":"谢云飞","v":[1000.0,1850.0,1330.0,2650.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,1200.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢帘布","name":"琚鹏辉","v":[2666.0,3000.0,null,2888.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"全钢帘布","name":"位笑言","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,2222.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢帘布","name":"普有为","v":[null,2600.0,2600.0,3000.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"全钢帘布","name":"王斌","v":[null,null,450.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,1096.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢帘布","name":"魏斌","v":[3750.0,null,2667.0,4100.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3950.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢帘布","name":"李晓龙","v":[1700.0,1800.0,null,2100.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢帘布","name":"谢尹","v":[5400.0,6000.0,7300.0,5400.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,7114.0,null,null,null,null,null,null,null,null,null]},{"pos":"半钢帘布","name":"柴光庆","v":[null,null,5800.0,6000.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,5700.0,null,null,null,null,null,null,null,null,null]},{"pos":"半钢帘布","name":"黄汝珊","v":[5600.0,5900.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"大冠带","name":"司马重阳","v":[3000.0,3000.0,3500.0,3500.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3000.0,null,null,null,null,null,null,null,null,null]},{"pos":"大冠带","name":"甫春卫","v":[2500.0,3000.0,2500.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"大冠带","name":"朱华夏","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,2500.0,null,null,null,null,null,null,null,null,null]},{"pos":"小冠带","name":"董长明","v":[7363.0,10659.0,11217.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,9389.0,null,null,null,null,null,null,null,null,null]},{"pos":"小冠带","name":"苏卫兵","v":[13157.0,null,14324.0,14219.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,15273.0,null,null,null,null,null,null,null,null,null]},{"pos":"小冠带","name":"张文涛","v":[null,17023.0,null,11175.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"小冠带","name":"徐定望","v":[14108.0,14318.0,16231.0,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,15346.0,null,null,null,null,null,null,null,null,null]}]},"带束":{"dates":["09-01","09-02","09-03","09-04","09-05","09-06","09-07","09-08","09-09","09-10","09-11","09-12","09-13","09-14","09-15","09-16","09-17","09-18","09-19","09-20","09-21","09-22","09-23","09-24","09-25","09-26","09-27","09-28","09-29","09-30"],"rows":[{"pos":"半钢带束","name":"冯磊磊","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,6300.0,null,null,null,null,null,null,null,null,null]},{"pos":"半钢带束","name":"刘建平","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,6322.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢带束","name":"张淼","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3000.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢带束","name":"曾子聪","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3584.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢带束","name":"尚文","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3067.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢带束","name":"王青峰","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3000.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢带束","name":"杨永汉","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3500.0,null,null,null,null,null,null,null,null,null]},{"pos":"全钢带束","name":"张思东","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,3468.0,null,null,null,null,null,null,null,null,null]},{"pos":"零度带束","name":"陈忠吕","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]}]},"钢丝圈产量":{"dates":["09-01","09-02","09-03","09-04","09-05","09-06","09-07","09-08","09-09","09-10","09-11","09-12","09-13","09-14","09-15","09-16","09-17","09-18","09-19","09-20","09-21","09-22","09-23","09-24","09-25","09-26","09-27","09-28","09-29","09-30"],"rows":[{"pos":"裸刚圈","name":"王涛","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"裸刚圈","name":"高连","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"裸刚圈","name":"皇甫亮亮","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"裸刚圈","name":"张国全","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"裸刚圈","name":"王帅","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"裸刚圈","name":"雷光波","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"裸刚圈","name":"唐杰","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"裸刚圈","name":"付志双","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"裸刚圈","name":"王坤盈","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"齐双成","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"罗玉凤","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"杨晓娟","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"朱玉格","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"杨志萍","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"江喜丽","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"段国蕊","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"马卫霞","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"彭凯","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"陈凯杰","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"袁俊","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"陈小丽","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"何凯旋","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"袁涛","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"王甜香","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"阳华平","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"张玉红","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"杨益","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"宋改艳","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"秦培钰","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"半钢复合","name":"陈飘","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"周晨","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"付禹","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"尹杨军","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"苏宏俊","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"高震","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"高海冈","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"边明明","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"李伟","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"姜黎涛","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"赵新阳","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"朱旭辉","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"彭睿达","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"徐军","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"苏光杰","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"轻卡","name":"邓峰","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"裴宝成","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"李博兰","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"孔刘娟","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"伏溪悦","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"蒋林花","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"温娟丽","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"杨志萍","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"康永雷","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"周萍","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"朱日敏","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"于晓慧","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"张莹","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"杜涛","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"靳富勇","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"卫林林","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"邓妍","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"卢翠丽","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"徐梦龙","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"张苗霞","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"杨俊","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"李康康","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"赵贝贝","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"卢翠梅","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]},{"pos":"包布","name":"杜清","v":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]}]}};
+
+const LS_KEY = 'yy_prod_wb_v1';
+const PROC_KEYS = Object.keys(INIT_DATA);
+const PROC_SHORT = {'压出产量':'压出','帘布产量':'帘布','带束':'带束','钢丝圈产量':'钢丝圈'};
+const PALETTE = ['#2563eb','#f97316','#10b981','#a855f7','#ef4444','#0891b2',
+                 '#d97706','#4f46e5','#059669','#db2777','#65a30d','#0284c7'];
+const TOTAL_COLOR = '#0f172a';
+
+/* ---------------- 工具 ---------------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const md = d => {
+  const p = String(d).split('-');
+  return p.length >= 3 ? (+p[1]) + '/' + (+p[2]) : (+p[0]) + '/' + (+p[1]);
+};
+function parseNum(s){
+  if(s==null) return null;
+  s = String(s).replace(/[,\s]/g,'');
+  if(s==='') return null;
+  const v = Number(s);
+  return isFinite(v) ? v : null;
+}
+function fmtNum(v, dash){
+  if(v==null) return dash ? '' : '0';
+  if(v===0) return dash ? '0' : '0';
+  const r = Math.round(v*100)/100;
+  return r.toLocaleString('zh-CN',{maximumFractionDigits:2});
+}
+function fmtAxis(v){
+  const a = Math.abs(v);
+  if(a>=10000) return (v/10000).toFixed(a%10000===0?0:1)+'万';
+  return Math.round(v).toLocaleString('zh-CN');
+}
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+
+/* ---------------- 状态 ---------------- */
+const INIT = {};
+for(const k of PROC_KEYS){
+  const src = INIT_DATA[k];
+  INIT[k] = { name: k, dates: src.dates.slice(), rows: src.rows.map(r=>({
+    pos: r.pos||'', name: r.name||'', v: src.dates.map((_,j)=> r.v[j]==null?null:r.v[j])
+  })) };
+}
+let state = { unit:'', procs: clone(INIT) };
+let active = PROC_KEYS[0];
+const collapsed = {};   // 明细表折叠状态
+
+/* ---------------- 计算 ---------------- */
+function calcProc(p){
+  const nd = p.dates.length;
+  const order = [], byPos = new Map();
+  for(const r of p.rows){
+    const key = (r.pos==null?'':String(r.pos)).trim();
+    if(!byPos.has(key)){ byPos.set(key, {pos:key||'(未填岗位)', vals:new Array(nd).fill(0)}); order.push(key); }
+  }
+  const daily = new Array(nd).fill(0);
+  const rowTot = new Array(p.rows.length).fill(0);
+  p.rows.forEach((r,ri)=>{
+    const key = (r.pos==null?'':String(r.pos)).trim();
+    const bucket = byPos.get(key);
+    for(let j=0;j<nd;j++){
+      const v = r.v[j];
+      if(v==null) continue;
+      bucket.vals[j] += v; daily[j] += v; rowTot[ri] += v;
+    }
+  });
+  const groups = order.map(k=>byPos.get(k)).filter(g=>g.vals.some(v=>v!==0));
+  const weeks = weeksOf(p.dates);
+  const posWeek = groups.map(g=>{
+    const vals = weeks.map(w=>{ let s=0; for(let j=w.from;j<=w.to;j++) s+=g.vals[j]; return s; });
+    return {pos:g.pos, vals, total: vals.reduce((a,b)=>a+b,0)};
+  });
+  const weekTotal = weeks.map(w=>{ let s=0; for(let j=w.from;j<=w.to;j++) s+=daily[j]; return s; });
+  return {
+    nd, groups, daily, rowTot, weeks, posWeek, weekTotal,
+    posTotal: [posWeek.reduce((a,b)=>a+b,0)],
+    grandTotal: daily.reduce((a,b)=>a+b,0),
+    lastActive: (()=>{ for(let j=nd-1;j>=0;j--) if(daily[j]!==0) return j; return -1; })()
+  };
+}
+function weeksOf(dates){
+  const out = [];
+  for(let i=0;i<dates.length;i+=7){
+    const to = Math.min(i+6, dates.length-1);
+    out.push({from:i, to, label:'第'+(out.length+1)+'周', range: md(dates[i])+'-'+md(dates[to])});
+  }
+  return out;
+}
+
+/* ---------------- 骨架 ---------------- */
+function buildShell(){
+  const tabs = $('#tabs'), panes = $('#panes');
+  let th = '', ph = '';
+  for(const k of PROC_KEYS){
+    th += `<button data-tab="${k}">${esc(PROC_SHORT[k]||k)}</button>`;
+    ph += `
+    <div class="pane" data-pane="${k}">
+      <section class="card">
+        <h2><span class="n">①</span>明细录入（可以直接在格子里改数字）
+          <span class="hint">改完即时自动汇总 ↓　单位：<span data-unit>—</span></span></h2>
+        <div class="bar">
+          <button class="btn2 pri" data-add="${k}">+ 添加一行</button>
+          <button class="btn2" data-clear="${k}">清空本表数据</button>
+          <span class="save" data-savetip></span>
+        </div>
+        <div class="scroll"><table class="detail" data-detail="${k}"><thead></thead><tbody></tbody></table></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="n">②</span>每日各岗位汇总产量
+          <span class="hint">按「岗位」自动归集（公式：SUMIF 同岗位、同日期）</span></h2>
+        <div class="scroll"><table class="sum" data-sum="${k}"><thead></thead><tbody></tbody></table></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="n">③</span>周汇总
+          <span class="hint">每周 7 天（末周不足 7 天按实际天数）</span></h2>
+        <div class="scroll"><table class="wk" data-wk="${k}"><thead></thead><tbody></tbody></table></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="n">④</span>周曲线图
+          <span class="hint">横轴＝周次，每条线＝一个岗位，粗黑线＝本周总产量</span></h2>
+        <div class="chartbox" data-chart="${k}"></div>
+      </section>
+    </div>`;
+  }
+  th += `<button data-tab="__all__">总览 / 全厂曲线</button>`;
+  ph += `<div class="pane" data-pane="__all__">
+      <div class="kpis" data-kpis></div>
+      <section class="card">
+        <h2><span class="n">①</span>各工序每日总产量 <span class="hint">每行＝一个工序，最后一行为全车间合计</span></h2>
+        <div class="scroll"><table class="sum" data-ovday><thead></thead><tbody></tbody></table></div>
+      </section>
+      <section class="card">
+        <h2><span class="n">②</span>各工序周汇总 <span class="hint">行＝工序，列＝周次</span></h2>
+        <div class="scroll"><table class="wk" data-ovwk><thead></thead><tbody></tbody></table></div>
+      </section>
+      <section class="card">
+        <h2><span class="n">③</span>全车间周曲线图 <span class="hint">每条线＝一个工序，粗黑线＝全车间总产量</span></h2>
+        <div class="chartbox" data-chart="__all__"></div>
+      </section>
+    </div>`;
+  tabs.innerHTML = th; panes.innerHTML = ph;
+
+  // datalist
+  for(const k of PROC_KEYS){
+    const dl = document.createElement('datalist');
+    dl.id = 'pos-' + k;
+    const seen = new Set();
+    let opts = '';
+    for(const r of state.procs[k].rows){ const p=(r.pos||'').trim(); if(p && !seen.has(p)){ seen.add(p); opts += `<option value="${esc(p)}">`; } }
+    dl.innerHTML = opts;
+    document.body.appendChild(dl);
+  }
+}
+
+/* ---------------- 明细表 ---------------- */
+function renderDetail(key){
+  const p = state.procs[key];
+  const tbl = document.querySelector(`[data-detail="${key}"]`);
+  let h = '<tr><th class="c-idx stick">序号</th><th class="c-pos stick">岗位</th><th class="c-name stick">姓名</th>';
+  p.dates.forEach(d => h += `<th class="c-day">${md(d)}</th>`);
+  h += '<th class="c-tot">月合计</th><th class="c-act">操作</th></tr>';
+  tbl.tHead.innerHTML = h;
+
+  const c = calcProc(p);
+  let b = '';
+  p.rows.forEach((r,i)=>{
+    b += `<tr data-i="${i}">`;
+    b += `<td class="c-idx stick">${i+1}</td>`;
+    b += `<td class="c-pos stick"><input class="ip txt" data-f="pos" list="pos-${key}" value="${esc(r.pos)}" placeholder="岗位"></td>`;
+    b += `<td class="c-name stick"><input class="ip txt" data-f="name" value="${esc(r.name)}" placeholder="姓名"></td>`;
+    p.dates.forEach((d,j)=>{
+      const v = r.v[j];
+      b += `<td class="c-day"><input class="ip" data-f="d${j}" inputmode="decimal" value="${v==null?'':(Math.round(v*100)/100)}"></td>`;
+    });
+    b += `<td class="c-tot rowtotal">${fmtNum(c.rowTot[i])}</td>`;
+    b += `<td class="c-act"><button class="del" title="删除该行">×</button></td></tr>`;
+  });
+  tbl.tBodies[0].innerHTML = b;
+  // 冻结列背景
+  tbl.querySelectorAll('td.stick,th.stick').forEach(el => { el.style.background = '#fff'; });
+  tbl.querySelectorAll('thead th.stick').forEach(el => { el.style.background = '#f4f7fc'; });
+}
+
+/* ---------------- 汇总表 ---------------- */
+function renderSummary(key){
+  const p = state.procs[key];
+  const c = calcProc(p);
+  const tbl = document.querySelector(`[data-sum="${key}"]`);
+  let h = '<tr><th class="c-pos stick">岗位</th>';
+  p.dates.forEach(d => h += `<th class="c-day">${md(d)}</th>`);
+  h += '<th class="c-day tot">月合计</th></tr>';
+  tbl.tHead.innerHTML = h;
+
+  let b = '';
+  if(!c.groups.length){
+    b = `<tr><td colspan="${p.dates.length+2}" class="empty">暂无数据 —— 在上面「明细录入」里填入产量，这里会自动汇总</td></tr>`;
+  }else{
+    c.posWeek.forEach(g=>{
+      b += '<tr>';
+      b += `<td class="c-pos stick">${esc(g.pos)}</td>`;
+      c.groups.find(x=>x.pos===g.pos).vals.forEach(v=> b += `<td class="c-day${v===0?' zero':''}">${v===0?'0':fmtNum(v)}</td>`);
+      b += `<td class="c-day tot">${fmtNum(g.total)}</td></tr>`;
+    });
+    b += '<tr class="grand">';
+    b += '<td class="c-pos stick">每日总产量</td>';
+    c.daily.forEach(v => b += `<td class="c-day${v===0?' zero':''}">${v===0?'0':fmtNum(v)}</td>`);
+    b += `<td class="c-day tot">${fmtNum(c.grandTotal)}</td></tr>`;
+  }
+  tbl.tBodies[0].innerHTML = b;
+  tbl.querySelectorAll('td.stick,th.stick').forEach(el => { el.style.background = el.closest('tr') && el.closest('tr').classList.contains('grand') ? '#fff1e6' : '#fff'; });
+  tbl.querySelectorAll('thead th.stick').forEach(el => { el.style.background = '#f4f7fc'; });
+}
+
+/* ---------------- 周汇总表 ---------------- */
+function renderWeekly(key){
+  const p = state.procs[key];
+  const c = calcProc(p);
+  const tbl = document.querySelector(`[data-wk="${key}"]`);
+  let h = '<tr><th class="c-wk stick">周次</th><th class="c-range stick">日期区间</th>';
+  c.posWeek.forEach(g => h += `<th class="c-p">${esc(g.pos)}</th>`);
+  h += '<th class="c-p tot">周合计</th></tr>';
+  tbl.tHead.innerHTML = h;
+
+  let b = '';
+  c.weeks.forEach((w,wi)=>{
+    b += '<tr>';
+    b += `<td class="c-wk stick">${w.label}</td><td class="c-range stick">${w.range}</td>`;
+    c.posWeek.forEach(g => b += `<td class="c-p${g.vals[wi]===0?' zero':''}">${g.vals[wi]===0?'0':fmtNum(g.vals[wi])}</td>`);
+    b += `<td class="c-p tot">${fmtNum(c.weekTotal[wi])}</td></tr>`;
+  });
+  b += '<tr class="grand"><td class="c-wk stick">合计</td><td class="c-range stick">全月</td>';
+  c.posWeek.forEach(g => b += `<td class="c-p">${fmtNum(g.total)}</td>`);
+  b += `<td class="c-p tot">${fmtNum(c.grandTotal)}</td></tr>`;
+  tbl.tBodies[0].innerHTML = b;
+  tbl.querySelectorAll('td.stick,th.stick').forEach(el => { el.style.background = el.closest('tr') && el.closest('tr').classList.contains('grand') ? '#fff1e6' : '#fff'; });
+  tbl.querySelectorAll('thead th.stick').forEach(el => { el.style.background = '#f4f7fc'; });
+}
+
+/* ---------------- 图表 ---------------- */
+function niceMax(m){
+  if(m<=0) return 1;
+  const exp = Math.floor(Math.log10(m)), base = Math.pow(10,exp), f = m/base;
+  let nf;
+  if(f<=1) nf=1; else if(f<=2) nf=2; else if(f<=2.5) nf=2.5; else if(f<=5) nf=5; else nf=10;
+  return nf*base;
+}
+function drawChart(host, labels, series, opt){
+  opt = opt || {};
+  const H = opt.height || 330, W = 1000;
+  const P = {l:76, r:26, t:22, b:52};
+  const iw = W-P.l-P.r, ih = H-P.t-P.b;
+  let max = 0;
+  series.forEach(s => s.values.forEach(v => { if(v>max) max=v; }));
+  const top = niceMax(max);
+  const n = labels.length;
+  const X = i => P.l + (n<=1 ? iw/2 : iw*i/(n-1));
+  const Y = v => P.t + ih - (top? (v/top)*ih : 0);
+
+  const TICKS = 5;
+  let g = '';
+  for(let t=0;t<=TICKS;t++){
+    const v = top*t/TICKS, y = Y(v);
+    g += `<line x1="${P.l}" y1="${y.toFixed(1)}" x2="${(W-P.r)}" y2="${y.toFixed(1)}"
+           stroke="${t===0?'#b6c2d4':'#eef2f8'}" stroke-width="1"/>`;
+    g += `<text x="${P.l-10}" y="${(y+4).toFixed(1)}" text-anchor="end" font-size="11" fill="#93a1b5">${fmtAxis(v)}</text>`;
+  }
+  let xl = '';
+  labels.forEach((L,i)=>{
+    const every = n>14 ? 2 : 1;
+    if(i%every!==0 && i!==n-1) return;
+    xl += `<text x="${X(i).toFixed(1)}" y="${(P.t+ih+20)}" text-anchor="middle" font-size="11" fill="#5a6b82">${esc(L)}</text>`;
+  });
+
+  let lines = '', dots = '';
+  series.forEach(s=>{
+    const pts = s.values.map((v,i)=>`${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+    lines += `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="${s.width||2}"
+               stroke-linejoin="round" stroke-linecap="round" ${s.dash?`stroke-dasharray="${s.dash}"`:''}/>`;
+    s.values.forEach((v,i)=>{
+      dots += `<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${s.width>2?4:3}"
+               fill="#fff" stroke="${s.color}" stroke-width="2"><title>${esc(s.name)} · ${esc(labels[i])}：${fmtNum(v)}</title></circle>`;
+    });
+  });
+
+  const svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img">
+    <defs><clipPath id="cp-${opt.id}"><rect x="${P.l}" y="${P.t-8}" width="${iw}" height="${ih+16}"/></clipPath></defs>
+    ${g}
+    <line x1="${P.l}" y1="${P.t+ih}" x2="${W-P.r}" y2="${P.t+ih}" stroke="#b6c2d4" stroke-width="1"/>
+    ${xl}
+    <g clip-path="url(#cp-${opt.id})">${lines}</g>
+    ${dots}
+    <line class="hline" x1="0" y1="${P.t}" x2="0" y2="${P.t+ih}" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 3" opacity="0"/>
+  </svg>`;
+
+  const legend = '<div class="legend">' + series.map(s =>
+    `<span class="li"><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('') + '</div>';
+
+  host.innerHTML = `<div class="inner">${svg}${legend}<div class="tip"></div></div>`;
+  const inner = host.querySelector('.inner');
+  inner.style.position = 'relative';
+
+  // 悬停交互
+  const svgEl = inner.querySelector('svg'), tipEl = inner.querySelector('.tip'), hl = svgEl.querySelector('.hline');
+  const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+  rect.setAttribute('x',P.l); rect.setAttribute('y',P.t-8);
+  rect.setAttribute('width',iw); rect.setAttribute('height',ih+16);
+  rect.setAttribute('fill','transparent');
+  svgEl.appendChild(rect);
+  const band = iw/Math.max(1,n-1);
+  rect.addEventListener('mousemove', ev=>{
+    const r = svgEl.getBoundingClientRect();
+    const px = (ev.clientX - r.left) * (W/r.width);
+    let i = Math.round((px - P.l)/band);
+    i = Math.max(0, Math.min(n-1, i));
+    hl.setAttribute('x1', X(i)); hl.setAttribute('x2', X(i)); hl.setAttribute('opacity','1');
+    const rows = series.map(s=>`<div class="row"><span><i style="background:${s.color}"></i>${esc(s.name)}</span><b style="font-weight:600">${fmtNum(s.values[i])}</b></div>`).join('');
+    tipEl.innerHTML = `<b>${esc(labels[i])}</b>${rows}`;
+    tipEl.style.opacity = 1;
+    const hostR = inner.getBoundingClientRect();
+    let left = (X(i)/W)*hostR.width + 14;
+    if(left > hostR.width - 190) left = (X(i)/W)*hostR.width - 190;
+    tipEl.style.left = Math.max(4,left)+'px';
+    tipEl.style.top = '14px';
+  });
+  rect.addEventListener('mouseleave', ()=>{ tipEl.style.opacity = 0; hl.setAttribute('opacity','0'); });
+}
+function renderChart(key){
+  if(key==='__all__'){ renderOverviewChart(); return; }
+  const p = state.procs[key], c = calcProc(p);
+  const host = document.querySelector(`[data-chart="${key}"]`);
+  const labels = c.weeks.map(w=>w.label);
+  const series = c.posWeek.map((g,i)=>({name:g.pos, color:PALETTE[i%PALETTE.length], values:g.vals}));
+  series.push({name:'本周总产量', color:TOTAL_COLOR, values:c.weekTotal, width:3.5});
+  if(c.grandTotal===0){
+    host.innerHTML = `<div class="empty">本工序暂无产量数据 —— 在上面「明细录入」里填入数字，曲线会自动出现</div>`;
+    return;
+  }
+  drawChart(host, labels, series, {id:key, height:330});
+}
+
+/* ---------------- 总览 ---------------- */
+function renderOverview(){
+  const calc = {}; let ND = 0;
+  for(const k of PROC_KEYS){ calc[k] = calcProc(state.procs[k]); ND = Math.max(ND, calc[k].nd); }
+  const dates = state.procs[PROC_KEYS[0]].dates;
+  const weekLabels = calc[PROC_KEYS[0]].weeks.map(w=>w.label);
+
+  // KPI
+  const grand = PROC_KEYS.reduce((a,k)=>a+calc[k].grandTotal,0);
+  const allDaily = new Array(ND).fill(0);
+  PROC_KEYS.forEach(k => calc[k].daily.forEach((v,j)=> allDaily[j]+=v ));
+  const last = (()=>{ for(let j=ND-1;j>=0;j--) if(allDaily[j]!==0) return j; return -1; })();
+  const allWeek = calc[PROC_KEYS[0]].weeks.map(w=>{ let s=0; for(let j=w.from;j<=w.to;j++) s+=allDaily[j]; return s; });
+  let curW = -1; for(let i=allWeek.length-1;i>=0;i--) if(allWeek[i]!==0){ curW=i; break; }
+  const w2 = curW>0 ? allWeek[curW-1] : 0;
+  const growth = w2>0 ? ((allWeek[curW]-w2)/w2*100) : null;
+  const actDays = allDaily.filter(v=>v!==0).length;
+
+  const kpiHost = document.querySelector('[data-kpis]');
+  kpiHost.innerHTML = `
+    <div class="kpi"><div class="k">本月总产量</div><div class="v">${fmtNum(grand)}</div>
+      <div class="d">${PROC_KEYS.length} 个工序 · 有数据 ${actDays} 天</div></div>
+    <div class="kpi g"><div class="k">最新有数据日</div><div class="v">${last>=0?fmtNum(allDaily[last]):'0'}</div>
+      <div class="d">${last>=0? md(dates[last]) : '本月暂无数据'}</div></div>
+    <div class="kpi o"><div class="k">本周产量 <small style="font-weight:400;color:#93a1b5">(${curW>=0?weekLabels[curW]:'—'})</small></div>
+      <div class="v">${curW>=0?fmtNum(allWeek[curW]):'0'}</div>
+      <div class="d">${growth==null?'无上周对比':(growth>=0?'较上周 ↑ ':'较上周 ↓ ')+Math.abs(growth).toFixed(1)+'%'}</div></div>
+    <div class="kpi r"><div class="k">工序排名</div>
+      <div class="v" style="font-size:15px;line-height:1.5">${
+        PROC_KEYS.map(k=>({k,v:calc[k].grandTotal})).sort((a,b)=>b.v-a.v)
+          .map((o,i)=>`${i+1}. ${esc(PROC_SHORT[o.k])} ${fmtNum(o.v)}`).join('<br>')}</div></div>`;
+
+  // 每日总产量（工序 × 日期）
+  const t1 = document.querySelector('[data-ovday]');
+  let h1 = '<tr><th class="c-pos stick">工序</th>';
+  dates.forEach(d => h1 += `<th class="c-day">${md(d)}</th>`);
+  h1 += '<th class="c-day tot">月合计</th></tr>';
+  t1.tHead.innerHTML = h1;
+  let b1 = '';
+  PROC_KEYS.forEach(k=>{
+    b1 += '<tr>';
+    b1 += `<td class="c-pos stick">${esc(PROC_SHORT[k]||k)}</td>`;
+    calc[k].daily.forEach(v => b1 += `<td class="c-day${v===0?' zero':''}">${v===0?'0':fmtNum(v)}</td>`);
+    b1 += `<td class="c-day tot">${fmtNum(calc[k].grandTotal)}</td></tr>`;
+  });
+  b1 += '<tr class="grand"><td class="c-pos stick">全车间合计</td>';
+  allDaily.forEach(v => b1 += `<td class="c-day${v===0?' zero':''}">${v===0?'0':fmtNum(v)}</td>`);
+  b1 += `<td class="c-day tot">${fmtNum(grand)}</td></tr>`;
+  t1.tBodies[0].innerHTML = b1;
+  t1.querySelectorAll('td.stick,th.stick').forEach(el=>{ el.style.background = el.closest('tr')&&el.closest('tr').classList.contains('grand') ? '#fff1e6':'#fff'; });
+  t1.querySelectorAll('thead th.stick').forEach(el=>{ el.style.background='#f4f7fc'; });
+
+  // 周汇总（工序 × 周）
+  const t2 = document.querySelector('[data-ovwk]');
+  let h2 = '<tr><th class="c-wk stick">周次</th><th class="c-range stick">日期区间</th>';
+  PROC_KEYS.forEach(k => h2 += `<th class="c-p">${esc(PROC_SHORT[k]||k)}</th>`);
+  h2 += '<th class="c-p tot">周合计</th></tr>';
+  t2.tHead.innerHTML = h2;
+  let b2 = '';
+  calc[PROC_KEYS[0]].weeks.forEach((w,wi)=>{
+    b2 += '<tr>';
+    b2 += `<td class="c-wk stick">${w.label}</td><td class="c-range stick">${w.range}</td>`;
+    PROC_KEYS.forEach(k => b2 += `<td class="c-p${calc[k].weekTotal[wi]===0?' zero':''}">${calc[k].weekTotal[wi]===0?'0':fmtNum(calc[k].weekTotal[wi])}</td>`);
+    const s = PROC_KEYS.reduce((a,k)=>a+calc[k].weekTotal[wi],0);
+    b2 += `<td class="c-p tot">${fmtNum(s)}</td></tr>`;
+  });
+  b2 += '<tr class="grand"><td class="c-wk stick">合计</td><td class="c-range stick">全月</td>';
+  PROC_KEYS.forEach(k => b2 += `<td class="c-p">${fmtNum(calc[k].grandTotal)}</td>`);
+  b2 += `<td class="c-p tot">${fmtNum(grand)}</td></tr>`;
+  t2.tBodies[0].innerHTML = b2;
+  t2.querySelectorAll('td.stick,th.stick').forEach(el=>{ el.style.background = el.closest('tr')&&el.closest('tr').classList.contains('grand') ? '#fff1e6':'#fff'; });
+  t2.querySelectorAll('thead th.stick').forEach(el=>{ el.style.background='#f4f7fc'; });
+}
+function renderOverviewChart(){
+  const host = document.querySelector('[data-chart="__all__"]');
+  const c0 = calcProc(state.procs[PROC_KEYS[0]]);
+  const labels = c0.weeks.map(w=>w.label);
+  const series = PROC_KEYS.map((k,i)=>{
+    const c = calcProc(state.procs[k]);
+    return {name: PROC_SHORT[k]||k, color: PALETTE[i%PALETTE.length], values:c.weekTotal};
+  });
+  const totals = c0.weeks.map((w,i)=> PROC_KEYS.reduce((a,k)=>a+calcProc(state.procs[k]).weekTotal[i],0));
+  series.push({name:'全车间总产量', color:TOTAL_COLOR, values:totals, width:3.5});
+  drawChart(host, labels, series, {id:'all', height:350});
+}
+
+/* ---------------- 渲染入口 ---------------- */
+function renderProcess(key){ renderDetail(key); renderSummary(key); renderWeekly(key); renderChart(key); }
+function renderAll(){
+  for(const k of PROC_KEYS) renderProcess(k);
+  renderOverview(); renderOverviewChart();
+  document.querySelectorAll('[data-unit]').forEach(el => el.textContent = state.unit ? state.unit : '（未设置）');
+}
+
+/* ---------------- 事件 ---------------- */
+function bindEvents(){
+  $('#tabs').addEventListener('click', e=>{
+    const btn = e.target.closest('button[data-tab]');
+    if(!btn) return;
+    active = btn.dataset.tab;
+    $('#tabs').querySelectorAll('button').forEach(b=> b.classList.toggle('on', b===btn));
+    document.querySelectorAll('.pane').forEach(pn=> pn.classList.toggle('on', pn.dataset.pane===active));
+    // 重画图表，保证尺寸正确
+    if(active==='__all__'){ renderOverviewChart(); } else { renderChart(active); }
+  });
+
+  // 明细输入（事件委托）
+  $('#panes').addEventListener('input', e=>{
+    const inp = e.target.closest('input.ip');
+    if(!inp) return;
+    const tbl = inp.closest('table[data-detail]');
+    if(!tbl) return;
+    const key = tbl.dataset.detail;
+    const p = state.procs[key];
+    const tr = inp.closest('tr'), ri = +tr.dataset.i, f = inp.dataset.f;
+    if(f==='pos'){ p.rows[ri].pos = inp.value; refreshDatalist(key); }
+    else if(f==='name'){ p.rows[ri].name = inp.value; }
+    else if(f && f[0]==='d'){ p.rows[ri].v[+f.slice(1)] = parseNum(inp.value); }
+    const c = calcProc(p);
+    tr.querySelector('.rowtotal').textContent = fmtNum(c.rowTot[ri]);
+    renderSummary(key); renderWeekly(key); renderChart(key);
+    renderOverview(); renderOverviewChart();
+    queueSave();
+  });
+
+  // 删除行
+  $('#panes').addEventListener('click', e=>{
+    const btn = e.target.closest('button.del');
+    if(!btn) return;
+    const tbl = btn.closest('table[data-detail]'), key = tbl.dataset.detail;
+    const ri = +btn.closest('tr').dataset.i;
+    if(!confirm('删除这一行？')) return;
+    state.procs[key].rows.splice(ri,1);
+    renderProcess(key); renderOverview(); renderOverviewChart(); save();
+  });
+
+  // 添加行 / 清空
+  $('#panes').addEventListener('click', e=>{
+    const add = e.target.closest('[data-add]');
+    if(add){
+      const key = add.dataset.add, p = state.procs[key];
+      const lastPos = p.rows.length ? p.rows[p.rows.length-1].pos : '';
+      p.rows.push({pos:lastPos, name:'', v:new Array(p.dates.length).fill(null)});
+      renderDetail(key); renderSummary(key); renderWeekly(key); renderChart(key);
+      renderOverview(); renderOverviewChart(); save();
+      const sc = document.querySelector(`[data-detail="${key}"]`).closest('.scroll');
+      sc.scrollTop = sc.scrollHeight;
+      return;
+    }
+    const clr = e.target.closest('[data-clear]');
+    if(clr){
+      const key = clr.dataset.clear;
+      if(!confirm('清空「'+(PROC_SHORT[key]||key)+'」的全部每日产量数字？（人员与岗位保留）')) return;
+      state.procs[key].rows.forEach(r=> r.v = r.v.map(()=>null));
+      renderProcess(key); renderOverview(); renderOverviewChart(); save();
+    }
+  });
+
+  $('#unit').addEventListener('input', e=>{
+    state.unit = e.target.value;
+    document.querySelectorAll('[data-unit]').forEach(el => el.textContent = state.unit ? state.unit : '（未设置）');
+    queueSave();
+  });
+
+  $('#btn-print').onclick = ()=> window.print();
+  $('#btn-export').onclick = ()=>{
+    const blob = new Blob([JSON.stringify({v:1, unit:state.unit, procs:state.procs}, null, 1)], {type:'application/json'});
+    dl(blob, '压出产量数据_'+stamp()+'.json');
+  };
+  $('#btn-import').onclick = ()=>{
+    const f = document.createElement('input');
+    f.type='file'; f.accept='.json,application/json';
+    f.onchange = ()=>{
+      const file = f.files[0]; if(!file) return;
+      const rd = new FileReader();
+      rd.onload = ()=>{
+        try{
+          const o = JSON.parse(rd.result);
+          if(!o.procs) throw new Error('格式不对');
+          state.procs = o.procs; state.unit = o.unit||'';
+          $('#unit').value = state.unit;
+          renderAll(); save();
+          alert('导入成功');
+        }catch(err){ alert('导入失败：'+err.message); }
+      };
+      rd.readAsText(file,'utf-8');
+    };
+    f.click();
+  };
+  $('#btn-csv').onclick = ()=>{
+    const out = [];
+    out.push(['压出车间产量汇总（导出时间 '+new Date().toLocaleString('zh-CN')+'）']);
+    for(const k of PROC_KEYS){
+      const p = state.procs[k], c = calcProc(p);
+      out.push([]); out.push(['【'+(PROC_SHORT[k]||k)+'】每日各岗位汇总产量']);
+      out.push(['岗位'].concat(p.dates.map(md)).concat(['月合计']));
+      c.posWeek.forEach(g=>{
+        const row = c.groups.find(x=>x.pos===g.pos);
+        out.push([g.pos].concat(row.vals.map(v=>v===0?'':v)).concat([g.total]));
+      });
+      out.push(['每日总产量'].concat(c.daily.map(v=>v||'')).concat([c.grandTotal]));
+      out.push([]); out.push(['【'+(PROC_SHORT[k]||k)+'】周汇总']);
+      out.push(['周次','日期区间'].concat(c.posWeek.map(g=>g.pos)).concat(['周合计']));
+      c.weeks.forEach((w,wi)=> out.push([w.label,w.range].concat(c.posWeek.map(g=>g.vals[wi]||'')).concat([c.weekTotal[wi]])));
+      out.push(['合计','全月'].concat(c.posWeek.map(g=>g.total)).concat([c.grandTotal]));
+    }
+    const csv = '\ufeff' + out.map(r=> r.map(v=>{
+      const s = String(v==null?'':v);
+      return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s;
+    }).join(',')).join('\r\n');
+    dl(new Blob([csv],{type:'text/csv;charset=utf-8'}), '压出产量汇总_'+stamp()+'.csv');
+  };
+  $('#btn-reset').onclick = ()=>{
+    if(!confirm('恢复到表格刚导入时的初始数据？当前录入的内容会被覆盖。')) return;
+    state.procs = clone(INIT); renderAll(); save();
+  };
+}
+function refreshDatalist(key){
+  const dl = document.getElementById('pos-'+key); if(!dl) return;
+  const seen = new Set(); let opts='';
+  state.procs[key].rows.forEach(r=>{ const p=(r.pos||'').trim(); if(p&&!seen.has(p)){ seen.add(p); opts+=`<option value="${esc(p)}">`; } });
+  dl.innerHTML = opts;
+}
+let saveTimer = null;
+function queueSave(){ clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); }
+function save(){
+  try{
+    localStorage.setItem(LS_KEY, JSON.stringify({t:Date.now(), unit:state.unit, procs:state.procs}));
+    const el = document.querySelector('[data-savetip]');
+    if(el) el.textContent = '已自动保存 · ' + new Date().toLocaleTimeString('zh-CN');
+  }catch(e){ /* 隐私模式等忽略 */ }
+}
+function load(){
+  try{
+    const raw = localStorage.getItem(LS_KEY); if(!raw) return false;
+    const o = JSON.parse(raw); if(!o || !o.procs) return false;
+    // 结构校验
+    for(const k of PROC_KEYS){
+      if(!o.procs[k] || !Array.isArray(o.procs[k].rows)) return false;
+      o.procs[k].name = state.procs[k].name;
+      o.procs[k].dates = state.procs[k].dates;
+      o.procs[k].rows.forEach(r=>{ while(r.v.length < state.procs[k].dates.length) r.v.push(null); r.v = r.v.slice(0, state.procs[k].dates.length); });
+    }
+    state.procs = o.procs; state.unit = o.unit || '';
+    return true;
+  }catch(e){ return false; }
+}
+function dl(blob, name){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 800);
+}
+function stamp(){
+  const d = new Date(), z = n => String(n).padStart(2,'0');
+  return d.getFullYear()+z(d.getMonth()+1)+z(d.getDate())+'_'+z(d.getHours())+z(d.getMinutes());
+}
+
+/* ---------------- 启动 ---------------- */
+buildShell();
+load();
+$('#unit').value = state.unit;
+document.querySelector('#tabs button[data-tab="'+PROC_KEYS[0]+'"]').classList.add('on');
+document.querySelector('.pane[data-pane="'+PROC_KEYS[0]+'"]').classList.add('on');
+bindEvents();
+renderAll();
+
+// 脚注
+(function(){
+  const lines = [];
+  lines.push('<b>用法：</b>在「明细录入」里按人填每天产量 → ②③④ 三块自动重算。填完点「导出数据」备份，下次「导入数据」即可接着录。');
+  const notes = [];
+  for(const k of PROC_KEYS){
+    const c = calcProc(state.procs[k]);
+    if(c.grandTotal===0) notes.push('「'+(PROC_SHORT[k]||k)+'」当前没有任何每日产量数字');
+  }
+  if(notes.length) lines.push('<b>提示：</b>' + notes.join('；') + '，填入后该表会自动出汇总与曲线。');
+  lines.push('<b>离线说明：</b>本页不联网、无外部依赖，双击即可用；数据存在本机浏览器里，换电脑请用「导出数据 / 导入数据」。');
+  $('#footnote').innerHTML = lines.join('<br>');
+})();
+window.addEventListener('resize', ()=>{ if(active==='__all__') renderOverviewChart(); else renderChart(active); });
+</script>
+<!-- ==== PGSync · 台账云同步层（对接本机 PG 服务器 v1） ==== -->
+<script>
+/* ============================================================
+ * PGSync v1 · 与原 CloudSync 同一交互模型：
+ *  - 应用本体照常读写 localStorage（本地留缓存，断网可用）
+ *  - 启动时同步拉取云端（PG）→ 比本地新则自动刷新一次
+ *  - 本地数据变化 → 2 秒防抖推送（仅用户真实操作后）
+ *  - 每 30 秒 / 窗口聚焦轮询，有新数据自动刷新
+ * ============================================================ */
+window.PG_SYNC_CFG = {
+  keys:  ["yy_prod_wb_v1"],       /* 本应用要同步的 localStorage 键 */
+  label: '压出产量'     /* 角标显示的应用名 */
+};
+
+(function () {
+  'use strict';
+  var C = window.PG_SYNC_CFG || {};
+  var KEYS = C.keys || [];
+  var LS = window.localStorage;
+  var STK = 'pgsync_v1_state';
+
+  /* —— 状态角标（与原版同款） —— */
+  var badge = document.createElement('div');
+  badge.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483000;font-size:11.5px;'
+    + 'padding:5px 12px;border-radius:20px;background:#eef2f8;color:#5a6474;'
+    + 'box-shadow:0 2px 8px rgba(0,0,0,.14);opacity:.93;cursor:default;user-select:none';
+  function setBadge(t, bg, fg) {
+    badge.textContent = '\u2601 ' + t;
+    badge.style.background = bg; badge.style.color = fg;
+  }
+  /* 根据 离线/未推送 状态刷新角标，提醒用户数据是否安全 */
+  function refreshBadge() {
+    var pendingKeys = Object.keys(dirty).filter(function (k) { return dirty[k]; });
+    if (offline || pendingKeys.length) {
+      var msg = offline ? '服务离线·数据仅存本机' : '有未上传修改·正在重试';
+      if (pendingKeys.length) msg += '（' + pendingKeys.length + '项）';
+      setBadge(msg, '#fbeaea', '#a33');
+      return true;
+    }
+    return false;
+  }
+  function mountBadge() {
+    (document.body || document.documentElement).appendChild(badge);
+  }
+  if (document.body) mountBadge();
+  else document.addEventListener('DOMContentLoaded', mountBadge);
+
+  /* 双击本地文件打开 → 纯本地模式 */
+  if (location.protocol === 'file:') {
+    setBadge('本地模式（未连服务器）', '#eef2f8', '#5a6474');
+    return;
+  }
+  if (!KEYS.length) { setBadge('同步未配置', '#eef2f8', '#5a6474'); return; }
+
+  var st = {};        /* 各键已知云端 ts */
+  var lastSeen = {};  /* 各键上次已知本地内容 */
+  var dirty = {};     /* 各键本地是否有未成功推送的修改 */
+  var dirtyAt = {};   /* 各键本地变脏时刻（毫秒）—— 用于与云端 ts 仲裁，谁新谁赢 */
+  var offline = false;/* 服务端是否不可达 */
+  var busy = false, userActed = false;
+
+  try { st = JSON.parse(LS.getItem(STK) || '{}') || {}; } catch (e) { st = {}; }
+  try { dirty = JSON.parse(LS.getItem('pgsync_v1_dirty') || '{}') || {}; } catch (e) { dirty = {}; }
+  try { dirtyAt = JSON.parse(LS.getItem('pgsync_v1_dirtyat') || '{}') || {}; } catch (e) { dirtyAt = {}; }
+  function saveSt() {
+    try {
+      LS.setItem(STK, JSON.stringify(st));
+      LS.setItem('pgsync_v1_dirty', JSON.stringify(dirty));
+      LS.setItem('pgsync_v1_dirtyat', JSON.stringify(dirtyAt));
+    } catch (e) {}
+  }
+
+  ['pointerdown', 'keydown'].forEach(function (ev) {
+    window.addEventListener(ev, function () { userActed = true; }, { passive: true });
+  });
+
+  function now() { return Date.now(); }
+  function fmtErr(e) { return (e && (e.message || e.msg)) || String(e); }
+
+  function hasLocalPending() {
+    return Object.keys(dirty).some(function (k) { return dirty[k]; });
+  }
+  function safeReload(msg) {
+    /* 关键保护：本地有未推送数据时不刷新，避免 bootPull 用云端旧版覆盖本地新数据 */
+    if (hasLocalPending() || offline) {
+      setBadge('⚠ 有本地数据未上传，已暂停自动刷新', '#fbeaea', '#a33');
+      return;
+    }
+    try {
+      var t = +(sessionStorage.getItem('pgs_r') || 0);
+      if (now() - t < 10000) return;
+      sessionStorage.setItem('pgs_r', String(now()));
+    } catch (e) {}
+    if (msg) setBadge('服务器有新数据，正在刷新…', '#fff1e6', '#c2410c');
+    setTimeout(function () { location.reload(); }, 500);
+  }
+
+  function xhr(method, url, body, sync) {
+    var x = new XMLHttpRequest();
+    x.open(method, url, !sync);
+    x.setRequestHeader('Content-Type', 'application/json');
+    if (sync) { x.send(body ? JSON.stringify(body) : null); return parse(x); }
+    return new Promise(function (res, rej) {
+      x.onload = function () { try { res(parse(x)); } catch (e) { rej(e); } };
+      x.onerror = function () { rej(new Error('网络错误')); };
+      x.send(body ? JSON.stringify(body) : null);
+    });
+  }
+  function parse(x) {
+    var j = JSON.parse(x.responseText);
+    if (!j.ok) throw new Error(j.error || '接口错误');
+    return j;
+  }
+
+  /* —— 启动：同步拉取（在用户可操作前完成本地缓存校准） —— */
+  function bootPull() {
+    var j;
+    try { j = xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, true); }
+    catch (e) {
+      offline = true;
+      setBadge('服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+      return;
+    }
+    offline = false;
+    var changed = false, rescued = 0;
+    for (var i = 0; i < KEYS.length; i++) {
+      var k = KEYS[i];
+      var d = j.data && j.data[k];
+      var local = LS.getItem(k);
+      /* 本地有未推送修改：与云端按时间仲裁，谁新谁赢（防止旧缓存覆盖新数据） */
+      if (dirty[k] && local != null) {
+        var cloudTs = (d && d.ts) || 0;
+        var localAt = dirtyAt[k] || 0;
+        /* 云端比本地这次修改更新 → 以云端为准，丢弃本地旧脏数据 */
+        if (d && d.v != null && cloudTs > localAt) {
+          LS.setItem(k, d.v);
+          lastSeen[k] = d.v;
+          st[k] = cloudTs;
+          dirty[k] = false; delete dirtyAt[k];
+          changed = true;
+          continue;
+        }
+        /* 本地确实更新 → 抢救本地推云端 */
+        lastSeen[k] = local;
+        rescued++;
+        schedulePush(k);
+        continue;
+      }
+      if (d && d.v != null) {
+        if (local !== d.v) { LS.setItem(k, d.v); changed = true; }
+        if ((d.ts || 0) > (st[k] || 0)) st[k] = d.ts;
+        lastSeen[k] = d.v;
+      } else {
+        /* 云端还没有该键 → 本机数据作为初始数据 */
+        if (local != null) { lastSeen[k] = local; schedulePush(k); dirty[k] = true; }
+        else lastSeen[k] = null;
+      }
+    }
+    saveSt();
+    if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', '#fff1e6', '#c2410c'); return; }
+    if (changed) { setBadge('已载入云端数据，刷新中…', '#fff1e6', '#c2410c'); safeReload(false); }
+    else setBadge(C.label + ' · 已连接本地库', '#e9f7ef', '#0f7a4a');
+  }
+
+  /* —— 推送一个键 —— */
+  function push(k) {
+    var data = LS.getItem(k);
+    if (data == null) return Promise.resolve();
+    return xhr('POST', '/api/ls/put', { k: k, v: data }, false).then(function (r) {
+      if ((r.ts || 0) > (st[k] || 0)) st[k] = r.ts;
+      lastSeen[k] = data;
+      dirty[k] = false;          /* 上传成功，清除本地脏标记 */
+      delete dirtyAt[k];
+      offline = false;
+      saveSt();
+      if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), '#e9f7ef', '#0f7a4a');
+    }).catch(function (e) {
+      dirty[k] = true;           /* 上传失败：标记为本地未推送，禁止被云端覆盖 */
+      offline = true;
+      saveSt();
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面（8秒后重试）', '#fbeaea', '#a33');
+      setTimeout(function () { push(k); }, 8000);
+    });
+  }
+
+  var pushT = {}, pending = {};
+  function schedulePush(k) {
+    pending[k] = 1;
+    clearTimeout(pushT[k]);
+    pushT[k] = setTimeout(function () { pushT[k] = null; push(k); }, 2000);
+  }
+
+  /* —— 轮询（30 秒 / 聚焦） —— */
+  function pullPoll() {
+    if (busy) return;
+    busy = true;
+    /* 本地有未推送数据：仍重试推送；但拉取改由下方逐键仲裁，避免旧缓存盖掉云端新数据 */
+    if (hasLocalPending()) {
+      Object.keys(dirty).forEach(function (k) { if (dirty[k]) schedulePush(k); });
+    }
+    xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false).then(function (j) {
+      offline = false;
+      var need = false;
+      for (var i = 0; i < KEYS.length; i++) {
+        var k = KEYS[i];
+        var d = j.data && j.data[k];
+        var cloudTs = (d && d.ts) || 0;
+        /* 本地脏数据且云端比本地修改更新 → 云端赢，丢弃本地旧缓存 */
+        if (dirty[k] && LS.getItem(k) != null && d && d.v != null && cloudTs > (dirtyAt[k] || 0)) {
+          LS.setItem(k, d.v);
+          lastSeen[k] = d.v; st[k] = cloudTs;
+          dirty[k] = false; delete dirtyAt[k]; need = true;
+          continue;
+        }
+        if (d && d.v != null && cloudTs > (st[k] || 0) && !dirty[k]) {
+          if (LS.getItem(k) !== d.v) { LS.setItem(k, d.v); need = true; }
+          st[k] = cloudTs; lastSeen[k] = d.v;
+        } else if (d && cloudTs > (st[k] || 0)) st[k] = cloudTs;
+      }
+      saveSt();
+      if (need) safeReload(true);
+      else refreshBadge();
+      busy = false;
+    }).catch(function () {
+      offline = true;
+      busy = false;
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+    });
+  }
+  setInterval(pullPoll, 30000);
+  window.addEventListener('focus', function () { if (!document.hidden) pullPoll(); });
+
+  /* —— 本地变化检测（应用照常写 localStorage，这里轮询差异） —— */
+  setInterval(function () {
+    if (!userActed) return;
+    for (var i = 0; i < KEYS.length; i++) {
+      var k = KEYS[i], v = LS.getItem(k);
+      if (v == null) continue;
+      if (lastSeen[k] === undefined || lastSeen[k] === null) { lastSeen[k] = v; continue; }
+      if (v !== lastSeen[k]) {
+        lastSeen[k] = v;
+        dirty[k] = true;   /* 本地变化立即置脏 */
+        dirtyAt[k] = now(); /* 记录本地修改时刻，供与云端仲裁 */
+        saveSt();
+        schedulePush(k);
+      }
+    }
+  }, 2000);
+
+  bootPull();
+})();
+
+</script>
+<!-- ==== /PGSync ==== -->
+</body>
+</html>

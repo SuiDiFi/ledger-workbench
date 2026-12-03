@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>车间台账工作台 · 登录</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body {
+    font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+    min-height:100vh;
+    background:linear-gradient(135deg, #162433 0%, #243b53 55%, #1d4e4f 100%);
+    display:flex; align-items:center; justify-content:center; padding:20px; color:#22303f;
+  }
+  .card {
+    width:100%; max-width:400px; background:#fff; border-radius:14px;
+    padding:32px 28px 26px; box-shadow:0 18px 48px rgba(0,0,0,.28);
+  }
+  .brand { text-align:center; margin-bottom:24px; }
+  .brand .badge {
+    display:inline-block; font-size:12px; padding:3px 10px; border-radius:20px;
+    background:#e8f5ee; color:#1f7a44; font-weight:600; margin-bottom:10px;
+  }
+  .brand h1 { font-size:21px; font-weight:700; color:#1c2b3a; letter-spacing:.5px; }
+  .brand p { font-size:13px; color:#6b7c8f; margin-top:6px; }
+  .field { margin-bottom:16px; }
+  .field label { display:block; font-size:13px; font-weight:600; color:#334659; margin-bottom:6px; }
+  .field input {
+    width:100%; padding:11px 13px; border:1px solid #d5dde7; border-radius:8px;
+    font-size:14px; outline:none; transition:border-color .15s, box-shadow .15s;
+  }
+  .field input:focus { border-color:#1f5eff; box-shadow:0 0 0 3px rgba(31,94,255,.12); }
+  .opt { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; font-size:13px; color:#55677a; }
+  .opt label { display:flex; align-items:center; gap:6px; cursor:pointer; }
+  button.btn {
+    width:100%; padding:12px; border:none; border-radius:8px; background:#1c2b3a; color:#fff;
+    font-size:15px; font-weight:600; cursor:pointer; transition:background .15s, transform .08s;
+  }
+  button.btn:hover { background:#273e54; }
+  button.btn:active { transform:scale(.99); }
+  button.btn:disabled { opacity:.6; cursor:not-allowed; }
+  .err {
+    margin-top:14px; padding:10px 12px; border-radius:8px; font-size:13px;
+    background:#fff1f0; border:1px solid #ffccc7; color:#cf1322; display:none;
+  }
+  .foot { margin-top:20px; text-align:center; font-size:12px; color:#8b9bad; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="brand">
+    <span class="badge">云端版 · 多账号安全访问</span>
+    <h1>车间台账工作台</h1>
+    <p>请输入分配的个人账号登录系统</p>
+  </div>
+  <form id="loginForm">
+    <div class="field">
+      <label for="username">账号</label>
+      <input id="username" name="username" autocomplete="username" placeholder="请输入用户名" required autofocus>
+    </div>
+    <div class="field">
+      <label for="password">密码</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+    </div>
+    <div class="opt">
+      <label><input type="checkbox" id="remember" checked> 30 天内免登录</label>
+      <span id="hostLabel"></span>
+    </div>
+    <button class="btn" type="submit" id="submitBtn">登 录</button>
+    <div class="err" id="errBox"></div>
+  </form>
+  <div class="foot">支持管理员 / 录入员 / 只读查看员三级权限</div>
+</div>
+<script>
+document.getElementById("hostLabel").textContent = location.host;
+const params = new URLSearchParams(location.search);
+const nextUrl = (() => {
+  const n = params.get("next") || "/";
+  return n.startsWith("/") && !n.startsWith("//") ? n : "/";
+})();
+
+document.getElementById("loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById("submitBtn");
+  const errBox = document.getElementById("errBox");
+  errBox.style.display = "none";
+  btn.disabled = true;
+  btn.textContent = "登录中…";
+  try {
+    const r = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.getElementById("username").value.trim(),
+        password: document.getElementById("password").value,
+        remember: document.getElementById("remember").checked,
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || "登录失败");
+    location.replace(nextUrl);
+  } catch (err) {
+    errBox.textContent = err.message || "网络异常，请稍后重试";
+    errBox.style.display = "block";
+    btn.disabled = false;
+    btn.textContent = "登 录";
+  }
+});
+</script>
+</body>
+</html>

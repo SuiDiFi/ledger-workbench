@@ -1,0 +1,1405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>隔离膜台账 · 月度看板</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;background:#f0f3f8;color:#2a3040;font-size:14px}
+.wrap{max-width:1280px;margin:0 auto;padding:14px 16px 40px}
+header{background:linear-gradient(120deg,#0e7a5f,#12996e 55%,#17b27c);border-radius:12px;padding:16px 22px;color:#fff;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;box-shadow:0 3px 12px rgba(14,122,95,.25)}
+header h1{font-size:21px;letter-spacing:1px}
+header .mon{font-size:13px;opacity:.92}
+.tabs{margin:14px 0 0;display:flex;gap:0}
+.tab{padding:9px 26px;border:1px solid #d5dce6;border-bottom:none;background:#e7ebf2;cursor:pointer;border-radius:9px 9px 0 0;font-size:14.5px;color:#5a6474;user-select:none}
+.tab.active{background:#fff;color:#0e7a5f;font-weight:700;border-color:#d5dce6}
+.tabpane{display:none;background:#fff;border:1px solid #d5dce6;border-radius:0 10px 10px 10px;padding:16px;box-shadow:0 2px 10px rgba(40,60,90,.06)}
+.tabpane.active{display:block}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.kpi{border-radius:10px;padding:13px 16px;color:#fff;position:relative;overflow:hidden;box-shadow:0 2px 8px rgba(30,50,80,.15)}
+.kpi .lab{font-size:12.5px;opacity:.92}
+.kpi .val{font-size:25px;font-weight:800;margin:5px 0 3px;letter-spacing:.5px}
+.kpi .sub{font-size:12px;opacity:.9}
+.kpi .bar{height:5px;background:rgba(255,255,255,.28);border-radius:4px;margin-top:7px;overflow:hidden}
+.kpi .bar i{display:block;height:100%;background:#fff;border-radius:4px}
+.kpi.k1{background:linear-gradient(135deg,#0e7a5f,#16a074)}
+.kpi.k2{background:linear-gradient(135deg,#5b3fa0,#7a52c7)}
+.kpi.k3{background:linear-gradient(135deg,#155cc7,#2f80ed)}
+.kpi.k4{background:linear-gradient(135deg,#b3541e,#e6792a)}
+.panel{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;margin-bottom:14px;box-shadow:0 1px 6px rgba(40,60,90,.05)}
+.panel h2{font-size:15.5px;color:#25406a;margin-bottom:4px}
+.panel h2 small{font-size:12px;color:#7a8496;font-weight:400;margin-left:8px}
+.dayline{font-size:12.5px;color:#5a6474;margin:2px 0 8px}
+.dayline b{color:#0e7a5f}
+.modebtns{display:inline-flex;margin-left:10px;border:1px solid #c9d4e2;border-radius:6px;overflow:hidden;vertical-align:middle}
+.modebtns span{padding:3px 14px;font-size:12.5px;cursor:pointer;background:#f2f5fa;color:#5a6474}
+.modebtns span.on{background:#155cc7;color:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0 4px;font-size:12px;color:#4a5568}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.weekgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
+.wkcard{border:1px solid #e2e8f0;border-radius:9px;padding:10px 12px;background:#fbfcfe}
+.wkcard h3{font-size:13.5px;color:#25406a;margin-bottom:2px}
+.wkcard .wsum{font-size:12px;color:#5a6474;margin-bottom:6px}
+.wkcard .wsum b{color:#155cc7}
+.wkcard .wsum b.o{color:#e6792a}
+/* 录入表 */
+.settings{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;background:#f2f7f4;border:1px solid #d8e8e0;border-radius:9px;padding:10px 14px;margin-bottom:12px}
+.settings label{font-size:13px;color:#3a4656}
+.settings input{width:110px;padding:5px 8px;border:1px solid #c9d4e2;border-radius:6px;font-size:13.5px}
+.settings .hint{font-size:12px;color:#8a94a6}
+.tblbox{overflow:auto;max-height:62vh;border:1px solid #d5dce6;border-radius:8px}
+table.entry{border-collapse:separate;border-spacing:0;font-size:12.5px;min-width:1180px}
+table.entry th,table.entry td{border-right:1px solid #e3e8ef;border-bottom:1px solid #e3e8ef;padding:4px 5px;text-align:center;white-space:nowrap}
+table.entry thead th{position:sticky;top:0;z-index:3;font-weight:700}
+table.entry thead tr:nth-child(2) th{top:30px;z-index:3}
+th.grp-new{background:#155cc7;color:#fff}
+th.grp-sec{background:#5b3fa0;color:#fff}
+th.tot{background:#0e7a5f;color:#fff}
+table.entry td:first-child,table.entry th:first-child{position:sticky;left:0;z-index:2;background:#eef1f6;font-weight:700;color:#3a4656}
+table.entry thead th:first-child{z-index:4}
+table.entry tbody tr:nth-child(odd) td{background:#f8fafc}
+table.entry tbody tr:nth-child(odd) td:first-child{background:#e9eef5}
+table.entry td input{width:62px;border:1px solid #d0d8e2;border-radius:4px;padding:3px 5px;font-size:12.5px;text-align:right}
+table.entry td input::-webkit-outer-spin-button,table.entry td input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+table.entry td input[type=number]{-moz-appearance:textfield}
+/* 按天录入 */
+.modebar{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.mbtn{padding:7px 16px;border-radius:8px;border:1px solid #c9d4e2;background:#fff;color:#3a4656;font-size:13.5px;cursor:pointer;font-weight:600}
+.mbtn.active{background:#155cc7;color:#fff;border-color:#155cc7}
+.modebar label{font-size:13px;color:#3a4656;font-weight:600}
+.modebar select{padding:6px 10px;border:1px solid #c9d4e2;border-radius:7px;font-size:14px;font-weight:700;color:#155cc7}
+.modebar .hint{font-size:12.5px;color:#8a94a6}
+table.entry.day{min-width:0;width:100%}
+table.entry.day td{padding:7px 8px}
+table.entry.day td input{width:96px;font-size:14.5px;padding:6px 8px;font-weight:700;color:#0d3a75}
+table.entry.day tbody tr.r-new td:first-child{border-left:3px solid #2f80ed}
+table.entry.day tbody tr.r-sec td:first-child{border-left:3px solid #7a52c7}
+table.entry.day td.spname{text-align:left;font-weight:700;color:#25406a;background:#fff}
+table.entry.day tbody tr:nth-child(odd) td.spname{background:#f8fafc}
+table.entry.day td.calct{font-weight:700;color:#1e3a5f;background:#fff}
+table.entry.day tbody tr:nth-child(odd) td.calct{background:#f8fafc}
+table.entry.day td.calct .mut{color:#98a2b3;font-weight:400}
+table.params{border-collapse:collapse;font-size:12.5px;background:#fff;width:100%}
+table.params th{background:#1e3a5f;color:#fff;padding:5px 10px;font-weight:600;text-align:left;font-size:12.5px}
+table.params td{border:1px solid #d0d8e2;padding:3px 10px}
+table.params tr.grp-new td:first-child{border-left:3px solid #2f80ed}
+table.params tr.grp-sec td:first-child{border-left:3px solid #7a52c7}
+table.params td input{width:90px;border:1px solid #d0d8e2;border-radius:4px;padding:3px 6px;font-size:12.5px;text-align:right}
+table.params td input::-webkit-outer-spin-button,table.params td input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.pdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+table.entry td input:focus{border-color:#155cc7;outline:none;background:#fffbe8}
+table.entry td.calct{background:#eaf6ef!important;color:#0e7a5f;font-weight:700}
+table.entry tfoot td{background:#eef1f6;font-weight:700;color:#25406a}
+table.entry tfoot td:first-child{background:#e2e8f0}
+/* 汇报页 */
+table.rpt{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}
+table.rpt th,table.rpt td{border:1px solid #dbe2ec;padding:7px 10px;text-align:right;white-space:nowrap}
+table.rpt thead th{background:#1e3a5f;color:#fff;font-weight:600;text-align:center;position:sticky;top:0;z-index:2}
+table.rpt tbody tr:nth-child(odd) td{background:#f7f9fc}
+table.rpt td:first-child,table.rpt th:first-child{text-align:center;font-weight:600;color:#3a4656;background:#eef2f7}
+table.rpt tbody tr:nth-child(odd) td:first-child{background:#e6ecf4}
+table.rpt tr.wk td{background:#fff6e9!important;font-weight:700;color:#9a5b12}
+table.rpt tr.wk td:first-child{background:#ffe9cc!important}
+table.rpt tfoot td{background:#e2ecf7!important;font-weight:800;color:#1e3a5f;border-top:2px solid #1e3a5f}
+table.rpt tfoot td:first-child{background:#d3e0f0!important}
+table.rpt td.neg{color:#c0392b}
+.rptnote{font-size:12px;color:#8a94a6;margin-top:6px;line-height:1.7}
+.rptbig{font-size:24px;font-weight:800;letter-spacing:.5px}
+.btns{margin:12px 0 0;display:flex;gap:12px;align-items:center}
+button.primary{background:linear-gradient(135deg,#0e7a5f,#16a074);color:#fff;border:none;border-radius:8px;padding:10px 26px;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(14,122,95,.3)}
+button.primary:hover{filter:brightness(1.06)}
+button.danger{background:#fff;color:#c23b3b;border:1px solid #e3b1b1;border-radius:8px;padding:9px 18px;font-size:13.5px;cursor:pointer}
+button.danger:hover{background:#fdf1f1}
+#entryStatus{display:none;position:fixed;right:22px;top:20px;background:#0e7a5f;color:#fff;padding:9px 18px;border-radius:8px;font-size:13.5px;box-shadow:0 3px 12px rgba(0,0,0,.2);z-index:99}
+#entryStatus.show{display:block}
+#entryStatus.warn{background:#c2410c}
+.entrytip{font-size:12px;color:#8a94a6;margin:8px 0 0}
+.viewbar{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #d5dce6;border-radius:8px;padding:8px 14px;margin:0 0 14px;font-size:13px;color:#3a4656;flex-wrap:wrap}
+.viewbar select{border:1px solid #d0d8e2;border-radius:6px;padding:4px 8px;font-size:13px;color:#25406a;background:#fff}
+.viewbar .mini{background:#f1f5fa;border:1px solid #d0d8e2;border-radius:6px;padding:5px 12px;font-size:12.5px;color:#25406a;cursor:pointer}
+.viewbar .mini:hover{background:#e4ebf5;border-color:#b9c6d8}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>隔离膜台账 · 月度看板</h1>
+    <div class="mon" id="monLabel">—</div>
+  </header>
+
+  <div class="tabs">
+    <div class="tab active" id="tabBtnDash" onclick="switchTab('dash')">看板</div>
+    <div class="tab" id="tabBtnReport" onclick="switchTab('report')">汇报页</div>
+    <div class="tab" id="tabBtnEntry" onclick="switchTab('entry')">数据录入</div>
+  </div>
+
+  <!-- ============ 汇报页（开会用） ============ -->
+  <div class="tabpane" id="tabReport">
+    <div class="viewbar" style="flex-wrap:wrap;gap:8px">
+      <b>汇报范围</b>
+      <select id="rptFrom" onchange="setRptView()"></select>
+      <span style="color:#8a94a6">~</span>
+      <select id="rptTo" onchange="setRptView()"></select>
+      <button class="mini" onclick="setRptViewAuto()">只看有数据</button>
+      <button class="mini" onclick="setRptViewAll()">整月 1~31</button>
+      <span id="rptRangeInfo" style="font-size:12px;color:#8a94a6"></span>
+      <span style="color:#8a94a6;margin-left:auto" id="rptUpdated"></span>
+    </div>
+    <div class="kpis">
+      <div class="kpi k3"><div class="lab">本月领进金额</div><div class="val" id="rptJinAll">—</div><div class="sub" id="rptJinSub">—</div></div>
+      <div class="kpi k4"><div class="lab">本月用量金额</div><div class="val" id="rptYongAll">—</div><div class="sub" id="rptYongSub">—</div></div>
+      <div class="kpi k2"><div class="lab">最新库存金额</div><div class="val" id="rptKcAll">—</div><div class="sub" id="rptKcSub">—</div></div>
+      <div class="kpi k1"><div class="lab">日均用量金额</div><div class="val" id="rptAvg">—</div><div class="sub" id="rptAvgSub">—</div></div>
+    </div>
+
+    <div class="panel">
+      <h2>每日用量与库存总表 <small id="rptSub1">按金额（元）· 每周小计 · 适合开会汇报</small></h2>
+      <div id="rptDailyTable"></div>
+      <div class="rptnote">说明：用量=当日实际消耗金额，库存=当日盘点结存金额（都不是"领进−用量"推算）；有数据的日期才列出，空日期跳过。</div>
+    </div>
+
+    <div class="panel">
+      <h2>每日趋势（领进 / 用量 / 库存）<small id="rptSub2">三根柱都是金额，直接对比</small></h2>
+      <div id="rptChart"></div>
+    </div>
+
+    <div class="panel">
+      <h2>每日各规格明细 <small id="rptSub3">用量 / 领进 / 库存 三行同屏 · 行=日期 · 列=规格 · 单位元</small></h2>
+      <div id="rptSpecTable"></div>
+    </div>
+
+    <div class="panel">
+      <h2>每周汇总 <small id="rptSub4">每周领进 / 用量 / 库存（周用量为本周合计，库存为周末结存）</small></h2>
+      <div id="rptWeekTable"></div>
+    </div>
+  </div>
+
+  <!-- ============ 看板 ============ -->
+  <div class="tabpane active" id="tabDash">
+    <div class="viewbar">
+      <b>查看范围</b>
+      <select id="viewFrom" onchange="setView()"></select>
+      <span style="color:#8a94a6">~</span>
+      <select id="viewTo" onchange="setView()"></select>
+      <button class="mini" onclick="setViewAuto()">只看有数据</button>
+      <button class="mini" onclick="setViewAll()">整月 1~31</button>
+      <span id="viewInfo" style="font-size:12px;color:#8a94a6"></span>
+    </div>
+    <div class="kpis">
+      <div class="kpi k1"><div class="lab">① 新膜指标（月）</div><div class="val" id="kTargetNew">—</div><div class="sub" id="kTargetNewSub">—</div><div class="bar"><i id="kTargetNewBar" style="width:0%"></i></div></div>
+      <div class="kpi k2"><div class="lab">② 二次膜指标（月）</div><div class="val" id="kTargetSec">—</div><div class="sub" id="kTargetSecSub">—</div><div class="bar"><i id="kTargetSecBar" style="width:0%"></i></div></div>
+      <div class="kpi k3"><div class="lab">③ 新膜领进金额</div><div class="val" id="kJinNew">—</div><div class="sub" id="kJinNewSub">—</div><div class="bar"><i id="kJinNewBar" style="width:0%"></i></div></div>
+      <div class="kpi k4"><div class="lab">④ 二次膜领进 元/公斤</div><div class="val" id="kSecUnit">—</div><div class="sub" id="kSecUnitSub">—</div></div>
+    </div>
+
+    <div class="panel">
+      <h2>日指标 <span id="dayTargetTxt" style="color:#c2410c">—</span><small>每日柱形趋势 · 领进 / 用量 / 库存</small></h2>
+      <div class="dayline" id="dayLatest">—</div>
+      <div class="legend"><span><i style="background:#2f80ed"></i>当日领进金额</span><span><i style="background:#e6792a"></i>当日用量金额</span><span><i style="background:#7a52c7"></i>当日库存金额</span><span><i style="background:#c2410c"></i>日指标虚线</span></div>
+      <div id="dayChart"></div>
+    </div>
+
+    <div class="panel">
+      <h2>进销存勾稽 · 用量推算 <small>当日用量 = 当日库存(晨盘) + 当日领进 − 次日库存(晨盘)，故当日用量须等次日盘点后确定</small></h2>
+      <div class="dayline">口径：每个规格分别勾稽。<b>推算用量</b>由「当日库存＋当日领进−次日库存」算出；<b>差额</b>＝推算用量−手填用量，为 0 说明手填与盘点一致。最新一天没有次日库存时显示「待次日盘点」。</div>
+      <div id="balTable"></div>
+    </div>
+
+    <div class="panel">
+      <h2>各规格趋势图（按金额）<span class="modebtns" id="specModeBtns"><span class="on" data-m="jin" onclick="setSpecMode('jin')">领进</span><span data-m="yong" onclick="setSpecMode('yong')">用量</span></span><small>按日堆叠 · 每段一个规格</small></h2>
+      <div class="legend" id="specLegend"></div>
+      <div id="specChart"></div>
+    </div>
+
+    <div class="panel">
+      <h2>每周趋势图（按金额）<small>与上图同口径 · 按周汇总堆叠</small></h2>
+      <div id="weekChart"></div>
+    </div>
+
+    <div class="panel">
+      <h2>周对比（各规格领进 vs 用量 金额）<small>一周一张卡 · 柱上悬停看数值</small></h2>
+      <div class="weekgrid" id="weekCards"></div>
+    </div>
+  </div>
+
+  <!-- ============ 数据录入 ============ -->
+  <div class="tabpane" id="tabEntry">
+    <div class="settings">
+      <label>月份 <select id="setMonth" onchange="switchMonth(this.value)" style="width:auto;min-width:104px;padding:5px 8px;border:1px solid #c9d4e2;border-radius:6px;font-size:13.5px"></select></label>
+      <button class="mini" onclick="addMonth()" title="新建一个月账本">＋ 新增月份</button>
+      <label>新膜指标(元) <input id="setTargetNew" type="number" step="any"></label>
+      <label>二次膜指标(元) <input id="setTargetSec" type="number" step="any"></label>
+      <label>日指标(元/天) <input id="setTargetDay" type="number" step="any"></label>
+      <span class="hint">指标改完一起点「保存」即可生效</span>
+    </div>
+    <div class="tblbox" id="paramBox" style="margin-bottom:14px"></div>
+    <div class="modebar">
+      <button class="mbtn active" id="mBtnDay" onclick="setEntryMode('day')">按天录入（推荐）</button>
+      <button class="mbtn" id="mBtnMonth" onclick="setEntryMode('month')">整月表格</button>
+      <label id="daySelWrap">日期：
+        <select id="daySel" onchange="switchEntryDay(this.value)"></select>
+      </label>
+      <span class="hint" id="dayHint"></span>
+    </div>
+    <div class="tblbox" id="dayBox" style="margin-bottom:12px"></div>
+    <div class="tblbox" id="entryBox" style="display:none"></div>
+    <div class="btns">
+      <button class="primary" onclick="saveEntry()">💾 保存并刷新看板</button>
+      <button class="danger" onclick="clearEntry()">清空本表</button>
+      <span id="autoSaveTip" style="font-size:12.5px;color:#8a94a6"></span>
+    </div>
+    <div class="entrytip"><b>填写说明（按天录入 · 用量自动算）：</b>选好日期，每个规格只填「领进(卷)」「库存(卷)」两个数——库存是<b>当天早上盘点</b>的结存卷数（期初）。<b>「用量」不用填</b>：系统自动按「当日库存＋当日领进−次日早上盘出的库存」推算，<b>次日盘完库存后，前一天的用量自动回填</b>，不存在手填和盘点两个口径，看板、日报、勾稽天然一致。金额＝卷数×单价、公斤＝卷数×重量（单价/重量在「规格参数」表填一次）。要回改历史数据点「整月表格」切换；输入后 1.5 秒自动保存并刷新看板。</div>
+  </div>
+</div>
+<div id="entryStatus"></div>
+
+<script>
+/* ================= 基础定义 ================= */
+var SPECS=[
+  {id:'s800g',  name:'800绿色隔离膜', sn:'800绿',   grp:'new', color:'#2e9e5b'},
+  {id:'s800r',  name:'800红色隔离膜', sn:'800红',   grp:'new', color:'#d9363e'},
+  {id:'s800y',  name:'800黄色隔离膜', sn:'800黄',   grp:'new', color:'#e6a817'},
+  {id:'s800b',  name:'800蓝色隔离膜', sn:'800蓝',   grp:'new', color:'#1f6fd6'},
+  {id:'s600r',  name:'600红色隔离膜', sn:'600红',   grp:'new', color:'#e05c5c'},
+  {id:'s1000r', name:'1000红色隔离膜',sn:'1000红',  grp:'new', color:'#a8232a'},
+  {id:'s1050r', name:'1050红色隔离膜',sn:'1050红',  grp:'new', color:'#7a1d22'},
+  {id:'s960r',  name:'960红色隔离膜', sn:'960红',   grp:'new', color:'#d4726a'},
+  {id:'s1000e', name:'1000二次膜',    sn:'1000二次',grp:'sec', color:'#7a52c7'},
+  {id:'s1050e', name:'1050二次膜',    sn:'1050二次',grp:'sec', color:'#9a77d8'},
+  {id:'s960e',  name:'960二次膜',     sn:'960二次', grp:'sec', color:'#5b3fa0'}
+];
+var FIELDS={new:['rj','ry','kc'],sec:['rj','ry','kc']};
+var FLAB={rj:'领进(卷)',ry:'用量(卷)',kc:'库存(卷)'};
+var KEY='gelimo_ledger_v1';
+var DEF_TARGETS={new:650000,sec:120000,day:25666};
+var DATA={month:'2026-11',targets:{new:650000,sec:120000,day:25666},days:{},params:{},view:{}};
+/* 多月账本容器：DB.months[YYYY-MM] = {month,targets,days,params,view,rptView}；DB.cur = 当前查看月。
+   DATA 始终指向 DB.months[DB.cur]，故原有渲染/录入/勾稽函数无需改动。 */
+var DB={months:{},cur:'2026-11'};
+function normalizeMonth(j,m){
+  j=j||{};
+  return {month:m,
+    targets:{new:(j.targets&&j.targets.new)||DEF_TARGETS.new,sec:(j.targets&&j.targets.sec)||DEF_TARGETS.sec,day:(j.targets&&j.targets.day)||DEF_TARGETS.day},
+    days:j.days||{},params:j.params||{},view:j.view||{},rptView:j.rptView||{}};
+}
+var specMode='jin';
+
+function eNum(v){return (v==null||v==='')?null:(isNaN(Number(v))?null:Number(v))}
+function fmtY(v){return v==null?'—':Number(v).toLocaleString('zh-CN',{maximumFractionDigits:0})}
+function fmtW(v){if(v==null)return '—';return (v/10000).toFixed(1)+'万'}
+function pct(a,b){return (b>0)?Math.min(999,a/b*100):0}
+
+/* ================= 数据读写 ================= */
+function saveData(silent){
+  var t={new:eNum(document.getElementById('setTargetNew').value),
+         sec:eNum(document.getElementById('setTargetSec').value),
+         day:eNum(document.getElementById('setTargetDay').value)};
+  if(t.new==null)t.new=DATA.targets.new||DEF_TARGETS.new;
+  if(t.sec==null)t.sec=DATA.targets.sec||DEF_TARGETS.sec;
+  if(t.day==null)t.day=DATA.targets.day||DEF_TARGETS.day;
+  DATA.targets=t;
+  DATA.params=collectParams();
+  var _days=deriveAll();
+  backfillUsage(_days,DATA.params);
+  DATA.days=_days;
+  refreshEntryViews(_days);
+  updateParamBadges();
+  try{  localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}
+  renderDash();renderReport();
+  var st=document.getElementById('entryStatus');
+  st.textContent=silent?('✓ 自动保存 '+new Date().toLocaleTimeString('zh-CN',{hour12:false})):'✓ 已保存，看板已刷新';
+  st.className='show'+(silent?' warn':'');
+  clearTimeout(st._t);st._t=setTimeout(function(){st.className=''},2200);
+}
+var autoT=null;
+function onInputAuto(){clearTimeout(autoT);autoT=setTimeout(function(){saveData(true)},1500)}
+function saveEntry(){saveData(false)}
+function loadEntry(){
+  var raw=null;try{raw=localStorage.getItem(KEY)}catch(e){}
+  var old=null;
+  if(raw){try{old=JSON.parse(raw)}catch(e){}}
+  if(old && old.months){                 /* 新版：多月容器 */
+    DB=old;
+    if(!DB.cur)DB.cur=Object.keys(DB.months)[0]||'2026-11';
+  }else if(old && (old.days||old.month)){ /* 旧版单月数据 → 迁移进 months[month] */
+    var m=old.month||'2026-11';
+    DB={months:{},cur:m};
+    DB.months[m]=normalizeMonth(old,m);
+  }else{
+    DB={months:{},cur:'2026-11'};
+  }
+  /* 保证 11 月、12 月两个月账本都在：11 月保留原数据；12 月空表，指标沿用 11 月 */
+  if(!DB.months['2026-11'])DB.months['2026-11']=normalizeMonth({},'2026-11');
+  var baseT=DB.months['2026-11'].targets;
+  if(!DB.months['2026-12'])DB.months['2026-12']=normalizeMonth({targets:baseT},'2026-12');
+  if(!DB.months[DB.cur])DB.cur='2026-11';
+  DATA=DB.months[DB.cur];
+  if(!raw && new URLSearchParams(location.search).get('demo')){loadDemo()}
+  applyLoadedView();
+}
+function applyLoadedView(){
+  buildMonthSel();
+  document.getElementById('setMonth').value=DATA.month;
+  document.getElementById('setTargetNew').value=DATA.targets.new;
+  document.getElementById('setTargetSec').value=DATA.targets.sec;
+  document.getElementById('setTargetDay').value=DATA.targets.day;
+  fillParamInputs();updateParamBadges();
+  buildDayTable(latestEntryDay());setEntryMode('day');fillEntry();
+  var _d0=deriveAll();backfillUsage(_d0,DATA.params);DATA.days=_d0;
+  recalcAll();syncViewBar();renderDash();renderReport();
+}
+function buildMonthSel(){
+  var s=document.getElementById('setMonth');if(!s)return;
+  var ms=Object.keys(DB.months).sort();
+  var h='';ms.forEach(function(m){h+='<option value="'+m+'">'+m.replace('-','年')+'月</option>'});
+  s.innerHTML=h;s.value=DB.cur;
+}
+function switchMonth(m){
+  if(!m||m===DB.cur)return;
+  try{saveData(true)}catch(e){}           /* 切走前先保存当前月 */
+  DB.cur=m;
+  if(!DB.months[m])DB.months[m]=normalizeMonth({targets:DB.months['2026-11'].targets},m);
+  DATA=DB.months[m];
+  try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}
+  applyLoadedView();
+  setEntryStatus('已切换到 '+m.replace('-','年')+'月');
+}
+function addMonth(){
+  var m=prompt('输入新月份（格式 2026-12）：','');
+  if(!m)return;m=m.trim();
+  if(!/^\d{4}-\d{2}$/.test(m)){alert('月份格式应为 2026-12 这样');return}
+  if(DB.months[m]){alert('该月份账本已存在，将为你切换过去');switchMonth(m);return}
+  try{saveData(true)}catch(e){}
+  DB.months[m]=normalizeMonth({targets:DB.months['2026-11'].targets},m);
+  DB.cur=m;DATA=DB.months[m];
+  try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}
+  applyLoadedView();
+  setEntryStatus('已新建 '+m.replace('-','年')+'月');
+}
+function fillEntry(){
+  for(var d=1;d<=31;d++){
+    SPECS.forEach(function(s){
+      var cell=(DATA.days[d]||{})[s.id]||{};
+      FIELDS[s.grp].forEach(function(fl){
+        var e=document.getElementById('i'+d+'_'+s.id+'_'+fl);
+        if(e)e.value=(cell[fl]==null?'':cell[fl]);
+      });
+    });
+  }
+}
+function clearEntry(){
+  if(!confirm('确定清空全部录入数据吗？建议先截图留底。'))return;
+  DATA.days={};try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}
+  fillEntry();recalcAll();renderDash();setEntryStatus('已清空');
+}
+function setEntryStatus(m){var st=document.getElementById('entryStatus');st.textContent=m;st.className='show';clearTimeout(st._t);st._t=setTimeout(function(){st.className=''},2200)}
+
+/* ===== 用量自动回填：ry = 当日库存(晨盘) + 当日领进 − 次日库存(晨盘) ===== */
+function backfillUsage(days,prms){
+  var P=prms||DATA.params||{};
+  for(var d=1;d<=31;d++){
+    SPECS.forEach(function(sp){
+      var c=days[d]&&days[d][sp.id];if(!c)return;
+      var old=(DATA.days[d]||{})[sp.id]||{};
+      var nxt=days[d+1]&&days[d+1][sp.id];
+      var pr=P[sp.id]||{},price=(pr&&pr.price>0)?pr.price:null,wt=(pr&&pr.wt>0)?pr.wt:null;
+      if(c.kc!=null&&nxt&&nxt.kc!=null){
+        /* 领进留空＝当天没领进，按 0 推算；只要求当日库存+次日库存都在 */
+        var rjv=(c.rj!=null)?c.rj:0;
+        var rv=Math.round((c.kc+rjv-nxt.kc)*100)/100;
+        if(rv>=0){
+          c.ry=rv;
+          if(price!=null){c.yong=Math.round(c.ry*price*100)/100;c.kcMoney=Math.round(c.kc*price*100)/100;}
+          if(price!=null&&c.rj!=null)c.jin=Math.round(c.rj*price*100)/100;
+          c.ryPend=false;
+        }else{
+          /* 算出负数＝领进漏填或次日晨盘没盘完，不落负值，按待核处理 */
+          if(c.ry==null&&old.ry!=null)c.ry=old.ry;
+          if(c.ry!=null&&price!=null)c.yong=Math.round(c.ry*price*100)/100;
+          else if(c.ry==null&&c.yong==null&&old.yong!=null)c.yong=old.yong;
+          c.ryPend=true;
+        }
+      }else{
+        if(c.ry==null&&old.ry!=null)c.ry=old.ry;
+        if(c.ry!=null&&price!=null)c.yong=Math.round(c.ry*price*100)/100;
+        else if(c.ry==null&&c.yong==null&&old.yong!=null)c.yong=old.yong;
+        if(c.kc!=null||c.rj!=null)c.ryPend=true;  /* 当天已有数据但用量还没法确定 */
+
+      }
+      if(sp.grp==='sec'&&c.rj!=null&&wt!=null)c.kg=Math.round(c.rj*wt*100)/100;
+    });
+  }
+}
+
+/* ===== 按天录入视图 ===== */
+var entryMode='day',entryDay=null;
+function latestEntryDay(){
+  var m=0;
+  for(var d=1;d<=31;d++)if(DATA.days[d]&&Object.keys(DATA.days[d]).length)m=d;
+  if(m)return m;
+  try{return new Date().getDate()}catch(e){return 1}
+}
+function buildDayTable(d){
+  entryDay=d;
+  var s='<table class="entry day"><thead><tr><th style="width:160px">规格</th><th>昨日库存(卷)</th><th>领进(卷)</th><th>库存(卷)·晨盘</th><th>推算用量(卷)</th><th>领进金额(元)</th><th>用量金额(元)</th><th>公斤(二次膜)</th></tr></thead><tbody>';
+  SPECS.forEach(function(sp){
+    s+='<tr class="'+(sp.grp==='new'?'r-new':'r-sec')+'"><td class="spname"><i class="pdot" style="background:'+sp.color+'"></i>'+sp.name+'</td>'
+      +'<td class="calct" id="dp_'+sp.id+'">—</td>'
+      +'<td><input type="number" min="0" step="any" id="i'+d+'_'+sp.id+'_rj" placeholder="领进" oninput="recalcAll();onInputAuto()"></td>'
+      +'<td><input type="number" min="0" step="any" id="i'+d+'_'+sp.id+'_kc" placeholder="库存" oninput="recalcAll();onInputAuto()"></td>'
+      +'<td class="calct" id="dv_'+sp.id+'">—</td>'
+      +'<td class="calct" id="dj_'+sp.id+'">—</td>'
+      +'<td class="calct" id="dy_'+sp.id+'">—</td>'
+      +'<td class="calct'+(sp.grp==='sec'?'':' mut')+'" id="dk_'+sp.id+'">—</td></tr>';
+  });
+  s+='</tbody></table>';
+  document.getElementById('dayBox').innerHTML=s;
+  document.getElementById('daySel').value=String(d);
+  document.getElementById('dayHint').textContent=DATA.month.replace('-','/')+'/'+d+' · 每个规格只填「领进」「库存」，其余自动算';
+}
+function switchEntryDay(v){v=+v||1;try{saveData(true)}catch(e){}buildDayTable(v);fillEntry();recalcAll()}
+function setEntryMode(m){
+  entryMode=m;
+  document.getElementById('dayBox').style.display=(m==='day'?'':'none');
+  document.getElementById('entryBox').style.display=(m==='month'?'':'none');
+  document.getElementById('daySelWrap').style.display=(m==='day'?'':'none');
+  document.getElementById('mBtnDay').className='mbtn'+(m==='day'?' active':'');
+  document.getElementById('mBtnMonth').className='mbtn'+(m==='month'?' active':'');
+  if(m==='month'){try{saveData(true)}catch(e){}fillEntry();recalcAll()}
+}
+/* 昨日库存取数：d>1 取本月前一日；d=1 跨月取上月最后一个有数据日的库存 */
+function prevDayCell(spId,d,days){
+  if(d>1)return ((days||DATA.days)[d-1]||{})[spId]||null;
+  var p=String(DATA.month||'').split('-'),y=+p[0],m=+p[1]-1;
+  if(m<1){m=12;y--}
+  var pk=y+'-'+(m<10?'0'+m:''+m),PM=DB.months&&DB.months[pk];
+  if(!PM||!PM.days)return null;
+  var last=0;for(var k in PM.days){var n=+k;if(n>last)last=n}
+  return last?(PM.days[String(last)]||{})[spId]||null:null;
+}
+function refreshEntryViews(days){
+  for(var d=1;d<=31;d++)SPECS.forEach(function(sp){
+    var e=document.getElementById('m'+d+'_'+sp.id+'_ry');
+    if(e){var c=(days[d]||{})[sp.id];e.textContent=(c&&c.ry!=null)?fmtY(c.ry):'—'}
+  });
+  if(entryMode!=='day'||!entryDay)return;
+  var d=entryDay;
+  SPECS.forEach(function(sp){
+    var c=(days[d]||{})[sp.id],prev=prevDayCell(sp.id,d,days);
+    var dv=document.getElementById('dv_'+sp.id),dj=document.getElementById('dj_'+sp.id),
+        dy=document.getElementById('dy_'+sp.id),dk=document.getElementById('dk_'+sp.id),dp=document.getElementById('dp_'+sp.id);
+    if(dp)dp.textContent=(prev&&prev.kc!=null)?fmtY(prev.kc):'—';
+    if(dv)dv.innerHTML=(c&&c.ry!=null)?(fmtY(c.ry)+' 卷'):((c&&c.ryPend)?'<span class="mut">待次日盘库</span>':'—');
+    if(dj)dj.textContent=(c&&c.jin!=null)?fmtY(c.jin):'—';
+    if(dy)dy.textContent=(c&&c.yong!=null)?fmtY(c.yong):'—';
+    if(dk&&sp.grp==='sec')dk.textContent=(c&&c.kg!=null)?fmtY(c.kg)+' kg':'—';
+  });
+}
+
+/* ================= 录入表构建 ================= */
+function buildEntryTable(){
+  var s='<table class="entry"><thead><tr><th rowspan="2">日期</th>';
+  SPECS.forEach(function(sp){
+    var fl=FIELDS[sp.grp];
+    s+='<th colspan="'+fl.length+'" class="'+(sp.grp==='new'?'grp-new':'grp-sec')+'" '+(sp.grp==='sec'?'title="二次膜"':'')+'>'+sp.name+'</th>';
+  });
+  s+='<th colspan="3" class="tot">当日合计</th></tr><tr>';
+  SPECS.forEach(function(sp){
+    FIELDS[sp.grp].forEach(function(fl){s+='<th class="'+(sp.grp==='new'?'grp-new':'grp-sec')+'" style="font-size:11.5px;opacity:.92">'+(fl==='ry'?'用量(自动)':FLAB[fl])+'</th>'});
+  });
+  s+='<th class="tot" style="font-size:11.5px">领进</th><th class="tot" style="font-size:11.5px">用量</th><th class="tot" style="font-size:11.5px">库存</th></tr></thead><tbody>';
+  for(var d=1;d<=31;d++){
+    s+='<tr><td>'+d+'日</td>';
+    SPECS.forEach(function(sp){
+      FIELDS[sp.grp].forEach(function(fl){
+        s+=(fl==='ry')?'<td class="calct" id="m'+d+'_'+sp.id+'_ry">—</td>':'<td><input type="number" min="0" step="any" id="i'+d+'_'+sp.id+'_'+fl+'" oninput="recalcAll();onInputAuto()"></td>';
+      });
+    });
+    s+='<td class="calct" id="rtj'+d+'">—</td><td class="calct" id="rty'+d+'">—</td><td class="calct" id="rtkc'+d+'">—</td></tr>';
+  }
+  s+='</tbody><tfoot><tr><td>全月合计</td>';
+  SPECS.forEach(function(sp){
+    FIELDS[sp.grp].forEach(function(fl){
+      s+='<td id="ct_'+fl+'_'+sp.id+'" style="font-size:11px;white-space:nowrap">—</td>';
+    });
+  });
+  s+='<td id="ct_jin_all">—</td><td id="ct_yong_all">—</td><td id="ct_kc_all">—</td></tr></tfoot></table>';
+  document.getElementById('entryBox').innerHTML=s;
+}
+/* 卷数 → 金额/公斤 换算 */
+function deriveVals(sp,rj,ry,kc,kgIn,jinIn,yongIn,kcIn,pr){
+  var o={};
+  if(rj!=null)o.rj=rj;
+  if(ry!=null)o.ry=ry;
+  if(kc!=null)o.kc=kc;
+  var price=(pr&&pr.price>0)?pr.price:null, wt=(pr&&pr.wt>0)?pr.wt:null;
+  if(rj!=null&&price!=null)o.jin=Math.round(rj*price*100)/100;
+  else if(jinIn!=null)o.jin=jinIn;
+  if(ry!=null&&price!=null)o.yong=Math.round(ry*price*100)/100;
+  else if(yongIn!=null)o.yong=yongIn;
+  if(kc!=null&&price!=null)o.kcMoney=Math.round(kc*price*100)/100;
+  else if(kcIn!=null)o.kcMoney=kcIn;
+  if(sp.grp==='sec'&&rj!=null&&wt!=null)o.kg=Math.round(rj*wt*100)/100;
+  return o;
+}
+function deriveAll(prms){
+  if(!prms)prms=(DATA.params||{});
+  var days={};
+  for(var d=1;d<=31;d++){
+    var o={};
+    SPECS.forEach(function(sp){
+      var g=function(fl){return eNum((document.getElementById('i'+d+'_'+sp.id+'_'+fl)||{}).value)};
+      var pr=prms[sp.id]||{};
+      var v=deriveVals(sp,g('rj'),g('ry'),g('kc'),null,g('jin'),g('yong'),g('kcMoney'),pr);
+      if(Object.keys(v).length)o[sp.id]=v;
+    });
+    if(Object.keys(o).length)days[d]=o;
+  }
+  return days;
+}
+function recalcAll(){
+  var _p=collectParams();
+  var days=deriveAll(_p);
+  backfillUsage(days,_p);
+  var tj=0,ty=0,tkc=0;
+  for(var d=1;d<=31;d++){
+    var jin=0,yong=0,kc=0,kcVol=0;
+    SPECS.forEach(function(sp){var c=(days[d]||{})[sp.id];if(c){jin+=c.jin||0;yong+=c.yong||0;kc+=c.kcMoney||0;kcVol+=c.kc||0}});
+    var any=!!days[d];
+    document.getElementById('rtj'+d).textContent=any?fmtY(jin):'—';
+    document.getElementById('rty'+d).textContent=any?fmtY(yong):'—';
+    var eK=document.getElementById('rtkc'+d);if(eK)eK.textContent=(any&&kcVol)?fmtY(kc):'—';
+    tj+=jin;ty+=yong;tkc+=kc;
+  }
+  SPECS.forEach(function(sp){
+    var mJ=0,mY=0,mKC=0,rJ=0,rY=0,rKC=0,kgS=0,any=false;
+    for(var d=1;d<=31;d++){
+      var c=(days[d]||{})[sp.id];if(!c)continue;any=true;
+      mJ+=c.jin||0;mY+=c.yong||0;mKC+=c.kcMoney||0;rJ+=c.rj||0;rY+=c.ry||0;rKC+=c.kc||0;kgS+=c.kg||0;
+    }
+    var eJ=document.getElementById('ct_rj_'+sp.id),eY=document.getElementById('ct_ry_'+sp.id),eK=document.getElementById('ct_kc_'+sp.id);
+    if(eJ)eJ.textContent=any?(fmtY(mJ)+'元/'+fmtY(rJ)+'卷'+(sp.grp==='sec'?('/'+fmtY(kgS)+'kg'):'')):'—';
+    if(eY)eY.textContent=any?(fmtY(mY)+'元/'+fmtY(rY)+'卷'):'—';
+    if(eK)eK.textContent=(any&&rKC)?(fmtY(mKC)+'元/'+fmtY(rKC)+'卷'):'—';
+    var e2=document.getElementById('pr_sum_'+sp.id);if(e2)e2.textContent=any?fmtY(rJ):'—';
+  });
+  document.getElementById('ct_jin_all').textContent=fmtY(tj);
+  document.getElementById('ct_yong_all').textContent=fmtY(ty);
+  document.getElementById('ct_kc_all').textContent=fmtY(tkc);
+  refreshEntryViews(days);
+}
+
+/* ================= 规格参数（固定单价/重量） ================= */
+function collectParams(){
+  var o={};
+  SPECS.forEach(function(sp){
+    var pr=eNum((document.getElementById('p_'+sp.id+'_price')||{}).value);
+    var wt=eNum((document.getElementById('p_'+sp.id+'_wt')||{}).value);
+    if(pr!=null||wt!=null)o[sp.id]={price:pr,wt:wt};
+  });
+  return o;
+}
+function fillParamInputs(){
+  SPECS.forEach(function(sp){
+    var pr=(DATA.params||{})[sp.id]||{};
+    var pe=document.getElementById('p_'+sp.id+'_price'),we=document.getElementById('p_'+sp.id+'_wt');
+    if(pe)pe.value=(pr.price==null?'':pr.price);
+    if(we)we.value=(pr.wt==null?'':pr.wt);
+  });
+}
+function onParamInput(){onInputAuto()}
+function updateParamBadges(){
+  SPECS.forEach(function(sp){
+    var pr=(DATA.params||{})[sp.id]||{};
+    var b=document.getElementById('pb_'+sp.id);
+    if(b)b.style.display=((pr.price==null||!(pr.price>0))?'inline':'none');
+  });
+}
+function buildParamTable(){
+  var s='<table class="params"><thead><tr><th>规格（固定参数，填一次即可）</th><th>单价(元/卷)</th><th>重量(公斤/卷)</th><th>本月累计卷数</th></tr></thead><tbody>';
+  SPECS.forEach(function(sp){
+    var pr=(DATA.params||{})[sp.id]||{};
+    var miss=(pr.price==null||!(pr.price>0));
+    s+='<tr class="'+(sp.grp==='new'?'grp-new':'grp-sec')+'"><td><i class="pdot" style="background:'+sp.color+'"></i>'+sp.name+' <b id="pb_'+sp.id+'" style="color:#c2410c;font-size:11px;display:'+(miss?'inline':'none')+'">未填单价</b></td>'
+      +'<td><input type="number" min="0" step="any" id="p_'+sp.id+'_price" oninput="onParamInput()" placeholder="元/卷"></td>'
+      +'<td><input type="number" min="0" step="any" id="p_'+sp.id+'_wt" oninput="onParamInput()" placeholder="公斤/卷"></td>'
+      +'<td id="pr_sum_'+sp.id+'">—</td></tr>';
+  });
+  s+='</tbody></table>';
+  document.getElementById('paramBox').innerHTML=s;
+}
+
+/* ================= 统计 ================= */
+function dayTot(d){
+  var jin=0,yong=0,kc=0,kg=0,any=false;
+  SPECS.forEach(function(s){
+    var c=(DATA.days[d]||{})[s.id];if(!c)return;any=true;
+    jin+=c.jin||0;yong+=c.yong||0;kc+=c.kcMoney||0;kg+=c.kg||0;
+  });
+  return {jin:jin,yong:yong,kc:kc,kg:kg,any:any};
+}
+/* ===== 进销存勾稽：当日用量 = 当日库存(晨盘) + 当日领进 − 次日库存(晨盘) ===== */
+/* 逐规格逐日推算；次日无库存则不可推算（待次日盘点）。fulfilled 表示是否可算。 */
+function usageBalance(sp,d){
+  var cur=(DATA.days[d]||{})[sp.id], nxt=(DATA.days[d+1]||{})[sp.id];
+  if(!cur)return {ok:false,reason:'当日无数据',manualVol:null,manualMoney:null};
+  var mVol=eNum(cur.ry), mMoney=eNum(cur.yong);
+  var kcV=eNum(cur.kc), rjV=eNum(cur.rj), kcNext=eNum((nxt||{}).kc);
+  if(kcV==null)return {ok:false,reason:'当日缺库存',cur:cur,kcV:kcV,rjV:rjV,kcNext:kcNext,manualVol:mVol,manualMoney:mMoney};
+  if(rjV==null)rjV=0;  /* 领进留空＝没领进，按 0 推算 */
+  if(kcNext==null)return {ok:false,reason:'待次日盘点',cur:cur,kcV:kcV,rjV:rjV,kcNext:kcNext,manualVol:mVol,manualMoney:mMoney};
+  var vol=Math.round((kcV+rjV-kcNext)*100)/100;
+  if(vol<0)return {ok:false,reason:'推算为负·领进漏填或次日未盘完',cur:cur,kcV:kcV,rjV:rjV,kcNext:kcNext,manualVol:mVol,manualMoney:mMoney};
+  var pr=(DATA.params||{})[sp.id]||{}, price=pr.price>0?pr.price:null;
+  var money=(price!=null)?Math.round(vol*price*100)/100:null;
+  return {ok:true,vol:vol,money:money,kcV:kcV,rjV:rjV,kcNext:kcNext,
+          manualVol:mVol,manualMoney:mMoney,cur:cur};
+}
+function renderBalance(){
+  var el=document.getElementById('balTable');if(!el)return;
+  var R=viewRange(), mNum=DATA.month.split('-')[1];
+  var h='<table class="rpt"><thead><tr><th>日期</th><th>规格</th><th>当日库存(卷)</th><th>当日领进(卷)</th><th>次日库存(卷)</th><th>推算用量(卷)</th><th>手填用量(卷)</th><th>差额(卷)</th><th>推算用量(元)</th></tr></thead><tbody>';
+  var any=false, sumCalc=0,sumManual=0;
+  for(var d=R.from;d<=R.to;d++){
+    if(!DATA.days[d])continue;
+    SPECS.forEach(function(sp){
+      var b=usageBalance(sp,d);
+      if(!b.cur)return;
+      any=true;
+      var volTxt,diffTxt='',moneyTxt='',cls='';
+      if(b.ok){
+        volTxt=fmtY(b.vol);moneyTxt=fmtY(b.money);
+        if(b.manualVol!=null){var df=Math.round((b.vol-b.manualVol)*100)/100;diffTxt=fmtY(df);cls=(Math.abs(df)>0.001?' style="color:#c0392b;font-weight:700"':' style="color:#0e7a5f"')}
+        sumCalc+=b.vol;if(b.manualVol!=null)sumManual+=b.manualVol;
+      }else{
+        volTxt='<span style="color:#98a2b3">'+b.reason+'</span>';
+      }
+      h+='<tr><td>'+mNum+'/'+d+'</td><td>'+sp.sn+'</td>'
+        +'<td>'+fmtY(b.kcV)+'</td><td>'+fmtY(b.rjV)+'</td><td>'+fmtY(b.kcNext)+'</td>'
+        +'<td style="font-weight:700;color:#e6792a">'+volTxt+'</td>'
+        +'<td>'+fmtY(b.manualVol)+'</td><td'+cls+'>'+diffTxt+'</td><td>'+moneyTxt+'</td></tr>';
+    });
+  }
+  h+='</tbody>';
+  if(any){
+    h+='<tfoot><tr><td colspan="5">合计（可推算的规格）</td><td>'+fmtY(sumCalc)+' 卷</td><td>'+fmtY(sumManual)+' 卷</td><td>'+fmtY(Math.round((sumCalc-sumManual)*100)/100)+' 卷</td><td>—</td></tr></tfoot>';
+  }
+  h+='</table>';
+  el.innerHTML=any?h:'<div style="padding:22px;text-align:center;color:#98a2b3">该范围内没有可勾稽的数据 —— 在「数据录入」页填写库存/领进后保存即可</div>';
+}
+function monthTotals(f,t){
+  if(f==null){var R=viewRange();f=R.from;t=R.to}
+  var jinN=0,jinS=0,yongN=0,yongS=0,kgS=0,lastDay=0;
+  for(var d=f;d<=t;d++){
+    SPECS.forEach(function(s){
+      var c=(DATA.days[d]||{})[s.id];if(!c)return;lastDay=Math.max(lastDay,d);
+      if(s.grp==='new'){jinN+=c.jin||0;yongN+=c.yong||0}
+      else{jinS+=c.jin||0;yongS+=c.yong||0;kgS+=c.kg||0}
+    });
+  }
+  return {jinN:jinN,jinS:jinS,yongN:yongN,yongS:yongS,kgS:kgS,lastDay:lastDay};
+}
+function specSeries(mode,f,t){
+  /* 返回 {specId:[每天值]} */
+  if(f==null){var R=viewRange();f=R.from;t=R.to}
+  var out={};
+  SPECS.forEach(function(s){
+    var arr=[];
+    for(var d=f;d<=t;d++){var c=(DATA.days[d]||{})[s.id];arr.push(c?(c[mode]||0):0)}
+    out[s.id]=arr;
+  });
+  return out;
+}
+function weekOf(d){return Math.ceil(d/7)}
+function weekTotals(f,t){
+  /* 周 -> {jinN,jinS,yongN,yongS,kgS,range} */
+  if(f==null){var R=viewRange();f=R.from;t=R.to}
+  var wks={};
+  for(var d=f;d<=t;d++){
+    var w=weekOf(d);
+    SPECS.forEach(function(s){
+      var c=(DATA.days[d]||{})[s.id];if(!c)return;
+      var o=wks[w]||(wks[w]={jinN:0,jinS:0,yongN:0,yongS:0,kgS:0});
+      if(s.grp==='new'){o.jinN+=c.jin||0;o.yongN+=c.yong||0}else{o.jinS+=c.jin||0;o.yongS+=c.yong||0;o.kgS+=c.kg||0}
+    });
+  }
+  Object.keys(wks).forEach(function(w){var a=(Number(w)-1)*7+1,b=Math.min(31,Number(w)*7);wks[w].range=DATA.month.split('-')[1]+'/'+a+'-'+b});
+  return wks;
+}
+
+/* ================= SVG 图表 ================= */
+function niceMax(v){
+  if(v<=0)return 1;
+  var k=Math.pow(10,Math.floor(Math.log(v)/Math.log(10)));
+  var m=v/k;
+  var n=m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10;
+  return n*k;
+}
+function svgGrid(W,H,L,T,plotW,plotH,max,fmt){
+  var s='';
+  for(var i=0;i<=4;i++){
+    var y=T+plotH-plotH*i/4,v=max*i/4;
+    s+='<line x1="'+L+'" y1="'+y+'" x2="'+(L+plotW)+'" y2="'+y+'" stroke="'+(i===0?'#c3ccd8':'#e6ebf2')+'" stroke-width="1"/>';
+    s+='<text x="'+(L-6)+'" y="'+(y+4)+'" font-size="11" fill="#8a94a6" text-anchor="end">'+fmt(v)+'</text>';
+  }
+  return s;
+}
+function axisFmt(v){return v===0?'0':v>=10000?((v/10000).toFixed(1)+'万'):String(Math.round(v))}
+/* 分组柱状图（可选：右轴折线，如库存） */
+function drawGrouped(elId,labels,series,opts){
+  opts=opts||{};
+  var hasLine=!!opts.lineValues;
+  var caps=opts.barCaptions||null;
+  var W=opts.W||1000,H=opts.H||300,L=64,R=hasLine?58:8,T=16,B=opts.rotateX?64:(caps?48:30);
+  var plotW=W-L-R,plotH=H-T-B;
+  var max=niceMax(Math.max.apply(null,[opts.floor||0].concat(series.map(function(sr){return Math.max.apply(null,sr.values.map(function(v){return v||0}))}))));
+  var s='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block">';
+  s+=svgGrid(W,H,L,T,plotW,plotH,max,axisFmt);
+  var gw=plotW/labels.length,n=series.length;
+  labels.forEach(function(lb,i){
+    var g0=L+i*gw+gw*0.14,bw=gw*0.72/n;
+    series.forEach(function(sr,si){
+      var v=sr.values[i]||0;
+      var bh=max>0?v/max*plotH:0;
+      var x=g0+si*bw,y=T+plotH-bh;
+      s+='<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+(bw-2).toFixed(1)+'" height="'+Math.max(0,bh).toFixed(1)+'" rx="2" fill="'+sr.color+'"><title>'+lb+' · '+sr.name+'：'+fmtY(v)+' 元</title></rect>';
+      if(opts.showValues&&v>0){
+        var showTxt=(bw>=42)?fmtY(v):((bw>=22)?axisFmt(v):'');
+        if(showTxt){
+          var fs=(bw>=42)?10.5:9.5;
+          s+='<text x="'+(x+(bw-2)/2).toFixed(1)+'" y="'+(y-4).toFixed(1)+'" font-size="'+fs+'" fill="'+sr.color+'" text-anchor="middle" font-weight="700">'+showTxt+'</text>';
+        }
+      }
+      if(caps&&caps[si]&&bw>=26){
+        s+='<text x="'+(x+(bw-2)/2).toFixed(1)+'" y="'+(H-28)+'" font-size="'+(bw>=42?11:9.5)+'" fill="'+sr.color+'" text-anchor="middle" font-weight="700">'+caps[si]+'</text>';
+      }
+    });
+    var showAll=opts.showAllX||labels.length<=16;
+    var lx=L+i*gw+gw/2,ly=H-(opts.rotateX?26:10);
+    if(showAll||i%2===0){
+      if(opts.rotateX)s+='<text x="'+lx+'" y="'+ly+'" font-size="10" fill="#6a7488" text-anchor="end" transform="rotate(-28 '+lx+' '+ly+')">'+lb+'</text>';
+      else s+='<text x="'+lx+'" y="'+ly+'" font-size="11" fill="#6a7488" text-anchor="middle">'+lb+'</text>';
+    }
+  });
+  /* 右轴：库存金额折线 */
+  if(hasLine){
+    var lm=niceMax(Math.max.apply(null,[1].concat(opts.lineValues)));
+    for(var gi=0;gi<=4;gi++){
+      var gy=T+plotH-plotH*gi/4,gv=lm*gi/4;
+      s+='<text x="'+(L+plotW+6)+'" y="'+(gy+4)+'" font-size="10.5" fill="#7a52c7" text-anchor="start">'+axisFmt(gv)+'</text>';
+    }
+    var pts=opts.lineValues.map(function(v,i){return (L+i*gw+gw/2).toFixed(1)+','+(T+plotH-Math.max(0,v||0)/lm*plotH).toFixed(1)});
+    s+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="#7a52c7" stroke-width="2.2" stroke-linejoin="round"><title>'+opts.lineName+'</title></polyline>';
+    opts.lineValues.forEach(function(v,i){
+      if(!v)return;
+      s+='<circle cx="'+(L+i*gw+gw/2).toFixed(1)+'" cy="'+(T+plotH-Math.max(0,v)/lm*plotH).toFixed(1)+'" r="2.6" fill="#7a52c7"><title>'+labels[i]+' · '+opts.lineName+'：'+fmtY(v)+' 元</title></circle>';
+    });
+  }
+  s+='</svg>';
+  document.getElementById(elId).innerHTML=s;
+}
+/* 堆叠柱状图（按规格） */
+function drawStacked(elId,labels,vals,opts){
+  var W=opts.W||1000,H=opts.H||360,L=64,R=8,T=16,B=30;
+  var plotW=W-L-R,plotH=H-T-B;
+  var tot=labels.map(function(_,i){return SPECS.reduce(function(a,s){return a+(vals[s.id][i]||0)},0)});
+  var max=niceMax(Math.max.apply(null,[1].concat(tot)));
+  var s='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block">';
+  s+=svgGrid(W,H,L,T,plotW,plotH,max,axisFmt);
+  var gw=plotW/labels.length,bw=Math.min(gw*0.66,26);
+  labels.forEach(function(lb,i){
+    var x=L+i*gw+(gw-bw)/2,y=T+plotH;
+    SPECS.forEach(function(sp){
+      var v=vals[sp.id][i]||0;if(v<=0)return;
+      var bh=v/max*plotH;y-=bh;
+      s+='<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+Math.max(bh,1).toFixed(1)+'" fill="'+sp.color+'"><title>'+lb+' · '+sp.name+'：'+fmtY(v)+' 元</title></rect>';
+    });
+    if(tot[i]>0)s+='<text x="'+(L+i*gw+gw/2)+'" y="'+(y-4).toFixed(1)+'" font-size="10.5" fill="#4a5568" text-anchor="middle">'+axisFmt(tot[i])+'</text>';
+    var showAll=opts.showAllX||labels.length<=16;
+    if(showAll||i%2===0)s+='<text x="'+(L+i*gw+gw/2)+'" y="'+(H-10)+'" font-size="11" fill="#6a7488" text-anchor="middle">'+lb+'</text>';
+  });
+  s+='</svg>';
+  document.getElementById(elId).innerHTML=s;
+}
+
+/* ================= 看板渲染 ================= */
+function viewRange(){
+  var v=DATA.view||{};
+  var f=null,l=null;
+  for(var d=1;d<=31;d++){if(DATA.days[d]){if(f==null)f=d;l=d}}
+  if(f==null){f=1;l=31}
+  var from=v.from||f,to=v.to||l;
+  if(to<from)to=from;
+  from=Math.max(1,Math.min(31,from));to=Math.max(1,Math.min(31,to));
+  return {from:from,to:to,auto:!v.from&&!v.to};
+}
+function saveView(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
+function buildViewBar(){
+  var f=document.getElementById('viewFrom'),t=document.getElementById('viewTo');
+  if(f&&f.options.length===0){for(var d=1;d<=31;d++){f.add(new Option(d+'日',d));t.add(new Option(d+'日',d))}}
+}
+function syncViewBar(){
+  buildViewBar();
+  var R=viewRange();
+  var fe=document.getElementById('viewFrom'),te=document.getElementById('viewTo');
+  if(fe){fe.value=R.from;te.value=R.to}
+  var info=document.getElementById('viewInfo');
+  if(info)info.textContent=R.from+'日 ~ '+R.to+'日'+(R.auto?'（自动·有数据的天）':'');
+}
+function setView(){
+  var f=Number(document.getElementById('viewFrom').value),t=Number(document.getElementById('viewTo').value);
+  if(t<f)t=f;
+  DATA.view={from:f,to:t};
+  saveView();syncViewBar();renderDash();
+}
+function setViewAuto(){DATA.view={};saveView();syncViewBar();renderDash()}
+function setViewAll(){DATA.view={from:1,to:31};saveView();syncViewBar();renderDash()}
+function renderDash(){
+  var R=viewRange();
+  renderBalance();
+  var T=DATA.targets,mt=monthTotals(R.from,R.to);
+  document.getElementById('monLabel').textContent=DATA.month.replace('-','年')+'月 · 更新 '+new Date().toLocaleString('zh-CN',{hour12:false});
+  /* 4 KPI */
+  document.getElementById('kTargetNew').textContent=fmtW(T.new);
+  document.getElementById('kTargetNewSub').textContent='累计领进 '+fmtY(mt.jinN)+' 元 · 进度 '+pct(mt.jinN,T.new).toFixed(1)+'%';
+  document.getElementById('kTargetNewBar').style.width=Math.min(100,pct(mt.jinN,T.new))+'%';
+  document.getElementById('kTargetSec').textContent=fmtW(T.sec);
+  document.getElementById('kTargetSecSub').textContent='累计领进 '+fmtY(mt.jinS)+' 元 · 进度 '+pct(mt.jinS,T.sec).toFixed(1)+'%';
+  document.getElementById('kTargetSecBar').style.width=Math.min(100,pct(mt.jinS,T.sec))+'%';
+  document.getElementById('kJinNew').textContent=fmtY(mt.jinN)+' 元';
+  document.getElementById('kJinNewSub').textContent='占新膜指标 '+pct(mt.jinN,T.new).toFixed(1)+'%'+(mt.jinN>T.new?' · 已超':'');
+  document.getElementById('kJinNewBar').style.width=Math.min(100,pct(mt.jinN,T.new))+'%';
+  var unit=(mt.kgS>0)?(mt.jinS/mt.kgS):null;
+  document.getElementById('kSecUnit').textContent=unit==null?'—':unit.toFixed(2)+' 元/kg';
+  document.getElementById('kSecUnitSub').textContent='领进金额 '+fmtY(mt.jinS)+' 元 · 领进 '+fmtY(mt.kgS)+' 公斤';
+  document.getElementById('dayTargetTxt').textContent=fmtY(T.day)+' 元/天';
+  /* 日图 */
+  var labels=[],jin=[],yong=[],kucun=[],last=0;
+  for(var d=R.from;d<=R.to;d++){
+    labels.push(d);
+    var t=dayTot(d);jin.push(t.jin);yong.push(t.yong);kucun.push(t.kc);
+    if(t.any){last=d}
+  }
+  var lt=dayTot(last);
+  document.getElementById('dayLatest').innerHTML=last>0
+    ?('最新数据日 <b>'+DATA.month.split('-')[1]+'/'+last+'</b> —— 当日领进 <b>'+fmtY(lt.jin)+'</b> 元 · 当日用量 <b>'+fmtY(lt.yong)+'</b> 元 · 当日库存 <b>'+fmtY(lt.kc)+'</b> 元')
+    :'暂无数据 —— 到「数据录入」页填写后保存即可';
+  drawGrouped('dayChart',labels,[
+    {name:'当日领进金额',color:'#2f80ed',values:jin},
+    {name:'当日用量金额',color:'#e6792a',values:yong},
+    {name:'当日库存金额',color:'#7a52c7',values:kucun}
+  ],{H:300,floor:T.day,showValues:true,barCaptions:['领进','用量','库存']});
+  /* 目标虚线 */
+  var dc=document.getElementById('dayChart');
+  var svg=dc.querySelector('svg');
+  if(svg&&T.day>0){
+    var W=1000,H=300,L=64,Tp=16,plotH=H-Tp-30,right=W-8;
+    var max=niceMax(Math.max.apply(null,[T.day].concat(jin,yong)));
+    var y=Tp+plotH-T.day/max*plotH;
+    var line='<line x1="'+L+'" y1="'+y.toFixed(1)+'" x2="'+right+'" y2="'+y.toFixed(1)+'" stroke="#c2410c" stroke-width="1.6" stroke-dasharray="6 4"><title>日指标 '+fmtY(T.day)+' 元/天</title></line><text x="'+(right-2)+'" y="'+(y-5).toFixed(1)+'" font-size="11" fill="#c2410c" text-anchor="end">日指标 '+axisFmt(T.day)+'</text>';
+    svg.innerHTML+=line;
+  }
+  /* 图例 */
+  document.getElementById('specLegend').innerHTML=SPECS.map(function(s){return '<span><i style="background:'+s.color+'"></i>'+s.name+'</span>'}).join('');
+  /* 各规格趋势（堆叠） */
+  var vals=specSeries(specMode,R.from,R.to);
+  drawStacked('specChart',labels,vals,{H:380,showAllX:true});
+  /* 每周趋势（堆叠） —— 固定第1~4周，29日起有数据再加第5周 */
+  var wks=weekTotals(R.from,R.to);
+  var wAll=[];
+  for(var w0=weekOf(R.from);w0<=weekOf(R.to);w0++){
+    if(w0>4){
+      var has=false;
+      for(var dd=Math.max(w0*7-6,R.from);dd<=Math.min(w0*7,R.to);dd++){if(DATA.days[dd]){has=true;break}}
+      if(!has)continue;
+    }
+    wAll.push(w0);
+  }
+  function wkRange(w){var a=Math.max((w-1)*7+1,R.from),b=Math.min(w*7,R.to);return DATA.month.split('-')[1]+'/'+a+'-'+b}
+  var wLabels=wAll.map(function(w){return '第'+w+'周('+wkRange(w)+')'});
+  var wVals={};
+  SPECS.forEach(function(s){
+    wVals[s.id]=wAll.map(function(w){
+      var sum=0;
+      for(var d=Math.max(w*7-6,R.from);d<=Math.min(w*7,R.to);d++){
+        var c=(DATA.days[d]||{})[s.id];if(c)sum+=(c[specMode]||0);
+      }
+      return sum;
+    });
+  });
+  drawStacked('weekChart',wLabels,wVals,{H:340});
+  /* 周对比卡片（固定 4 周，29日后有数据再加第5周） */
+  var html='';
+  var wkData={};
+  wAll.forEach(function(w){
+    var inWk=false;
+    for(var d=Math.max(w*7-6,R.from);d<=Math.min(w*7,R.to);d++){if(DATA.days[d]){inWk=true;break}}
+    var lb=[],v1=[],v2=[];
+    if(inWk){
+      SPECS.forEach(function(s){
+        var sum1=0,sum2=0;
+        for(var d=Math.max(w*7-6,R.from);d<=Math.min(w*7,R.to);d++){
+          var c=(DATA.days[d]||{})[s.id];if(c){sum1+=(c.jin||0);sum2+=(c.yong||0)}
+        }
+        if(sum1>0||sum2>0){lb.push(s.sn);v1.push(sum1);v2.push(sum2)}
+      });
+    }
+    wkData[w]={lb:lb,v1:v1,v2:v2,inWk:inWk};
+    var tot1=v1.reduce(function(a,b){return a+b},0),tot2=v2.reduce(function(a,b){return a+b},0);
+    html+='<div class="wkcard"><h3>第'+w+'周 · '+wkRange(w)+'</h3>'
+      +'<div class="wsum">'+(lb.length
+        ?'领进合计 <b>'+fmtY(tot1)+'</b> 元 · 用量合计 <b class="o">'+fmtY(tot2)+'</b> 元 · 差额 '+fmtY(tot1-tot2)+' 元'
+        :'<span style="color:#98a2b3">本周暂无数据</span>')+'</div>'
+      +'<div id="wkbar'+w+'"></div></div>';
+  });
+  document.getElementById('weekCards').innerHTML=html;
+  wAll.forEach(function(w){
+    var o=wkData[w];
+    if(o.lb.length)drawGrouped('wkbar'+w,o.lb,[{name:'领进',color:'#2f80ed',values:o.v1},{name:'用量',color:'#e6792a',values:o.v2}],{H:240,W:560,rotateX:true});
+  });
+}
+/* ================= 汇报页 ================= */
+var rptMode='yong';
+function setRptMode(m){
+  rptMode=m;
+  var bs=document.querySelectorAll('#rptModeBtns span');
+  for(var i=0;i<bs.length;i++)bs[i].className=(bs[i].getAttribute('data-m')===m?'on':'');
+  renderReport();
+}
+/* 取某规格某日在当前模式下的金额（元）与卷数 */
+function rptCell(sp,d){
+  var c=(DATA.days[d]||{})[sp.id]||{};
+  if(rptMode==='kcMoney')return {money:c.kcMoney||0,vol:c.kc||0};
+  if(rptMode==='jin')return {money:c.jin||0,vol:c.rj||0};
+  return {money:c.yong||0,vol:c.ry||0};
+}
+function rptViewRange(){
+  var rv=DATA.rptView||{};
+  var auto=!rv.from&&!rv.to;
+  var lo=31,hi=1,has=false;
+  for(var d=1;d<=31;d++)if(DATA.days[d]){lo=Math.min(lo,d);hi=Math.max(hi,d);has=true}
+  if(!has){lo=1;hi=31}
+  var from=auto?lo:(rv.from||lo), to=auto?hi:(rv.to||hi);
+  if(to<from)to=from;
+  return {from:from,to:to,auto:auto};
+}
+function buildRptViewBar(){
+  var f=document.getElementById('rptFrom'),t=document.getElementById('rptTo');
+  if(!f||!t)return;
+  if(f.options.length===0){for(var d=1;d<=31;d++){f.add(new Option(d+'日',d));t.add(new Option(d+'日',d))}}
+  var R=rptViewRange();
+  f.value=R.from;t.value=R.to;
+  var info=document.getElementById('rptRangeInfo');
+  if(info)info.textContent=R.from+'日 ~ '+R.to+'日'+(R.auto?'（自动·有数据的天）':'');
+}
+function setRptView(){
+  var f=Number(document.getElementById('rptFrom').value),t=Number(document.getElementById('rptTo').value);
+  if(t<f)t=f;
+  DATA.rptView={from:f,to:t};
+  saveView();renderReport();
+}
+function setRptViewAuto(){DATA.rptView={};saveView();renderReport()}
+function setRptViewAll(){DATA.rptView={from:1,to:31};saveView();renderReport()}
+function renderReport(){
+  var mNum=DATA.month.split('-')[1], monthLabel=DATA.month.replace('-','年')+'月';
+  var RV=rptViewRange(), rFrom=RV.from, rTo=RV.to;
+  var rangeTxt=mNum+'/'+rFrom+(rFrom!==rTo?('~'+mNum+'/'+rTo):'');
+  buildRptViewBar();
+  document.getElementById('rptUpdated').textContent='更新 '+new Date().toLocaleString('zh-CN',{hour12:false});
+  var seg=' · '+monthLabel+' '+rangeTxt;
+  document.getElementById('rptSub1').textContent='按金额（元）· 每周小计'+seg;
+  document.getElementById('rptSub2').textContent='三根柱都是金额'+seg;
+  document.getElementById('rptSub3').textContent='用量/领进/库存三行同屏 · 单位元'+seg;
+  document.getElementById('rptSub4').textContent='周用量=本周合计，库存=周末结存'+seg;
+  /* 选定范围内有数据日期 */
+  var ds=[];
+  for(var d=rFrom;d<=rTo;d++)if(DATA.days[d])ds.push(d);
+  var lastD=ds.length?ds[ds.length-1]:0;
+  /* KPI：本月领进 / 用量 / 最新库存 / 日均用量 */
+  var sJin=0,sYong=0,rjAll=0,ryAll=0;
+  ds.forEach(function(d){
+    var t=dayTot(d);sJin+=t.jin;sYong+=t.yong;
+    SPECS.forEach(function(sp){var c=(DATA.days[d]||{})[sp.id];if(c){rjAll+=c.rj||0;ryAll+=c.ry||0}});
+  });
+  var lastTot=dayTot(lastD);
+  var rangeJinN=0,rangeJinS=0;
+  ds.forEach(function(d){SPECS.forEach(function(sp){var c=(DATA.days[d]||{})[sp.id];if(c){if(sp.grp==='new')rangeJinN+=c.jin||0;else rangeJinS+=c.jin||0}})});
+  document.getElementById('rptJinAll').textContent=fmtY(sJin)+' 元';
+  document.getElementById('rptJinSub').textContent='新膜 '+fmtY(rangeJinN)+' · 二次膜 '+fmtY(rangeJinS)+' 元';
+  document.getElementById('rptYongAll').textContent=fmtY(sYong)+' 元';
+  document.getElementById('rptYongSub').textContent='共 '+fmtY(ryAll)+' 卷 · '+ds.length+' 天';
+  document.getElementById('rptKcAll').textContent=fmtY(lastTot.kc)+' 元';
+  document.getElementById('rptKcSub').textContent=(lastD?('最新 '+mNum+'/'+lastD):'无')+' 结存';
+  document.getElementById('rptAvg').textContent=ds.length?fmtY(sYong/ds.length)+' 元':'—';
+  document.getElementById('rptAvgSub').textContent='日指标 '+fmtY(DATA.targets.day)+' 元/天';
+  /* 每日用量与库存总表 */
+  var noData='<div style="padding:26px 10px;text-align:center;color:#98a2b3;font-size:14px">该日期范围内没有数据 —— 在「数据录入」页填写后保存即可</div>';
+  var h='<table class="rpt"><thead><tr><th>日期</th><th>当日领进(元)</th><th>当日用量(元)</th><th>当日库存(元)</th><th>用量(卷)</th><th>库存(卷)</th></tr></thead><tbody>';
+  var curW=-1, wkSum={jin:0,yong:0};
+  function wkRow(){
+    if(curW<0)return '';
+    return '<tr class="wk"><td>第'+curW+'周小计</td><td>'+fmtY(wkSum.jin)+'</td><td>'+fmtY(wkSum.yong)+'</td><td>—</td><td>—</td><td>—</td></tr>';
+  }
+  ds.forEach(function(d){
+    var w=weekOf(d);
+    if(curW<0)curW=w;
+    if(w!==curW){h+=wkRow();curW=w;wkSum={jin:0,yong:0}}
+    var t=dayTot(d), kcVol=0;
+    SPECS.forEach(function(sp){var c=(DATA.days[d]||{})[sp.id];if(c)kcVol+=c.kc||0});
+    wkSum.jin+=t.jin;wkSum.yong+=t.yong;
+    h+='<tr><td>'+mNum+'/'+d+'</td><td>'+fmtY(t.jin)+'</td><td>'+fmtY(t.yong)+'</td><td>'+fmtY(t.kc)+'</td><td>'+fmtY(ryOfDay(d))+'</td><td>'+fmtY(kcVol)+'</td></tr>';
+  });
+  h+=wkRow();
+  if(!ds.length){document.getElementById('rptDailyTable').innerHTML=noData}
+  else{
+    h+='</tbody><tfoot><tr><td>本段合计 / 期末</td><td>'+fmtY(sJin)+'</td><td>'+fmtY(sYong)+'</td><td>'+fmtY(lastTot.kc)+'</td><td>'+fmtY(ryAll)+'</td><td>—</td></tr></tfoot></table>';
+    document.getElementById('rptDailyTable').innerHTML=h;
+  }
+  /* 每日趋势图 */
+  var labels=[],jin=[],yong=[],kuc=[];
+  ds.forEach(function(d){var t=dayTot(d);labels.push(mNum+'/'+d);jin.push(t.jin);yong.push(t.yong);kuc.push(t.kc)});
+  var chartEl=document.getElementById('rptChart');
+  if(ds.length){
+    chartEl.style.display='';
+    drawGrouped('rptChart',labels,[
+      {name:'当日领进金额',color:'#2f80ed',values:jin},
+      {name:'当日用量金额',color:'#e6792a',values:yong},
+      {name:'当日库存金额',color:'#7a52c7',values:kuc}
+    ],{H:320,showValues:true,barCaptions:['领进','用量','库存']});
+  }else{
+    chartEl.style.display='none';
+  }
+  /* 每日各规格明细表 —— 用量/领进/库存 三行同屏 */
+  var dims=[{k:'yong',lab:'用量',color:'#e6792a'},{k:'jin',lab:'领进',color:'#2f80ed'},{k:'kcMoney',lab:'库存',color:'#7a52c7'}];
+  var s2='<table class="rpt"><thead><tr><th>日期</th><th>项目</th>'+SPECS.map(function(sp){return '<th>'+sp.sn+'</th>'}).join('')+'<th>当日合计</th></tr></thead><tbody>';
+  ds.forEach(function(d,di){
+    dims.forEach(function(dim,ki){
+      var rowSum=0,cells='';
+      SPECS.forEach(function(sp){
+        var c=(DATA.days[d]||{})[sp.id]||{};
+        var v=c[dim.k]||0;rowSum+=v;
+        cells+='<td>'+(v>0?fmtY(v):'—')+'</td>';
+      });
+      var dateCell=(ki===0)?'<td rowspan="3" style="vertical-align:middle;font-size:15px">'+mNum+'/'+d+'</td>':'';
+      s2+='<tr class="'+(di%2?'odd':'even')+'">'+dateCell
+        +'<td style="color:'+dim.color+';font-weight:700;background:#f4f6fa">'+dim.lab+'</td>'
+        +cells+'<td style="font-weight:800;color:'+dim.color+'">'+fmtY(rowSum)+'</td></tr>';
+    });
+  });
+  s2+='</tbody></table>';
+  document.getElementById('rptSpecTable').innerHTML=ds.length?s2:noData;
+  /* 每周汇总 */
+  var wMap={};
+  ds.forEach(function(d){
+    var w=weekOf(d),o=wMap[w]||(wMap[w]={jin:0,yong:0,kc:0});
+    var t=dayTot(d);o.jin+=t.jin;o.yong+=t.yong;o.kc=t.kc;
+  });
+  var ws=Object.keys(wMap).map(Number).sort(function(a,b){return a-b});
+  var s3='<table class="rpt"><thead><tr><th>周次</th><th>日期范围</th><th>周领进(元)</th><th>周用量(元)</th><th>周末库存(元)</th></tr></thead><tbody>';
+  ws.forEach(function(w){
+    var o=wMap[w],a=Math.max((w-1)*7+1,rFrom),b=Math.min(w*7,rTo);
+    s3+='<tr><td>第'+w+'周</td><td>'+mNum+'/'+a+(a!==b?'-'+b:'')+'</td><td>'+fmtY(o.jin)+'</td><td>'+fmtY(o.yong)+'</td><td>'+fmtY(o.kc)+'</td></tr>';
+  });
+  s3+='</tbody><tfoot><tr><td>本段合计</td><td>—</td><td>'+fmtY(sJin)+'</td><td>'+fmtY(sYong)+'</td><td>'+fmtY(lastTot.kc)+'</td></tr></tfoot></table>';
+  document.getElementById('rptWeekTable').innerHTML=ds.length?s3:noData;
+}
+function ryOfDay(d){
+  var v=0;SPECS.forEach(function(sp){var c=(DATA.days[d]||{})[sp.id];if(c)v+=c.ry||0});return v;
+}
+function setSpecMode(m){
+  specMode=m;
+  var bs=document.querySelectorAll('#specModeBtns span');
+  for(var i=0;i<bs.length;i++)bs[i].className=(bs[i].getAttribute('data-m')===m?'on':'');
+  renderDash();
+}
+function switchTab(w){
+  document.getElementById('tabDash').className='tabpane'+(w==='dash'?' active':'');
+  document.getElementById('tabReport').className='tabpane'+(w==='report'?' active':'');
+  document.getElementById('tabEntry').className='tabpane'+(w==='entry'?' active':'');
+  document.getElementById('tabBtnDash').className='tab'+(w==='dash'?' active':'');
+  document.getElementById('tabBtnReport').className='tab'+(w==='report'?' active':'');
+  document.getElementById('tabBtnEntry').className='tab'+(w==='entry'?' active':'');
+  if(w==='dash')renderDash();
+  if(w==='report')renderReport();
+}
+
+/* ================= 演示数据（?demo=1） ================= */
+function loadDemo(){
+  var seed=[
+    {d:1,r:{s800g:{rj:95,ry:47},s800r:{rj:45,ry:36},s1000r:{rj:20,ry:12},s1000e:{rj:50,ry:28}}},
+    {d:2,r:{s800g:{ry:52},s800y:{rj:30,ry:20},s1050r:{rj:22,ry:14},s1050e:{rj:60,ry:30}}},
+    {d:3,r:{s800b:{rj:35,ry:24},s600r:{rj:30,ry:22},s960r:{rj:20,ry:12},s960e:{rj:55,ry:27}}},
+    {d:4,r:{s800g:{rj:75,ry:60},s800r:{ry:30},s1000e:{ry:28}}},
+    {d:5,r:{s800g:{ry:54},s800r:{rj:55,ry:33},s800b:{ry:20},s1050e:{ry:21}}}
+  ];
+  seed.forEach(function(x){DATA.days[x.d]=x.r});
+  DATA.params={s800g:{price:325,wt:18},s800r:{price:338,wt:18},s800y:{price:312,wt:17.5},s800b:{price:345,wt:18.5},s600r:{price:236,wt:11},s1000r:{price:402,wt:25},s1050r:{price:425,wt:26.5},s960r:{price:388,wt:23},s1000e:{price:128,wt:8},s1050e:{price:136,wt:9.6},s960e:{price:118,wt:8.4}};
+}
+
+/* ================= 启动 ================= */
+buildEntryTable();
+buildParamTable();
+(function(){var s=document.getElementById('daySel'),h='';for(var d=1;d<=31;d++)h+='<option value="'+d+'">'+d+'日</option>';s.innerHTML=h})();
+loadEntry();
+if(new URLSearchParams(location.search).get('tab')==='entry')switchTab('entry');
+if(new URLSearchParams(location.search).get('tab')==='report')switchTab('report');
+</script>
+
+<!-- ==== PGSync · 台账云同步层（对接本机 PG 服务器 v1） ==== -->
+<script>
+/* ============================================================
+ * PGSync v1 · 与原 CloudSync 同一交互模型：
+ *  - 应用本体照常读写 localStorage（本地留缓存，断网可用）
+ *  - 启动时同步拉取云端（PG）→ 比本地新则自动刷新一次
+ *  - 本地数据变化 → 2 秒防抖推送（仅用户真实操作后）
+ *  - 每 30 秒 / 窗口聚焦轮询，有新数据自动刷新
+ * ============================================================ */
+window.PG_SYNC_CFG = {
+  keys:  ['gelimo_ledger_v1'],       /* 本应用要同步的 localStorage 键 */
+  label: '隔离膜'     /* 角标显示的应用名 */
+};
+
+(function () {
+  'use strict';
+  var C = window.PG_SYNC_CFG || {};
+  var KEYS = C.keys || [];
+  var LS = window.localStorage;
+  var STK = 'pgsync_v1_state';
+
+  /* —— 状态角标（与原版同款） —— */
+  var badge = document.createElement('div');
+  badge.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483000;font-size:11.5px;'
+    + 'padding:5px 12px;border-radius:20px;background:#eef2f8;color:#5a6474;'
+    + 'box-shadow:0 2px 8px rgba(0,0,0,.14);opacity:.93;cursor:default;user-select:none';
+  function setBadge(t, bg, fg) {
+    badge.textContent = '\u2601 ' + t;
+    badge.style.background = bg; badge.style.color = fg;
+  }
+  /* 根据 离线/未推送 状态刷新角标，提醒用户数据是否安全 */
+  function refreshBadge() {
+    var pendingKeys = Object.keys(dirty).filter(function (k) { return dirty[k]; });
+    if (offline || pendingKeys.length) {
+      var msg = offline ? '服务离线·数据仅存本机' : '有未上传修改·正在重试';
+      if (pendingKeys.length) msg += '（' + pendingKeys.length + '项）';
+      setBadge(msg, '#fbeaea', '#a33');
+      return true;
+    }
+    return false;
+  }
+  function mountBadge() {
+    (document.body || document.documentElement).appendChild(badge);
+  }
+  if (document.body) mountBadge();
+  else document.addEventListener('DOMContentLoaded', mountBadge);
+
+  /* 双击本地文件打开 → 纯本地模式 */
+  if (location.protocol === 'file:') {
+    setBadge('本地模式（未连服务器）', '#eef2f8', '#5a6474');
+    return;
+  }
+  if (!KEYS.length) { setBadge('同步未配置', '#eef2f8', '#5a6474'); return; }
+
+  var st = {};        /* 各键已知云端 ts */
+  var lastSeen = {};  /* 各键上次已知本地内容 */
+  var dirty = {};     /* 各键本地是否有未成功推送的修改 */
+  var dirtyAt = {};   /* 各键本地变脏时刻（毫秒）—— 用于与云端 ts 仲裁，谁新谁赢 */
+  var offline = false;/* 服务端是否不可达 */
+  var busy = false, userActed = false;
+
+  try { st = JSON.parse(LS.getItem(STK) || '{}') || {}; } catch (e) { st = {}; }
+  try { dirty = JSON.parse(LS.getItem('pgsync_v1_dirty') || '{}') || {}; } catch (e) { dirty = {}; }
+  try { dirtyAt = JSON.parse(LS.getItem('pgsync_v1_dirtyat') || '{}') || {}; } catch (e) { dirtyAt = {}; }
+  function saveSt() {
+    try {
+      LS.setItem(STK, JSON.stringify(st));
+      LS.setItem('pgsync_v1_dirty', JSON.stringify(dirty));
+      LS.setItem('pgsync_v1_dirtyat', JSON.stringify(dirtyAt));
+    } catch (e) {}
+  }
+
+  ['pointerdown', 'keydown'].forEach(function (ev) {
+    window.addEventListener(ev, function () { userActed = true; }, { passive: true });
+  });
+
+  function now() { return Date.now(); }
+  function fmtErr(e) { return (e && (e.message || e.msg)) || String(e); }
+
+  function hasLocalPending() {
+    return Object.keys(dirty).some(function (k) { return dirty[k]; });
+  }
+  function safeReload(msg) {
+    /* 关键保护：本地有未推送数据时不刷新，避免 bootPull 用云端旧版覆盖本地新数据 */
+    if (hasLocalPending() || offline) {
+      setBadge('⚠ 有本地数据未上传，已暂停自动刷新', '#fbeaea', '#a33');
+      return;
+    }
+    try {
+      var t = +(sessionStorage.getItem('pgs_r') || 0);
+      if (now() - t < 10000) return;
+      sessionStorage.setItem('pgs_r', String(now()));
+    } catch (e) {}
+    if (msg) setBadge('服务器有新数据，正在刷新…', '#fff1e6', '#c2410c');
+    setTimeout(function () { location.reload(); }, 500);
+  }
+
+  function xhr(method, url, body, sync) {
+    var x = new XMLHttpRequest();
+    x.open(method, url, !sync);
+    x.setRequestHeader('Content-Type', 'application/json');
+    if (sync) { x.send(body ? JSON.stringify(body) : null); return parse(x); }
+    return new Promise(function (res, rej) {
+      x.onload = function () { try { res(parse(x)); } catch (e) { rej(e); } };
+      x.onerror = function () { rej(new Error('网络错误')); };
+      x.send(body ? JSON.stringify(body) : null);
+    });
+  }
+  function parse(x) {
+    var j = JSON.parse(x.responseText);
+    if (!j.ok) throw new Error(j.error || '接口错误');
+    return j;
+  }
+
+  /* —— 启动：同步拉取（在用户可操作前完成本地缓存校准） —— */
+  function bootPull() {
+    var j;
+    try { j = xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, true); }
+    catch (e) {
+      offline = true;
+      setBadge('服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+      return;
+    }
+    offline = false;
+    var changed = false, rescued = 0;
+    for (var i = 0; i < KEYS.length; i++) {
+      var k = KEYS[i];
+      var d = j.data && j.data[k];
+      var local = LS.getItem(k);
+      /* 本地有未推送修改：与云端按时间仲裁，谁新谁赢（防止旧缓存覆盖新数据） */
+      if (dirty[k] && local != null) {
+        var cloudTs = (d && d.ts) || 0;
+        var localAt = dirtyAt[k] || 0;
+        /* 云端比本地这次修改更新 → 以云端为准，丢弃本地旧脏数据 */
+        if (d && d.v != null && cloudTs > localAt) {
+          LS.setItem(k, d.v);
+          lastSeen[k] = d.v;
+          st[k] = cloudTs;
+          dirty[k] = false; delete dirtyAt[k];
+          changed = true;
+          continue;
+        }
+        /* 本地确实更新 → 抢救本地推云端 */
+        lastSeen[k] = local;
+        rescued++;
+        schedulePush(k);
+        continue;
+      }
+      if (d && d.v != null) {
+        if (local !== d.v) { LS.setItem(k, d.v); changed = true; }
+        if ((d.ts || 0) > (st[k] || 0)) st[k] = d.ts;
+        lastSeen[k] = d.v;
+      } else {
+        /* 云端还没有该键 → 本机数据作为初始数据 */
+        if (local != null) { lastSeen[k] = local; schedulePush(k); dirty[k] = true; }
+        else lastSeen[k] = null;
+      }
+    }
+    saveSt();
+    if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', '#fff1e6', '#c2410c'); return; }
+    if (changed) { setBadge('已载入云端数据，刷新中…', '#fff1e6', '#c2410c'); safeReload(false); }
+    else setBadge(C.label + ' · 已连接本地库', '#e9f7ef', '#0f7a4a');
+  }
+
+  /* —— 推送一个键 —— */
+  function push(k) {
+    var data = LS.getItem(k);
+    if (data == null) return Promise.resolve();
+    return xhr('POST', '/api/ls/put', { k: k, v: data }, false).then(function (r) {
+      if ((r.ts || 0) > (st[k] || 0)) st[k] = r.ts;
+      lastSeen[k] = data;
+      dirty[k] = false;          /* 上传成功，清除本地脏标记 */
+      delete dirtyAt[k];
+      offline = false;
+      saveSt();
+      if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), '#e9f7ef', '#0f7a4a');
+    }).catch(function (e) {
+      dirty[k] = true;           /* 上传失败：标记为本地未推送，禁止被云端覆盖 */
+      offline = true;
+      saveSt();
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面（8秒后重试）', '#fbeaea', '#a33');
+      setTimeout(function () { push(k); }, 8000);
+    });
+  }
+
+  var pushT = {}, pending = {};
+  function schedulePush(k) {
+    pending[k] = 1;
+    clearTimeout(pushT[k]);
+    pushT[k] = setTimeout(function () { pushT[k] = null; push(k); }, 2000);
+  }
+
+  /* —— 轮询（30 秒 / 聚焦） —— */
+  function pullPoll() {
+    if (busy) return;
+    busy = true;
+    /* 本地有未推送数据：仍重试推送；但拉取改由下方逐键仲裁，避免旧缓存盖掉云端新数据 */
+    if (hasLocalPending()) {
+      Object.keys(dirty).forEach(function (k) { if (dirty[k]) schedulePush(k); });
+    }
+    xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false).then(function (j) {
+      offline = false;
+      var need = false;
+      for (var i = 0; i < KEYS.length; i++) {
+        var k = KEYS[i];
+        var d = j.data && j.data[k];
+        var cloudTs = (d && d.ts) || 0;
+        /* 本地脏数据且云端比本地修改更新 → 云端赢，丢弃本地旧缓存 */
+        if (dirty[k] && LS.getItem(k) != null && d && d.v != null && cloudTs > (dirtyAt[k] || 0)) {
+          LS.setItem(k, d.v);
+          lastSeen[k] = d.v; st[k] = cloudTs;
+          dirty[k] = false; delete dirtyAt[k]; need = true;
+          continue;
+        }
+        if (d && d.v != null && cloudTs > (st[k] || 0) && !dirty[k]) {
+          if (LS.getItem(k) !== d.v) { LS.setItem(k, d.v); need = true; }
+          st[k] = cloudTs; lastSeen[k] = d.v;
+        } else if (d && cloudTs > (st[k] || 0)) st[k] = cloudTs;
+      }
+      saveSt();
+      if (need) safeReload(true);
+      else refreshBadge();
+      busy = false;
+    }).catch(function () {
+      offline = true;
+      busy = false;
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+    });
+  }
+  setInterval(pullPoll, 30000);
+  window.addEventListener('focus', function () { if (!document.hidden) pullPoll(); });
+
+  /* —— 本地变化检测（应用照常写 localStorage，这里轮询差异） —— */
+  setInterval(function () {
+    if (!userActed) return;
+    for (var i = 0; i < KEYS.length; i++) {
+      var k = KEYS[i], v = LS.getItem(k);
+      if (v == null) continue;
+      if (lastSeen[k] === undefined || lastSeen[k] === null) { lastSeen[k] = v; continue; }
+      if (v !== lastSeen[k]) {
+        lastSeen[k] = v;
+        dirty[k] = true;   /* 本地变化立即置脏 */
+        dirtyAt[k] = now(); /* 记录本地修改时刻，供与云端仲裁 */
+        saveSt();
+        schedulePush(k);
+      }
+    }
+  }, 2000);
+
+  bootPull();
+})();
+
+</script>
+<!-- ==== /PGSync ==== -->
+
+</body>
+</html>

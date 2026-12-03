@@ -1,0 +1,3413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>压出车间 · 产量统计系统</title>
+<style>
+:root{
+  --bg:#f2f5f9; --card:#fff; --bd:#e3e9f2; --bd2:#eef2f8;
+  --txt:#0f172a; --txt2:#475569; --dim:#8898aa;
+  --pri:#2563eb; --pri-bg:#eef4ff; --amb:#f59e0b; --amb-bg:#fff8eb;
+  --ok:#16a34a; --ok-bg:#ecfdf3; --err:#dc2626; --err-bg:#fef2f2;
+  --vio:#7c3aed; --cy:#0891b2; --pk:#db2777;
+  --r:12px; --sh:0 1px 2px rgba(16,24,40,.04),0 4px 12px rgba(16,24,40,.04);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font:14px/1.55 "Microsoft YaHei","PingFang SC","Hiragino Sans GB",system-ui,-apple-system,sans-serif;
+  background:var(--bg); color:var(--txt); -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea{font-family:inherit}
+a{color:var(--pri);text-decoration:none}
+
+/* ---------- layout ---------- */
+.app{display:flex;min-height:100vh}
+.side{
+  width:198px;flex:0 0 198px;position:sticky;top:0;height:100vh;
+  background:linear-gradient(180deg,#0d1729 0%,#13203a 100%);
+  color:#c3d0e2;display:flex;flex-direction:column;z-index:40;
+}
+.brand{padding:18px 16px 14px;border-bottom:1px solid rgba(255,255,255,.07)}
+.brand .logo{
+  display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;
+  border-radius:8px;background:linear-gradient(135deg,#3b82f6,#1d4ed8);
+  font-size:14px;font-weight:700;color:#fff;margin-right:8px;vertical-align:-7px;
+  box-shadow:0 4px 10px rgba(37,99,235,.45)
+}
+.brand b{color:#fff;font-size:14.5px;letter-spacing:.3px}
+.brand span{display:block;font-size:10.5px;color:#7386a3;margin-top:5px;letter-spacing:.5px}
+.nav{flex:1;overflow:auto;padding:8px 8px 14px}
+.nav .g{padding:13px 12px 6px;font-size:10px;letter-spacing:1.2px;color:#5d718f}
+.nav button{
+  display:flex;align-items:center;gap:9px;width:100%;padding:9px 11px;margin-bottom:2px;
+  border:0;background:none;color:#b9c7db;font-size:13.5px;border-radius:9px;cursor:pointer;text-align:left;
+  transition:background .15s,color .15s
+}
+.nav button:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav button.on{
+  background:linear-gradient(90deg,#2563eb,#1d4ed8);color:#fff;font-weight:600;
+  box-shadow:0 6px 16px rgba(37,99,235,.34)
+}
+.nav .ic{width:17px;text-align:center;font-size:13px;opacity:.95}
+.side-foot{padding:10px 14px 14px;border-top:1px solid rgba(255,255,255,.07);font-size:11px;color:#5d718f}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{
+  position:sticky;top:0;z-index:30;background:rgba(255,255,255,.94);
+  backdrop-filter:blur(10px);border-bottom:1px solid var(--bd);
+  padding:11px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap
+}
+.top h1{margin:0;font-size:16.5px;font-weight:700;letter-spacing:.2px}
+.top .crumb{font-size:11.5px;color:var(--dim);margin-left:2px}
+.sp{flex:1;min-width:8px}
+.wrap{padding:16px 20px 70px;width:100%;max-width:1680px;margin:0 auto}
+
+/* ---------- primitives ---------- */
+.card{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);box-shadow:var(--sh);margin-bottom:14px;overflow:hidden}
+.card-h{display:flex;align-items:center;gap:9px;padding:11px 14px;border-bottom:1px solid var(--bd2);flex-wrap:wrap;background:linear-gradient(180deg,#fcfdff,#f8fafd)}
+.card-t{font-size:14px;font-weight:700;letter-spacing:.2px}
+.card-t .tag{margin-left:7px}
+.card-b{padding:13px 14px}
+.muted{color:var(--dim);font-size:12.5px}
+.tag{display:inline-block;padding:1.5px 7px;border-radius:20px;font-size:11px;background:var(--pri-bg);color:var(--pri);font-weight:600}
+.tag.g0{background:#eef4ff;color:#1d4ed8}
+.tag.g1{background:#f5eeff;color:#6d28d9}
+.tag.g2{background:#e6f8fb;color:#0e7490}
+.tag.g3{background:#fff5e5;color:#b45309}
+.btn{
+  display:inline-flex;align-items:center;gap:5px;padding:7px 12px;border-radius:9px;
+  border:1px solid var(--bd);background:#fff;color:var(--txt2);font-size:13px;cursor:pointer;
+  transition:.15s;white-space:nowrap
+}
+.btn:hover{border-color:#c9d6ea;background:#f7faff;color:var(--txt)}
+.btn.pri{background:linear-gradient(135deg,#3b82f6,#2563eb);border-color:#2563eb;color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.28)}
+.btn.pri:hover{filter:brightness(1.06);color:#fff}
+.btn.sm{padding:4.5px 9px;font-size:12px;border-radius:7px}
+.btn.gho{background:transparent;border-color:transparent;color:var(--dim)}
+.btn.gho:hover{background:#eef3fb;color:var(--txt)}
+.btn.dan{color:var(--err);border-color:#f6d5d5}
+.btn.dan:hover{background:var(--err-bg)}
+.inp,select.inp,input.inp{
+  padding:7px 10px;border:1px solid var(--bd);border-radius:9px;background:#fff;font-size:13px;
+  color:var(--txt);outline:none;transition:.15s;min-width:0
+}
+.inp:focus{border-color:#93b4f5;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+select.inp{padding-right:26px;cursor:pointer}
+.seg{display:inline-flex;background:#eef2f8;border-radius:9px;padding:2px;gap:2px}
+.seg button{
+  border:0;background:none;padding:5px 11px;border-radius:7px;font-size:12.5px;color:var(--txt2);
+  cursor:pointer;white-space:nowrap;transition:.15s
+}
+.seg button:hover{color:var(--txt)}
+.seg button.on{background:#fff;color:var(--pri);font-weight:600;box-shadow:0 1px 3px rgba(16,24,40,.1)}
+.seg.dark button.on{background:#1d4ed8;color:#fff}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+.tabs button{
+  border:1px solid transparent;background:#f4f7fc;color:var(--txt2);padding:5.5px 12px;border-radius:8px;
+  font-size:12.5px;cursor:pointer;transition:.15s
+}
+.tabs button:hover{background:#e9f0fb}
+.tabs button.on{background:#1d4ed8;color:#fff;font-weight:600;box-shadow:0 3px 10px rgba(29,78,216,.28)}
+
+/* ---------- KPI ---------- */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:11px;margin-bottom:14px}
+.kpi{position:relative;background:#fff;border:1px solid var(--bd);border-radius:var(--r);padding:12px 14px 11px;box-shadow:var(--sh);overflow:hidden}
+.kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--pri)}
+.kpi.k2:before{background:var(--amb)} .kpi.k3:before{background:var(--vio)}
+.kpi.k4:before{background:var(--ok)} .kpi.k5:before{background:var(--cy)}
+.kpi.k6:before{background:var(--pk)}
+.kpi .lb{font-size:11.5px;color:var(--dim);letter-spacing:.3px}
+.kpi .vl{font-size:23px;font-weight:700;letter-spacing:-.5px;margin:3px 0 1px;font-variant-numeric:tabular-nums}
+.kpi .vl small{font-size:12px;font-weight:600;color:var(--dim);margin-left:3px}
+.kpi .ft{font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi .ft b{color:var(--txt2)}
+
+/* ---------- table ---------- */
+.t-scroll{overflow:auto;max-height:none}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+thead th{
+  position:sticky;top:0;z-index:3;background:#f7f9fc;color:#5b6b80;font-weight:600;font-size:11.5px;
+  padding:8px 9px;border-bottom:1px solid var(--bd);white-space:nowrap;text-align:left;letter-spacing:.2px
+}
+thead th.r{text-align:right}
+tbody td{padding:7px 9px;border-bottom:1px solid var(--bd2);vertical-align:middle}
+tbody tr:nth-child(even) td{background:#fbfcff}
+tbody tr:hover td{background:#f2f7ff}
+tbody tr.sel td{background:#e8f1ff!important}
+.r{text-align:right;font-variant-numeric:tabular-nums}
+.c{text-align:center}
+.b{font-weight:700}
+.dim{color:var(--dim)}
+.code{font-family:Consolas,"SF Mono",monospace;font-size:12px;color:#334155}
+.nm{font-weight:600}
+tr.total td{background:#f4f7fc!important;font-weight:700;border-top:2px solid #d8e2f0;border-bottom:0}
+tr.total td .dim{font-weight:400}
+.t-name{display:flex;align-items:center;gap:7px}
+.rk{display:inline-flex;align-items:center;justify-content:center;min-width:21px;height:21px;border-radius:6px;font-size:11.5px;font-weight:700;background:#eef2f8;color:#64748b}
+.rk.r1{background:linear-gradient(135deg,#ffd76e,#f59e0b);color:#7c3d00;box-shadow:0 2px 6px rgba(245,158,11,.35)}
+.rk.r2{background:linear-gradient(135deg,#e2e8f0,#94a3b8);color:#334155}
+.rk.r3{background:linear-gradient(135deg,#fcd9b6,#d97706);color:#6b3410}
+.bar-cell{position:relative;min-width:86px}
+.bar-cell .fill{position:absolute;left:0;top:3px;bottom:3px;border-radius:4px;background:linear-gradient(90deg,#dbeafe,#bfdbfe);z-index:0}
+.bar-cell .tx{position:relative;z-index:1}
+.bar-cell.amb .fill{background:linear-gradient(90deg,#fef3c7,#fde68a)}
+.bar-cell.vio .fill{background:linear-gradient(90deg,#ede9fe,#ddd6fe)}
+.chip{display:inline-block;padding:1px 6px;border-radius:5px;font-size:11px;background:#f1f5f9;color:#64748b;margin-right:3px}
+.chip.on{background:#e0edff;color:#1d4ed8;font-weight:600}
+.delta{font-size:11.5px;font-weight:600}
+.up{color:#dc2626} .down{color:#16a34a}
+.idx{font-weight:700}
+.idx.hi{color:#dc2626} .idx.lo{color:#16a34a}
+
+/* ---------- entry ---------- */
+.e-row{display:grid;grid-template-columns:132px 132px minmax(150px,1.1fr) minmax(130px,1fr) 110px auto;gap:9px;align-items:end}
+.fld{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fld label{font-size:11.5px;color:var(--dim);letter-spacing:.3px}
+.fld .inp{width:100%}
+.e-hint{margin-top:9px;font-size:12px;color:var(--dim);display:flex;gap:14px;flex-wrap:wrap}
+kbd{display:inline-block;padding:0 5px;border:1px solid #d5ddeb;border-bottom-width:2px;border-radius:4px;background:#f8fafc;font:11px/16px Consolas,monospace;color:#475569}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.quick .qc{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border:1px dashed #cdd9ea;border-radius:20px;
+  background:#fbfdff;font-size:12px;color:var(--txt2);cursor:pointer
+}
+.quick .qc:hover{border-style:solid;border-color:#93b4f5;color:var(--pri);background:#f2f7ff}
+.quick .qc b{font-weight:600;color:var(--txt)}
+/* 机台录入表 */
+.e-bar{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:11px}
+.mt-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.mt-cols.one{grid-template-columns:1fr}
+@media(max-width:1180px){.mt-cols{grid-template-columns:1fr}}
+.mt{border:1px solid var(--bd2);border-radius:10px;overflow:hidden;background:#fff}
+.mt-h{display:flex;align-items:center;gap:8px;padding:5px 11px;background:#f6f9fd;border-top:1px solid var(--bd2);font-size:12px}
+.mt-h:first-child{border-top:none}
+.mt-h b{font-variant-numeric:tabular-nums}
+.ld-box{display:inline-flex;align-items:center;gap:5px}
+.ld-inp{width:106px;padding:2.5px 8px;font-size:12px;height:auto;border-radius:6px}
+.mt-row{display:flex;align-items:center;gap:8px;padding:2px 10px;border-top:1px dashed #eef3f9;min-height:32px}
+.mt-row:hover{background:#fafcff}
+.mt-row.on{background:#f7fbff}
+.mt-row.flash{background:#fff7e6;box-shadow:inset 3px 0 0 #f59e0b}
+.mt-m{width:92px;flex:none;display:flex;align-items:baseline;gap:4px;font-size:12.5px;line-height:1.2}
+.mt-m b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mt-m i{font-style:normal;font-size:10px;color:var(--dim);flex:none}
+.mt-cells{display:flex;gap:5px;flex-wrap:wrap;flex:1;min-width:0}
+.mt-cell{display:flex;align-items:center;background:#f8fafd;border:1px solid #e9eff7;border-radius:7px;padding:0 1px}
+.mt-cell.has{background:#fff;border-color:#dbe4f0}
+.mt-cell:focus-within{background:#fff;border-color:#93b4f5;box-shadow:0 0 0 2px rgba(37,99,235,.1)}
+.mt-n{width:72px;border:0;background:transparent;font-size:12.5px;padding:4px 3px;outline:none;color:var(--txt)}
+.mt-q{width:66px;border:0;background:transparent;font-size:12.5px;text-align:right;padding:4px 3px;outline:none;font-variant-numeric:tabular-nums;color:var(--txt)}
+.mt-n::placeholder,.mt-q::placeholder{color:#c3cddb;font-size:11.5px}
+.mt-x{width:15px;border:0;background:transparent;color:#c8d2df;cursor:pointer;font-size:10px;padding:0;flex:none}
+.mt-x:hover{color:#dc2626}
+.mt-x.ph{visibility:hidden}
+.mt-sum{width:56px;flex:none;text-align:right;font-size:11.5px;color:var(--txt2);font-variant-numeric:tabular-nums}
+.mt-add{width:20px;height:20px;flex:none;border:1px dashed #cdd9ea;border-radius:6px;background:#fff;color:#8aa0bb;cursor:pointer;font-size:12px;line-height:1;padding:0}
+.mt-add:hover{border-color:#93b4f5;color:var(--pri);background:#f2f7ff}
+.entry-list .mgroup{margin-bottom:12px;border:1px solid var(--bd2);border-radius:10px;overflow:hidden}
+.entry-list .mh{display:flex;align-items:center;gap:8px;padding:7px 11px;background:#f7fafd;border-bottom:1px solid var(--bd2);font-size:12.5px}
+.entry-list .mh b{font-size:13px}
+.entry-list .body{padding:6px 11px 9px}
+.prow{display:flex;align-items:center;gap:10px;padding:4px 0;font-size:13px}
+.prow .pn{min-width:74px;font-weight:600}
+.prow .pq{width:104px}
+.prow input.q{width:92px;padding:3px 7px;border:1px solid transparent;border-radius:6px;background:transparent;font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+.prow input.q:hover{border-color:var(--bd);background:#fff}
+.prow input.q:focus{border-color:#93b4f5;background:#fff;outline:none;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+input.q{width:92px;padding:3px 7px;border:1px solid transparent;border-radius:6px;background:transparent;font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+input.q:hover{border-color:#dbe4f0;background:#fff}
+input.q:focus{border-color:#93b4f5;background:#fff;outline:none;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+.caret{cursor:pointer}
+.caret .ar{display:inline-block;color:#9aa8bb;font-size:9px;margin-right:2px;transition:transform .15s;vertical-align:1px}
+.caret:hover .ar{color:var(--pri)}
+.caret.open .ar{transform:rotate(90deg);color:var(--pri)}
+.subrow td{background:#f8fbff!important}
+.subrow:hover td{background:#f8fbff!important}
+.rec-empty{padding:30px 10px;text-align:center;color:var(--dim);font-size:13px}
+.rec-empty b{display:block;color:var(--txt2);font-size:14px;margin-bottom:4px}
+
+/* ---------- report / broadcast ---------- */
+.bc{
+  font-family:Consolas,"Microsoft YaHei",monospace;font-size:12.5px;line-height:1.85;white-space:pre-wrap;
+  background:#0f172a;color:#d7e3f4;padding:14px 16px;border-radius:10px;max-height:340px;overflow:auto
+}
+.bc .k{color:#7dd3fc}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+@media(max-width:1080px){.grid2,.grid3{grid-template-columns:1fr}}
+.empty{padding:34px 12px;text-align:center;color:var(--dim)}
+.empty b{display:block;color:var(--txt2);font-size:14px;margin-bottom:5px}
+
+/* ---------- misc ---------- */
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--dim)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+.mini{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--txt2)}
+.mini b{font-variant-numeric:tabular-nums}
+.toast{
+  position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);background:#0f172a;color:#fff;
+  padding:9px 16px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:99;
+  box-shadow:0 10px 30px rgba(0,0,0,.25)
+}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.mask{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:60;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal{background:#fff;border-radius:14px;width:min(620px,96vw);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,.25)}
+.modal .m-h{padding:13px 16px;border-bottom:1px solid var(--bd2);font-weight:700;display:flex;align-items:center}
+.modal .m-b{padding:14px 16px;overflow:auto}
+.modal .m-f{padding:11px 16px;border-top:1px solid var(--bd2);display:flex;gap:8px;justify-content:flex-end}
+textarea.inp{width:100%;resize:vertical;min-height:150px;font-family:Consolas,monospace;font-size:12.5px;line-height:1.6}
+.hr{height:1px;background:var(--bd2);margin:12px 0}
+.note{font-size:12.5px;color:var(--txt2);background:var(--amb-bg);border:1px solid #fde9c2;border-radius:9px;padding:9px 12px}
+.note.blue{background:var(--pri-bg);border-color:#d5e4ff}
+.note b{color:#b45309}
+.note.blue b{color:#1d4ed8}
+.link{color:var(--pri);cursor:pointer;border-bottom:1px dashed #a9c5f7}
+
+/* ---------- print ---------- */
+@media print{
+  body{background:#fff}
+  .side,.top,.no-print,.seg,.btn,.tabs{display:none!important}
+  .wrap{padding:0;max-width:none}
+  .card{break-inside:avoid;box-shadow:none;border-color:#ccc}
+  .kpi{break-inside:avoid}
+  .t-scroll{overflow:visible;max-height:none!important}
+  .bc{background:#fff!important;color:#111!important;border:1px solid #bbb;max-height:none}
+  .note{background:#fafafa!important;border-color:#ddd!important}
+  .kpis{grid-template-columns:repeat(3,1fr)}
+  .card-h{background:#fff}
+  thead th{position:static;background:#eef2f8!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+@media(max-width:860px){
+  .side{display:none}
+  .e-row{grid-template-columns:1fr 1fr}
+  .wrap{padding:12px 12px 60px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <span class="logo">产</span><b>产量统计系统</b>
+      <span>压出 · 帘布 · 带束 · 钢丝圈</span>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">数据本地保存 · 请定期备份</div>
+  </aside>
+  <main>
+    <div class="top no-print">
+      <h1 id="pageTitle">每日录入</h1>
+      <span class="crumb" id="pageSub"></span>
+      <span class="sp"></span>
+      <span class="muted" id="topInfo"></span>
+      <button class="btn sm" data-act="go-entry">＋ 快速录入</button>
+      <button class="btn sm" data-act="backup">备份数据</button>
+    </div>
+    <div class="wrap" id="view"></div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<div id="modalRoot"></div>
+<script>
+"use strict";
+
+/* ============================================================
+   1. 基础档案（机台 / 人员）
+   ============================================================ */
+const MACHINES_SEED = [
+  /* 压出 */
+  {id:'B201',name:'胎面B201',grp:'压出',cat:'胎面',unit:'米',plan:0},
+  {id:'B202',name:'胎面B202',grp:'压出',cat:'胎面',unit:'米',plan:0},
+  {id:'B203',name:'胎面B203',grp:'压出',cat:'胎面',unit:'米',plan:0},
+  {id:'B301',name:'胎侧B301',grp:'压出',cat:'胎侧',unit:'米',plan:0},
+  {id:'B302',name:'胎侧B302',grp:'压出',cat:'胎侧',unit:'米',plan:0},
+  {id:'B401',name:'内衬B401',grp:'压出',cat:'内衬',unit:'米',plan:0},
+  {id:'B402',name:'内衬B402',grp:'压出',cat:'内衬',unit:'米',plan:0},
+  {id:'B403',name:'内衬B403',grp:'压出',cat:'内衬',unit:'米',plan:0},
+  {id:'B303',name:'垫胶机B303',grp:'压出',cat:'垫胶',unit:'米',plan:0},
+  /* 帘布 */
+  {id:'C201',name:'帘布C201',grp:'帘布',cat:'帘布',unit:'米',plan:0},
+  {id:'C202',name:'帘布C202',grp:'帘布',cat:'帘布',unit:'米',plan:0},
+  {id:'C203',name:'帘布C203',grp:'帘布',cat:'帘布',unit:'米',plan:0},
+  {id:'C204',name:'帘布C204',grp:'帘布',cat:'帘布',unit:'米',plan:0},
+  {id:'C205',name:'帘布C205',grp:'帘布',cat:'帘布',unit:'米',plan:0},
+  {id:'C401',name:'大冠带C401',grp:'帘布',cat:'冠带',unit:'米',plan:0},
+  {id:'C501',name:'小冠带C501',grp:'帘布',cat:'冠带',unit:'米',plan:0},
+  {id:'C502',name:'小冠带C502',grp:'帘布',cat:'冠带',unit:'米',plan:0},
+  {id:'CB45',name:'45°包布机',grp:'帘布',cat:'包布',unit:'米',plan:0},
+  /* 带束 */
+  {id:'C101',name:'带束C101',grp:'带束',cat:'带束',unit:'米',plan:0},
+  {id:'C102',name:'带束C102',grp:'带束',cat:'带束',unit:'米',plan:0},
+  {id:'C103',name:'带束C103',grp:'带束',cat:'带束',unit:'米',plan:0},
+  {id:'C104',name:'带束C104',grp:'带束',cat:'带束',unit:'米',plan:0},
+  {id:'C105',name:'零度带束',grp:'带束',cat:'带束',unit:'米',plan:0},
+  /* 钢丝圈 */
+  {id:'D101',name:'裸钢圈D101',grp:'钢丝圈',cat:'裸钢圈',unit:'个',plan:0},
+  {id:'D102',name:'裸钢圈D102',grp:'钢丝圈',cat:'裸钢圈',unit:'个',plan:0},
+  {id:'D103',name:'裸钢圈D103',grp:'钢丝圈',cat:'裸钢圈',unit:'个',plan:0},
+  {id:'D210',name:'半钢D210',grp:'钢丝圈',cat:'半钢',unit:'个',plan:0},
+  {id:'D211',name:'半钢D211',grp:'钢丝圈',cat:'半钢',unit:'个',plan:0},
+  {id:'D212',name:'半钢D212',grp:'钢丝圈',cat:'半钢',unit:'个',plan:0},
+  {id:'D205',name:'半钢D205',grp:'钢丝圈',cat:'半钢',unit:'个',plan:0},
+  {id:'D206',name:'半钢D206',grp:'钢丝圈',cat:'半钢',unit:'个',plan:0},
+  {id:'D207',name:'半钢D207',grp:'钢丝圈',cat:'半钢',unit:'个',plan:0},
+  {id:'D201',name:'轻卡D201',grp:'钢丝圈',cat:'轻卡',unit:'个',plan:0},
+  {id:'D202',name:'轻卡D202',grp:'钢丝圈',cat:'轻卡',unit:'个',plan:0},
+  {id:'D203',name:'轻卡D203',grp:'钢丝圈',cat:'轻卡',unit:'个',plan:0},
+  {id:'D204',name:'轻卡D204',grp:'钢丝圈',cat:'轻卡',unit:'个',plan:0},
+  {id:'BH1',name:'包布机1#',grp:'钢丝圈',cat:'包布',unit:'个',plan:0},
+  {id:'BH2',name:'包布机2#',grp:'钢丝圈',cat:'包布',unit:'个',plan:0},
+  {id:'BH3',name:'包布机3#',grp:'钢丝圈',cat:'包布',unit:'个',plan:0},
+  {id:'BH4',name:'包布机4#',grp:'钢丝圈',cat:'包布',unit:'个',plan:0},
+  {id:'BH5',name:'包布机5#',grp:'钢丝圈',cat:'包布',unit:'个',plan:0},
+  {id:'BH6',name:'包布机6#',grp:'钢丝圈',cat:'包布',unit:'个',plan:0},
+  {id:'BH7',name:'包布机7#',grp:'钢丝圈',cat:'包布',unit:'个',plan:0}
+];
+
+/* 9 月表现有在册人员（姓名 + 原岗位），可增删改 */
+const PEOPLE_SEED = [{"n":"顾洪能","p":"半钢胎面","g":"压出"},
+  {"n":"师占民","p":"半钢胎面","g":"压出"},
+  {"n":"马德磊","p":"半钢胎面","g":"压出"},
+  {"n":"张新海","p":"全钢胎面","g":"压出"},
+  {"n":"蔡忠平","p":"全钢胎面","g":"压出"},
+  {"n":"景小红","p":"全钢胎面","g":"压出"},
+  {"n":"沈宇","p":"全钢胎面","g":"压出"},
+  {"n":"刘宽","p":"全钢胎面","g":"压出"},
+  {"n":"杨英杜","p":"半钢胎侧","g":"压出"},
+  {"n":"吴泗高","p":"半钢胎侧","g":"压出"},
+  {"n":"张校军","p":"全钢胎侧","g":"压出"},
+  {"n":"耿顺学","p":"全钢胎侧","g":"压出"},
+  {"n":"张剑峰","p":"全钢胎侧","g":"压出"},
+  {"n":"高腾云","p":"全钢胎侧","g":"压出"},
+  {"n":"任波","p":"全钢内衬","g":"压出"},
+  {"n":"马彪","p":"全钢内衬","g":"压出"},
+  {"n":"张崇武","p":"全钢内衬","g":"压出"},
+  {"n":"陈耿航","p":"全钢内衬","g":"压出"},
+  {"n":"李辉辉","p":"半钢内衬","g":"压出"},
+  {"n":"王豹","p":"半钢内衬","g":"压出"},
+  {"n":"何政委","p":"半钢内衬","g":"压出"},
+  {"n":"王向聪","p":"半钢内衬","g":"压出"},
+  {"n":"武福宁","p":"全钢垫胶","g":"压出"},
+  {"n":"马林玉","p":"全钢帘布","g":"帘布"},
+  {"n":"唐仁君","p":"全钢帘布","g":"帘布"},
+  {"n":"谢云飞","p":"全钢帘布","g":"帘布"},
+  {"n":"琚鹏辉","p":"全钢帘布","g":"帘布"},
+  {"n":"位笑言","p":"全钢帘布","g":"帘布"},
+  {"n":"普有为","p":"全钢帘布","g":"帘布"},
+  {"n":"王斌","p":"全钢帘布","g":"帘布"},
+  {"n":"魏斌","p":"全钢帘布","g":"帘布"},
+  {"n":"李晓龙","p":"全钢帘布","g":"帘布"},
+  {"n":"谢尹","p":"半钢帘布","g":"帘布"},
+  {"n":"吴志红","p":"半钢帘布","g":"帘布"},
+  {"n":"柴光庆","p":"半钢帘布","g":"帘布"},
+  {"n":"黄汝珊","p":"半钢帘布","g":"帘布"},
+  {"n":"司马重阳","p":"大冠带","g":"帘布"},
+  {"n":"甫春卫","p":"大冠带","g":"帘布"},
+  {"n":"朱华夏","p":"大冠带","g":"帘布"},
+  {"n":"董长明","p":"小冠带","g":"帘布"},
+  {"n":"苏卫兵","p":"小冠带","g":"帘布"},
+  {"n":"张文涛","p":"小冠带","g":"帘布"},
+  {"n":"徐定望","p":"小冠带","g":"帘布"},
+  {"n":"冯磊磊","p":"半钢带束","g":"带束"},
+  {"n":"刘建平","p":"半钢带束","g":"带束"},
+  {"n":"李栋","p":"半钢带束","g":"带束"},
+  {"n":"张淼","p":"全钢带束","g":"带束"},
+  {"n":"刘润奇","p":"全钢带束","g":"带束"},
+  {"n":"曾子聪","p":"全钢带束","g":"带束"},
+  {"n":"李红体","p":"全钢带束","g":"带束"},
+  {"n":"尚文","p":"全钢带束","g":"带束"},
+  {"n":"王青峰","p":"全钢带束","g":"带束"},
+  {"n":"李建新","p":"全钢带束","g":"带束"},
+  {"n":"杨永汉","p":"全钢带束","g":"带束"},
+  {"n":"张思东","p":"全钢带束","g":"带束"},
+  {"n":"陈忠吕","p":"零度带束","g":"带束"},
+  {"n":"半钢带束","p":"","g":"带束"},
+  {"n":"王涛","p":"裸刚圈","g":"钢丝圈"},
+  {"n":"高连","p":"裸刚圈","g":"钢丝圈"},
+  {"n":"皇甫亮亮","p":"裸刚圈","g":"钢丝圈"},
+  {"n":"张国全","p":"裸刚圈","g":"钢丝圈"},
+  {"n":"王帅","p":"裸刚圈","g":"钢丝圈"},
+  {"n":"雷光波","p":"裸刚圈","g":"钢丝圈"},
+  {"n":"唐杰","p":"裸刚圈","g":"钢丝圈"},
+  {"n":"付志双","p":"裸刚圈","g":"钢丝圈"},
+  {"n":"王坤盈","p":"裸刚圈","g":"钢丝圈"},
+  {"n":"齐双成","p":"半钢复合","g":"钢丝圈"},
+  {"n":"罗玉凤","p":"半钢复合","g":"钢丝圈"},
+  {"n":"杨晓娟","p":"半钢复合","g":"钢丝圈"},
+  {"n":"朱玉格","p":"半钢复合","g":"钢丝圈"},
+  {"n":"杨志萍","p":"半钢复合","g":"钢丝圈"},
+  {"n":"江喜丽","p":"半钢复合","g":"钢丝圈"},
+  {"n":"段国蕊","p":"半钢复合","g":"钢丝圈"},
+  {"n":"马卫霞","p":"半钢复合","g":"钢丝圈"},
+  {"n":"彭凯","p":"半钢复合","g":"钢丝圈"},
+  {"n":"陈凯杰","p":"半钢复合","g":"钢丝圈"},
+  {"n":"袁俊","p":"半钢复合","g":"钢丝圈"},
+  {"n":"陈小丽","p":"半钢复合","g":"钢丝圈"},
+  {"n":"何凯旋","p":"半钢复合","g":"钢丝圈"},
+  {"n":"袁涛","p":"半钢复合","g":"钢丝圈"},
+  {"n":"王甜香","p":"半钢复合","g":"钢丝圈"},
+  {"n":"阳华平","p":"半钢复合","g":"钢丝圈"},
+  {"n":"刘群利","p":"半钢复合","g":"钢丝圈"},
+  {"n":"杨益","p":"半钢复合","g":"钢丝圈"},
+  {"n":"宋改艳","p":"半钢复合","g":"钢丝圈"},
+  {"n":"秦培钰","p":"半钢复合","g":"钢丝圈"},
+  {"n":"陈飘","p":"半钢复合","g":"钢丝圈"},
+  {"n":"付禹","p":"轻卡","g":"钢丝圈"},
+  {"n":"尹杨军","p":"轻卡","g":"钢丝圈"},
+  {"n":"苏宏俊","p":"轻卡","g":"钢丝圈"},
+  {"n":"高震","p":"轻卡","g":"钢丝圈"},
+  {"n":"高海冈","p":"轻卡","g":"钢丝圈"},
+  {"n":"边明明","p":"轻卡","g":"钢丝圈"},
+  {"n":"李伟","p":"轻卡","g":"钢丝圈"},
+  {"n":"姜黎涛","p":"轻卡","g":"钢丝圈"},
+  {"n":"赵新阳","p":"轻卡","g":"钢丝圈"},
+  {"n":"徐军","p":"轻卡","g":"钢丝圈"},
+  {"n":"彭睿达","p":"轻卡","g":"钢丝圈"},
+  {"n":"苏光杰","p":"轻卡","g":"钢丝圈"},
+  {"n":"邓峰","p":"轻卡","g":"钢丝圈"},
+  {"n":"裴宝成","p":"包布","g":"钢丝圈"},
+  {"n":"李博兰","p":"包布","g":"钢丝圈"},
+  {"n":"孔刘娟","p":"包布","g":"钢丝圈"},
+  {"n":"伏溪悦","p":"包布","g":"钢丝圈"},
+  {"n":"蒋林花","p":"包布","g":"钢丝圈"},
+  {"n":"温娟丽","p":"包布","g":"钢丝圈"},
+  {"n":"康永雷","p":"包布","g":"钢丝圈"},
+  {"n":"朱日敏","p":"包布","g":"钢丝圈"},
+  {"n":"于晓慧","p":"包布","g":"钢丝圈"},
+  {"n":"张莹","p":"包布","g":"钢丝圈"},
+  {"n":"杜涛","p":"包布","g":"钢丝圈"},
+  {"n":"靳富勇","p":"包布","g":"钢丝圈"},
+  {"n":"卫林林","p":"包布","g":"钢丝圈"},
+  {"n":"邓妍","p":"包布","g":"钢丝圈"},
+  {"n":"卢翠丽","p":"包布","g":"钢丝圈"},
+  {"n":"方婉娣","p":"包布","g":"钢丝圈"},
+  {"n":"张苗霞","p":"包布","g":"钢丝圈"},
+  {"n":"杨俊","p":"包布","g":"钢丝圈"},
+  {"n":"李康康","p":"包布","g":"钢丝圈"},
+  {"n":"赵贝贝","p":"包布","g":"钢丝圈"},
+  {"n":"吴翠梅","p":"包布","g":"钢丝圈"},
+  {"n":"杜清","p":"包布","g":"钢丝圈"}];
+
+const GRPS = ['压出','帘布','带束','钢丝圈'];
+const GRP_CLS = {'压出':'g0','帘布':'g1','带束':'g2','钢丝圈':'g3'};
+const GRP_COLOR = {'压出':'#2563eb','帘布':'#7c3aed','带束':'#0891b2','钢丝圈':'#f59e0b'};
+const SHIFTS = ['白班','夜班'];
+
+/* ============================================================
+   2. 存储
+   ============================================================ */
+const LS_KEY = 'prod_stat_v1';
+const RESCUE_KEY = 'prod_stat_rescue';
+let LOAD_ERROR = '';
+
+let DB = {v:1, machines:[], people:[], recs:[], leads:{}, meta:{created:''}};
+
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+
+function seedMachines(){
+  return MACHINES_SEED.map(m=>({...m}));
+}
+function seedPeople(){
+  return PEOPLE_SEED.map(p=>({id:uid(), name:p.n, post:p.p||'', grp:p.g||'', on:true}));
+}
+
+function loadDB(){
+  let raw = null;
+  try{ raw = localStorage.getItem(LS_KEY); }catch(e){ LOAD_ERROR = '浏览器禁止本地存储：' + e.message; }
+  if(!raw){
+    DB = {v:1, machines:seedMachines(), people:seedPeople(), recs:[], meta:{created:todayStr()}};
+    return;
+  }
+  let obj = null;
+  try{ obj = JSON.parse(raw); }
+  catch(e){
+    LOAD_ERROR = '本地数据解析失败，已原样另存为「抢救备份」，不会覆盖。';
+    try{ localStorage.setItem(RESCUE_KEY, raw); }catch(_){}
+  }
+  if(!obj || !Array.isArray(obj.recs)){
+    obj = {v:1, machines:[], people:[], recs:[]};
+  }
+  DB = {
+    v: 1,
+    machines: Array.isArray(obj.machines) ? obj.machines : [],
+    people: Array.isArray(obj.people) ? obj.people : [],
+    recs: Array.isArray(obj.recs) ? obj.recs.filter(r=>r && r.d && r.m && r.p && isFinite(Number(r.q))) : [],
+    leads: (obj.leads && typeof obj.leads==='object' && !Array.isArray(obj.leads)) ? obj.leads : {},
+    meta: obj.meta || {created:todayStr()}
+  };
+  normalizeDB();
+}
+
+function normalizeDB(){
+  /* 组长表：保证存在（键 = 日期|班次|工序 → 组长姓名） */
+  if(!DB.leads || typeof DB.leads!=='object' || Array.isArray(DB.leads)) DB.leads = {};
+
+  /* 机台：补全种子、保留用户改动（名称/目标） */
+  const mm = new Map(DB.machines.map(m=>[m.id, m]));
+  MACHINES_SEED.forEach(s=>{
+    if(!mm.has(s.id)){ DB.machines.push({...s}); }
+    else{
+      const m = mm.get(s.id);
+      m.name = m.name || s.name;
+      m.grp  = m.grp  || s.grp;
+      m.cat  = m.cat  || s.cat;
+      m.unit = m.unit || s.unit;
+      m.plan = Number(m.plan)||0;
+    }
+  });
+  DB.machines.forEach(m=>{ m.plan = Number(m.plan)||0; m.unit = m.unit || '米'; });
+
+  /* 人员：补全种子（按姓名去重），保留手输人员 */
+  const pn = new Set(DB.people.map(p=>p.name));
+  PEOPLE_SEED.forEach(s=>{
+    if(!pn.has(s.n)){ DB.people.push({id:uid(), name:s.n, post:s.p||'', grp:s.g||'', on:true}); pn.add(s.n); }
+  });
+  DB.people.forEach(p=>{ if(p.on===undefined) p.on = true; p.name = String(p.name).trim(); });
+
+  /* 流水：清洗 */
+  DB.recs = DB.recs.filter(r=> r && r.d && r.m && r.p && isFinite(Number(r.q)) && Number(r.q)!==0)
+    .map(r=>({id:r.id||uid(), d:r.d, sh:(r.sh==='夜班'?'夜班':'白班'), m:r.m, p:String(r.p).trim(),
+              q:Number(r.q), note:r.note||''}));
+}
+
+function saveDB(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(DB)); }
+  catch(e){ toast('保存失败：'+e.message); }
+}
+
+/* ============================================================
+   3. 工具
+   ============================================================ */
+const $  = (s,r)=> (r||document).querySelector(s);
+const $$ = (s,r)=> Array.prototype.slice.call((r||document).querySelectorAll(s));
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function nf(v,dec){
+  dec = dec||0;
+  if(!isFinite(v)) v = 0;
+  return Number(v).toLocaleString('zh-CN',{minimumFractionDigits:dec, maximumFractionDigits:dec});
+}
+function n2(v){ return nf(v,2); }
+function r1(v){ return Math.round(v*10)/10; }
+function pct(v,dec){ if(!isFinite(v)) v=0; return (v*100).toFixed(dec==null?1:dec)+'%'; }
+
+function todayStr(){ return dstr(new Date()); }
+function dstr(d){ const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()); }
+function parseD(s){ const a=String(s).split('-').map(Number); return new Date(a[0], (a[1]||1)-1, a[2]||1); }
+function addDays(s,n){ const d=parseD(s); d.setDate(d.getDate()+n); return dstr(d); }
+function md(s){ return s.slice(5).replace('-','/'); }
+function wd(s){ return '周'+'日一二三四五六'[parseD(s).getDay()]; }
+function monthOf(s){ return s.slice(0,7); }
+function monthTitle(m){ return m.slice(0,4)+'年'+(+m.slice(5,7))+'月'; }
+function monthBounds(m){
+  const y=+m.slice(0,4), mo=+m.slice(5,7), last=new Date(y,mo,0).getDate();
+  return {from:m+'-01', to:m+'-'+String(last).padStart(2,'0'), days:last};
+}
+function weekBounds(dateStr){
+  const day = +dateStr.slice(8,10);
+  const idx = Math.floor((day-1)/7);
+  const mb  = monthBounds(monthOf(dateStr));
+  let start = monthOf(dateStr)+'-'+String(idx*7+1).padStart(2,'0');
+  let end   = addDays(start,6); if(end > mb.to) end = mb.to;
+  return {idx:idx+1, from:start, to:end};
+}
+function weekLabel(dateStr){ const w=weekBounds(dateStr); return '第'+w.idx+'周 '+md(w.from)+'–'+md(w.to); }
+
+function machMap(){ const m=new Map(); DB.machines.forEach(x=>m.set(x.id,x)); return m; }
+function machOf(id){ const m=machMap().get(id); return m || {id:id,name:id,grp:'其他',cat:'',unit:'',plan:0}; }
+function machName(id){ return machOf(id).name; }
+function machList(grp){ return grp ? DB.machines.filter(m=>m.grp===grp) : DB.machines.slice(); }
+
+/* ---- 组长：键 = 日期|班次|工序 → 姓名 ---- */
+function leadKey(d, sh, g){ return d+'|'+sh+'|'+g; }
+function leadOf(d, sh, g){
+  if(!DB.leads) return '';
+  const v = DB.leads[leadKey(d, sh, g)];
+  return v ? String(v).trim() : '';
+}
+function setLead(d, sh, g, name){
+  if(!DB.leads || typeof DB.leads!=='object') DB.leads = {};
+  const k = leadKey(d, sh, g);
+  const v = String(name||'').trim();
+  if(v) DB.leads[k] = v; else delete DB.leads[k];
+}
+function peopleOn(){ return DB.people.filter(p=>p.on!==false); }
+
+function toast(msg){
+  const el = $('#toast'); if(!el) return;
+  el.textContent = msg; el.classList.add('on');
+  clearTimeout(toast._t); toast._t = setTimeout(()=>el.classList.remove('on'), 2200);
+}
+
+function dl(name, text, mime){
+  try{
+    const blob = new Blob(['\ufeff'+text], {type:(mime||'text/csv')+';charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 1500);
+    toast('已导出 ' + name);
+  }catch(e){ toast('导出失败：'+e.message); }
+}
+function csvLine(arr){
+  return arr.map(v=>{
+    const s = String(v==null?'':v);
+    return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s;
+  }).join(',');
+}
+function csvText(rows){ return rows.map(csvLine).join('\r\n'); }
+
+/* ============================================================
+   4. 统计核心
+   ============================================================ */
+function recsOf(from, to, opt){
+  opt = opt || {};
+  return DB.recs.filter(r=>{
+    if(from && r.d < from) return false;
+    if(to   && r.d > to)   return false;
+    if(opt.grp    && machOf(r.m).grp !== opt.grp) return false;
+    if(opt.mach   && r.m !== opt.mach) return false;
+    if(opt.person && r.p !== opt.person) return false;
+    if(opt.shift  && r.sh !== opt.shift) return false;
+    return true;
+  });
+}
+
+function shiftKey(r){ return r.d+'|'+r.sh; }
+
+/* 机台维度：total/班次数/单班均/白夜单班均/人数/最佳 */
+function aggMachines(list){
+  const map = new Map();
+  for(const r of list){
+    let a = map.get(r.m);
+    if(!a){
+      a = {id:r.m, total:0, n:0, sd:new Set(), days:new Set(),
+           dq:0, nq:0, dsd:new Set(), nsd:new Set(),
+           ppl:new Map(), best:-Infinity, bestP:'', bestD:'', bestSh:''};
+      map.set(r.m, a);
+    }
+    a.total += r.q; a.n++;
+    a.sd.add(shiftKey(r)); a.days.add(r.d);
+    if(r.sh==='夜班'){ a.nq += r.q; a.nsd.add(shiftKey(r)); }
+    else             { a.dq += r.q; a.dsd.add(shiftKey(r)); }
+    const pm = a.ppl.get(r.p) || {q:0, sd:new Set(), days:new Set()};
+    pm.q += r.q; pm.sd.add(shiftKey(r)); pm.days.add(r.d);
+    a.ppl.set(r.p, pm);
+    if(r.q > a.best){ a.best=r.q; a.bestP=r.p; a.bestD=r.d; a.bestSh=r.sh; }
+  }
+  const out = [];
+  map.forEach((a,id)=>{
+    const m = machOf(id);
+    const sdn = a.sd.size || 0;
+    out.push({
+      id:id, name:m.name, grp:m.grp, cat:m.cat, unit:m.unit, plan:m.plan||0,
+      total:a.total, n:a.n, days:a.days.size, shifts:sdn,
+      perShift: sdn ? a.total/sdn : 0,
+      perDay:   a.days.size ? a.total/a.days.size : 0,
+      dayQ:a.dq, nightQ:a.nq, daySh:a.dsd.size, nightSh:a.nsd.size,
+      dayPerShift:   a.dsd.size ? a.dq/a.dsd.size : 0,
+      nightPerShift: a.nsd.size ? a.nq/a.nsd.size : 0,
+      ppl: a.ppl.size, pplMap: a.ppl,
+      best: a.best===-Infinity?0:a.best, bestP:a.bestP, bestD:a.bestD, bestSh:a.bestSh
+    });
+  });
+  out.sort((x,y)=> y.total - x.total);
+  return out;
+}
+
+/* 人员维度 */
+function aggPeople(list){
+  const map = new Map();
+  for(const r of list){
+    let a = map.get(r.p);
+    if(!a){ a = {name:r.p, total:0, n:0, sd:new Set(), days:new Set(), ms:new Map(), seq:[]}; map.set(r.p,a); }
+    a.total += r.q; a.n++;
+    a.sd.add(shiftKey(r)); a.days.add(r.d);
+    const mm = a.ms.get(r.m) || {q:0, sd:new Set(), days:new Set()};
+    mm.q += r.q; mm.sd.add(shiftKey(r)); mm.days.add(r.d);
+    a.ms.set(r.m, mm);
+    a.seq.push(r);
+  }
+  const wsTotal = list.reduce((s,r)=>s+r.q, 0);
+  const wsShifts = new Set(list.map(shiftKey)).size || 1;
+  const wsPerShift = wsTotal / wsShifts;
+
+  const out = [];
+  map.forEach((a,name)=>{
+    const sdn = a.sd.size || 0;
+    /* 换机次数：按时间顺序，机台发生变化算一次 */
+    a.seq.sort((x,y)=> x.d===y.d ? (x.sh==='夜班'?1:0)-(y.sh==='夜班'?1:0) : (x.d<y.d?-1:1));
+    let sw = 0, last = null;
+    a.seq.forEach(r=>{ if(last!==null && r.m!==last) sw++; last = r.m; });
+    /* 主战台 */
+    let mainM = '', mainQ = -1;
+    a.ms.forEach((v,k)=>{ if(v.q > mainQ){ mainQ = v.q; mainM = k; } });
+    /* 加权机台指数 */
+    let wsum = 0, wsh = 0;
+    a.ms.forEach((v,k)=>{
+      const m = machOf(k);
+      const machPerShift = machinePerShift(k, list);
+      if(machPerShift > 0){ wsum += (v.q / (v.sd.size||1)) / machPerShift * (v.sd.size||1); wsh += (v.sd.size||1); }
+    });
+    out.push({
+      name:name, total:a.total, n:a.n, days:a.days.size, shifts:sdn,
+      perShift: sdn ? a.total/sdn : 0,
+      perDay: a.days.size ? a.total/a.days.size : 0,
+      machines:a.ms.size, mainM:mainM, mainQ:mainQ,
+      switches:sw,
+      idx: wsPerShift>0 ? (a.total/sdn)/wsPerShift : 0,
+      wIdx: wsh ? wsum/wsh : 0,
+      ms:a.ms, grp: mainM ? machOf(mainM).grp : ''
+    });
+  });
+  out.forEach(o=>{ o.rankBase = o.perShift; });
+  out.sort((x,y)=> y.total - x.total);
+  return out;
+}
+
+function machinePerShift(machId, list){
+  const sub = list.filter(r=>r.m===machId);
+  if(!sub.length) return 0;
+  return sub.reduce((s,r)=>s+r.q,0) / new Set(sub.map(shiftKey)).size;
+}
+
+/* 人 × 机台 对照 */
+function aggMatrix(list){
+  const cells = new Map();       /* key p|m */
+  const machBase = new Map();    /* m -> perShift */
+  const machAgg = aggMachines(list);
+  machAgg.forEach(a=> machBase.set(a.id, a.perShift));
+  for(const r of list){
+    const k = r.p+'|'+r.m;
+    let c = cells.get(k);
+    if(!c){ c = {p:r.p, m:r.m, q:0, sd:new Set(), days:new Set()}; cells.set(k,c); }
+    c.q += r.q; c.sd.add(shiftKey(r)); c.days.add(r.d);
+  }
+  const out = [];
+  cells.forEach(c=>{
+    const base = machBase.get(c.m) || 0;
+    const perShift = c.q / (c.sd.size||1);
+    out.push({p:c.p, m:c.m, q:c.q, shifts:c.sd.size, days:c.days.size,
+              perShift:perShift, base:base, idx: base>0 ? perShift/base : 0});
+  });
+  return out;
+}
+
+/* 区间：把 UI.range 解析成 from/to */
+function rangeOf(){
+  const r = UI.range;
+  if(r==='day')  return {from:UI.date, to:UI.date, label:UI.date+' '+wd(UI.date)};
+  if(r==='week'){ const w = weekBounds(UI.date); return {from:w.from, to:w.to, label:'第'+w.idx+'周 '+md(w.from)+'–'+md(w.to)}; }
+  if(r==='month'){ const b = monthBounds(UI.month); return {from:b.from, to:b.to, label:monthTitle(UI.month)}; }
+  return {from:UI.from, to:UI.to, label:md(UI.from)+'–'+md(UI.to)};
+}
+
+function sumQ(list){ return list.reduce((s,r)=>s+r.q, 0); }
+function uniqShifts(list){ return new Set(list.map(shiftKey)).size; }
+function uniqDays(list){ return new Set(list.map(r=>r.d)).size; }
+function uniqPeople(list){ return new Set(list.map(r=>r.p)).size; }
+function uniqMachines(list){ return new Set(list.map(r=>r.m)).size; }
+
+/* 排名工具 */
+function rankBadge(i){
+  const n = i+1;
+  return `<span class="rk r${n<=3?n:''}">${n}</span>`;
+}
+function deltaTxt(cur, prev, betterHigh){
+  if(!isFinite(prev) || prev===0) return '<span class="dim">—</span>';
+  const d = (cur-prev)/prev;
+  const cls = d>0 ? 'up' : (d<0 ? 'down' : 'dim');
+  return `<span class="delta ${cls}">${d>0?'▲':(d<0?'▼':'')}${(Math.abs(d)*100).toFixed(1)}%</span>`;
+}
+
+/* ============================================================
+   5. 界面状态 / 导航
+   ============================================================ */
+const UI = {
+  view:'entry',
+  date: todayStr(),
+  shift:'白班',
+  month: monthOf(todayStr()),
+  range:'month',
+  from: monthBounds(monthOf(todayStr())).from,
+  to:   monthBounds(monthOf(todayStr())).to,
+  grp: '压出',
+  mOpen:{}, pOpen:{},
+  matrixMode:'perShift',
+  matrixGrp:'压出',
+  detail:{ grp:'', mach:'', person:'', sh:'' },
+  dpage:1,
+  extra:{},                       /* 机台录入表里临时增加的空行 */
+  year: new Date().getFullYear()
+};
+
+const NAV = [
+  {g:'日常作业', items:[
+    {v:'entry', t:'每日录入', ic:'✎'},
+    {v:'daily', t:'日报公布', ic:'▤'}
+  ]},
+  {g:'产能分析', items:[
+    {v:'machine', t:'机台产能', ic:'▣'},
+    {v:'person',  t:'人员能力', ic:'◉'},
+    {v:'matrix',  t:'人机对照', ic:'⊞'}
+  ]},
+  {g:'汇总导出', items:[
+    {v:'week',   t:'周汇总', ic:'▥'},
+    {v:'month',  t:'月汇总', ic:'▦'},
+    {v:'leader', t:'组长汇总', ic:'★'},
+    {v:'detail', t:'明细查询', ic:'≡'}
+  ]},
+  {g:'', items:[
+    {v:'settings', t:'档案与设置', ic:'◈'}
+  ]}
+];
+const VIEW_TITLE = {};
+NAV.forEach(g=>g.items.forEach(i=>VIEW_TITLE[i.v]=i.t));
+
+function renderNav(){
+  $('#nav').innerHTML = NAV.map(g=>
+    (g.g?`<div class="g">${g.g}</div>`:'') +
+    g.items.map(i=>`<button data-act="nav" data-v="${i.v}" class="${UI.view===i.v?'on':''}">
+      <span class="ic">${i.ic}</span>${i.t}</button>`).join('')
+  ).join('');
+}
+
+let _lastView = null;
+function render(){
+  const sy = window.scrollY || 0;
+  const sameView = (_lastView === UI.view);
+  renderNav();
+  $('#pageTitle').textContent = VIEW_TITLE[UI.view] || '';
+  const total = DB.recs.length;
+  $('#pageSub').textContent = total ? ('共 '+nf(total)+' 条产量流水') : '还没有数据，先到「每日录入」录一条';
+  const host = $('#view');
+  const fn = VIEWS[UI.view] || viewEntry;
+  host.innerHTML = fn();
+  PREFILL = '';
+  if(FOCUS){ const el = document.getElementById(FOCUS); if(el){ el.focus(); if(el.select) el.select(); } FOCUS = null; }
+  _lastView = UI.view;
+  try{ window.scrollTo({top: sameView ? sy : 0}); }catch(e){}
+}
+let FOCUS = null;
+
+/* ============================================================
+   6. 通用表格片段
+   ============================================================ */
+function grpTag(g){ return `<span class="tag ${GRP_CLS[g]||''}">${esc(g||'—')}</span>`; }
+
+function barCell(val, max, cls, dec){
+  const w = max>0 ? Math.max(0, Math.min(100, val/max*100)) : 0;
+  return `<td class="r bar-cell ${cls||''}"><span class="fill" style="width:${w.toFixed(1)}%"></span><span class="tx">${nf(val,dec||0)}</span></td>`;
+}
+
+function machOptions(sel){
+  return GRPS.map(g=>{
+    const ms = DB.machines.filter(x=>x.grp===g);
+    if(!ms.length) return '';
+    return `<optgroup label="${g}">` + ms.map(x=>
+      `<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.name)}</option>`).join('') + '</optgroup>';
+  }).join('');
+}
+
+/* 机台表：mode = 'daily' | 'range' */
+function machineTable(ma, mode, opts){
+  opts = opts || {};
+  const max = Math.max.apply(null, ma.map(x=>x.total).concat([1]));
+  if(!ma.length) return `<div class="empty"><b>该区间暂无产量记录</b>换个日期范围，或先录入数据</div>`;
+  const head = mode==='daily'
+    ? `<tr><th style="width:44px">排名</th><th>机台</th><th class="c" style="width:70px">工序</th>
+        <th class="r" style="width:66px">班次</th><th class="r" style="width:60px">人数</th>
+        <th class="r">白班</th><th class="r">夜班</th><th class="r">合计</th>
+        <th class="r" style="width:92px">单班均</th><th class="r" style="width:96px">最高单班</th></tr>`
+    : `<tr><th style="width:44px">排名</th><th>机台</th><th class="c" style="width:66px">类别</th>
+        <th class="r" style="width:110px">总产量</th><th class="r" style="width:64px">班次数</th>
+        <th class="r" style="width:92px">单班均</th><th class="r" style="width:92px">白班均</th>
+        <th class="r" style="width:92px">夜班均</th><th class="r" style="width:88px">日均</th>
+        <th class="r" style="width:58px">人数</th><th class="r" style="width:62px">占比</th></tr>`;
+  const tot = ma.reduce((a,x)=>({total:a.total+x.total, shifts:a.shifts+x.shifts,
+    d:a.d+x.dayQ, n:a.n+x.nightQ, ds:a.ds+x.daySh, ns:a.ns+x.nightSh}),{total:0,shifts:0,d:0,n:0,ds:0,ns:0});
+  const body = ma.map((x,i)=>{
+    const row = mode==='daily'
+      ? `<tr>
+          <td>${rankBadge(i)}</td>
+          <td class="nm">${esc(x.name)}</td>
+          <td class="c">${grpTag(x.grp)}</td>
+          <td class="r">${x.shifts}</td>
+          <td class="r">${x.ppl}</td>
+          <td class="r">${x.dayQ?nf(x.dayQ):'<span class="dim">—</span>'}</td>
+          <td class="r">${x.nightQ?nf(x.nightQ):'<span class="dim">—</span>'}</td>
+          <td class="r b">${nf(x.total)}</td>
+          <td class="r">${nf(x.perShift)}</td>
+          <td class="r dim">${x.bestP?nf(x.best)+' <span style="font-size:11px">'+esc(x.bestP)+'</span>':'—'}</td>
+        </tr>`
+      : `<tr>
+          <td>${rankBadge(i)}</td>
+          <td class="nm">${esc(x.name)}</td>
+          <td class="c"><span class="chip">${esc(x.cat||'—')}</span></td>
+          ${barCell(x.total,max)}
+          <td class="r">${x.shifts}</td>
+          <td class="r b">${nf(x.perShift)}</td>
+          <td class="r">${x.dayPerShift?nf(x.dayPerShift):'<span class="dim">—</span>'}</td>
+          <td class="r">${x.nightPerShift?nf(x.nightPerShift):'<span class="dim">—</span>'}</td>
+          <td class="r dim">${nf(x.perDay)}</td>
+          <td class="r">${x.ppl}</td>
+          <td class="r dim">${pct(x.total/(opts.base||tot.total||1))}</td>
+        </tr>`;
+    return row;
+  }).join('');
+  const tfoot = `<tr class="total"><td></td><td colspan="2">合计 ${ma.length} 台</td>
+      ${mode==='daily'
+        ? `<td class="r">${tot.shifts}</td><td></td><td class="r">${nf(tot.d)}</td><td class="r">${nf(tot.n)}</td><td class="r">${nf(tot.total)}</td><td class="r">${nf(tot.shifts?tot.total/tot.shifts:0)}</td><td></td>`
+        : `<td class="r">${nf(tot.total)}</td><td class="r">${tot.shifts}</td><td class="r">${nf(tot.shifts?tot.total/tot.shifts:0)}</td><td class="r">${nf(tot.ds?tot.d/tot.ds:0)}</td><td class="r">${nf(tot.ns?tot.n/tot.ns:0)}</td><td colspan="2"></td><td class="r">100%</td>`}
+    </tr>`;
+  return `<div class="t-scroll"><table><thead>${head}</thead><tbody>${body}${tfoot}</tbody></table></div>`;
+}
+
+/* 人员表：mode = 'daily' | 'range' */
+function peopleTable(pa, mode){
+  if(!pa.length) return `<div class="empty"><b>该区间暂无产量记录</b></div>`;
+  const max = Math.max.apply(null, pa.map(x=>x.total).concat([1]));
+  const head = mode==='daily'
+    ? `<tr><th style="width:44px">排名</th><th>姓名</th><th>机台</th><th class="c" style="width:62px">工序</th>
+        <th class="r" style="width:70px">班次</th><th class="r">合计</th><th class="r" style="width:92px">单班均</th>
+        <th class="r" style="width:88px">占车间</th></tr>`
+    : `<tr><th style="width:44px">排名</th><th>姓名</th><th>主战台</th><th class="c" style="width:64px">工序</th>
+        <th class="r" style="width:110px">总产量</th><th class="r" style="width:62px">班次</th>
+        <th class="r" style="width:92px">单班均</th><th class="r" style="width:80px">日均</th>
+        <th class="r" style="width:60px">机台数</th><th class="r" style="width:64px">换机</th>
+        <th class="r" style="width:88px">能力指数</th><th class="r" style="width:62px">占比</th></tr>`;
+  const tq = pa.reduce((s,x)=>s+x.total,0);
+  const body = pa.map((x,i)=>{
+    if(mode==='daily') return `<tr>
+      <td>${rankBadge(i)}</td>
+      <td class="nm">${esc(x.name)}</td>
+      <td>${esc(machName(x.mainM))}</td>
+      <td class="c">${grpTag(x.grp)}</td>
+      <td class="r">${x.shifts}</td>
+      <td class="r b">${nf(x.total)}</td>
+      <td class="r">${nf(x.perShift)}</td>
+      <td class="r dim">${pct(x.total/(tq||1))}</td>
+    </tr>`;
+    const idxCls = x.idx>=1.05?'hi':(x.idx<=0.95?'lo':'');
+    return `<tr>
+      <td>${rankBadge(i)}</td>
+      <td class="nm">${esc(x.name)}</td>
+      <td class="dim">${esc(machName(x.mainM))}</td>
+      <td class="c">${grpTag(x.grp)}</td>
+      ${barCell(x.total,max,'vio')}
+      <td class="r">${x.shifts}</td>
+      <td class="r b">${nf(x.perShift)}</td>
+      <td class="r dim">${nf(x.perDay)}</td>
+      <td class="r">${x.machines}</td>
+      <td class="r ${x.switches>2?'':''}">${x.switches}</td>
+      <td class="r idx ${idxCls}">${pct(x.idx,0)}</td>
+      <td class="r dim">${pct(x.total/(tq||1))}</td>
+    </tr>`;
+  }).join('');
+  return `<div class="t-scroll"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+}
+
+/* ============================================================
+   7. 每日录入
+   ============================================================ */
+function viewEntry(){
+  const d = UI.date;
+  const day = DB.recs.filter(r=>r.d===d);
+  const prev = addDays(d,-1);
+  const prevQ = sumQ(DB.recs.filter(r=>r.d===prev));
+
+  /* 当日记录按机台分组（下方「已录入」清单用） */
+  const byM = new Map();
+  day.forEach(r=>{
+    if(!byM.has(r.m)) byM.set(r.m, []);
+    byM.get(r.m).push(r);
+  });
+  const groups = [...byM.keys()].sort((a,b)=> machOf(a).grp.localeCompare(machOf(b).grp) || a.localeCompare(b));
+
+  const listHtml = groups.length ? groups.map(mid=>{
+    const rows = byM.get(mid).sort((a,b)=> a.sh==='夜班'?1:-1);
+    const mt = rows.reduce((s,r)=>s+r.q,0);
+    return `<div class="mgroup">
+      <div class="mh"><b>${esc(machName(mid))}</b>${grpTag(machOf(mid).grp)}
+        <span class="muted">${rows.length} 人次</span><span class="sp"></span>
+        <b>${nf(mt)}</b><span class="muted">${esc(machOf(mid).unit)}</span>
+        <button class="btn sm gho" data-act="use-mach" data-m="${mid}" title="跳到这台机继续填">去填</button>
+      </div>
+      <div class="body">${rows.map(r=>`<div class="prow">
+        <span class="pn">${esc(r.p)}</span>
+        <span class="chip ${r.sh==='夜班'?'':'on'}">${r.sh}</span>
+        <input class="q" type="number" value="${r.q}" data-edit="${r.id}" title="改数字后回车即保存，清空则删除">
+        <span class="muted">${esc(machOf(mid).unit)}</span>
+        ${r.note?`<span class="muted">· ${esc(r.note)}</span>`:''}
+        <span class="sp"></span>
+        <button class="btn sm gho" data-act="del" data-id="${r.id}" title="删除">✕</button>
+      </div>`).join('')}</div>
+    </div>`;
+  }).join('') : `<div class="rec-empty"><b>${md(d)} 还没有录入</b>在上面的机台表里填姓名和产量即可，改完自动保存</div>`;
+
+  const guide = DB.recs.length ? '' : `<div class="card"><div class="card-b">
+    <div class="note blue" style="line-height:1.9">
+      <b>怎么用：</b>先选日期和班次，下面就是全部机台，一台机一行 ——
+      在「姓名」格里填人名，在「产量」格里填数字，改完自动保存，不用点任何按钮。<br>
+      同一个人今天在 201、明天在 202，就在不同机台各填一行；一台机两个人，点行尾的 <b>＋</b> 再加一格。<br>
+      想先看看报表长什么样，可以 <span class="link" data-act="demo">生成 6 天演示数据</span>（随时可在「档案与设置」里一键清空）。
+    </div></div></div>`;
+
+  const migrateTip = `<div class="card" style="border-color:#f0c36b;background:#fffaf0">
+    <div class="card-b" style="color:#8a5a00;font-size:13px;line-height:1.8">
+      <b>⚠ 产量录入已合并到「报废·脱节系统」</b> —— 现在只需在报废表「今日填报」的<b>产量</b>列填数，
+      报表会自动同步到这里，不用再在本页录入。<br>
+      <a href="/badge" class="link" style="font-weight:600">→ 去报废系统填产量</a>
+      <span class="muted">（本页录入功能保留，仅作应急/历史数据修补用）</span>
+    </div></div>`;
+  return `
+  ${migrateTip}
+  ${guide}
+  ${entryKpiHtml()}
+
+  <div class="card">
+    <div class="card-h">
+      <div class="card-t">按机台录入</div>
+      <span class="tag">${UI.shift}</span>
+      <span class="sp"></span>
+      <span class="muted" id="eProg">${entryProgText()}</span>
+    </div>
+    <div class="card-b">
+      <div class="e-bar">
+        <div class="fld"><label>日期</label>
+          <input class="inp" type="date" id="eDate" value="${d}"></div>
+        <div class="fld"><label>班次</label>
+          <div class="seg" id="eShift">
+            <button data-act="set-shift" data-sh="白班" class="${UI.shift==='白班'?'on':''}">白班</button>
+            <button data-act="set-shift" data-sh="夜班" class="${UI.shift==='夜班'?'on':''}">夜班</button>
+          </div></div>
+        <span class="sp"></span>
+        <button class="btn sm" data-act="copy-shift">沿用上一班人员</button>
+        <button class="btn sm" data-act="paste">批量粘贴</button>
+        <button class="btn sm gho" data-act="clear-shift">清空本班</button>
+      </div>
+      <datalist id="dlNames">${nameSuggest('').map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+      <div class="mt" id="eGrid">${entryGrid(day)}</div>
+      <div class="e-hint">
+        <span>一台机一行，只填 <b>姓名</b> 和 <b>产量</b>，改完自动保存</span>
+        <span>每个工序标题处填 <b>组长</b>，会进「组长汇总」</span>
+        <span>同一台机两个人 → 点行尾 <b>＋</b></span>
+        <span>按 <kbd>Enter</kbd> 跳到下一格</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h">
+      <div class="card-t">${md(d)} ${wd(d)} 已录入</div>
+      <span class="tag">${UI.shift}</span>
+      <span class="sp"></span>
+      <button class="btn sm" data-act="set-date" data-d="${addDays(d,-1)}">‹ 前一天</button>
+      <button class="btn sm" data-act="set-date" data-d="${todayStr()}">今天</button>
+      <button class="btn sm" data-act="set-date" data-d="${addDays(d,1)}">后一天 ›</button>
+      <button class="btn sm" data-act="nav" data-v="daily">看日报 ›</button>
+    </div>
+    <div class="card-b entry-list">${listHtml}</div>
+  </div>
+
+  ${day.length? `<div class="card">
+    <div class="card-h"><div class="card-t">当日小结</div><span class="sp"></span>
+      <span class="muted">与 ${md(prev)} 对比</span></div>
+    <div class="card-b">
+      <div class="mini" style="margin-bottom:10px">
+        <span>前一日总产 <b>${nf(prevQ)}</b></span>
+        <span>当日 <b>${nf(sumQ(day))}</b></span>
+        <span>增减 <b>${prevQ?nf(sumQ(day)-prevQ):'—'}</b></span>
+        <span>出勤 <b>${uniqPeople(day)}</b> 人 · 人均 <b>${nf(sumQ(day)/(uniqPeople(day)||1))}</b></span>
+      </div>
+      ${machineTable(aggMachines(day),'daily')}
+    </div></div>`:''}
+  `;
+}
+
+/* ---- 机台录入表 ---- */
+function entryKpiHtml(){
+  const d = UI.date;
+  const day = DB.recs.filter(r=>r.d===d);
+  const t = sumQ(day);
+  const prev = addDays(d,-1);
+  const prevQ = sumQ(DB.recs.filter(r=>r.d===prev));
+  const dSh = sumQ(day.filter(r=>r.sh==='白班'));
+  const nSh = sumQ(day.filter(r=>r.sh==='夜班'));
+  const nm = new Set(day.map(r=>r.m)).size;
+  const shN = uniqShifts(day);
+  return `<div class="kpis" id="entryKpi">
+    <div class="kpi"><div class="lb">当日总产量</div><div class="vl">${nf(t)}</div>
+      <div class="ft">${md(d)} ${wd(d)} · 较前一日 ${deltaTxt(t, prevQ)}</div></div>
+    <div class="kpi k2"><div class="lb">白班 / 夜班</div><div class="vl">${nf(dSh)}<small>/ ${nf(nSh)}</small></div>
+      <div class="ft">班次合计 <b>${nf(shN)}</b> 个</div></div>
+    <div class="kpi k3"><div class="lb">录入进度</div><div class="vl">${day.length}<small>条</small></div>
+      <div class="ft">机台 <b>${nm}</b> 台 · 人员 <b>${uniqPeople(day)}</b> 人</div></div>
+    <div class="kpi k4"><div class="lb">单班均产</div><div class="vl">${nf(shN?t/shN:0)}</div>
+      <div class="ft">全车间 · ${esc(machOf(day[0]?day[0].m:'B201').unit||'')}</div></div>
+  </div>`;
+}
+
+function entryProgText(){
+  const sh = DB.recs.filter(r=>r.d===UI.date && r.sh===UI.shift);
+  const done = new Set(sh.filter(r=>r.p).map(r=>r.m)).size;
+  return `已填 <b>${done}</b> / ${DB.machines.length} 台 · <b>${uniqPeople(sh)}</b> 人 · 合计 <b>${nf(sumQ(sh))}</b>`;
+}
+
+function entryGrid(day){
+  const blocks = GRPS.map(g=>{
+    const ms = DB.machines.filter(x=>x.grp===g);
+    if(!ms.length) return null;
+    const ids = new Set(ms.map(m=>m.id));
+    const sum = sumQ(day.filter(r=>r.sh===UI.shift && ids.has(r.m)));
+    const ld = leadOf(UI.date, UI.shift, g);
+    const html = `<div class="mt-h"><span class="tag ${GRP_CLS[g]||''}">${esc(g)}</span>
+        <span class="ld-box"><span class="muted">组长</span>
+        <input class="inp ld-inp" list="dlNames" data-lead="${esc(g)}" value="${esc(ld)}"
+          placeholder="当班组长" title="${esc(g)}·${UI.shift} 的组长，填了会进「组长汇总」"></span>
+        <span class="muted">${ms.length} 台</span><span class="sp"></span>
+        <span class="muted">当班产量</span><b class="mt-gsum" data-gsum="${esc(g)}">${nf(sum)}</b><span class="muted">${esc(ms[0].unit||'')}</span></div>`
+      + ms.map(m=>machLine(m, day)).join('');
+    return {html, n:ms.length};
+  }).filter(Boolean);
+  if(!blocks.length) return '';
+  /* 按工序顺序切一刀分成左右两栏，两边台数尽量接近 */
+  const total = blocks.reduce((s,b)=>s+b.n,0);
+  let cut = blocks.length, acc = 0, best = Infinity;
+  for(let k=1;k<blocks.length;k++){
+    acc += blocks[k-1].n;
+    const diff = Math.abs(acc - (total-acc));
+    if(diff < best){ best = diff; cut = k; }
+  }
+  const L = blocks.slice(0,cut).map(b=>b.html).join('');
+  const R = blocks.slice(cut).map(b=>b.html).join('');
+  if(!R) return `<div class="mt-cols one"><div class="mt">${L}</div></div>`;
+  return `<div class="mt-cols"><div class="mt">${L}</div><div class="mt">${R}</div></div>`;
+}
+
+function machLine(m, day){
+  const rows = day.filter(r=>r.m===m.id && r.sh===UI.shift);
+  const extra = (UI.extra && UI.extra[m.id]) || 0;
+  let cells = rows.map((r,i)=>cellHtml(m, r, i)).join('');
+  for(let k=0;k<extra;k++) cells += cellHtml(m, null, rows.length+k);
+  if(!cells) cells = cellHtml(m, null, 0);
+  return `<div class="mt-row${rows.length?' on':''}" data-mid="${m.id}">
+    <div class="mt-m"><b>${esc(m.name)}</b><i>${esc(m.unit||'')}</i></div>
+    <div class="mt-cells">${cells}</div>
+    <span class="mt-sum">${rows.length?nf(sumQ(rows)):''}</span>
+    <button class="mt-add" data-act="row-add" data-mid="${m.id}" title="这台机再加一个人">＋</button>
+  </div>`;
+}
+
+function cellHtml(m, r, i){
+  const name = r ? r.p : '';
+  const q = (r && r.q) ? r.q : '';
+  return `<div class="mt-cell${name||q?' has':''}">
+    <input class="mt-n" list="dlNames" data-mid="${m.id}" data-i="${i}" data-f="p" value="${esc(name)}" placeholder="姓名" autocomplete="off">
+    <input class="mt-q" type="number" step="1" data-mid="${m.id}" data-i="${i}" data-f="q" value="${q}" placeholder="产量">
+    ${r?`<button class="mt-x" data-act="row-del" data-mid="${m.id}" data-i="${i}" title="删掉这个人">✕</button>`
+       : `<span class="mt-x ph"></span>`}
+  </div>`;
+}
+
+/* 写一条：没有就新建，姓名+产量都空就删掉 */
+function entrySet(mid, idx, field, val){
+  const arr = DB.recs.filter(r=>r.d===UI.date && r.sh===UI.shift && r.m===mid);
+  let rec = arr[idx];
+  if(!rec){
+    if(!String(val).trim()) return;
+    rec = {id:uid(), d:UI.date, sh:UI.shift, m:mid, p:'', q:0, note:''};
+    DB.recs.push(rec);
+    if(UI.extra && UI.extra[mid]) UI.extra[mid] = Math.max(0, UI.extra[mid]-1);
+  }
+  if(field==='p') rec.p = String(val).trim();
+  else rec.q = Math.max(0, Number(val)||0);
+  const dead = (!rec.p && !rec.q);
+  if(dead) DB.recs = DB.recs.filter(r=>r!==rec);
+  saveDB();
+  scheduleLive();
+  if(dead){
+    clearTimeout(_delT);
+    _delT = setTimeout(()=>rerenderMach(mid), 600);
+  }
+}
+
+let _delT = null;
+function rerenderMach(mid){
+  const row = document.querySelector('#eGrid .mt-row[data-mid="'+mid+'"]');
+  if(!row) return;
+  row.outerHTML = machLine(machOf(mid), DB.recs.filter(r=>r.d===UI.date));
+}
+
+let _liveT = null;
+function scheduleLive(){
+  clearTimeout(_liveT);
+  _liveT = setTimeout(()=>{
+    const k = $('#entryKpi'); if(k) k.outerHTML = entryKpiHtml();
+    const p = $('#eProg'); if(p) p.innerHTML = entryProgText();
+    document.querySelectorAll('#eGrid .mt-row').forEach(row=>{
+      const mid = row.dataset.mid;
+      const s = row.querySelector('.mt-sum');
+      if(!s) return;
+      const v = sumQ(DB.recs.filter(r=>r.d===UI.date && r.sh===UI.shift && r.m===mid));
+      s.textContent = v ? nf(v) : '';
+    });
+    document.querySelectorAll('#eGrid .mt-gsum').forEach(el=>{
+      const g = el.dataset.gsum;
+      const ids = new Set(DB.machines.filter(x=>x.grp===g).map(x=>x.id));
+      const v = sumQ(DB.recs.filter(r=>r.d===UI.date && r.sh===UI.shift && ids.has(r.m)));
+      el.textContent = nf(v);
+    });
+  }, 250);
+}
+
+/* 沿用上一班人员：只带姓名，产量留空 */
+function copyShiftPeople(){
+  const cur = DB.recs.filter(r=>r.d===UI.date && r.sh===UI.shift);
+  const other = UI.shift==='白班' ? '夜班' : '白班';
+  let src = DB.recs.filter(r=>r.d===UI.date && r.sh===other);
+  if(!src.length) src = DB.recs.filter(r=>r.d===addDays(UI.date,-1) && r.sh===UI.shift);
+  if(!src.length) src = DB.recs.filter(r=>r.d===addDays(UI.date,-1) && r.sh===other);
+  if(!src.length) return toast('上一班没有人员可沿用，直接填吧');
+  const byM = new Map();
+  src.forEach(r=>{ if(r.p && !byM.has(r.m)) byM.set(r.m, r.p); });
+  let n = 0;
+  byM.forEach((p, mid)=>{
+    if(cur.some(x=>x.m===mid && x.p)) return;
+    DB.recs.push({id:uid(), d:UI.date, sh:UI.shift, m:mid, p:p, q:0, note:''});
+    n++;
+  });
+  saveDB(); render();
+  toast(n ? `带过 ${n} 台机的人员，填产量即可` : '本班人员已经填好了');
+}
+
+function nameSuggest(machId){
+  const cnt = new Map();
+  DB.recs.forEach(r=>{ if(r.m===machId) cnt.set(r.p,(cnt.get(r.p)||0)+1); });
+  const set = new Set(peopleOn().map(p=>p.name));
+  DB.recs.forEach(r=>set.add(r.p));
+  const arr = [...set];
+  arr.sort((a,b)=>{
+    const ca = cnt.get(a)||0, cb = cnt.get(b)||0;
+    if(cb!==ca) return cb-ca;
+    return a.localeCompare(b,'zh');
+  });
+  return arr;
+}
+
+/* ============================================================
+   8. 日报公布
+   ============================================================ */
+function viewDaily(){
+  const d = UI.date;
+  const list = DB.recs.filter(r=>r.d===d);
+  const prevD = addDays(d,-1);
+  const prevList = DB.recs.filter(r=>r.d===prevD);
+  const t = sumQ(list);
+  const ma = aggMachines(list);
+  const pa = aggPeople(list);
+  const shN = uniqShifts(list);
+
+  const gCards = GRPS.map(g=>{
+    const q = sumQ(list.filter(r=>machOf(r.m).grp===g));
+    const mN = new Set(list.filter(r=>machOf(r.m).grp===g).map(r=>r.m)).size;
+    return {g:g, q:q, mN:mN};
+  });
+
+  if(!list.length){
+    return `<div class="card"><div class="card-h">
+        <div class="card-t">日报</div><span class="sp"></span>
+        ${dateNavHtml(d)}
+      </div>
+      <div class="empty"><b>${md(d)} ${wd(d)} 没有产量记录</b>
+        <div class="muted" style="margin-top:6px">可能是还没到这天，或这天还没录入。可点右上角「‹ 前一天」看别的日期。</div>
+        <div style="margin-top:12px"><button class="btn pri" data-act="nav" data-v="entry">去录入 →</button></div>
+      </div></div>`;
+  }
+
+  const topM = ma[0], topP = pa[0];
+  const bc = broadcastText(d);
+
+  return `
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-h">
+      <div class="card-t">生产日报</div>
+      <span class="tag">${md(d)} ${wd(d)}</span>
+      <span class="sp"></span>
+      ${dateNavHtml(d)}
+      <button class="btn sm" data-act="copy-bc">复制播报</button>
+      <button class="btn sm" data-act="export-daily">导出 CSV</button>
+      <button class="btn sm" data-act="print">打印 / PDF</button>
+    </div>
+    <div class="card-b">
+      <div class="kpis" style="margin-bottom:12px">
+        <div class="kpi"><div class="lb">当日总产量</div><div class="vl">${nf(t)}</div>
+          <div class="ft">前一日 <b>${nf(sumQ(prevList))}</b> · ${deltaTxt(t, sumQ(prevList))}</div></div>
+        <div class="kpi k5"><div class="lb">开机机台</div><div class="vl">${ma.length}<small>台</small></div>
+          <div class="ft">共 ${DB.machines.length} 台 · 班次 ${shN} 个</div></div>
+        <div class="kpi k3"><div class="lb">出勤人数</div><div class="vl">${pa.length}<small>人</small></div>
+          <div class="ft">人均 <b>${nf(t/(pa.length||1))}</b> · 单班均 <b>${nf(t/(shN||1))}</b></div></div>
+        <div class="kpi k2"><div class="lb">机台第一</div><div class="vl" style="font-size:17px;line-height:1.35">${esc(topM.name)}</div>
+          <div class="ft">${nf(topM.total)} · 单班均 <b>${nf(topM.perShift)}</b></div></div>
+        <div class="kpi k4"><div class="lb">个人第一</div><div class="vl" style="font-size:17px;line-height:1.35">${esc(topP.name)}</div>
+          <div class="ft">${nf(topP.total)} · ${esc(machName(topP.mainM))}</div></div>
+      </div>
+
+      <div class="grid3" style="margin-bottom:12px">
+        ${gCards.map(x=>`<div style="border:1px solid var(--bd2);border-radius:10px;padding:9px 12px">
+          <div style="display:flex;align-items:center;gap:7px;margin-bottom:2px">${grpTag(x.g)}
+            <span class="muted">${x.mN} 台</span><span class="sp"></span>
+            <b style="font-size:16px">${nf(x.q)}</b></div>
+          <div style="height:5px;border-radius:3px;background:#eef2f8;overflow:hidden">
+            <div style="height:100%;width:${(x.q/(t||1)*100).toFixed(1)}%;background:${GRP_COLOR[x.g]}"></div></div>
+          <div class="muted" style="margin-top:4px">占当日 ${pct(x.q/(t||1))}</div>
+        </div>`).join('')}
+      </div>
+
+      <div class="legend">
+        <span><i style="background:var(--pri)"></i>白班</span>
+        <span><i style="background:var(--amb)"></i>夜班</span>
+        <span class="dim">单班均 = 合计 ÷ 班次数，用于横向比机台；日均 = 合计 ÷ 有产出的天数</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">机台产量（按合计排序）</div>
+      <span class="sp"></span><span class="muted">单位随工序：压出/帘布/带束＝米，钢丝圈＝个</span></div>
+    ${machineTable(ma,'daily')}
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">人员产量（按合计排序）</div>
+      <span class="sp"></span><span class="muted">人名后的机台为主战台</span></div>
+    ${peopleTable(pa,'daily')}
+  </div>
+
+  ${leaderDayHtml(d)}
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">播报文案</div>
+      <span class="sp"></span><span class="muted">可直接粘贴到微信群</span>
+      <button class="btn sm" data-act="copy-bc">复制</button></div>
+    <div class="card-b"><div class="bc">${esc(bc)}</div></div>
+  </div>`;
+}
+
+function dateNavHtml(d){
+  return `<span class="seg" style="margin-right:2px">
+      <button data-act="set-date" data-d="${addDays(d,-1)}">‹ 前一天</button>
+      <button data-act="set-date" data-d="${todayStr()}">今天</button>
+      <button data-act="set-date" data-d="${addDays(d,1)}">后一天 ›</button>
+    </span>
+    <input class="inp" type="date" value="${d}" id="dDate" style="width:142px;padding:5px 8px">`;
+}
+
+function broadcastText(d){
+  const list = DB.recs.filter(r=>r.d===d);
+  if(!list.length) return md(d)+' 暂无产量记录';
+  const t = sumQ(list), shN = uniqShifts(list);
+  const ma = aggMachines(list), pa = aggPeople(list);
+  const byG = GRPS.map(g=>({g:g,q:sumQ(list.filter(r=>machOf(r.m).grp===g))})).filter(x=>x.q>0);
+  const dSh = sumQ(list.filter(r=>r.sh==='白班'));
+  const nSh = sumQ(list.filter(r=>r.sh==='夜班'));
+  const byPerShift = ma.slice().sort((a,b)=>b.perShift-a.perShift);
+  const byP = pa.slice().sort((a,b)=>b.perShift-a.perShift);
+  const L = [];
+  L.push('【生产日报】'+md(d)+' '+wd(d));
+  L.push('总产量 '+nf(t)+' · 开机 '+ma.length+' 台 · 出勤 '+pa.length+' 人');
+  L.push('白班 '+nf(dSh)+' · 夜班 '+nf(nSh)+' · 单班均 '+nf(t/(shN||1)));
+  if(byG.length) L.push(byG.map(x=>x.g+' '+nf(x.q)).join(' · '));
+  L.push('');
+  L.push('▍机台产能前三（按单班均）');
+  byPerShift.slice(0,3).forEach((x,i)=>{
+    L.push((i+1)+'. '+x.name+'  '+nf(x.perShift)+'/班  （合计 '+nf(x.total)+'，'+x.shifts+' 班）');
+  });
+  L.push('▍个人产能前三');
+  byP.slice(0,3).forEach((x,i)=>{
+    L.push((i+1)+'. '+x.name+'  '+nf(x.perShift)+'/班  （合计 '+nf(x.total)+'，'+machName(x.mainM)+'）');
+  });
+  L.push('');
+  L.push('▍需要关注');
+  const low = byPerShift.filter(x=>x.perShift>0).slice(-2).reverse();
+  if(low.length) L.push('单班均偏低：'+low.map(x=>x.name+' '+nf(x.perShift)).join('、'));
+  const sw = pa.filter(p=>p.switches>=2).length;
+  if(sw) L.push('当日调动过机台：'+sw+' 人');
+  return L.join('\n');
+}
+
+/* ============================================================
+   9. 区间筛选条
+   ============================================================ */
+function rangeBar(withGrp){
+  const r = UI.range;
+  let picker = '';
+  if(r==='day')  picker = `<input class="inp" type="date" id="rDate" value="${UI.date}" style="width:142px;padding:5px 8px">`;
+  if(r==='week') picker = `<input class="inp" type="date" id="rDate" value="${UI.date}" style="width:142px;padding:5px 8px">
+      <span class="muted">${weekLabel(UI.date)}</span>`;
+  if(r==='month')picker = `<input class="inp" type="month" id="rMonth" value="${UI.month}" style="width:142px;padding:5px 8px">`;
+  if(r==='custom')picker = `<input class="inp" type="date" id="rFrom" value="${UI.from}" style="width:142px;padding:5px 8px">
+      <span class="muted">至</span>
+      <input class="inp" type="date" id="rTo" value="${UI.to}" style="width:142px;padding:5px 8px">`;
+  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <span class="seg">
+      <button data-act="range" data-r="day"   class="${r==='day'?'on':''}">按日</button>
+      <button data-act="range" data-r="week"  class="${r==='week'?'on':''}">按周</button>
+      <button data-act="range" data-r="month" class="${r==='month'?'on':''}">按月</button>
+      <button data-act="range" data-r="custom"class="${r==='custom'?'on':''}">自定义</button>
+    </span>
+    ${picker}
+    ${withGrp?grpTabs():''}
+  </div>`;
+}
+
+function grpTabs(){
+  const all = `<button data-act="grp" data-g="" class="${UI.grp===''?'on':''}">全部</button>`;
+  return `<span class="tabs">${all}${GRPS.map(g=>
+    `<button data-act="grp" data-g="${g}" class="${UI.grp===g?'on':''}">${g}</button>`).join('')}</span>`;
+}
+
+/* 每日趋势柱（白班 + 夜班） */
+function trendBars(from, to, grp){
+  const days = [];
+  let d = from, guard = 0;
+  while(d <= to && guard++ < 400){ days.push(d); d = addDays(d,1); }
+  const data = days.map(x=>{
+    const list = DB.recs.filter(r=> r.d===x && (!grp || machOf(r.m).grp===grp));
+    return {d:x, a:sumQ(list.filter(r=>r.sh!=='夜班')), b:sumQ(list.filter(r=>r.sh==='夜班'))};
+  });
+  const max = Math.max.apply(null, data.map(x=>x.a+x.b).concat([1]));
+  const show = data.length > 62 ? data.slice(-62) : data;
+  return `<div>
+    <div style="display:flex;align-items:flex-end;gap:${show.length>40?2:4}px;height:120px;padding:4px 0 0">
+      ${show.map(x=>{
+        const h1 = x.a/max*100, h2 = x.b/max*100;
+        return `<div style="flex:1;min-width:3px;display:flex;flex-direction:column;justify-content:flex-end;height:100%" title="${x.d} 白班 ${nf(x.a)} / 夜班 ${nf(x.b)}">
+          <div style="height:${h2}%;background:#fcd34d;border-radius:2px 2px 0 0"></div>
+          <div style="height:${h1}%;background:#60a5fa;border-radius:${h2?'0':'2px 2px'} 0 2px 0"></div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin-top:3px">
+      <span>${show.length?md(show[0].d):''}</span>
+      <span>共 ${show.length} 天 · 最高 ${nf(max)}</span>
+      <span>${show.length?md(show[show.length-1].d):''}</span>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   10. 机台产能
+   ============================================================ */
+function viewMachine(){
+  const r = rangeOf();
+  const list = recsOf(r.from, r.to, {grp:UI.grp||''});
+  const ma = aggMachines(list);
+  const base = sumQ(list);
+  const max = Math.max.apply(null, ma.map(x=>x.total).concat([1]));
+
+  const byPerShift = ma.slice().sort((a,b)=> b.perShift-a.perShift);
+  const top = byPerShift[0];
+  const low = byPerShift.filter(x=>x.perShift>0).slice(-1)[0];
+  const dayQ = sumQ(list.filter(x=>x.sh!=='夜班'));
+  const nightQ = sumQ(list.filter(x=>x.sh==='夜班'));
+
+  const rowHtml = ma.map((x,i)=>{
+    const open = !!UI.mOpen[x.id];
+    const rows = [...x.pplMap.entries()].sort((a,b)=> b[1].q-a[1].q);
+    const sub = open ? `<tr class="subrow"><td colspan="11" style="padding:0 0 6px">
+      <div style="padding:6px 14px 8px 46px;background:#f8fbff;border-left:3px solid #c7dbff">
+        <div class="muted" style="margin-bottom:5px">${esc(x.name)} · 各班人员明细（本区间）</div>
+        <table style="font-size:12.5px">
+          <thead><tr><th>姓名</th><th class="r" style="width:58px">白班</th><th class="r" style="width:58px">夜班</th>
+            <th class="r" style="width:96px">合计</th><th class="r" style="width:90px">单班均</th>
+            <th class="r" style="width:90px">最高单班</th><th class="r" style="width:80px">占本台</th></tr></thead>
+          <tbody>${rows.map(([nm,v])=>{
+            const sd = v.sd.size||1;
+            const ns = [...v.sd].filter(k=>k.slice(-2)==='夜班').length;
+            return `<tr><td class="nm">${esc(nm)}</td>
+              <td class="r">${sd-ns}</td><td class="r">${ns}</td>
+              <td class="r b">${nf(v.q)}</td><td class="r">${nf(v.q/sd)}</td>
+              <td class="r dim">${nf(Math.max.apply(null, list.filter(r2=>r2.m===x.id&&r2.p===nm).map(r2=>r2.q)))}</td>
+              <td class="r dim">${pct(v.q/(x.total||1))}</td></tr>`;
+          }).join('')}</tbody>
+        </table>
+        <div class="mini" style="margin-top:6px">
+          <span>最高单班 <b>${nf(x.best)}</b> ${x.bestP?('（'+esc(x.bestP)+' '+(x.bestD?md(x.bestD):'')+' '+x.bestSh+'）'):''}</span>
+          <span>有产出天数 <b>${x.days}</b> 天</span>
+          ${x.plan>0?`<span>单班目标 <b>${nf(x.plan)}</b> · 达成 <b>${pct(x.perShift/x.plan)}</b></span>`:'<span class="dim">未设单班目标（可在「档案与设置」里填）</span>'}
+        </div>
+      </div></td></tr>` : '';
+
+    return `<tr class="caret ${open?'open':''}" data-act="m-open" data-id="${x.id}">
+      <td><span class="ar">▶</span> ${rankBadge(i)}</td>
+      <td class="nm">${esc(x.name)}</td>
+      <td class="c"><span class="chip">${esc(x.cat||'—')}</span></td>
+      ${barCell(x.total,max)}
+      <td class="r">${x.shifts}</td>
+      <td class="r b">${nf(x.perShift)}</td>
+      <td class="r">${x.dayPerShift?nf(x.dayPerShift):'<span class="dim">—</span>'}</td>
+      <td class="r">${x.nightPerShift?nf(x.nightPerShift):'<span class="dim">—</span>'}</td>
+      <td class="r dim">${nf(x.perDay)}</td>
+      <td class="r">${x.ppl}</td>
+      <td class="r dim">${pct(x.total/(base||1))}</td>
+    </tr>${sub}`;
+  }).join('');
+
+  const totShifts = ma.reduce((s,x)=>s+x.shifts,0);
+
+  return `
+  <div class="card"><div class="card-h"><div class="card-t">筛选</div><span class="sp"></span>
+    <span class="muted">${r.label} · 单位 米 / 个</span></div>
+    <div class="card-b">${rangeBar(true)}</div></div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="lb">本区间总产量</div><div class="vl">${nf(base)}</div>
+      <div class="ft">${ma.length} 台机 · ${totShifts} 个班次</div></div>
+    <div class="kpi k5"><div class="lb">单班均产（全工序）</div><div class="vl">${nf(totShifts?base/totShifts:0)}</div>
+      <div class="ft">白班 ${nf(dayQ)} · 夜班 ${nf(nightQ)}</div></div>
+    <div class="kpi k2"><div class="lb">产能第一机台</div>
+      <div class="vl" style="font-size:17px;line-height:1.35">${top?esc(top.name):'—'}</div>
+      <div class="ft">${top?nf(top.perShift)+' / 班 · 合计 '+nf(top.total):'暂无数据'}</div></div>
+    <div class="kpi k3"><div class="lb">产能末位机台</div>
+      <div class="vl" style="font-size:17px;line-height:1.35">${low?esc(low.name):'—'}</div>
+      <div class="ft">${low?nf(low.perShift)+' / 班 · 与第一差 '+pct(low.perShift/(top?top.perShift:1)-1):'暂无数据'}</div></div>
+    <div class="kpi k4"><div class="lb">白夜班差</div>
+      <div class="vl">${totShifts?pct((dayQ/(ma.reduce((s,x)=>s+x.daySh,0)||1))/((nightQ/(ma.reduce((s,x)=>s+x.nightSh,0)||1))||1)-1):'—'}</div>
+      <div class="ft">白班均 ${nf(dayQ/(ma.reduce((s,x)=>s+x.daySh,0)||1))} · 夜班均 ${nf(nightQ/(ma.reduce((s,x)=>s+x.nightSh,0)||1))}</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">机台产能排行</div>
+      <span class="sp"></span><span class="muted">点任意一行展开「这台机上每个人的产出」</span>
+      <button class="btn sm" data-act="export-mach">导出 CSV</button></div>
+    <div class="t-scroll"><table>
+      <thead><tr>
+        <th style="width:88px">排名</th><th>机台</th><th class="c" style="width:66px">类别</th>
+        <th class="r" style="width:110px">总产量</th><th class="r" style="width:64px">班次数</th>
+        <th class="r" style="width:92px">单班均</th><th class="r" style="width:90px">白班均</th>
+        <th class="r" style="width:90px">夜班均</th><th class="r" style="width:84px">日均</th>
+        <th class="r" style="width:56px">人数</th><th class="r" style="width:62px">占比</th>
+      </tr></thead>
+      <tbody>${rowHtml || `<tr><td colspan="11"><div class="empty"><b>本区间没有产量记录</b>换个时间范围试试</div></td></tr>`}
+        ${ma.length?`<tr class="total"><td></td><td colspan="2">合计 ${ma.length} 台</td>
+          <td class="r">${nf(base)}</td><td class="r">${totShifts}</td><td class="r">${nf(totShifts?base/totShifts:0)}</td>
+          <td class="r">${nf(dayQ/(ma.reduce((s,x)=>s+x.daySh,0)||1))}</td>
+          <td class="r">${nf(nightQ/(ma.reduce((s,x)=>s+x.nightSh,0)||1))}</td>
+          <td colspan="2"></td><td class="r">100%</td></tr>`:''}
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">每日产量趋势</div><span class="sp"></span>
+      <div class="legend"><span><i style="background:#60a5fa"></i>白班</span><span><i style="background:#fcd34d"></i>夜班</span></div></div>
+    <div class="card-b">${trendBars(r.from, r.to, UI.grp||'')}</div>
+  </div>
+
+  <div class="card"><div class="card-b">
+    <div class="note blue"><b>怎么看这张表：</b>「单班均」= 这台机的总产量 ÷ 它开过的班次数，是横向比不同机台最公平的口径；
+    「日均」会把停机日也算进去，适合看设备利用率。想对比同型号机台，先按工序筛选，再看单班均。</div>
+  </div></div>`;
+}
+
+/* ============================================================
+   11. 人员能力
+   ============================================================ */
+function viewPerson(){
+  const r = rangeOf();
+  const list = recsOf(r.from, r.to, {grp:UI.grp||''});
+  const pa = aggPeople(list);
+  const max = Math.max.apply(null, pa.map(x=>x.total).concat([1]));
+  const byIdx = pa.slice().sort((a,b)=> b.wIdx-a.wIdx);
+  const top = byIdx[0];
+  const tq = sumQ(list);
+  const shN = uniqShifts(list);
+
+  const rowHtml = pa.map((x,i)=>{
+    const open = !!UI.pOpen[x.name];
+    const ms = [...x.ms.entries()].sort((a,b)=> b[1].q-a[1].q);
+    const sub = open ? `<tr class="subrow"><td colspan="12" style="padding:0 0 6px">
+      <div style="padding:6px 14px 8px 46px;background:#faf8ff;border-left:3px solid #ddd6fe">
+        <div class="muted" style="margin-bottom:5px">${esc(x.name)} · 在各机台上的表现（本区间）</div>
+        <table style="font-size:12.5px">
+          <thead><tr><th>机台</th><th>工序</th><th class="r" style="width:60px">班次</th>
+            <th class="r" style="width:96px">合计</th><th class="r" style="width:92px">单班均</th>
+            <th class="r" style="width:104px">该机台单班均</th><th class="r" style="width:84px">对比指数</th>
+            <th class="r" style="width:76px">占本人</th></tr></thead>
+          <tbody>${ms.map(([mid,v])=>{
+            const mBase = machinePerShift(mid, list);
+            const sd = v.sd.size||1;
+            const ps = v.q/sd;
+            const idx = mBase>0 ? ps/mBase : 0;
+            return `<tr><td class="nm">${esc(machName(mid))}</td>
+              <td>${grpTag(machOf(mid).grp)}</td>
+              <td class="r">${sd}</td><td class="r b">${nf(v.q)}</td>
+              <td class="r">${nf(ps)}</td><td class="r dim">${nf(mBase)}</td>
+              <td class="r idx ${idx>=1.05?'hi':(idx<=0.95?'lo':'')}">${pct(idx,0)}</td>
+              <td class="r dim">${pct(v.q/(x.total||1))}</td></tr>`;
+          }).join('')}</tbody>
+        </table>
+        <div class="mini" style="margin-top:6px">
+          <span>出勤 <b>${x.days}</b> 天 / <b>${x.shifts}</b> 班</span>
+          <span>日均 <b>${nf(x.perDay)}</b></span>
+          <span>换机 <b>${x.switches}</b> 次</span>
+          <span>综合能力指数 <b>${pct(x.idx,0)}</b>（车间平均＝100%）</span>
+        </div>
+      </div></td></tr>` : '';
+
+    const idxCls = x.wIdx>=1.05?'hi':(x.wIdx<=0.95?'lo':'');
+    return `<tr class="caret ${open?'open':''}" data-act="p-open" data-n="${esc(x.name)}">
+      <td><span class="ar">▶</span> ${rankBadge(i)}</td>
+      <td class="nm">${esc(x.name)}</td>
+      <td class="dim">${esc(machName(x.mainM))}</td>
+      <td class="c">${grpTag(x.grp)}</td>
+      ${barCell(x.total,max,'vio')}
+      <td class="r">${x.shifts}</td>
+      <td class="r b">${nf(x.perShift)}</td>
+      <td class="r dim">${nf(x.perDay)}</td>
+      <td class="r">${x.machines}</td>
+      <td class="r">${x.switches}</td>
+      <td class="r idx ${idxCls}">${pct(x.wIdx,0)}</td>
+      <td class="r dim">${pct(x.total/(tq||1))}</td>
+    </tr>${sub}`;
+  }).join('');
+
+  return `
+  <div class="card"><div class="card-h"><div class="card-t">筛选</div><span class="sp"></span>
+    <span class="muted">${r.label}</span></div>
+    <div class="card-b">${rangeBar(true)}</div></div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="lb">参与生产人数</div><div class="vl">${pa.length}<small>人</small></div>
+      <div class="ft">人均 <b>${nf(pa.length?tq/pa.length:0)}</b> · 单班均 <b>${nf(shN?tq/shN:0)}</b></div></div>
+    <div class="kpi k4"><div class="lb">能力第一</div>
+      <div class="vl" style="font-size:17px;line-height:1.35">${top?esc(top.name):'—'}</div>
+      <div class="ft">${top?('指数 '+pct(top.wIdx,0)+' · 单班均 '+nf(top.perShift)):'暂无数据'}</div></div>
+    <div class="kpi k2"><div class="lb">平均单班产出</div><div class="vl">${nf(pa.length?pa.reduce((s,x)=>s+x.perShift,0)/pa.length:0)}</div>
+      <div class="ft">各人单班均的算术平均</div></div>
+    <div class="kpi k3"><div class="lb">多机台作业人数</div><div class="vl">${pa.filter(x=>x.machines>1).length}<small>人</small></div>
+      <div class="ft">换机≥3 次：<b>${pa.filter(x=>x.switches>=3).length}</b> 人</div></div>
+    <div class="kpi k5"><div class="lb">超出平均的人数</div><div class="vl">${pa.filter(x=>x.wIdx>=1).length}<small>人</small></div>
+      <div class="ft">低于平均：<b>${pa.filter(x=>x.wIdx<1).length}</b> 人</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">人员产能排行</div>
+      <span class="sp"></span><span class="muted">点任意一行展开「这个人在各机台上的表现」</span>
+      <button class="btn sm" data-act="export-person">导出 CSV</button></div>
+    <div class="t-scroll"><table>
+      <thead><tr>
+        <th style="width:88px">排名</th><th>姓名</th><th>主战台</th><th class="c" style="width:64px">工序</th>
+        <th class="r" style="width:110px">总产量</th><th class="r" style="width:58px">班次</th>
+        <th class="r" style="width:92px">单班均</th><th class="r" style="width:80px">日均</th>
+        <th class="r" style="width:56px">机台</th><th class="r" style="width:56px">换机</th>
+        <th class="r" style="width:92px">能力指数</th><th class="r" style="width:60px">占比</th>
+      </tr></thead>
+      <tbody>${rowHtml || `<tr><td colspan="12"><div class="empty"><b>本区间没有产量记录</b></div></td></tr>`}</tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">单班产出前十（更公平的个人对比）</div>
+      <span class="sp"></span><span class="muted">按「单班均」排，去掉出勤天数的影响</span></div>
+    <div class="card-b">
+      ${pa.slice().sort((a,b)=>b.perShift-a.perShift).slice(0,10).map((x,i)=>{
+        const mx = Math.max.apply(null, pa.map(y=>y.perShift).concat([1]));
+        return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+          <span style="width:22px">${rankBadge(i)}</span>
+          <span style="width:76px;font-weight:600">${esc(x.name)}</span>
+          <div style="flex:1;height:16px;background:#f1f5f9;border-radius:4px;overflow:hidden">
+            <div style="height:100%;width:${(x.perShift/mx*100).toFixed(1)}%;background:linear-gradient(90deg,#a78bfa,#7c3aed);border-radius:4px"></div>
+          </div>
+          <span style="width:76px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums">${nf(x.perShift)}</span>
+          <span style="width:110px;color:var(--dim);font-size:12px">${esc(machName(x.mainM))}</span>
+        </div>`;
+      }).join('') || '<div class="empty">暂无数据</div>'}
+    </div>
+  </div>
+
+  <div class="card"><div class="card-b">
+    <div class="note blue"><b>能力指数怎么算：</b>先用「这个人在某台机的单班均产 ÷ 该机台全体人员的单班均产」得到单台指数，
+    再按他在各台机上的班次数加权平均。100% ＝ 与车间同机台平均水平持平；>105% 标红、<95% 标绿。
+    这样即使他今天在 201、明天在 202，也能公平比较——因为比的是「同一台机上的相对产出」。<br>
+    注意：如果某台机从头到尾只有一个人开过，那他的指数必然是 100%（自己跟自己比），
+    这种情况请直接看「单班均」的绝对值，或者用下面的「人机对照」横向看。</div>
+  </div></div>`;
+}
+
+/* ============================================================
+   12. 人机对照矩阵
+   ============================================================ */
+function viewMatrix(){
+  const r = rangeOf();
+  const list = recsOf(r.from, r.to, {grp:UI.matrixGrp||''});
+  const pa = aggPeople(list);
+  const cells = aggMatrix(list);
+  const machs = [...new Set(list.map(x=>x.m))]
+    .map(id=>({id:id, n:machName(id), grp:machOf(id).grp, total:sumQ(list.filter(x=>x.m===id))}))
+    .sort((a,b)=> b.total-a.total);
+
+  const mode = UI.matrixMode;
+  const cmap = new Map();
+  cells.forEach(c=> cmap.set(c.p+'|'+c.m, c));
+
+  const valOf = c => mode==='perShift' ? c.perShift : (mode==='q' ? c.q : c.shifts);
+  const fmtVal = c => mode==='perShift' ? nf(c.perShift) : (mode==='q' ? nf(c.q) : String(c.shifts));
+
+  /* 每人一行 */
+  const rows = pa.map(p=>{
+    let sumv = 0;
+    const tds = machs.map(m=>{
+      const c = cmap.get(p.name+'|'+m.id);
+      if(!c) return `<td class="r dim" style="background:#fcfdff">·</td>`;
+      if(mode==='shifts') return `<td class="r" style="background:#f2f7ff">${c.shifts}</td>`;
+      const idx = c.idx;
+      let bg = '#ffffff';
+      if(mode==='perShift'){
+        if(idx>=1.25) bg='#c7d9fb'; else if(idx>=1.10) bg='#dbe7fd';
+        else if(idx>=0.95) bg='#eef4ff'; else if(idx>=0.80) bg='#f8fafc'; else bg='#fdf2f2';
+      }else{ bg = '#f2f7ff'; }
+      return `<td class="r" style="background:${bg};font-variant-numeric:tabular-nums" title="${esc(p.name)} @ ${esc(m.n)}&#10;合计 ${nf(c.q)} / ${c.shifts} 班&#10;该机台平均 ${nf(c.base)}&#10;指数 ${pct(idx,0)}">${fmtVal(c)}</td>`;
+    }).join('');
+    return `<tr>
+      <td class="nm" style="position:sticky;left:0;background:#fff;z-index:2;border-right:1px solid var(--bd2)">${esc(p.name)}</td>
+      <td class="r dim" style="width:58px">${p.shifts}</td>
+      ${tds}
+      <td class="r b" style="background:#f8fafc">${mode==='perShift'?nf(p.perShift):(mode==='q'?nf(p.total):String(p.shifts))}</td>
+    </tr>`;
+  }).join('');
+
+  const b1 = list.filter(x=>x.sh!=='夜班'), b2 = list.filter(x=>x.sh==='夜班');
+  const machAvg = machs.map(m=>{
+    const ps = machinePerShift(m.id, list);
+    return `<td class="r" style="background:#eef4ff;font-weight:700">${nf(ps)}</td>`;
+  }).join('');
+
+  return `
+  <div class="card"><div class="card-h"><div class="card-t">筛选</div><span class="sp"></span>
+    <span class="muted">${r.label}</span></div>
+    <div class="card-b">
+      ${rangeBar(false)}
+      <div style="display:flex;gap:8px;align-items:center;margin-top:9px;flex-wrap:wrap">
+        <span class="tabs">${GRPS.map(g=>
+          `<button data-act="mgrp" data-g="${g}" class="${UI.matrixGrp===g?'on':''}">${g}</button>`).join('')}</span>
+        <span class="sp"></span>
+        <span class="seg">
+          <button data-act="mmode" data-m="perShift" class="${mode==='perShift'?'on':''}">单班均</button>
+          <button data-act="mmode" data-m="q" class="${mode==='q'?'on':''}">合计</button>
+          <button data-act="mmode" data-m="shifts" class="${mode==='shifts'?'on':''}">班次</button>
+        </span>
+        <button class="btn sm" data-act="export-matrix">导出 CSV</button>
+      </div>
+    </div></div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="lb">人员 × 机台组合</div><div class="vl">${cells.length}<small>组</small></div>
+      <div class="ft">${pa.length} 人 · ${machs.length} 台</div></div>
+    <div class="kpi k4"><div class="lb">人均会开机台数</div>
+      <div class="vl">${pa.length?(pa.reduce((s,x)=>s+x.machines,0)/pa.length).toFixed(1):'0'}</div>
+      <div class="ft">最高 <b>${Math.max.apply(null,pa.map(x=>x.machines).concat([0]))}</b> 台/人</div></div>
+    <div class="kpi k2"><div class="lb">白 / 夜 产量</div><div class="vl" style="font-size:19px">${nf(sumQ(b1))}<small>/ ${nf(sumQ(b2))}</small></div>
+      <div class="ft">白班均 ${nf(sumQ(b1)/(uniqShifts(b1)||1))} · 夜班均 ${nf(sumQ(b2)/(uniqShifts(b2)||1))}</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">人员 × 机台 对照表（${UI.matrixGrp}）</div>
+      <span class="sp"></span>
+      <span class="muted">${mode==='perShift'?'格子＝该人在该机台的每班平均产出，底色越蓝越强':'格子里是该人在这台机上的数值'}；鼠标悬停看明细</span></div>
+    <div class="t-scroll mx" style="max-height:70vh">
+      <table style="font-size:12.5px">
+        <thead><tr>
+          <th style="position:sticky;left:0;top:0;z-index:5;background:#f7f9fc;min-width:86px">姓名</th>
+          <th class="r" style="width:58px">班次</th>
+          ${machs.map(m=>`<th class="r" style="min-width:76px">${esc(m.n)}</th>`).join('')}
+          <th class="r" style="width:86px">合计</th>
+        </tr></thead>
+        <tbody>${rows || `<tr><td colspan="${machs.length+3}"><div class="empty"><b>该工序在本区间没有数据</b>换工序或时间范围</div></td></tr>`}
+          ${machs.length?`<tr class="total"><td style="position:sticky;left:0;background:#f4f7fc;z-index:2">机台单班均</td>
+            <td></td>${machAvg}<td></td></tr>`:''}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card"><div class="card-b">
+    <div class="note blue"><b>这张表解决的就是「人员调动」的问题：</b>横向看一台机都有谁能开、谁开得最好；
+    纵向看一个人会几台机、在哪台上最强。颜色按「该人该机 ÷ 该机平均」上色，蓝色越深＝在这台机上越突出，
+    浅红＝明显低于该机平均水平，可能是新手或需要带一带。</div>
+  </div></div>`;
+}
+
+/* ============================================================
+   13. 周汇总
+   ============================================================ */
+function weeksOfMonth(m){
+  const mb = monthBounds(m);
+  const arr = [];
+  for(let w=0; w<5; w++){
+    const from = m+'-'+String(w*7+1).padStart(2,'0');
+    if(from > mb.to) break;
+    let to = addDays(from,6);
+    if(to > mb.to) to = mb.to;
+    arr.push({idx:w+1, from:from, to:to, label:'第'+(w+1)+'周'});
+  }
+  return arr;
+}
+
+function viewWeek(){
+  const m = UI.month;
+  const ws = weeksOfMonth(m);
+  const grp = UI.grp;
+  const list = recsOf(monthBounds(m).from, monthBounds(m).to, {grp:grp});
+  const total = sumQ(list);
+
+  const rowsData = ws.map((w, i)=>{
+    const l = list.filter(r=> r.d>=w.from && r.d<=w.to);
+    const q = sumQ(l);
+    const prev = i>0 ? sumQ(list.filter(r=> r.d>=ws[i-1].from && r.d<=ws[i-1].to)) : 0;
+    return {w:w, q:q, prev:prev, mN:uniqMachines(l), pN:uniqPeople(l), sh:uniqShifts(l),
+            days:uniqDays(l), ps: uniqShifts(l)? q/uniqShifts(l):0};
+  });
+  const maxW = Math.max.apply(null, rowsData.map(x=>x.q).concat([1]));
+
+  const weekHead = ws.map(w=>`<th class="r" style="min-width:92px">${w.label}<div style="font-weight:400;font-size:10.5px;color:var(--dim)">${md(w.from)}–${md(w.to)}</div></th>`).join('');
+
+  /* 工序 × 周 */
+  const grpRows = GRPS.map(g=>{
+    const qs = ws.map(w=> sumQ(list.filter(r=> machOf(r.m).grp===g && r.d>=w.from && r.d<=w.to)));
+    if(!qs.some(q=>q>0)) return '';
+    return `<tr><td>${grpTag(g)}</td>
+      ${qs.map(q=>`<td class="r">${nf(q)}</td>`).join('')}
+      <td class="r b">${nf(qs.reduce((a,b)=>a+b,0))}</td>
+      <td class="r dim">${pct(qs.reduce((a,b)=>a+b,0)/(total||1))}</td></tr>`;
+  }).join('');
+
+  /* 机台 × 周 */
+  const mL = aggMachines(list);
+  const machRows = mL.map((x,i)=>{
+    const qs = ws.map(w=> sumQ(list.filter(r=> r.m===x.id && r.d>=w.from && r.d<=w.to)));
+    return `<tr><td>${rankBadge(i)}</td><td class="nm">${esc(x.name)}</td>
+      ${qs.map(q=>`<td class="r ${q?'':'dim'}">${q?nf(q):'—'}</td>`).join('')}
+      <td class="r b">${nf(x.total)}</td><td class="r dim">${nf(x.perShift)}</td></tr>`;
+  }).join('');
+
+  /* 人 × 周（前 20） */
+  const pL = aggPeople(list).slice(0,20);
+  const pRows = pL.map((x,i)=>{
+    const qs = ws.map(w=> sumQ(list.filter(r=> r.p===x.name && r.d>=w.from && r.d<=w.to)));
+    return `<tr><td>${rankBadge(i)}</td><td class="nm">${esc(x.name)}</td>
+      <td class="dim">${esc(machName(x.mainM))}</td>
+      ${qs.map(q=>`<td class="r ${q?'':'dim'}">${q?nf(q):'—'}</td>`).join('')}
+      <td class="r b">${nf(x.total)}</td></tr>`;
+  }).join('');
+
+  return `
+  <div class="card"><div class="card-h"><div class="card-t">周汇总</div><span class="sp"></span>
+    <input class="inp" type="month" id="wMonth" value="${m}" style="width:142px;padding:5px 8px">
+    ${grpTabs()}
+    <button class="btn sm" data-act="export-week">导出 CSV</button>
+    <button class="btn sm" data-act="print">打印 / PDF</button></div>
+    <div class="card-b"><div class="note">周的口径按「1–7、8–14、15–21、22–28、29–月末」划分，与你原表的周次一致。</div></div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="lb">本月总产量（${grp||'全部'}）</div><div class="vl">${nf(total)}</div>
+      <div class="ft">${monthTitle(m)} · ${uniqDays(list)} 天有产出</div></div>
+    <div class="kpi k5"><div class="lb">周均产量</div><div class="vl">${nf(ws.length?total/ws.length:0)}</div>
+      <div class="ft">共 ${ws.length} 周</div></div>
+    <div class="kpi k4"><div class="lb">最高周</div><div class="vl" style="font-size:17px">${(()=>{const b=rowsData.slice().sort((a,b)=>b.q-a.q)[0];return b?b.w.label:'—'})()}</div>
+      <div class="ft">${(()=>{const b=rowsData.slice().sort((a,b)=>b.q-a.q)[0];return b?nf(b.q):'—'})()}</div></div>
+    <div class="kpi k3"><div class="lb">人均单班产出</div><div class="vl">${nf(uniqShifts(list)?total/uniqShifts(list):0)}</div>
+      <div class="ft">${uniqPeople(list)} 人参与</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">每周产量与环比</div><span class="sp"></span>
+      <span class="muted">环比＝与上一周比</span></div>
+    <div class="t-scroll"><table>
+      <thead><tr><th style="width:96px">周次</th><th>日期区间</th><th class="r" style="width:120px">产量</th>
+        <th style="width:180px">对比</th><th class="r" style="width:78px">机台</th><th class="r" style="width:70px">人数</th>
+        <th class="r" style="width:70px">班次</th><th class="r" style="width:96px">单班均</th>
+        <th class="r" style="width:90px">环比</th></tr></thead>
+      <tbody>${rowsData.map((x,i)=>`<tr>
+        <td class="nm">${x.w.label}</td>
+        <td class="dim">${md(x.w.from)} – ${md(x.w.to)}</td>
+        <td class="r b">${nf(x.q)}</td>
+        <td><div style="height:14px;background:#f1f5f9;border-radius:3px;overflow:hidden">
+          <div style="height:100%;width:${(x.q/maxW*100).toFixed(1)}%;background:linear-gradient(90deg,#93c5fd,#2563eb)"></div></div></td>
+        <td class="r">${x.mN}</td><td class="r">${x.pN}</td><td class="r">${x.sh}</td>
+        <td class="r">${nf(x.ps)}</td>
+        <td class="r">${i===0?'<span class="dim">—</span>':deltaTxt(x.q, x.prev)}</td>
+      </tr>`).join('')}
+      <tr class="total"><td>合计</td><td class="dim">${md(monthBounds(m).from)} – ${md(monthBounds(m).to)}</td>
+        <td class="r">${nf(total)}</td><td></td><td class="r">${uniqMachines(list)}</td>
+        <td class="r">${uniqPeople(list)}</td><td class="r">${uniqShifts(list)}</td>
+        <td class="r">${nf(uniqShifts(list)?total/uniqShifts(list):0)}</td><td></td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">分工序 × 周</div><span class="sp"></span>
+      <span class="muted">${grp?'当前已按「'+grp+'」筛选':'未筛选工序'}</span></div>
+    <div class="t-scroll"><table>
+      <thead><tr><th>工序</th>${weekHead}<th class="r" style="width:110px">月合计</th><th class="r" style="width:70px">占比</th></tr></thead>
+      <tbody>${grpRows || '<tr><td colspan="9"><div class="empty">无数据</div></td></tr>'}
+        <tr class="total"><td>合计</td>${ws.map((w,i)=>`<td class="r">${nf(rowsData[i].q)}</td>`).join('')}
+          <td class="r">${nf(total)}</td><td class="r">100%</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">机台 × 周</div><span class="sp"></span><span class="muted">按本月合计排序</span></div>
+    <div class="t-scroll"><table>
+      <thead><tr><th style="width:88px">排名</th><th>机台</th>${weekHead}
+        <th class="r" style="width:110px">月合计</th><th class="r" style="width:96px">单班均</th></tr></thead>
+      <tbody>${machRows || '<tr><td colspan="9"><div class="empty">无数据</div></td></tr>'}</tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">人员 × 周（前 20 名）</div><span class="sp"></span>
+      <span class="muted">按本月合计排序</span></div>
+    <div class="t-scroll"><table>
+      <thead><tr><th style="width:88px">排名</th><th>姓名</th><th>主战台</th>${weekHead}
+        <th class="r" style="width:110px">月合计</th></tr></thead>
+      <tbody>${pRows || '<tr><td colspan="9"><div class="empty">无数据</div></td></tr>'}</tbody>
+    </table></div>
+  </div>`;
+}
+
+/* ============================================================
+   14. 月汇总
+   ============================================================ */
+function viewMonth(){
+  const m = UI.month;
+  const mb = monthBounds(m);
+  const list = recsOf(mb.from, mb.to, {});
+  const total = sumQ(list);
+  const ma = aggMachines(list);
+  const pa = aggPeople(list);
+  const shN = uniqShifts(list), dN = uniqDays(list);
+
+  const dayStats = [];
+  for(let d=1; d<=mb.days; d++){
+    const ds = m+'-'+String(d).padStart(2,'0');
+    const l = list.filter(r=>r.d===ds);
+    dayStats.push({d:ds, q:sumQ(l), ppl:uniqPeople(l), mN:uniqMachines(l), sh:uniqShifts(l)});
+  }
+  const bestDay = dayStats.slice().sort((a,b)=>b.q-a.q)[0];
+
+  const grpRows = GRPS.map(g=>{
+    const l = list.filter(r=> machOf(r.m).grp===g);
+    const q = sumQ(l);
+    if(!q) return '';
+    return `<tr><td>${grpTag(g)}</td>
+      <td class="r b">${nf(q)}</td><td class="r dim">${pct(q/(total||1))}</td>
+      <td class="r">${uniqMachines(l)}</td><td class="r">${uniqPeople(l)}</td>
+      <td class="r">${uniqShifts(l)}</td>
+      <td class="r">${nf(uniqShifts(l)? q/uniqShifts(l):0)}</td>
+      <td class="r dim">${nf(uniqPeople(l)? q/uniqPeople(l):0)}</td></tr>`;
+  }).join('');
+
+  return `
+  <div class="card"><div class="card-h"><div class="card-t">月汇总</div><span class="sp"></span>
+    <input class="inp" type="month" id="mMonth" value="${m}" style="width:142px;padding:5px 8px">
+    <button class="btn sm" data-act="export-month">导出月报 CSV</button>
+    <button class="btn sm pri" data-act="print">打印 / 存 PDF</button></div>
+    <div class="card-b">
+      <div class="note blue"><b>给领导看的顺序：</b>先看上面 5 张卡的月总量与日均，再看「分工序」占比，
+      然后「机台排行」看设备，最后「人员排行」看人。点「打印 / 存 PDF」可直接出一份 A4 报表。</div>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="lb">${monthTitle(m)} 总产量</div><div class="vl">${nf(total)}</div>
+      <div class="ft">${dN} 天有产出 · ${ma.length} 台机</div></div>
+    <div class="kpi k5"><div class="lb">有产出日平均</div><div class="vl">${nf(dN?total/dN:0)}</div>
+      <div class="ft">按 ${mb.days} 天日历日均 ${nf(total/mb.days)}</div></div>
+    <div class="kpi k2"><div class="lb">单班均产</div><div class="vl">${nf(shN?total/shN:0)}</div>
+      <div class="ft">共 ${shN} 个班次 · ${pa.length} 人</div></div>
+    <div class="kpi k3"><div class="lb">最高日</div><div class="vl" style="font-size:17px;line-height:1.35">${bestDay&&bestDay.q?md(bestDay.d):'—'}</div>
+      <div class="ft">${bestDay&&bestDay.q?nf(bestDay.q):'暂无数据'}</div></div>
+    <div class="kpi k4"><div class="lb">人均月产出</div><div class="vl">${nf(pa.length?total/pa.length:0)}</div>
+      <div class="ft">人均出勤 ${nf(pa.length?pa.reduce((s,x)=>s+x.shifts,0)/pa.length:0)} 班</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">每日产量</div><span class="sp"></span>
+      <div class="legend"><span><i style="background:#60a5fa"></i>白班</span><span><i style="background:#fcd34d"></i>夜班</span></div></div>
+    <div class="card-b">${trendBars(mb.from, mb.to, '')}</div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">分工序</div><span class="sp"></span>
+      <span class="muted">注意：压出/帘布/带束单位是米，钢丝圈是个，跨工序不加总比较</span></div>
+    <div class="t-scroll"><table>
+      <thead><tr><th>工序</th><th class="r" style="width:118px">月产量</th><th class="r" style="width:70px">占比</th>
+        <th class="r" style="width:64px">机台</th><th class="r" style="width:64px">人数</th>
+        <th class="r" style="width:64px">班次</th><th class="r" style="width:96px">单班均</th>
+        <th class="r" style="width:96px">人均</th></tr></thead>
+      <tbody>${grpRows}
+        <tr class="total"><td>合计</td><td class="r">${nf(total)}</td><td class="r">100%</td>
+          <td class="r">${uniqMachines(list)}</td><td class="r">${pa.length}</td><td class="r">${shN}</td>
+          <td class="r">${nf(shN?total/shN:0)}</td><td class="r">${nf(pa.length?total/pa.length:0)}</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">机台排行（全月）</div><span class="sp"></span>
+      <span class="muted">全部工序混排，占比列仅作参考</span></div>
+    ${machineTable(ma, 'range', {base:total})}
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">人员排行（全月，前 30）</div><span class="sp"></span>
+      <span class="muted">能力指数＝同机台相对产出，100% 为平均</span></div>
+    ${peopleTable(pa.slice(0,30), 'range')}
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">每日明细</div><span class="sp"></span>
+      <span class="muted">含白班 / 夜班拆分</span></div>
+    <div class="t-scroll" style="max-height:420px"><table>
+      <thead><tr><th>日期</th><th class="r">白班</th><th class="r">夜班</th><th class="r">合计</th>
+        <th class="r">机台</th><th class="r">人数</th><th class="r">单班均</th></tr></thead>
+      <tbody>${dayStats.map(x=>{
+        const dn = sumQ(list.filter(r=>r.d===x.d && r.sh!=='夜班'));
+        const nn = sumQ(list.filter(r=>r.d===x.d && r.sh==='夜班'));
+        return `<tr class="${x.q?'':'dim'}"><td>${md(x.d)} ${wd(x.d)}</td>
+          <td class="r">${dn?nf(dn):'—'}</td><td class="r">${nn?nf(nn):'—'}</td>
+          <td class="r b">${x.q?nf(x.q):'—'}</td>
+          <td class="r">${x.mN||'—'}</td><td class="r">${x.ppl||'—'}</td>
+          <td class="r">${x.sh?nf(x.q/x.sh):'—'}</td></tr>`;
+      }).join('')}
+      <tr class="total"><td>合计</td><td class="r">${nf(sumQ(list.filter(r=>r.sh!=='夜班')))}</td>
+        <td class="r">${nf(sumQ(list.filter(r=>r.sh==='夜班')))}</td><td class="r">${nf(total)}</td>
+        <td class="r">${ma.length}</td><td class="r">${pa.length}</td><td class="r">${nf(shN?total/shN:0)}</td></tr>
+      </tbody>
+    </table></div>
+  </div>`;
+}
+
+/* ============================================================
+   15.5 组长汇总（领班能力）
+   口径：组长按「日期 × 班次 × 工序」记录（在每日录入各工序标题处填写）；
+   该工序当班产量 = 本班此工序所有机台产量之和；本班总汇总 = 本班全部机台之和。
+   ============================================================ */
+function shiftDayList(from, to){
+  const list = recsOf(from, to, {});
+  const map = new Map();
+  list.forEach(r=>{
+    const k = r.d+'|'+r.sh;
+    if(!map.has(k)) map.set(k, {d:r.d, sh:r.sh, recs:[]});
+    map.get(k).recs.push(r);
+  });
+  return [...map.values()].sort((a,b)=> a.d===b.d ? (a.sh==='白班'?-1:1) : (a.d<b.d?-1:1));
+}
+
+function viewLeader(){
+  const m = UI.month;
+  const mb = monthBounds(m);
+  const list = recsOf(mb.from, mb.to, {});
+  const total = sumQ(list);
+  const shifts = shiftDayList(mb.from, mb.to);
+  const unitOf = g => { const mm = DB.machines.find(x=>x.grp===g); return mm ? (mm.unit||'') : ''; };
+
+  /* 组长维度聚合：该组长每次带班的「工序当班产量」 */
+  const L = new Map();
+  shifts.forEach(s=>{
+    GRPS.forEach(g=>{
+      const gq = sumQ(s.recs.filter(r=>machOf(r.m).grp===g));
+      const name = leadOf(s.d, s.sh, g);
+      if(!name) return;
+      if(!L.has(name)) L.set(name, {name:name, grps:new Set(), n:0, q:0,
+        bq:0, bn:0, nq:0, nn:0, best:null, worst:null});
+      const o = L.get(name);
+      o.grps.add(g); o.n++; o.q += gq;
+      if(s.sh==='夜班'){ o.nq += gq; o.nn++; } else { o.bq += gq; o.bn++; }
+      if(!o.best  || gq > o.best.q)  o.best  = {d:s.d, sh:s.sh, q:gq};
+      if(!o.worst || gq < o.worst.q) o.worst = {d:s.d, sh:s.sh, q:gq};
+    });
+  });
+  const leaders = [...L.values()].sort((a,b)=> (b.q/(b.n||1)) - (a.q/(a.n||1)));
+
+  /* 组长未填的班次（有产出但没写组长） */
+  const miss = [];
+  shifts.forEach(s=>{
+    GRPS.forEach(g=>{
+      const gq = sumQ(s.recs.filter(r=>machOf(r.m).grp===g));
+      if(gq>0 && !leadOf(s.d, s.sh, g)) miss.push({d:s.d, sh:s.sh, g:g, q:gq});
+    });
+  });
+
+  const leadRows = leaders.map((o,i)=>{
+    const unit = unitOf([...o.grps][0]||'');
+    const stable = o.n>1 && o.best && o.worst ? o.best.q - o.worst.q : null;
+    return `<tr>
+      <td>${rankBadge(i)}</td>
+      <td class="nm">${esc(o.name)}</td>
+      <td>${[...o.grps].map(g=>grpTag(g)).join(' ')}</td>
+      <td class="r">${o.n}</td>
+      <td class="r">${o.bn} / ${o.nn}</td>
+      <td class="r b">${nf(o.q)}<span class="muted" style="font-size:10.5px"> ${esc(unit)}</span></td>
+      <td class="r">${nf(o.q/(o.n||1))}</td>
+      <td class="r">${o.bn?nf(o.bq/o.bn):'—'}</td>
+      <td class="r">${o.nn?nf(o.nq/o.nn):'—'}</td>
+      <td class="r">${o.best?md(o.best.d)+' '+o.best.sh.slice(0,1)+' '+nf(o.best.q):'—'}</td>
+      <td class="r dim">${stable!=null?nf(stable):'—'}</td>
+    </tr>`;
+  }).join('');
+
+  const shiftRows = shifts.map(s=>{
+    const tq = sumQ(s.recs);
+    const cells = GRPS.map(g=>{
+      const gq = sumQ(s.recs.filter(r=>machOf(r.m).grp===g));
+      const ld = leadOf(s.d, s.sh, g);
+      if(!gq && !ld) return '<td class="dim">—</td>';
+      return `<td>${ld?esc(ld):'<span class="dim">组长未填</span>'}<div class="r"><b>${nf(gq)}</b></div></td>`;
+    }).join('');
+    return `<tr><td class="nm">${md(s.d)} ${wd(s.d)}</td>
+      <td><span class="chip ${s.sh==='夜班'?'':'on'}">${s.sh}</span></td>
+      ${cells}<td class="r b">${nf(tq)}</td></tr>`;
+  }).join('');
+
+  const bestShift = shifts.map(s=>({s:s, q:sumQ(s.recs)})).sort((a,b)=>b.q-a.q)[0];
+  const bestLead = leaders.slice().sort((a,b)=> (b.q/(b.n||1)) - (a.q/(a.n||1)))[0];
+  const avgShift = shifts.length ? total/shifts.length : 0;
+  const maxQ = Math.max.apply(null, leaders.map(o=>o.q).concat([1]));
+
+  return `
+  <div class="card"><div class="card-h"><div class="card-t">组长汇总</div><span class="sp"></span>
+    <input class="inp" type="month" id="mMonth" value="${m}" style="width:142px;padding:5px 8px">
+    <button class="btn sm" data-act="export-leader">导出 CSV</button>
+    <button class="btn sm" data-act="print">打印 / PDF</button></div>
+    <div class="card-b">
+      <div class="note blue"><b>怎么评价领班能力：</b>组长在「每日录入」每个工序标题的「组长」格填写（按日期 × 班次 × 工序记录）。
+      下面按 <b>单班均产</b> 排名 —— 同样的工序和机台，带班次数越多、单班均产越高、波动越小，说明领班越稳。</div>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="lb">本月总产量</div><div class="vl">${nf(total)}</div>
+      <div class="ft">${monthTitle(m)} · ${uniqDays(list)} 天有产出</div></div>
+    <div class="kpi k5"><div class="lb">带班组长</div><div class="vl">${leaders.length}<small>人</small></div>
+      <div class="ft">共 ${shifts.length} 个班次</div></div>
+    <div class="kpi k2"><div class="lb">本班均产</div><div class="vl">${nf(avgShift)}</div>
+      <div class="ft">全车间每班平均</div></div>
+    <div class="kpi k4"><div class="lb">单班均产第一</div>
+      <div class="vl" style="font-size:17px;line-height:1.35">${bestLead?esc(bestLead.name):'—'}</div>
+      <div class="ft">${bestLead?nf(bestLead.q/(bestLead.n||1))+'/班 · 带班 '+bestLead.n+' 次':'先去录入页填组长'}</div></div>
+    <div class="kpi k3"><div class="lb">最高单班</div>
+      <div class="vl" style="font-size:17px;line-height:1.35">${bestShift?nf(bestShift.q):'—'}</div>
+      <div class="ft">${bestShift?md(bestShift.s.d)+' '+bestShift.s.sh:'—'}</div></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">组长 × 当班产量（按单班均产排名）</div><span class="sp"></span>
+      <span class="muted">当班产量＝该组长带的工序在本班的机台产量合计</span></div>
+    <div class="t-scroll"><table>
+      <thead><tr><th style="width:60px">排名</th><th style="width:96px">组长</th><th>工序</th>
+        <th class="r" style="width:66px">带班</th><th class="r" style="width:80px">白/夜</th>
+        <th class="r" style="width:110px">总当班产量</th><th class="r" style="width:88px">单班均</th>
+        <th class="r" style="width:88px">白班均</th><th class="r" style="width:88px">夜班均</th>
+        <th class="r" style="width:130px">最好一班</th><th class="r" style="width:76px">波动</th></tr></thead>
+      <tbody>${leadRows || '<tr><td colspan="11"><div class="empty">还没有组长数据 —— 到「每日录入」的各工序标题处填上组长即可</div></td></tr>'}</tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">每班总汇总（日期 × 班次）</div><span class="sp"></span>
+      <span class="muted">每道工序的组长与当班产量 · 最后一列为本班总产量</span></div>
+    <div class="t-scroll" style="max-height:480px"><table>
+      <thead><tr><th style="width:110px">日期</th><th style="width:62px">班次</th>
+        ${GRPS.map(g=>`<th>${esc(g)}</th>`).join('')}<th class="r" style="width:100px">本班总产量</th></tr></thead>
+      <tbody>${shiftRows || '<tr><td colspan="7"><div class="empty">无数据</div></td></tr>'}</tbody>
+    </table></div>
+  </div>
+
+  ${miss.length? `<div class="card">
+    <div class="card-h"><div class="card-t">待补组长（有产量但没填组长）</div><span class="sp"></span>
+      <span class="muted">${miss.length} 项 · 到「每日录入」对应日期班次补填即可</span></div>
+    <div class="card-b">
+      <div class="mini" style="line-height:2">${miss.slice(0,40).map(x=>
+        `${md(x.d)} ${x.sh} · ${grpTag(x.g)} ${nf(x.q)}`).join('　｜　')}</div>
+    </div></div>`:''}
+  `;
+}
+
+function exportLeaderCSV(){
+  const m = UI.month;
+  const mb = monthBounds(m);
+  const list = recsOf(mb.from, mb.to, {});
+  const shifts = shiftDayList(mb.from, mb.to);
+  const rows = [['日期','班次','工序','组长','当班产量','本班总产量']];
+  shifts.forEach(s=>{
+    const tq = sumQ(s.recs);
+    GRPS.forEach(g=>{
+      const gq = sumQ(s.recs.filter(r=>machOf(r.m).grp===g));
+      if(!gq && !leadOf(s.d,s.sh,g)) return;
+      rows.push([s.d, s.sh, g, leadOf(s.d,s.sh,g)||'（未填）', gq, tq]);
+    });
+  });
+  rows.push([]);
+  rows.push(['组长','工序','带班次数','白班次数','夜班次数','总当班产量','单班均','白班均','夜班均']);
+  const L = new Map();
+  shifts.forEach(s=>{
+    GRPS.forEach(g=>{
+      const gq = sumQ(s.recs.filter(r=>machOf(r.m).grp===g));
+      const name = leadOf(s.d, s.sh, g);
+      if(!name) return;
+      if(!L.has(name)) L.set(name, {name:name, g:g, n:0, q:0, bn:0, nn:0});
+      const o = L.get(name); o.n++; o.q += gq;
+      if(s.sh==='夜班') o.nn++; else o.bn++;
+    });
+  });
+  [...L.values()].forEach(o=>rows.push([o.name, o.g, o.n, o.bn, o.nn, o.q,
+    o.q/(o.n||1), o.bn?o.bq/o.bn:'', o.nn?o.nq/o.nn:'']));
+  dl('组长汇总_'+m+'.csv', csvText(rows), 'text/csv');
+}
+
+function leaderDayHtml(d){
+  const list = DB.recs.filter(r=>r.d===d);
+  if(!list.length) return '';
+  const shs = ['白班','夜班'].filter(sh=>list.some(r=>r.sh===sh));
+  return `<div class="card">
+    <div class="card-h"><div class="card-t">当班组长与工序产量</div><span class="sp"></span>
+      <span class="muted">组长在「每日录入」各工序标题处填写</span></div>
+    <div class="t-scroll"><table>
+      <thead><tr><th style="width:70px">班次</th>
+        ${GRPS.map(g=>`<th>${esc(g)}</th>`).join('')}
+        <th class="r" style="width:110px">本班总产量</th></tr></thead>
+      <tbody>${shs.map(sh=>{
+        const l = list.filter(r=>r.sh===sh);
+        return `<tr><td><span class="chip ${sh==='夜班'?'':'on'}">${sh}</span></td>
+          ${GRPS.map(g=>{
+            const gq = sumQ(l.filter(r=>machOf(r.m).grp===g));
+            const ld = leadOf(d, sh, g);
+            if(!gq && !ld) return '<td class="dim">—</td>';
+            return `<td>${ld?esc(ld):'<span class="dim">组长未填</span>'} · <b>${nf(gq)}</b></td>`;
+          }).join('')}
+          <td class="r b">${nf(sumQ(l))}</td></tr>`;
+      }).join('')}</tbody>
+    </table></div>
+  </div>`;
+}
+
+/* ============================================================
+   15. 明细查询
+   ============================================================ */
+function viewDetail(){
+  const f = UI.detail;
+  const from = f.from || monthBounds(UI.month).from;
+  const to   = f.to   || monthBounds(UI.month).to;
+  let list = recsOf(from, to, {grp:f.grp, mach:f.mach, shift:f.sh, person:f.person});
+  list = list.slice().sort((a,b)=> a.d===b.d ? (a.sh===b.sh? (a.m<b.m?-1:1) : (a.sh==='夜班'?1:-1)) : (a.d<b.d?1:-1));
+
+  const per = 200;
+  const pages = Math.max(1, Math.ceil(list.length/per));
+  if(UI.dpage > pages) UI.dpage = 1;
+  const show = list.slice((UI.dpage-1)*per, UI.dpage*per);
+  const tq = sumQ(list);
+
+  const machOpts = `<option value="">全部机台</option>` + (f.grp?DB.machines.filter(m=>m.grp===f.grp):DB.machines)
+    .map(m=>`<option value="${m.id}" ${f.mach===m.id?'selected':''}>${esc(m.name)}</option>`).join('');
+
+  const nameOpts = `<option value="">全部人员</option>` + [...new Set(DB.recs.map(r=>r.p))].sort((a,b)=>a.localeCompare(b,'zh'))
+    .map(n=>`<option value="${esc(n)}" ${f.person===n?'selected':''}>${esc(n)}</option>`).join('');
+
+  return `
+  <div class="card"><div class="card-h"><div class="card-t">明细查询</div><span class="sp"></span>
+    <button class="btn sm" data-act="export-detail">导出 CSV</button></div>
+    <div class="card-b">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input class="inp" type="date" id="fFrom" value="${from}" style="width:140px;padding:5px 8px">
+        <span class="muted">至</span>
+        <input class="inp" type="date" id="fTo" value="${to}" style="width:140px;padding:5px 8px">
+        <select class="inp" id="fGrp" style="width:108px">
+          <option value="">全部工序</option>
+          ${GRPS.map(g=>`<option value="${g}" ${f.grp===g?'selected':''}>${g}</option>`).join('')}
+        </select>
+        <select class="inp" id="fMach" style="width:132px">${machOpts}</select>
+        <select class="inp" id="fPerson" style="width:120px">${nameOpts}</select>
+        <span class="seg">
+          <button data-act="dshift" data-s="" class="${!f.sh?'on':''}">全部</button>
+          <button data-act="dshift" data-s="白班" class="${f.sh==='白班'?'on':''}">白班</button>
+          <button data-act="dshift" data-s="夜班" class="${f.sh==='夜班'?'on':''}">夜班</button>
+        </span>
+        <span class="sp"></span>
+        <span class="muted">共 <b>${nf(list.length)}</b> 条 · 合计 <b>${nf(tq)}</b></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">产量流水</div><span class="sp"></span>
+      <span class="muted">改数字回车即保存，清空则删除</span></div>
+    <div class="t-scroll"><table>
+      <thead><tr><th style="width:96px">日期</th><th class="c" style="width:58px">班次</th>
+        <th>机台</th><th class="c" style="width:66px">工序</th><th>姓名</th>
+        <th class="r" style="width:120px">产量</th><th style="width:60px">单位</th><th>备注</th>
+        <th style="width:44px"></th></tr></thead>
+      <tbody>${show.map(r=>{
+        const m = machOf(r.m);
+        return `<tr>
+          <td>${md(r.d)} ${wd(r.d)}</td>
+          <td class="c"><span class="chip ${r.sh==='夜班'?'':'on'}">${r.sh}</span></td>
+          <td class="nm">${esc(m.name)}</td><td class="c">${grpTag(m.grp)}</td>
+          <td>${esc(r.p)}</td>
+          <td class="r"><input class="q" style="width:92px" type="number" value="${r.q}" data-edit="${r.id}"></td>
+          <td class="dim">${esc(m.unit)}</td>
+          <td class="muted">${esc(r.note||'')}</td>
+          <td><button class="btn sm gho" data-act="del" data-id="${r.id}">✕</button></td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="9"><div class="empty"><b>没有符合条件的记录</b></div></td></tr>`}
+      </tbody>
+    </table></div>
+    <div class="card-b" style="display:flex;align-items:center;gap:8px">
+      <span class="muted">第 ${UI.dpage} / ${pages} 页，每页 ${per} 条</span><span class="sp"></span>
+      <button class="btn sm" data-act="dprev">‹ 上一页</button>
+      <button class="btn sm" data-act="dnext">下一页 ›</button>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   16. 档案与设置
+   ============================================================ */
+function viewSettings(){
+  const mRows = DB.machines.map(m=>`<tr>
+    <td class="code">${esc(m.id)}</td>
+    <td><input class="inp" style="width:120px;padding:4px 7px" value="${esc(m.name)}" data-mname="${m.id}"></td>
+    <td class="c">${grpTag(m.grp)}</td>
+    <td class="c"><span class="chip">${esc(m.cat||'—')}</span></td>
+    <td class="c">${esc(m.unit)}</td>
+    <td class="r"><input class="inp" style="width:96px;padding:4px 7px;text-align:right" type="number" value="${m.plan||0}" data-mplan="${m.id}"></td>
+  </tr>`).join('');
+
+  const pRows = DB.people.slice().sort((a,b)=> a.grp===b.grp ? a.name.localeCompare(b.name,'zh') : String(a.grp).localeCompare(String(b.grp),'zh'))
+    .map(p=>`<tr>
+      <td><input class="inp" style="width:88px;padding:4px 7px" value="${esc(p.name)}" data-pname="${p.id}"></td>
+      <td><input class="inp" style="width:118px;padding:4px 7px" value="${esc(p.post||'')}" data-ppost="${p.id}"></td>
+      <td class="c">${grpTag(p.grp)}</td>
+      <td class="c"><label style="cursor:pointer"><input type="checkbox" data-pon="${p.id}" ${p.on!==false?'checked':''}> 在岗</label></td>
+      <td class="r dim">${DB.recs.filter(r=>r.p===p.name).length}</td>
+    </tr>`).join('');
+
+  return `
+  <div class="card"><div class="card-h"><div class="card-t">数据管理</div></div>
+    <div class="card-b">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" data-act="backup">备份为 JSON</button>
+        <button class="btn" data-act="restore">从 JSON 恢复</button>
+        <button class="btn" data-act="paste">批量粘贴导入</button>
+        <button class="btn" data-act="demo">生成演示数据</button>
+        <button class="btn dan" data-act="clear-recs">清空全部流水</button>
+      </div>
+      <div class="hr"></div>
+      <div class="mini">
+        <span>产量流水 <b>${DB.recs.length}</b> 条</span>
+        <span>机台 <b>${DB.machines.length}</b> 台</span>
+        <span>人员 <b>${DB.people.length}</b> 人</span>
+        <span>数据起于 <b>${DB.recs.length?DB.recs.map(r=>r.d).sort()[0]:'—'}</b></span>
+      </div>
+      <div class="note" style="margin-top:10px"><b>数据存在这台电脑的浏览器里。</b>
+        换电脑、换浏览器、清缓存都会丢，所以每月底点一次「备份为 JSON」，把文件存到云盘或 U 盘。</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">机台档案</div><span class="sp"></span>
+      <span class="muted">名称和目标可改；「单班目标」填了才会显示达成率</span></div>
+    <div class="t-scroll" style="max-height:520px"><table>
+      <thead><tr><th style="width:78px">编码</th><th>名称</th><th class="c" style="width:74px">工序</th>
+        <th class="c" style="width:70px">类别</th><th class="c" style="width:56px">单位</th>
+        <th class="r" style="width:110px">单班目标</th></tr></thead>
+      <tbody>${mRows}</tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">人员档案</div><span class="sp"></span>
+      <span class="muted">共 ${DB.people.length} 人 · 改姓名会同步改历史流水</span>
+      <input class="inp" id="npName" placeholder="新增姓名" style="width:110px;padding:5px 8px">
+      <input class="inp" id="npPost" placeholder="原岗位（可选）" style="width:130px;padding:5px 8px">
+      <button class="btn sm" data-act="add-person">添加</button></div>
+    <div class="t-scroll" style="max-height:520px"><table>
+      <thead><tr><th style="width:96px">姓名</th><th style="width:130px">原岗位</th>
+        <th class="c" style="width:74px">工序</th><th class="c" style="width:74px">状态</th>
+        <th class="r" style="width:70px">流水数</th></tr></thead>
+      <tbody>${pRows}</tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">使用说明</div></div>
+    <div class="card-b">
+      <div style="line-height:1.9;font-size:13px;color:var(--txt2)">
+        <b>每天怎么录：</b>到「每日录入」，选日期 → 选班次 → 选机台 → 填姓名 → 填产量 → 回车。
+        同一个人同一天同一班同一台机再录一次，会覆盖上一条，不会重复累加。<br>
+        <b>人员调动怎么处理：</b>不用管。每次录入都重新选机台，系统按「人 × 机台」自动归集，马德磊今天在 201、明天在 202 都能分别统计，
+        也能看出他更适合哪台。<br>
+        <b>每天公布：</b>「日报公布」页最下面有自动生成的播报文案，点「复制播报」直接发群里。<br>
+        <b>给领导看：</b>「月汇总」页点「打印 / 存 PDF」，会出一份干净的 A4 报表；或者点「导出月报 CSV」，用 Excel 打开再改格式。<br>
+        <b>周汇总：</b>按 1–7、8–14、15–21、22–28、29–月末 五周统计，和你原来的表一致。<br>
+        <b>能力指数：</b>同一台机上，某人单班均 ÷ 该机台平均 × 100%。因为换机频繁，只有「同机台内比较」才公平。
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   17. 导出
+   ============================================================ */
+function exportDailyCSV(d){
+  const list = DB.recs.filter(r=>r.d===d);
+  const ma = aggMachines(list), pa = aggPeople(list);
+  const rows = [];
+  rows.push(['产量日报', d, wd(d)]);
+  rows.push(['总产量', sumQ(list), '开机机台', ma.length, '出勤人数', pa.length, '班次数', uniqShifts(list)]);
+  rows.push(['白班', sumQ(list.filter(r=>r.sh!=='夜班')), '夜班', sumQ(list.filter(r=>r.sh==='夜班'))]);
+  rows.push([]);
+  rows.push(['机台', '工序', '班次数', '人数', '白班', '夜班', '合计', '单班均', '最高单班']);
+  ma.forEach(x=> rows.push([x.name, x.grp, x.shifts, x.ppl, x.dayQ, x.nightQ, x.total, Math.round(x.perShift), x.best]));
+  rows.push([]);
+  rows.push(['姓名', '主战台', '班次数', '合计', '单班均', '占车间']);
+  pa.forEach(x=> rows.push([x.name, machName(x.mainM), x.shifts, x.total, Math.round(x.perShift), pct(x.total/(sumQ(list)||1))]));
+  dl('产量日报_'+d+'.csv', csvText(rows));
+}
+
+function exportMachCSV(){
+  const r = rangeOf();
+  const list = recsOf(r.from, r.to, {grp:UI.grp||''});
+  const ma = aggMachines(list);
+  const rows = [['机台产能', UI.grp||'全部工序', r.from+' 至 '+r.to]];
+  rows.push(['排名','机台','工序','类别','总产量','班次数','单班均','白班均','夜班均','日均','参与人数','占比','最高单班','最高单班-人','日期']);
+  ma.forEach((x,i)=> rows.push([i+1, x.name, x.grp, x.cat, x.total, x.shifts, Math.round(x.perShift),
+    Math.round(x.dayPerShift), Math.round(x.nightPerShift), Math.round(x.perDay), x.ppl,
+    pct(x.total/(sumQ(list)||1)), x.best, x.bestP, x.bestD]));
+  dl('机台产能_'+(UI.grp||'全部')+'_'+r.from+'_'+r.to+'.csv', csvText(rows));
+}
+
+function exportPersonCSV(){
+  const r = rangeOf();
+  const list = recsOf(r.from, r.to, {grp:UI.grp||''});
+  const pa = aggPeople(list);
+  const rows = [['人员能力', UI.grp||'全部工序', r.from+' 至 '+r.to]];
+  rows.push(['排名','姓名','主战台','工序','总产量','班次数','出勤天数','单班均','日均','机台数','换机次数','能力指数','占比']);
+  pa.forEach((x,i)=> rows.push([i+1, x.name, machName(x.mainM), x.grp, x.total, x.shifts, x.days,
+    Math.round(x.perShift), Math.round(x.perDay), x.machines, x.switches, pct(x.wIdx,0), pct(x.total/(sumQ(list)||1))]));
+  rows.push([]);
+  rows.push(['—— 人员在各机台上的明细 ——']);
+  rows.push(['姓名','机台','班次数','合计','单班均','该机台单班均','指数']);
+  aggMatrix(list).sort((a,b)=> a.p.localeCompare(b.p,'zh') || b.q-a.q).forEach(c=>{
+    rows.push([c.p, machName(c.m), c.shifts, c.q, Math.round(c.perShift), Math.round(c.base), pct(c.idx,0)]);
+  });
+  dl('人员能力_'+(UI.grp||'全部')+'_'+r.from+'_'+r.to+'.csv', csvText(rows));
+}
+
+function exportMatrixCSV(){
+  const r = rangeOf();
+  const list = recsOf(r.from, r.to, {grp:UI.matrixGrp||''});
+  const pa = aggPeople(list);
+  const cells = aggMatrix(list);
+  const machs = [...new Set(list.map(x=>x.m))].sort();
+  const cm = new Map(); cells.forEach(c=> cm.set(c.p+'|'+c.m, c));
+  const rows = [['人员×机台 对照', UI.matrixGrp, r.from+' 至 '+r.to]];
+  rows.push(['姓名','班次数'].concat(machs.map(m=>machName(m))).concat(['合计']));
+  pa.forEach(p=>{
+    rows.push([p.name, p.shifts].concat(machs.map(m=>{
+      const c = cm.get(p.name+'|'+m);
+      return c ? Math.round(c.perShift) : '';
+    })).concat([p.total]));
+  });
+  rows.push([]);
+  rows.push(['（数值＝该人在该机台的每班平均产出）']);
+  dl('人机对照_'+UI.matrixGrp+'_'+r.from+'_'+r.to+'.csv', csvText(rows));
+}
+
+function exportWeekCSV(){
+  const m = UI.month, ws = weeksOfMonth(m);
+  const list = recsOf(monthBounds(m).from, monthBounds(m).to, {grp:UI.grp||''});
+  const rows = [['周汇总', monthTitle(m), UI.grp||'全部工序']];
+  rows.push(['周次','起','止','产量','机台数','人数','班次数','单班均']);
+  ws.forEach(w=>{
+    const l = list.filter(r=> r.d>=w.from && r.d<=w.to);
+    rows.push([w.label, w.from, w.to, sumQ(l), uniqMachines(l), uniqPeople(l), uniqShifts(l),
+      Math.round(uniqShifts(l)?sumQ(l)/uniqShifts(l):0)]);
+  });
+  rows.push([]);
+  rows.push(['机台'].concat(ws.map(w=>w.label)).concat(['月合计']));
+  aggMachines(list).forEach(x=>{
+    rows.push([x.name].concat(ws.map(w=> sumQ(list.filter(r=> r.m===x.id && r.d>=w.from && r.d<=w.to)))).concat([x.total]));
+  });
+  rows.push([]);
+  rows.push(['姓名'].concat(ws.map(w=>w.label)).concat(['月合计']));
+  aggPeople(list).forEach(x=>{
+    rows.push([x.name].concat(ws.map(w=> sumQ(list.filter(r=> r.p===x.name && r.d>=w.from && r.d<=w.to)))).concat([x.total]));
+  });
+  dl('周汇总_'+m+'_'+(UI.grp||'全部')+'.csv', csvText(rows));
+}
+
+function exportMonthCSV(){
+  const m = UI.month, mb = monthBounds(m);
+  const list = recsOf(mb.from, mb.to, {});
+  const ma = aggMachines(list), pa = aggPeople(list);
+  const total = sumQ(list), shN = uniqShifts(list);
+  const rows = [];
+  rows.push(['产量月报', monthTitle(m), '生成时间', new Date().toLocaleString('zh-CN')]);
+  rows.push([]);
+  rows.push(['一、总体']);
+  rows.push(['指标','数值']);
+  rows.push(['月总产量', total]);
+  rows.push(['有产出日平均', Math.round(uniqDays(list)?total/uniqDays(list):0)]);
+  rows.push(['日历日均', Math.round(total/mb.days)]);
+  rows.push(['单班均产', Math.round(shN?total/shN:0)]);
+  rows.push(['开机机台数', ma.length]);
+  rows.push(['参与人数', pa.length]);
+  rows.push(['总班次数', shN]);
+  rows.push([]);
+  rows.push(['二、分工序']);
+  rows.push(['工序','月产量','占比','机台数','人数','班次数','单班均']);
+  GRPS.forEach(g=>{
+    const l = list.filter(r=> machOf(r.m).grp===g);
+    if(!sumQ(l)) return;
+    rows.push([g, sumQ(l), pct(sumQ(l)/(total||1)), uniqMachines(l), uniqPeople(l), uniqShifts(l),
+      Math.round(uniqShifts(l)?sumQ(l)/uniqShifts(l):0)]);
+  });
+  rows.push([]);
+  rows.push(['三、机台排行']);
+  rows.push(['排名','机台','工序','总产量','班次数','单班均','白班均','夜班均','日均','人数','最高单班']);
+  ma.forEach((x,i)=> rows.push([i+1, x.name, x.grp, x.total, x.shifts, Math.round(x.perShift),
+    Math.round(x.dayPerShift), Math.round(x.nightPerShift), Math.round(x.perDay), x.ppl, x.best]));
+  rows.push([]);
+  rows.push(['四、人员排行']);
+  rows.push(['排名','姓名','主战台','工序','总产量','班次数','出勤天数','单班均','日均','机台数','换机','能力指数']);
+  pa.forEach((x,i)=> rows.push([i+1, x.name, machName(x.mainM), x.grp, x.total, x.shifts, x.days,
+    Math.round(x.perShift), Math.round(x.perDay), x.machines, x.switches, pct(x.wIdx,0)]));
+  rows.push([]);
+  rows.push(['五、每日']);
+  rows.push(['日期','白班','夜班','合计','机台数','人数','班次数']);
+  for(let d=1; d<=mb.days; d++){
+    const ds = m+'-'+String(d).padStart(2,'0');
+    const l = list.filter(r=>r.d===ds);
+    if(!l.length){ rows.push([ds,0,0,0,0,0,0]); continue; }
+    rows.push([ds, sumQ(l.filter(r=>r.sh!=='夜班')), sumQ(l.filter(r=>r.sh==='夜班')), sumQ(l),
+      uniqMachines(l), uniqPeople(l), uniqShifts(l)]);
+  }
+  dl('产量月报_'+m+'.csv', csvText(rows));
+}
+
+function exportDetailCSV(){
+  const f = UI.detail;
+  const from = f.from || monthBounds(UI.month).from;
+  const to   = f.to   || monthBounds(UI.month).to;
+  const list = recsOf(from, to, {grp:f.grp, mach:f.mach, shift:f.sh, person:f.person})
+    .sort((a,b)=> a.d<b.d?-1:a.d>b.d?1:(a.m<b.m?-1:1));
+  const rows = [['产量明细', from+' 至 '+to]];
+  rows.push(['日期','班次','机台编码','机台','工序','姓名','产量','单位','备注']);
+  list.forEach(r=>{
+    const m = machOf(r.m);
+    rows.push([r.d, r.sh, r.m, m.name, m.grp, r.p, r.q, m.unit, r.note||'']);
+  });
+  dl('产量明细_'+from+'_'+to+'.csv', csvText(rows));
+}
+
+/* ============================================================
+   18. 批量粘贴
+   ============================================================ */
+function pad2(n){ return String(n).padStart(2,'0'); }
+function normTok(s){ return String(s).trim().toLowerCase().replace(/\s+/g,''); }
+
+function findMach(tok){
+  const t = normTok(tok);
+  if(!t) return null;
+  let hit = DB.machines.find(m=> normTok(m.id)===t || normTok(m.name)===t);
+  if(hit) return hit;
+  hit = DB.machines.find(m=> normTok(m.name).endsWith(t) && t.length>=3);
+  return hit || null;
+}
+function isNumTok(s){ return /^-?[\d,]+(\.\d+)?$/.test(String(s).trim()); }
+function toNum(s){ return Number(String(s).replace(/,/g,'')); }
+
+function parsePaste(text){
+  const lines = String(text).split(/\r?\n/).filter(s=>s.trim());
+  const ok = [], bad = [];
+  lines.forEach((ln, idx)=>{
+    /* 先把 11,500 这类千分位还原成 11500，避免被逗号拆成两列 */
+    const clean = ln.replace(/(\d),(?=\d{3}(\D|$))/g, '$1');
+    let toks = clean.split(/\t|[,，;；]|\s{2,}|\s+/).map(s=>s.trim()).filter(Boolean);
+    if(toks.length < 2){ bad.push({ln:idx+1, txt:ln, why:'列数不够'}); return; }
+    let d = UI.date, sh = UI.shift, mach = null, person = '', qty = null;
+    const nums = [];
+    toks.forEach(t=>{
+      if(/^\d{4}[-\/]\d{1,2}[-\/]\d{1,2}$/.test(t)){
+        const p = t.split(/[-\/]/); d = p[0]+'-'+pad2(p[1])+'-'+pad2(p[2]);
+        return;
+      }
+      if(/^\d{1,2}[-\/.]\d{1,2}$/.test(t)){
+        const p = t.split(/[-\/.]/); d = UI.date.slice(0,4)+'-'+pad2(p[0])+'-'+pad2(p[1]);
+        return;
+      }
+      if(/^(白班|白|早班|早)$/.test(t)){ sh='白班'; return; }
+      if(/^(夜班|夜|晚班|晚)$/.test(t)){ sh='夜班'; return; }
+      const m = findMach(t);
+      if(m){ mach = m; return; }
+      if(isNumTok(t)){ nums.push(toNum(t)); return; }
+      if(!person) person = t;
+    });
+    if(!mach){ bad.push({ln:idx+1, txt:ln, why:'认不出机台'}); return; }
+    if(!person){ bad.push({ln:idx+1, txt:ln, why:'认不出姓名'}); return; }
+    if(!nums.length){ bad.push({ln:idx+1, txt:ln, why:'认不出产量'}); return; }
+    qty = nums[nums.length-1];
+    if(!isFinite(qty) || qty===0){ bad.push({ln:idx+1, txt:ln, why:'产量为0'}); return; }
+    ok.push({d:d, sh:sh, m:mach.id, p:person, q:qty});
+  });
+  return {ok:ok, bad:bad};
+}
+
+function upsertRec(d, sh, m, p, q, note){
+  const ex = DB.recs.find(r=> r.d===d && r.sh===sh && r.m===m && r.p===p);
+  if(ex){ ex.q = q; if(note) ex.note = note; return 'upd'; }
+  DB.recs.push({id:uid(), d:d, sh:sh, m:m, p:p, q:q, note:note||''});
+  return 'add';
+}
+
+function openPasteModal(){
+  const m = document.createElement('div');
+  m.id = 'modalRootInner';
+  m.innerHTML = `<div class="mask" data-act="mask-close">
+    <div class="modal">
+      <div class="m-h">批量粘贴导入 <span class="sp"></span>
+        <button class="btn sm gho" data-act="modal-close">✕</button></div>
+      <div class="m-b">
+        <div class="muted" style="margin-bottom:8px">
+          从 Excel 里选中一块复制，粘贴到下面。一行一条，<b>列的顺序不限</b>，
+          系统会自动认出日期、班次、机台、姓名、产量；没写日期和班次的，默认用
+          <b>${UI.date} / ${UI.shift}</b>。
+        </div>
+        <textarea class="inp" id="pasteBox" placeholder="2026-11-03&#9;白班&#9;胎面B201&#9;马德磊&#9;12352
+2026-11-03&#9;夜班&#9;B202&#9;师占民&#9;13116
+11/4&#9;白&#9;胎侧B301&#9;杨英杜&#9;11800"></textarea>
+        <div class="muted" style="margin-top:6px">同一人同一天同一班同一台机已有记录时，会用新值覆盖。</div>
+      </div>
+      <div class="m-f">
+        <button class="btn" data-act="modal-close">取消</button>
+        <button class="btn pri" data-act="paste-do">导入</button>
+      </div>
+    </div>
+  </div>`;
+  const root = $('#modalRoot');
+  root.innerHTML = m.innerHTML;
+  setTimeout(()=>{ const t=$('#pasteBox'); if(t) t.focus(); }, 50);
+}
+function closeModal(){ $('#modalRoot').innerHTML = ''; }
+
+function doPaste(){
+  const box = $('#pasteBox');
+  if(!box) return;
+  const res = parsePaste(box.value);
+  if(!res.ok.length){
+    toast('没有可导入的行' + (res.bad.length?('，'+res.bad.length+' 行认不出'):''));
+    return;
+  }
+  let add = 0, upd = 0;
+  res.ok.forEach(x=>{ if(upsertRec(x.d, x.sh, x.m, x.p, x.q)==='add') add++; else upd++; });
+  saveDB(); closeModal(); render();
+  toast('导入完成：新增 '+add+' 条，覆盖 '+upd+' 条' + (res.bad.length ? ('，跳过 '+res.bad.length+' 行') : ''));
+}
+
+/* ============================================================
+   19. 动作与事件
+   ============================================================ */
+const VIEWS = {
+  entry: viewEntry,
+  daily: viewDaily,
+  machine: viewMachine,
+  person: viewPerson,
+  matrix: viewMatrix,
+  week: viewWeek,
+  month: viewMonth,
+  leader: viewLeader,
+  detail: viewDetail,
+  settings: viewSettings
+};
+
+let PREFILL = '';
+
+function doAdd(){
+  const mEl = $('#eMach'), nEl = $('#eName'), qEl = $('#eQty');
+  const m  = mEl ? mEl.value : '';
+  const nm = nEl ? String(nEl.value||'').trim() : '';
+  const q  = qEl ? Number(qEl.value) : NaN;
+  if(!m) return toast('先选机台');
+  if(!nm) return toast('填一下姓名');
+  if(!isFinite(q) || q === 0) return toast('产量要填个数字');
+  const kind = upsertRec(UI.date, UI.shift, m, nm, q);
+  saveDB();
+  FOCUS = 'eName';
+  render();
+  toast(kind === 'add' ? ('已添加：'+nm+' · '+machName(m)+' · '+nf(q)) : ('已覆盖：'+nm+' 该班产量改为 '+nf(q)));
+}
+
+function copyText(txt){
+  const done = ()=> toast('已复制，可直接粘贴到微信');
+  const fallback = ()=>{
+    const ta = document.createElement('textarea');
+    ta.value = txt; ta.style.position='fixed'; ta.style.left='-9999px';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); done(); }
+    catch(e){ toast('复制失败，请手动选中文字'); }
+    ta.remove();
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(done).catch(fallback);
+  }else fallback();
+}
+
+function backupJSON(){
+  try{
+    const data = JSON.stringify(DB, null, 1);
+    const blob = new Blob([data], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = '产量数据备份_'+todayStr()+'.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 1500);
+    toast('已备份：'+DB.recs.length+' 条流水');
+  }catch(e){ toast('备份失败：'+e.message); }
+}
+
+function restoreJSON(){
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = ()=>{
+    const f = inp.files && inp.files[0];
+    if(!f) return;
+    const rd = new FileReader();
+    rd.onload = ()=>{
+      try{
+        const obj = JSON.parse(rd.result);
+        if(!obj || !Array.isArray(obj.recs)) throw new Error('不是本系统的备份文件');
+        if(!confirm('将用备份文件里的 '+obj.recs.length+' 条流水覆盖当前 '+DB.recs.length+' 条，确定？')) return;
+        DB = {
+          v:1,
+          machines: Array.isArray(obj.machines) ? obj.machines : [],
+          people:   Array.isArray(obj.people)   ? obj.people   : [],
+          recs:     obj.recs,
+          leads:    (obj.leads && typeof obj.leads==='object' && !Array.isArray(obj.leads)) ? obj.leads : (DB.leads||{}),
+          meta:     obj.meta || {created:todayStr()}
+        };
+        normalizeDB(); saveDB(); render();
+        toast('已恢复 '+DB.recs.length+' 条流水');
+      }catch(e){ toast('恢复失败：'+e.message); }
+    };
+    rd.readAsText(f, 'utf-8');
+  };
+  inp.click();
+}
+
+function shuffle(a){
+  for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=a[i]; a[i]=a[j]; a[j]=t; }
+  return a;
+}
+
+const DEMO_BASE = {'胎面':13200,'胎侧':11400,'内衬':7200,'垫胶':3400,
+  '帘布':3200,'冠带':12000,'包布':8000,'带束':5200,'裸钢圈':30000,'半钢':14000,'轻卡':12000};
+
+function genDemo(){
+  if(DB.recs.length && !confirm('将追加最近 6 天的演示数据（现有 '+DB.recs.length+' 条记录会保留），确定？')) return;
+  const byGrp = {};
+  DB.people.forEach(p=>{ if(p.on===false) return; (byGrp[p.grp] = byGrp[p.grp]||[]).push(p); });
+  let n = 0;
+  for(let back=5; back>=0; back--){
+    const d = addDays(todayStr(), -back);
+    GRPS.forEach(g=>{
+      const pool = shuffle((byGrp[g]||[]).slice());
+      if(!pool.length) return;
+      const ms = DB.machines.filter(m=>m.grp===g);
+      let k = 0;
+      ms.forEach(mc=>{
+        SHIFTS.forEach(sh=>{
+          const p = pool[k % pool.length]; k++;
+          const base = DEMO_BASE[mc.cat] || 5000;
+          const q = Math.round(base * (0.82 + Math.random()*0.36));
+          upsertRec(d, sh, mc.id, p.name, q);
+          n++;
+        });
+      });
+    });
+  }
+  saveDB(); render();
+  toast('已生成 '+n+' 条演示数据（最近 6 天）');
+}
+
+function addPerson(){
+  const nEl = $('#npName'), pEl = $('#npPost');
+  const name = nEl ? nEl.value.trim() : '';
+  if(!name) return toast('填个姓名');
+  if(DB.people.some(p=>p.name===name)) return toast('已经有这个人了');
+  const post = pEl ? pEl.value.trim() : '';
+  let grp = '';
+  if(post){ const hit = MACHINES_SEED.find(m=> post.indexOf(m.cat)>=0); if(hit) grp = hit.grp; }
+  DB.people.push({id:uid(), name:name, post:post, grp:grp, on:true});
+  saveDB(); render();
+  toast('已添加 '+name);
+}
+
+function handleAct(act, el, ev){
+  const ds = (el && el.dataset) || {};
+  switch(act){
+    case 'nav':
+      UI.view = ds.v; UI.dpage = 1; render(); break;
+    case 'set-date':
+      if(ds.d){ UI.date = ds.d; UI.extra = {}; const mb = monthBounds(monthOf(ds.d)); UI.month = monthOf(ds.d); render(); }
+      break;
+    case 'set-shift':
+      UI.shift = ds.sh === '夜班' ? '夜班' : '白班'; UI.extra = {}; render(); break;
+    case 'copy-shift': copyShiftPeople(); break;
+    case 'clear-shift': {
+      const list = DB.recs.filter(r=>r.d===UI.date && r.sh===UI.shift);
+      if(!list.length) return toast('本班还没有记录');
+      if(!confirm('清空 '+UI.date+' '+UI.shift+' 的 '+list.length+' 条记录？\n（另一班不受影响）')) break;
+      DB.recs = DB.recs.filter(r=>!(r.d===UI.date && r.sh===UI.shift));
+      UI.extra = {}; saveDB(); render(); toast('已清空本班');
+      break;
+    }
+    case 'row-add': {
+      UI.extra = UI.extra || {};
+      UI.extra[ds.mid] = (UI.extra[ds.mid]||0) + 1;
+      render();
+      const ns = document.querySelectorAll('.mt-row[data-mid="'+ds.mid+'"] .mt-n');
+      if(ns.length) ns[ns.length-1].focus();
+      break;
+    }
+    case 'row-del': {
+      const mid = ds.mid, idx = +ds.i;
+      const arr = DB.recs.filter(r=>r.d===UI.date && r.sh===UI.shift && r.m===mid);
+      const rec = arr[idx];
+      if(!rec){
+        if(UI.extra && UI.extra[mid]) UI.extra[mid] = Math.max(0, UI.extra[mid]-1);
+        render(); break;
+      }
+      if(!confirm('删掉这一条？\n'+machName(mid)+' · '+UI.shift+' · '+(rec.p||'（没填姓名）')+' · '+nf(rec.q))) break;
+      DB.recs = DB.recs.filter(r=>r!==rec);
+      saveDB(); render(); toast('已删除');
+      break;
+    }
+    case 'range':
+      UI.range = ds.r;
+      if(UI.range === 'custom' && (!UI.from || !UI.to)){
+        const b = monthBounds(UI.month); UI.from = b.from; UI.to = b.to;
+      }
+      render(); break;
+    case 'grp':
+      UI.grp = ds.g || ''; UI.mach = ''; render(); break;
+    case 'mgrp':
+      UI.matrixGrp = ds.g; render(); break;
+    case 'mmode':
+      UI.matrixMode = ds.m; render(); break;
+    case 'm-open':
+      UI.mOpen[ds.id] = !UI.mOpen[ds.id]; render(); break;
+    case 'p-open':
+      UI.pOpen[ds.n] = !UI.pOpen[ds.n]; render(); break;
+    case 'add': doAdd(); break;
+    case 'del': {
+      const rec = DB.recs.find(r=>r.id===ds.id);
+      if(!rec) break;
+      if(!confirm('删除这条记录？\n'+rec.d+' '+rec.sh+' · '+machName(rec.m)+' · '+rec.p+' · '+nf(rec.q))) break;
+      DB.recs = DB.recs.filter(r=>r.id!==ds.id);
+      saveDB(); render(); toast('已删除');
+      break;
+    }
+    case 'quick':
+      UI.mach = ds.m; PREFILL = ds.p; FOCUS = 'eQty'; render(); break;
+    case 'use-mach': {
+      document.querySelectorAll('.mt-row.on').forEach(x=>x.classList.remove('flash'));
+      const row = document.querySelector('.mt-row[data-mid="'+ds.m+'"]');
+      const inp = row ? row.querySelector('.mt-n') : null;
+      if(inp){
+        if(row.scrollIntoView) row.scrollIntoView({block:'center'});
+        inp.focus(); inp.select && inp.select();
+        row.classList.add('flash');
+        setTimeout(()=>row.classList.remove('flash'), 1200);
+      }
+      break;
+    }
+    case 'export-daily':  exportDailyCSV(UI.date); break;
+    case 'export-mach':   exportMachCSV(); break;
+    case 'export-person': exportPersonCSV(); break;
+    case 'export-matrix': exportMatrixCSV(); break;
+    case 'export-week':   exportWeekCSV(); break;
+    case 'export-month':  exportMonthCSV(); break;
+    case 'export-leader': exportLeaderCSV(); break;
+    case 'export-detail': exportDetailCSV(); break;
+    case 'copy-bc': copyText(broadcastText(UI.date)); break;
+    case 'print': window.print(); break;
+    case 'backup': backupJSON(); break;
+    case 'restore': restoreJSON(); break;
+    case 'demo': genDemo(); break;
+    case 'add-person': addPerson(); break;
+    case 'clear-recs': {
+      if(!DB.recs.length) return toast('本来就没有数据');
+      if(!confirm('确定清空全部 '+DB.recs.length+' 条产量流水？\n机台和人员档案会保留。')) return;
+      if(!confirm('再确认一次：清空后无法撤销，建议先点「备份为 JSON」。')) return;
+      DB.recs = []; saveDB(); render(); toast('已清空流水');
+      break;
+    }
+    case 'dshift':
+      UI.detail.sh = ds.s || ''; UI.dpage = 1; render(); break;
+    case 'dprev':
+      if(UI.dpage > 1){ UI.dpage--; render(); } break;
+    case 'dnext':
+      UI.dpage++; render(); break;
+    case 'paste': openPasteModal(); break;
+    case 'paste-do': doPaste(); break;
+    case 'modal-close': closeModal(); break;
+    case 'mask-close':
+      if(ev && ev.target === el) closeModal(); break;
+    case 'go-entry':
+      UI.view = 'entry'; render(); break;
+    default:
+      break;
+  }
+}
+
+document.addEventListener('click', function(ev){
+  const el = ev.target.closest('[data-act]');
+  if(!el) return;
+  const act = el.dataset.act;
+  if(act === 'mask-close'){ handleAct(act, el, ev); return; }
+  ev.preventDefault();
+  handleAct(act, el, ev);
+});
+
+document.addEventListener('input', function(ev){
+  const t = ev.target;
+  if(t.dataset && t.dataset.lead){
+    setLead(UI.date, UI.shift, t.dataset.lead, t.value);
+    saveDB();
+    return;
+  }
+  if(!t.dataset || !t.dataset.mid || !t.dataset.f) return;
+  entrySet(t.dataset.mid, +t.dataset.i, t.dataset.f, t.value);
+  const cell = t.closest ? t.closest('.mt-cell') : null;
+  if(cell){
+    const n = cell.querySelector('.mt-n'), q = cell.querySelector('.mt-q');
+    cell.classList.toggle('has', !!((n&&n.value.trim()) || (q&&q.value)));
+  }
+  const row = cell && cell.closest('.mt-row');
+  if(row) row.classList.add('on');
+});
+
+document.addEventListener('change', function(ev){
+  const t = ev.target;
+
+  if(t.id === 'eDate'){ UI.date = t.value || todayStr(); render(); return; }
+  if(t.id === 'eMach'){
+    UI.mach = t.value;
+    const dl = $('#dlNames');
+    if(dl) dl.innerHTML = nameSuggest(UI.mach).map(n=>`<option value="${esc(n)}">`).join('');
+    return;
+  }
+  if(t.id === 'dDate'){ UI.date = t.value || todayStr(); render(); return; }
+  if(t.id === 'rDate'){ UI.date = t.value || todayStr(); UI.month = monthOf(UI.date); render(); return; }
+  if(t.id === 'rMonth'){ UI.month = t.value || monthOf(todayStr()); render(); return; }
+  if(t.id === 'rFrom'){ UI.from = t.value; render(); return; }
+  if(t.id === 'rTo'){ UI.to = t.value; render(); return; }
+  if(t.id === 'wMonth'){ UI.month = t.value; render(); return; }
+  if(t.id === 'mMonth'){ UI.month = t.value; render(); return; }
+
+  if(t.id === 'fFrom'){ UI.detail.from = t.value; UI.dpage = 1; render(); return; }
+  if(t.id === 'fTo'){ UI.detail.to = t.value; UI.dpage = 1; render(); return; }
+  if(t.id === 'fGrp'){ UI.detail.grp = t.value; UI.detail.mach = ''; UI.dpage = 1; render(); return; }
+  if(t.id === 'fMach'){ UI.detail.mach = t.value; UI.dpage = 1; render(); return; }
+  if(t.id === 'fPerson'){ UI.detail.person = t.value; UI.dpage = 1; render(); return; }
+
+  if(t.dataset && t.dataset.edit){
+    const rec = DB.recs.find(r=>r.id===t.dataset.edit);
+    if(!rec) return;
+    const raw = String(t.value).trim();
+    if(raw === ''){
+      if(confirm('清空即删除这条记录，确定？')){
+        DB.recs = DB.recs.filter(r=>r.id!==rec.id); saveDB(); render(); toast('已删除');
+      }else{ render(); }
+      return;
+    }
+    const v = Number(raw);
+    if(!isFinite(v) || v === 0){ toast('要填数字'); render(); return; }
+    rec.q = v; saveDB(); render(); toast('已改为 '+nf(v));
+    return;
+  }
+
+  if(t.dataset && t.dataset.mname){
+    const m = DB.machines.find(x=>x.id===t.dataset.mname);
+    if(m && t.value.trim()){ m.name = t.value.trim(); saveDB(); toast('机台名称已改'); }
+    return;
+  }
+  if(t.dataset && t.dataset.mplan){
+    const m = DB.machines.find(x=>x.id===t.dataset.mplan);
+    if(m){ m.plan = Math.max(0, Number(t.value)||0); saveDB(); toast(m.name+' 单班目标 '+nf(m.plan)); }
+    return;
+  }
+  if(t.dataset && t.dataset.pname){
+    const p = DB.people.find(x=>x.id===t.dataset.pname);
+    const v = t.value.trim();
+    if(!p || !v || v === p.name) return;
+    if(DB.people.some(x=>x.name===v)){ toast('已有同名人员'); t.value = p.name; return; }
+    const old = p.name;
+    p.name = v;
+    DB.recs.forEach(r=>{ if(r.p===old) r.p = v; });
+    saveDB(); render(); toast('已改名为 '+v+'（历史流水同步）');
+    return;
+  }
+  if(t.dataset && t.dataset.ppost){
+    const p = DB.people.find(x=>x.id===t.dataset.ppost);
+    if(p){ p.post = t.value.trim(); saveDB(); }
+    return;
+  }
+  if(t.dataset && t.dataset.pon){
+    const p = DB.people.find(x=>x.id===t.dataset.pon);
+    if(p){ p.on = !!t.checked; saveDB(); render(); }
+    return;
+  }
+});
+
+document.addEventListener('keydown', function(ev){
+  if(ev.key === 'Escape'){ closeModal(); return; }
+  const t = ev.target;
+  /* 方向键：在每日录入表格里按屏幕位置上下左右跳格（number 框上下键默认会改数字，需拦住） */
+  if(t && t.classList && (t.classList.contains('mt-n') || t.classList.contains('mt-q'))){
+    var dk = ev.key;
+    if(dk==='ArrowUp'||dk==='ArrowDown'||dk==='ArrowLeft'||dk==='ArrowRight'){
+      var grid = document.getElementById('eGrid');
+      if(grid && grid.contains(t)){
+        ev.preventDefault();
+        var all = Array.prototype.slice.call(grid.querySelectorAll('.mt-n, .mt-q'));
+        var cr = t.getBoundingClientRect();
+        var cx = cr.left + cr.width/2, cy = cr.top + cr.height/2;
+        var best = null, bestScore = Infinity;
+        all.forEach(function(el){
+          if(el===t) return;
+          var r = el.getBoundingClientRect();
+          var dx = (r.left+r.width/2)-cx, dy = (r.top+r.height/2)-cy;
+          var primary, secondary;
+          if(dk==='ArrowLeft'){ if(dx>=-1) return; primary=-dx; secondary=Math.abs(dy); }
+          else if(dk==='ArrowRight'){ if(dx<=1) return; primary=dx; secondary=Math.abs(dy); }
+          else if(dk==='ArrowUp'){ if(dy>=-1) return; primary=-dy; secondary=Math.abs(dx); }
+          else { if(dy<=1) return; primary=dy; secondary=Math.abs(dx); }
+          var score = primary + secondary*2.2;
+          if(score<bestScore){ bestScore=score; best=el; }
+        });
+        if(best){ best.focus(); if(best.select) best.select(); }
+        return;
+      }
+    }
+  }
+  if(ev.key !== 'Enter') return;
+  if(t && t.classList && (t.classList.contains('mt-n') || t.classList.contains('mt-q'))){
+    ev.preventDefault();
+    const all = Array.prototype.slice.call(document.querySelectorAll('#eGrid .mt-n, #eGrid .mt-q'));
+    const i = all.indexOf(t);
+    if(i >= 0 && all[i+1]){ all[i+1].focus(); if(all[i+1].select) all[i+1].select(); }
+    return;
+  }
+  if(t && (t.id === 'eName' || t.id === 'eQty' || t.id === 'eMach')){
+    ev.preventDefault(); doAdd();
+  }
+  if(t && t.dataset && t.dataset.edit){ t.blur(); }
+});
+
+/* ============================================================
+   20. 启动
+   ============================================================ */
+(function init(){
+  /* 内嵌模式：?embed=1&view=machine —— 供报废系统 iframe 调用，只显示报表 */
+  try{
+    var _q=new URLSearchParams(location.search);
+    if(_q.get('embed')==='1'){
+      document.documentElement.classList.add('embed-mode');
+      var _v=_q.get('view');
+      if(_v){ UI.view=_v; }
+      /* 内嵌时屏蔽录入页（产量只在报废表录），误传 entry 也跳到日报 */
+      if(UI.view==='entry') UI.view='daily';
+    }
+  }catch(e){}
+  loadDB();
+  normalizeDB();
+  if(PREFILL === ''){ /* noop */ }
+  saveDB();
+  renderNav();
+  render();
+  if(LOAD_ERROR) setTimeout(()=>toast(LOAD_ERROR), 700);
+})();
+</script>
+<!-- ==== PGSync · 台账云同步层（对接本机 PG 服务器 v1） ==== -->
+<script>
+/* ============================================================
+ * PGSync v1 · 与原 CloudSync 同一交互模型：
+ *  - 应用本体照常读写 localStorage（本地留缓存，断网可用）
+ *  - 启动时同步拉取云端（PG）→ 比本地新则自动刷新一次
+ *  - 本地数据变化 → 2 秒防抖推送（仅用户真实操作后）
+ *  - 每 30 秒 / 窗口聚焦轮询，有新数据自动刷新
+ * ============================================================ */
+window.PG_SYNC_CFG = {
+  keys:  ["prod_stat_v1"],       /* 本应用要同步的 localStorage 键 */
+  label: '产量统计'     /* 角标显示的应用名 */
+};
+
+(function () {
+  'use strict';
+  var C = window.PG_SYNC_CFG || {};
+  var KEYS = C.keys || [];
+  var LS = window.localStorage;
+  var STK = 'pgsync_v1_state';
+
+  /* —— 状态角标（与原版同款） —— */
+  var badge = document.createElement('div');
+  badge.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483000;font-size:11.5px;'
+    + 'padding:5px 12px;border-radius:20px;background:#eef2f8;color:#5a6474;'
+    + 'box-shadow:0 2px 8px rgba(0,0,0,.14);opacity:.93;cursor:default;user-select:none';
+  function setBadge(t, bg, fg) {
+    badge.textContent = '\u2601 ' + t;
+    badge.style.background = bg; badge.style.color = fg;
+  }
+  /* 根据 离线/未推送 状态刷新角标，提醒用户数据是否安全 */
+  function refreshBadge() {
+    var pendingKeys = Object.keys(dirty).filter(function (k) { return dirty[k]; });
+    if (offline || pendingKeys.length) {
+      var msg = offline ? '服务离线·数据仅存本机' : '有未上传修改·正在重试';
+      if (pendingKeys.length) msg += '（' + pendingKeys.length + '项）';
+      setBadge(msg, '#fbeaea', '#a33');
+      return true;
+    }
+    return false;
+  }
+  function mountBadge() {
+    (document.body || document.documentElement).appendChild(badge);
+  }
+  if (document.body) mountBadge();
+  else document.addEventListener('DOMContentLoaded', mountBadge);
+
+  /* 双击本地文件打开 → 纯本地模式 */
+  if (location.protocol === 'file:') {
+    setBadge('本地模式（未连服务器）', '#eef2f8', '#5a6474');
+    return;
+  }
+  if (!KEYS.length) { setBadge('同步未配置', '#eef2f8', '#5a6474'); return; }
+
+  var st = {};        /* 各键已知云端 ts */
+  var lastSeen = {};  /* 各键上次已知本地内容 */
+  var dirty = {};     /* 各键本地是否有未成功推送的修改 */
+  var dirtyAt = {};   /* 各键本地变脏时刻（毫秒）—— 用于与云端 ts 仲裁，谁新谁赢 */
+  var offline = false;/* 服务端是否不可达 */
+  var busy = false, userActed = false;
+
+  try { st = JSON.parse(LS.getItem(STK) || '{}') || {}; } catch (e) { st = {}; }
+  try { dirty = JSON.parse(LS.getItem('pgsync_v1_dirty') || '{}') || {}; } catch (e) { dirty = {}; }
+  try { dirtyAt = JSON.parse(LS.getItem('pgsync_v1_dirtyat') || '{}') || {}; } catch (e) { dirtyAt = {}; }
+  function saveSt() {
+    try {
+      LS.setItem(STK, JSON.stringify(st));
+      LS.setItem('pgsync_v1_dirty', JSON.stringify(dirty));
+      LS.setItem('pgsync_v1_dirtyat', JSON.stringify(dirtyAt));
+    } catch (e) {}
+  }
+
+  ['pointerdown', 'keydown'].forEach(function (ev) {
+    window.addEventListener(ev, function () { userActed = true; }, { passive: true });
+  });
+
+  function now() { return Date.now(); }
+  function fmtErr(e) { return (e && (e.message || e.msg)) || String(e); }
+
+  function hasLocalPending() {
+    return Object.keys(dirty).some(function (k) { return dirty[k]; });
+  }
+  function safeReload(msg) {
+    /* 关键保护：本地有未推送数据时不刷新，避免 bootPull 用云端旧版覆盖本地新数据 */
+    if (hasLocalPending() || offline) {
+      setBadge('⚠ 有本地数据未上传，已暂停自动刷新', '#fbeaea', '#a33');
+      return;
+    }
+    try {
+      var t = +(sessionStorage.getItem('pgs_r') || 0);
+      if (now() - t < 10000) return;
+      sessionStorage.setItem('pgs_r', String(now()));
+    } catch (e) {}
+    if (msg) setBadge('服务器有新数据，正在刷新…', '#fff1e6', '#c2410c');
+    setTimeout(function () { location.reload(); }, 500);
+  }
+
+  function xhr(method, url, body, sync) {
+    var x = new XMLHttpRequest();
+    x.open(method, url, !sync);
+    x.setRequestHeader('Content-Type', 'application/json');
+    if (sync) { x.send(body ? JSON.stringify(body) : null); return parse(x); }
+    return new Promise(function (res, rej) {
+      x.onload = function () { try { res(parse(x)); } catch (e) { rej(e); } };
+      x.onerror = function () { rej(new Error('网络错误')); };
+      x.send(body ? JSON.stringify(body) : null);
+    });
+  }
+  function parse(x) {
+    var j = JSON.parse(x.responseText);
+    if (!j.ok) throw new Error(j.error || '接口错误');
+    return j;
+  }
+
+  /* —— 启动：同步拉取（在用户可操作前完成本地缓存校准） —— */
+  function bootPull() {
+    var j;
+    try { j = xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, true); }
+    catch (e) {
+      offline = true;
+      setBadge('服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+      return;
+    }
+    offline = false;
+    var changed = false, rescued = 0;
+    for (var i = 0; i < KEYS.length; i++) {
+      var k = KEYS[i];
+      var d = j.data && j.data[k];
+      var local = LS.getItem(k);
+      /* 本地有未推送修改：与云端按时间仲裁，谁新谁赢（防止旧缓存覆盖新数据） */
+      if (dirty[k] && local != null) {
+        var cloudTs = (d && d.ts) || 0;
+        var localAt = dirtyAt[k] || 0;
+        /* 云端比本地这次修改更新 → 以云端为准，丢弃本地旧脏数据 */
+        if (d && d.v != null && cloudTs > localAt) {
+          LS.setItem(k, d.v);
+          lastSeen[k] = d.v;
+          st[k] = cloudTs;
+          dirty[k] = false; delete dirtyAt[k];
+          changed = true;
+          continue;
+        }
+        /* 本地确实更新 → 抢救本地推云端 */
+        lastSeen[k] = local;
+        rescued++;
+        schedulePush(k);
+        continue;
+      }
+      if (d && d.v != null) {
+        if (local !== d.v) { LS.setItem(k, d.v); changed = true; }
+        if ((d.ts || 0) > (st[k] || 0)) st[k] = d.ts;
+        lastSeen[k] = d.v;
+      } else {
+        /* 云端还没有该键 → 本机数据作为初始数据 */
+        if (local != null) { lastSeen[k] = local; schedulePush(k); dirty[k] = true; }
+        else lastSeen[k] = null;
+      }
+    }
+    saveSt();
+    if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', '#fff1e6', '#c2410c'); return; }
+    if (changed) { setBadge('已载入云端数据，刷新中…', '#fff1e6', '#c2410c'); safeReload(false); }
+    else setBadge(C.label + ' · 已连接本地库', '#e9f7ef', '#0f7a4a');
+  }
+
+  /* —— 推送一个键 —— */
+  function push(k) {
+    var data = LS.getItem(k);
+    if (data == null) return Promise.resolve();
+    return xhr('POST', '/api/ls/put', { k: k, v: data }, false).then(function (r) {
+      if ((r.ts || 0) > (st[k] || 0)) st[k] = r.ts;
+      lastSeen[k] = data;
+      dirty[k] = false;          /* 上传成功，清除本地脏标记 */
+      delete dirtyAt[k];
+      offline = false;
+      saveSt();
+      if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), '#e9f7ef', '#0f7a4a');
+    }).catch(function (e) {
+      dirty[k] = true;           /* 上传失败：标记为本地未推送，禁止被云端覆盖 */
+      offline = true;
+      saveSt();
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面（8秒后重试）', '#fbeaea', '#a33');
+      setTimeout(function () { push(k); }, 8000);
+    });
+  }
+
+  var pushT = {}, pending = {};
+  function schedulePush(k) {
+    pending[k] = 1;
+    clearTimeout(pushT[k]);
+    pushT[k] = setTimeout(function () { pushT[k] = null; push(k); }, 2000);
+  }
+
+  /* —— 轮询（30 秒 / 聚焦） —— */
+  function pullPoll() {
+    if (busy) return;
+    busy = true;
+    /* 本地有未推送数据：仍重试推送；但拉取改由下方逐键仲裁，避免旧缓存盖掉云端新数据 */
+    if (hasLocalPending()) {
+      Object.keys(dirty).forEach(function (k) { if (dirty[k]) schedulePush(k); });
+    }
+    xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false).then(function (j) {
+      offline = false;
+      var need = false;
+      for (var i = 0; i < KEYS.length; i++) {
+        var k = KEYS[i];
+        var d = j.data && j.data[k];
+        var cloudTs = (d && d.ts) || 0;
+        /* 本地脏数据且云端比本地修改更新 → 云端赢，丢弃本地旧缓存 */
+        if (dirty[k] && LS.getItem(k) != null && d && d.v != null && cloudTs > (dirtyAt[k] || 0)) {
+          LS.setItem(k, d.v);
+          lastSeen[k] = d.v; st[k] = cloudTs;
+          dirty[k] = false; delete dirtyAt[k]; need = true;
+          continue;
+        }
+        if (d && d.v != null && cloudTs > (st[k] || 0) && !dirty[k]) {
+          if (LS.getItem(k) !== d.v) { LS.setItem(k, d.v); need = true; }
+          st[k] = cloudTs; lastSeen[k] = d.v;
+        } else if (d && cloudTs > (st[k] || 0)) st[k] = cloudTs;
+      }
+      saveSt();
+      if (need) safeReload(true);
+      else refreshBadge();
+      busy = false;
+    }).catch(function () {
+      offline = true;
+      busy = false;
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+    });
+  }
+  setInterval(pullPoll, 30000);
+  window.addEventListener('focus', function () { if (!document.hidden) pullPoll(); });
+
+  /* —— 本地变化检测（应用照常写 localStorage，这里轮询差异） —— */
+  setInterval(function () {
+    if (!userActed) return;
+    for (var i = 0; i < KEYS.length; i++) {
+      var k = KEYS[i], v = LS.getItem(k);
+      if (v == null) continue;
+      if (lastSeen[k] === undefined || lastSeen[k] === null) { lastSeen[k] = v; continue; }
+      if (v !== lastSeen[k]) {
+        lastSeen[k] = v;
+        dirty[k] = true;   /* 本地变化立即置脏 */
+        dirtyAt[k] = now(); /* 记录本地修改时刻，供与云端仲裁 */
+        saveSt();
+        schedulePush(k);
+      }
+    }
+  }, 2000);
+
+  bootPull();
+})();
+
+</script>
+<!-- ==== /PGSync ==== -->
+<style id="embedStyle">
+/* 内嵌模式：隐藏侧边栏/顶栏按钮，报表铺满，白底 */
+html.embed-mode .side{display:none!important}
+html.embed-mode .app{display:block!important}
+html.embed-mode .top{display:none!important}
+html.embed-mode .wrap{padding:10px 14px!important;max-width:none!important}
+html.embed-mode body{background:#fff!important}
+html.embed-mode .no-print{display:none!important}
+</style>
+</body>
+</html>

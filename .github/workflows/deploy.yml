@@ -1,0 +1,29 @@
+name: Deploy Ledger Workbench
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # 仅在仓库配置了 ECS_SSH_KEY 时自动 SSH 触发；也可随时在 https://tz.moncloud.cn/admin 手动点“一键在线更新”
+    steps:
+      - name: Check deploy secret
+        id: check
+        env:
+          HAS_KEY: ${{ secrets.ECS_SSH_KEY != '' }}
+        run: echo "enabled=$HAS_KEY" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger zero-downtime blue/green deploy on ECS
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+          ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$ECS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "${ECS_USER:-root}@${ECS_HOST:-106.15.90.245}" "/opt/ledger/bin/deploy.sh"

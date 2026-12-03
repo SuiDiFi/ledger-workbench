@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>系统管理 · 账号权限与在线更新</title>
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif; background:#eef1f6; color:#22303f; font-size:14px; }
+  header { background:#1c2b3a; color:#fff; padding:14px 22px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  header h1 { font-size:18px; font-weight:600; }
+  header .sp { flex:1; }
+  header a, header button { color:#fff; text-decoration:none; padding:6px 12px; border-radius:6px; border:1px solid #3c546d; background:#273e54; font-size:13px; cursor:pointer; }
+  header a:hover, header button:hover { background:#33506c; }
+  main { max-width:1180px; margin:20px auto; padding:0 16px 40px; }
+  .tabs { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+  .tabs button { padding:9px 18px; border-radius:8px; border:1px solid #d5dde7; background:#fff; color:#334659; font-size:14px; font-weight:600; cursor:pointer; }
+  .tabs button.on { background:#1c2b3a; color:#fff; border-color:#1c2b3a; }
+  .panel { background:#fff; border:1px solid #e1e7ef; border-radius:12px; padding:20px; margin-bottom:16px; }
+  .panel h2 { font-size:16px; margin-bottom:12px; color:#1c2b3a; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .grid-stat { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:16px; }
+  .stat { background:#f7f9fc; border:1px solid #e5ebf3; border-radius:10px; padding:12px 14px; }
+  .stat .k { font-size:12px; color:#6b7c8f; }
+  .stat .v { font-size:17px; font-weight:700; color:#1c2b3a; margin-top:4px; word-break:break-all; }
+  .form-row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; margin-bottom:14px; background:#f8fafd; padding:12px; border-radius:8px; border:1px solid #e6ecf4; }
+  .form-row .fg { display:flex; flex-direction:column; gap:4px; }
+  .form-row label { font-size:12px; color:#55677a; font-weight:600; }
+  .form-row input, .form-row select { padding:7px 10px; border:1px solid #cfd8e3; border-radius:6px; font-size:13px; background:#fff; }
+  .btn { padding:8px 14px; border:none; border-radius:7px; background:#1f5eff; color:#fff; font-size:13px; font-weight:600; cursor:pointer; }
+  .btn:hover { filter:brightness(1.08); }
+  .btn:disabled { opacity:.55; cursor:not-allowed; }
+  .btn.green { background:#1f8a4c; }
+  .btn.amber { background:#d68910; }
+  .btn.red { background:#cf2a27; }
+  .btn.ghost { background:#eef2f7; color:#2b3d4f; }
+  .btn.sm { padding:5px 9px; font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { border-bottom:1px solid #e8edf3; padding:9px 8px; text-align:left; }
+  th { background:#f5f8fb; color:#4f6377; font-weight:600; }
+  .role-badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; }
+  .r-admin { background:#fdecea; color:#c0392b; }
+  .r-editor { background:#e8f4fd; color:#1b6ec2; }
+  .r-viewer { background:#eef2f6; color:#5d6d7e; }
+  .st-on { color:#1f8a4c; font-weight:600; }
+  .st-off { color:#99a7b5; }
+  pre.logbox {
+    background:#131c26; color:#d8e4f0; padding:14px; border-radius:8px;
+    font-family:Consolas,Menlo,monospace; font-size:12.5px; line-height:1.55;
+    max-height:380px; overflow:auto; white-space:pre-wrap; word-break:break-all;
+  }
+  .tip { font-size:12.5px; color:#5b6e82; line-height:1.6; margin-bottom:12px; }
+  .ops { display:flex; gap:6px; flex-wrap:wrap; }
+  #toast { position:fixed; right:20px; bottom:20px; background:#1c2b3a; color:#fff; padding:10px 16px; border-radius:8px; opacity:0; transition:opacity .25s; pointer-events:none; font-size:13px; z-index:99; }
+  #toast.show { opacity:1; }
+  .modal-bg { position:fixed; inset:0; background:rgba(15,25,38,.45); display:none; align-items:center; justify-content:center; z-index:50; padding:16px; }
+  .modal-bg.show { display:flex; }
+  .modal { background:#fff; border-radius:12px; padding:20px; width:100%; max-width:420px; }
+  .modal h3 { margin-bottom:14px; font-size:16px; }
+  .modal .fg { margin-bottom:12px; display:flex; flex-direction:column; gap:5px; }
+  .modal input, .modal select { padding:8px 10px; border:1px solid #cfd8e3; border-radius:6px; font-size:13px; }
+  .modal .acts { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>系统管理后台</h1>
+  <span id="meInfo" style="font-size:13px;color:#b8d4ee"></span>
+  <span class="sp"></span>
+  <a href="/">← 返回系统入口</a>
+  <button onclick="logout()">退出登录</button>
+</header>
+<main>
+  <div class="tabs">
+    <button class="on" data-tab="users" onclick="switchTab('users')">账号与角色管理</button>
+    <button data-tab="update" onclick="switchTab('update')">GitHub 在线更新与回滚</button>
+    <button data-tab="backup" onclick="switchTab('backup')">数据备份与审计日志</button>
+  </div>
+
+  <!-- 1. 账号与角色 -->
+  <section id="pane-users" class="panel">
+    <h2>账号列表与角色权限</h2>
+    <div class="tip">
+      角色说明：<b>管理员 (admin)</b> 拥有全部业务读写、用户管理及在线更新权限；<b>录入员 (editor)</b> 拥有全部台账页面的浏览与录入/导入/修改权限；<b>只读查看员 (viewer)</b> 可查看所有报表与看板，但无法修改任何数据。
+    </div>
+    <div class="form-row">
+      <div class="fg"><label>登录账号</label><input id="u_name" placeholder="如 zhangsan"></div>
+      <div class="fg"><label>显示姓名</label><input id="u_disp" placeholder="如 张三"></div>
+      <div class="fg"><label>角色</label>
+        <select id="u_role">
+          <option value="editor">录入员 (editor)</option>
+          <option value="viewer">只读查看员 (viewer)</option>
+          <option value="admin">管理员 (admin)</option>
+        </select>
+      </div>
+      <div class="fg"><label>初始密码（≥6位）</label><input id="u_pass" type="password" placeholder="至少6位"></div>
+      <button class="btn green" onclick="createUser()">+ 新增账号</button>
+    </div>
+    <div style="overflow:auto">
+      <table>
+        <thead><tr><th>ID</th><th>账号</th><th>姓名</th><th>角色</th><th>状态</th><th>最近登录</th><th>操作</th></tr></thead>
+        <tbody id="userTbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 2. 在线更新与回滚 -->
+  <section id="pane-update" class="panel" style="display:none">
+    <h2>
+      <span>GitHub 零停机在线更新</span>
+      <span class="ops">
+        <button class="btn green" id="btnUpdate" onclick="triggerUpdate()">拉取 GitHub 最新版并无缝更新</button>
+        <button class="btn amber" id="btnRollback" onclick="triggerRollback('')">回滚到上一版本</button>
+        <button class="btn ghost" onclick="loadSystem(); loadUpdateLog();">刷新状态</button>
+      </span>
+    </h2>
+    <div class="tip">
+      更新过程采用<b>蓝绿双端口无缝切换</b>：先拉取 GitHub 代码到新版本目录 → 语法校验 → 在备用端口启动并健康检查 → 自动备份数据库 → Nginx 热重载切流 → 停掉旧端口。整个过程业务零中断，且绝不触碰数据库文件。
+    </div>
+    <div class="grid-stat" id="sysStats"></div>
+    <h3 style="font-size:14px;margin:12px 0 8px;">历史发布版本（保留最近 5 版，可点按回滚）</h3>
+    <div style="overflow:auto;margin-bottom:14px">
+      <table>
+        <thead><tr><th>版本目录</th><th>发布时间</th><th>操作</th></tr></thead>
+        <tbody id="relTbody"></tbody>
+      </table>
+    </div>
+    <h3 style="font-size:14px;margin:12px 0 8px;">更新执行日志 <span id="deployBadge" style="font-size:12px;color:#1f8a4c;margin-left:8px;"></span></h3>
+    <pre class="logbox" id="logBox">暂无日志</pre>
+  </section>
+
+  <!-- 3. 数据备份与审计 -->
+  <section id="pane-backup" class="panel" style="display:none">
+    <h2>
+      <span>SQLite 数据库热备份</span>
+      <span class="ops">
+        <button class="btn green" onclick="createBackup()">立即热备份数据库</button>
+        <button class="btn ghost" onclick="loadSystem(); loadAudit();">刷新</button>
+      </span>
+    </h2>
+    <div class="tip">使用 SQLite 一致性快照（VACUUM INTO），备份期间不锁表、不影响正常录入；服务器每天凌晨 3:00 也会自动执行热备并保留最近 30 天。</div>
+    <div style="overflow:auto;margin-bottom:20px">
+      <table>
+        <thead><tr><th>备份文件名</th><th>大小</th><th>创建时间</th><th>操作</th></tr></thead>
+        <tbody id="bakTbody"></tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:10px;">最近操作审计日志</h2>
+    <div style="overflow:auto;max-height:420px">
+      <table>
+        <thead><tr><th>时间</th><th>账号</th><th>角色</th><th>动作</th><th>详情</th><th>IP</th></tr></thead>
+        <tbody id="auditTbody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<div class="modal-bg" id="editModal">
+  <div class="modal">
+    <h3>编辑账号：<span id="em_user"></span></h3>
+    <input type="hidden" id="em_id">
+    <div class="fg"><label>显示姓名</label><input id="em_disp"></div>
+    <div class="fg"><label>角色</label>
+      <select id="em_role">
+        <option value="editor">录入员 (editor)</option>
+        <option value="viewer">只读查看员 (viewer)</option>
+        <option value="admin">管理员 (admin)</option>
+      </select>
+    </div>
+    <div class="fg"><label>状态</label>
+      <select id="em_enabled">
+        <option value="1">启用</option>
+        <option value="0">禁用（立即踢下线）</option>
+      </select>
+    </div>
+    <div class="fg"><label>重置密码（留空表示不修改）</label><input id="em_pass" type="password" placeholder="如需重置请输入至少6位新密码"></div>
+    <div class="acts">
+      <button class="btn ghost" onclick="closeModal()">取消</button>
+      <button class="btn" onclick="saveEditUser()">保存修改</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script>
+const ROLE_LABEL = { admin: "管理员", editor: "录入员", viewer: "只读查看员" };
+let pollTimer = null;
+
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c])); }
+function fmtTs(ts) { return ts ? new Date(Number(ts)).toLocaleString("zh-CN") : "—"; }
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  setTimeout(() => el.classList.remove("show"), 2600);
+}
+
+function switchTab(t) {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  ["users", "update", "backup"].forEach(k => document.getElementById("pane-" + k).style.display = k === t ? "" : "none");
+  if (t === "users") loadUsers();
+  if (t === "update") { loadSystem(); loadUpdateLog(); }
+  if (t === "backup") { loadSystem(); loadAudit(); }
+}
+
+async function api(url, opt) {
+  const r = await fetch(url, opt);
+  const d = await r.json().catch(() => ({ ok: false, error: "响应解析失败" }));
+  if (r.status === 401) { location.href = "/login"; throw new Error("未登录"); }
+  if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+  return d;
+}
+
+async function loadMe() {
+  const d = await api("/api/auth/me");
+  document.getElementById("meInfo").textContent = `${d.user.display_name} (${d.user.username} · ${ROLE_LABEL[d.user.role] || d.user.role})`;
+}
+
+async function logout() {
+  await fetch("/api/auth/logout", { method: "POST" });
+  location.href = "/login";
+}
+
+let cachedUsers = [];
+async function loadUsers() {
+  try {
+    const d = await api("/api/admin/users");
+    cachedUsers = d.users || [];
+    document.getElementById("userTbody").innerHTML = cachedUsers.map(u => `
+      <tr>
+        <td>${u.id}</td>
+        <td><b>${esc(u.username)}</b></td>
+        <td>${esc(u.display_name)}</td>
+        <td><span class="role-badge r-${u.role}">${ROLE_LABEL[u.role] || u.role}</span></td>
+        <td>${u.enabled ? '<span class="st-on">启用</span>' : '<span class="st-off">禁用</span>'}</td>
+        <td>${fmtTs(u.last_login_at)}</td>
+        <td class="ops">
+          <button class="btn sm ghost" onclick="openEdit(${u.id})">编辑/改密</button>
+          <button class="btn sm red" onclick="delUser(${u.id}, '${esc(u.username)}')">删除</button>
+        </td>
+      </tr>
+    `).join("");
+  } catch (e) { toast(e.message); }
+}
+
+async function createUser() {
+  try {
+    await api("/api/admin/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: document.getElementById("u_name").value.trim(),
+        display_name: document.getElementById("u_disp").value.trim(),
+        role: document.getElementById("u_role").value,
+        password: document.getElementById("u_pass").value,
+      }),
+    });
+    document.getElementById("u_name").value = "";
+    document.getElementById("u_disp").value = "";
+    document.getElementById("u_pass").value = "";
+    toast("账号创建成功");
+    loadUsers();
+  } catch (e) { toast(e.message); }
+}
+
+function openEdit(id) {
+  const u = cachedUsers.find(x => x.id === id);
+  if (!u) return;
+  document.getElementById("em_id").value = u.id;
+  document.getElementById("em_user").textContent = u.username;
+  document.getElementById("em_disp").value = u.display_name;
+  document.getElementById("em_role").value = u.role;
+  document.getElementById("em_enabled").value = u.enabled ? "1" : "0";
+  document.getElementById("em_pass").value = "";
+  document.getElementById("editModal").classList.add("show");
+}
+function closeModal() { document.getElementById("editModal").classList.remove("show"); }
+
+async function saveEditUser() {
+  try {
+    await api("/api/admin/users/update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: Number(document.getElementById("em_id").value),
+        display_name: document.getElementById("em_disp").value.trim(),
+        role: document.getElementById("em_role").value,
+        enabled: document.getElementById("em_enabled").value === "1",
+        password: document.getElementById("em_pass").value,
+      }),
+    });
+    closeModal();
+    toast("已保存修改");
+    loadUsers();
+  } catch (e) { toast(e.message); }
+}
+
+async function delUser(id, name) {
+  if (!confirm(`确定删除账号「${name}」吗？删除后无法恢复。`)) return;
+  try {
+    await api("/api/admin/users/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    toast("账号已删除");
+    loadUsers();
+  } catch (e) { toast(e.message); }
+}
+
+async function loadSystem() {
+  try {
+    const d = await api("/api/admin/system");
+    const v = d.version || {};
+    const rt = d.runtime || {};
+    document.getElementById("sysStats").innerHTML = [
+      ["当前版本 Commit", (v.commit || "unknown").slice(0, 12)],
+      ["最近提交说明", v.message || "—"],
+      ["部署时间", v.deployedAt ? new Date(v.deployedAt).toLocaleString("zh-CN") : "—"],
+      ["当前实例端口 / PID", `${rt.port} / PID ${rt.pid}`],
+      ["运行环境", `Node ${rt.node} / SQLite ${rt.sqlite}`],
+      ["内存占用 / 库大小", `${rt.rssMB} MB / ${rt.dbSizeMB} MB`],
+    ].map(([k, val]) => `<div class="stat"><div class="k">${esc(k)}</div><div class="v">${esc(val)}</div></div>`).join("");
+
+    document.getElementById("btnUpdate").disabled = !rt.canOnlineUpdate || rt.deploying;
+    document.getElementById("btnRollback").disabled = !rt.canOnlineUpdate || rt.deploying;
+
+    const rels = d.releases || [];
+    document.getElementById("relTbody").innerHTML = rels.length ? rels.map(r => `
+      <tr>
+        <td><code>${esc(r.name)}</code></td>
+        <td>${new Date(r.mtime).toLocaleString("zh-CN")}</td>
+        <td><button class="btn sm amber" onclick="triggerRollback('${esc(r.name)}')">切回此版本</button></td>
+      </tr>
+    `).join("") : `<tr><td colspan="3" style="color:#889">本地模式或暂无历史发布目录</td></tr>`;
+
+    const baks = d.backups || [];
+    document.getElementById("bakTbody").innerHTML = baks.length ? baks.map(b => `
+      <tr>
+        <td><code>${esc(b.name)}</code></td>
+        <td>${(b.size / 1048576).toFixed(2)} MB</td>
+        <td>${new Date(b.mtime).toLocaleString("zh-CN")}</td>
+        <td><a class="btn sm" style="text-decoration:none" href="/api/admin/backup/download?file=${encodeURIComponent(b.name)}">下载</a></td>
+      </tr>
+    `).join("") : `<tr><td colspan="4" style="color:#889">暂无备份文件</td></tr>`;
+  } catch (e) { toast(e.message); }
+}
+
+async function loadUpdateLog() {
+  try {
+    const d = await api("/api/admin/update/log");
+    const box = document.getElementById("logBox");
+    box.textContent = d.log || "暂无部署日志";
+    box.scrollTop = box.scrollHeight;
+    document.getElementById("deployBadge").textContent = d.deploying ? "● 更新任务进行中…" : "○ 空闲";
+    if (!d.deploying && pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      loadSystem();
+    }
+  } catch (e) {}
+}
+
+function startPoll() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(() => { loadUpdateLog(); loadSystem(); }, 2000);
+}
+
+async function triggerUpdate() {
+  if (!confirm("将从 GitHub 拉取最新代码并执行蓝绿无缝更新，期间业务不中断。确定开始？")) return;
+  try {
+    await api("/api/admin/update", { method: "POST" });
+    toast("已触发在线更新，正在实时拉取日志…");
+    loadUpdateLog();
+    startPoll();
+  } catch (e) { toast(e.message); }
+}
+
+async function triggerRollback(release) {
+  const msg = release ? `确定回滚到版本 ${release} 吗？` : "确定回滚到上一个可用版本吗？";
+  if (!confirm(msg)) return;
+  try {
+    await api("/api/admin/rollback", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ release }),
+    });
+    toast("已触发蓝绿回滚，正在切换…");
+    loadUpdateLog();
+    startPoll();
+  } catch (e) { toast(e.message); }
+}
+
+async function createBackup() {
+  try {
+    const d = await api("/api/admin/backup", { method: "POST" });
+    toast("热备份成功：" + d.backup.filename);
+    loadSystem();
+    loadAudit();
+  } catch (e) { toast(e.message); }
+}
+
+async function loadAudit() {
+  try {
+    const d = await api("/api/admin/audit?limit=150");
+    document.getElementById("auditTbody").innerHTML = (d.logs || []).map(l => `
+      <tr>
+        <td>${fmtTs(l.ts)}</td>
+        <td>${esc(l.username)}</td>
+        <td>${esc(ROLE_LABEL[l.role] || l.role || "-")}</td>
+        <td><code>${esc(l.action)}</code></td>
+        <td>${esc(l.detail)}</td>
+        <td>${esc(l.ip)}</td>
+      </tr>
+    `).join("");
+  } catch (e) { toast(e.message); }
+}
+
+loadMe();
+loadUsers();
+</script>
+</body>
+</html>

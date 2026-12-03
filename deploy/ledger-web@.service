@@ -1,0 +1,29 @@
+[Unit]
+Description=Workshop Ledger Web Workbench (slot %i)
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/ledger/slot-%i
+EnvironmentFile=-/opt/ledger/env.conf
+Environment=HOST=127.0.0.1
+Environment=PORT=%i
+Environment=DB_PATH=/opt/ledger/data/ledger_local.db
+Environment=BACKUP_DIR=/opt/ledger/backups
+Environment=RELEASES_DIR=/opt/ledger/releases
+Environment=DEPLOY_SCRIPT=/opt/ledger/bin/deploy.sh
+Environment=ROLLBACK_SCRIPT=/opt/ledger/bin/rollback.sh
+Environment=DEPLOY_LOG=/opt/ledger/logs/deploy.log
+Environment=DEPLOY_LOCK=/opt/ledger/deploy.lock
+Environment=KQ_PYTHON=/usr/bin/python3
+Environment=KQ_PYTHONPATH=/opt/ledger/runtime/pylib
+Environment=TRUST_PROXY=1
+ExecStart=/opt/ledger/runtime/node22/bin/node /opt/ledger/slot-%i/server.js
+Restart=always
+RestartSec=2
+KillMode=process
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

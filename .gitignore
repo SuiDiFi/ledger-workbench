@@ -1,0 +1,12 @@
+# 数据与运行产物严禁提交到 Git
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.bak*
+env.conf
+version.json
+node_modules/
+.DS_Store
+Thumbs.db
