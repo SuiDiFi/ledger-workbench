@@ -33,21 +33,26 @@ node server.js
 - `sys/` 与根目录其余 `*.html`：各业务子系统页面（原有功能与 URL 保持不变）
 - `deploy/`：蓝绿零停机发布 / 回滚 / 热备脚本与 systemd、Nginx 模板
 - `ci/`：提交前与 CI 共用的自动检查脚本（`check-syntax.js` 语法检查、`smoke.js` 启动冒烟测试）
-- `.github/workflows/`：`ci.yml`（PR 与 main 的自动检查）、`mirror-gitee.yml`（自动镜像到 Gitee）、`deploy.yml`（可选的自动触发部署，默认未启用）
+- `.github/workflows/`：`ci.yml`（PR 与 main 的自动检查）、`auto-merge.yml`（白名单 PR 通过 CI 后自动合并并串联镜像与部署）、`mirror-gitee.yml`（自动镜像到 Gitee）、`deploy.yml`（蓝绿零停机自动部署到服务器）
 
 ## 日常更新流程
-1. 本地修改代码并测试通过；
-2. `git add . && git commit -m "说明" && git push origin main`；
-3. 推送完成后，GitHub Actions 会在约 1 分钟内把 `main` 自动镜像到 Gitee（Actions 页面可查看「Mirror to Gitee」任务；必要时可手动触发重新同步）。
-4. 打开云端管理后台 `/admin` → 「在线更新」：页面会自动检查远端仓库（GitHub / Gitee 两路状态条），显示「发现新版本 · N 个新提交」与提交列表 → 点击「更新到最新版本」，等待六步进度走完并显示「✓ 更新完成 v旧 → v新」即可（或配置 GitHub Actions Secrets 后自动触发）。更新后其他已打开的页面仍是旧版代码，点结果条上的「刷新页面」或刷新浏览器即可。
-5. 刚推送完就检查时，如果 Gitee 状态条显示的还是旧提交，说明镜像尚未同步，不影响：系统会自动取更新的那一路（GitHub）。
+1. 本地修改代码并运行自检 `node ci/check-syntax.js && node ci/smoke.js`；
+2. 仓库管理员可直接 `git push origin main`（宽松模式分支保护允许管理员绕过），或建分支提 PR；
+3. 合并进 `main` 后，GitHub Actions 会自动把 `main` 镜像到 Gitee，并通过受限 SSH 密钥触发服务器 `/opt/ledger/bin/deploy.sh` 蓝绿零停机上线（约 20–30 秒完成，上线前自动热备数据库；若健康检查未通过会自动中止、线上不受影响）；
+4. 如需手动更新或回退，随时在管理后台 `/admin` → 「在线更新」查看历史版本并一键「回滚到此版本」。
 
-## 多人协作：提交代码的标准流程（Pull Request）
-代码只以 GitHub 的 `main` 分支为准，Gitee 是自动镜像，**不要直接往 Gitee 提交**。只有合并进 `main` 的提交才会出现在管理后台；合并不会自动上线，部署始终由管理员在后台手动触发。
+## 多人协作：独立分支 + 自动合并 + 自动上线
+代码只以 GitHub 的 `main` 分支为准，Gitee 是自动镜像，**不要直接往 Gitee 提交**。`main` 已启用分支保护（禁止普通协作者直接推送、强推或删除，必须通过 PR 且 `check` 检查通过）。
 
-1. **一次性准备**：仓库所有者在 GitHub 仓库 → Settings → Collaborators → Add people 添加同事，对方在邮件里接受邀请。
-2. **开发**：同事克隆仓库，新建分支开发（`git checkout -b feature-xxx`），不要直接修改 `main`。
-3. **自检**：提交前运行 `node ci/check-syntax.js && node ci/smoke.js`（约 5 秒，CI 也会自动运行同样的检查）。
-4. **提交 PR**：`git push origin feature-xxx`，然后在 GitHub 页面点 Open a pull request，填写改动说明。
-5. **合并**：所有者在 PR 页面查看改动内容和自动检查结果（通过 / 不通过），确认后点 Merge pull request。
-6. **上线**：合并后自动镜像到 Gitee；管理后台「在线更新」会显示新的提交，点击「更新到最新版本」即可。
+1. **一次性准备**：仓库所有者在 GitHub 仓库 → Settings → Collaborators 添加同事，对方接受邀请；并在 `.github/workflows/auto-merge.yml` 的 `ALLOWED_USERS` 白名单中登记同事账号（拒绝任何外部 Fork PR）。
+2. **独立分支开发**：同事每次改动前先同步 `main` 并新建分支，不要直接修改 `main`：
+   ```bash
+   git checkout main && git pull
+   git checkout -b feat-改动说明
+   ```
+3. **本地自检**：提交前运行 `node ci/check-syntax.js && node ci/smoke.js`（约 5 秒，CI 也会运行同样检查）。
+4. **推送并提 PR**：`git push -u origin feat-改动说明`，在 GitHub 页面点 **Compare & pull request** 提交 PR。
+5. **自动检查 → 自动合并 → 自动上线**：
+   - `CI` 自动运行语法检查与启动冒烟测试（不通过则阻止合并、不影响线上）；
+   - `CI` 通过后，`Auto Merge PR` 自动合并进 `main` 并删除已合并分支，随即自动镜像到 Gitee 并零停机部署上线；
+   - 注：涉及 `.github/workflows/*` 的改动不会自动合并，需由仓库管理员人工确认合并；若上线后发现业务问题，在 `/admin`「历史版本」里一键回滚即可。
