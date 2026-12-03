@@ -113,7 +113,14 @@ async function load(){
     if(!DATA.ok) throw new Error(DATA.error||'加载失败');
     document.getElementById('gen').textContent='数据截至 '+new Date(DATA.generated).toLocaleString('zh-CN');
     initSelects();renderDay();renderKpi();
-  }catch(e){toast('加载失败：'+e.message)}
+  }catch(e){
+    toast('加载失败：'+e.message);
+    const msg='<div class="empty">加载失败：'+esc(e.message)+'</div>';
+    document.getElementById('dayCards').innerHTML=msg;
+    document.getElementById('detailTbl').innerHTML='';
+    document.getElementById('kpiCards').innerHTML=msg;
+    document.getElementById('kpiTbl').innerHTML='';
+  }
 }
 function initSelects(){
   const dates=[...new Set(DATA.days.map(d=>d.date))].sort();
@@ -219,7 +226,7 @@ function renderDay(){
   h+='<th>备注</th></tr></thead><tbody>';
   for(const b of blocks){
     const tag=esc(b.d.process)+'<span style="color:#9aa4b2;font-size:11px;margin-left:5px">'+esc(b.d.shift)+'</span>';
-    const rest='<td colspan="'+(2*(maxCols-1))+'"></td>';
+    const rest=maxCols>1?'<td colspan="'+(2*(maxCols-1))+'"></td>':'';
     h+='<tr style="background:#fff8e6;border-top:2px solid #d6b656"><td>'+tag+'</td><td>组长</td><td>—</td><td class="nm">'+esc(b.leader||'—')+'</td>'+rest+'<td></td></tr>';
     for(const g of b.machines){
       const notes=g.es.filter(e=>APPR.includes(e.role)).map(e=>e.role+'：'+e.name);
@@ -277,7 +284,12 @@ function agg(arr){
 }
 function renderKpi(){
   const m=document.getElementById('weekSel').value;
-  if(!m) return;
+  if(!m){
+    document.getElementById('weekMeta').textContent='暂无周汇总数据';
+    document.getElementById('kpiCards').innerHTML='<div class="empty">暂无 12/1 起的出勤汇总数据</div>';
+    document.getElementById('kpiTbl').innerHTML='';
+    return;
+  }
   const {cur,last,prev}=weekData(m);
   const ca=agg(cur), la=agg(last);
   document.getElementById('weekMeta').textContent='本周 '+cur.filter(d=>d.process).length+' 条报数 / 上周 '+last.filter(d=>d.process).length+' 条（'+(prev?weekLabel(prev):'无')+'）';

@@ -1273,20 +1273,59 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && pathname === "/api/kpi/data") {
       try {
         let raw = null;
+        let source = "";
         const kr = await exec("SELECT value FROM ls_store WHERE key = 'kpi_raw_v1'");
         if (kr.length && kr[0].value) {
-          raw = JSON.parse(kr[0].value);
-        } else {
+          const parsed = JSON.parse(kr[0].value);
+          if (parsed && Array.isArray(parsed.days) && parsed.days.some((d) => d && d.date && d.date >= "2026-12-01")) {
+            raw = parsed;
+            source = "kpi_raw";
+          }
+        }
+        if (!raw) {
           const p1 = path.join(DATA_DIR, "attendance_raw.json");
           const p2 = path.join(__dirname, "scripts_data", "attendance_raw.json");
           const fp = fs.existsSync(p1) ? p1 : (fs.existsSync(p2) ? p2 : null);
-          if (fp) raw = JSON.parse(fs.readFileSync(fp, "utf8"));
+          if (fp) {
+            const parsed = JSON.parse(fs.readFileSync(fp, "utf8"));
+            if (parsed && Array.isArray(parsed.days) && parsed.days.some((d) => d && d.date && d.date >= "2026-12-01")) {
+              raw = parsed;
+              source = "file";
+            }
+          }
+        }
+        if (!raw) {
+          const wr = await exec("SELECT value FROM ls_store WHERE key = 'kaoqinwarn_data_v1'");
+          if (wr.length && wr[0].value) {
+            const val = wr[0].value;
+            const warn = val.trim().startsWith("{") ? JSON.parse(val) : JSON.parse(Buffer.from(val, "base64").toString("utf8"));
+            if (warn && Array.isArray(warn.detail)) {
+              const groups = new Map();
+              for (const row of warn.detail) {
+                if (!Array.isArray(row) || row.length < 7) continue;
+                const [date, , shift, proc, machine, role, name] = row;
+                if (!date || date < "2026-12-01" || !proc || !shift || !name) continue;
+                const key = date + "\u0001" + proc + "\u0001" + shift;
+                let g = groups.get(key);
+                if (!g) {
+                  g = { date: String(date), shift: String(shift), process: String(proc), reported: null, actual: null, entries: [], note: "" };
+                  groups.set(key, g);
+                }
+                g.entries.push({ name: String(name), role: String(role || ""), machine: String(machine || "") });
+              }
+              const builtDays = [...groups.values()].sort((a, b) => a.date.localeCompare(b.date) || a.process.localeCompare(b.process) || a.shift.localeCompare(b.shift));
+              if (builtDays.length) {
+                raw = { days: builtDays };
+                source = "kaoqinwarn";
+              }
+            }
+          }
         }
         if (!raw) return json(res, 200, { ok: false, error: "暂无考勤原始数据（可在管理后台或接口导入 attendance_raw.json）" });
         const qr = await exec("SELECT value FROM ls_store WHERE key = 'kpi_quota_v1'");
         let quotas = {};
         if (qr.length && qr[0].value) { try { quotas = JSON.parse(qr[0].value); } catch (e) {} }
-        const APPR = new Set(["学徒", "徒弟", "新员工", "实习"]);
+        const APPR = new Set(["学徒", "徒弟", "新员工", "实习", "见学"]);
         const days = [];
         for (const d of (raw.days || [])) {
           if (!d.date || d.date < "2026-12-01") continue;
@@ -1303,7 +1342,7 @@ const server = http.createServer(async (req, res) => {
             note: d.note || "",
           });
         }
-        json(res, 200, { ok: true, days, quotas, generated: new Date().toISOString() });
+        json(res, 200, { ok: true, source, days, quotas, generated: new Date().toISOString() });
       } catch (e) {
         json(res, 200, { ok: false, error: e.message });
       }
