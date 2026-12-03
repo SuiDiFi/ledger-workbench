@@ -731,16 +731,27 @@ const PAGE = {
 
 // 统一操控台桥接：所有子页在响应时注入 shell-bridge.js（不改动任何业务 HTML 源文件）
 // 注意：不能用 toLowerCase() 后的下标切原串（内嵌 JS 库含会改变串长的特殊字符，会造成错位），
-// 这里始终在原文上用正则定位，并要求该 </body> 处于所有 <script> 块之外。
+// 这里始终在原文上用正则定位，并要求目标标签处于所有 <script> 块之外。
+// 注入点优先选 </head> 前：桥接脚本在 head 阶段同步执行，可赶在首帧绘制前隐藏
+// 操控台内页面自身的侧栏等导航（如 /badge 的 aside.side），避免“先绘制再隐藏”的闪烁。
 function injectShellBridge(html) {
   const tag = '\n<script src="/assets/shell-bridge.js"></script>\n';
-  const re = /<\/body\s*>/gi;
-  let idx = -1;
-  for (let m = re.exec(html); m; m = re.exec(html)) {
-    const before = html.slice(0, m.index);
+  const outsideScripts = (idx) => {
+    const before = html.slice(0, idx);
     const opens = (before.match(/<script\b/gi) || []).length;
     const closes = (before.match(/<\/script\s*>/gi) || []).length;
-    if (opens === closes) idx = m.index;
+    return opens === closes;
+  };
+  const reHead = /<\/head\s*>/gi;
+  let idx = -1;
+  for (let m = reHead.exec(html); m; m = reHead.exec(html)) {
+    if (outsideScripts(m.index)) idx = m.index;
+  }
+  if (idx < 0) {
+    const reBody = /<\/body\s*>/gi;
+    for (let m = reBody.exec(html); m; m = reBody.exec(html)) {
+      if (outsideScripts(m.index)) idx = m.index;
+    }
   }
   if (idx >= 0) return html.slice(0, idx) + tag + html.slice(idx);
   return html + tag;
