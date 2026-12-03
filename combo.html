@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>考勤统计 · 岗效报表</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{display:flex;flex-direction:column;height:100vh;overflow:hidden;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;color:#334155;background:#f3f5f9}
+  /* 切换条：在统一操控台内由外壳的二级视图条接管，本条自动隐藏（见 assets/shell-bridge.js） */
+  #comboBar{flex:none;display:flex;align-items:center;gap:8px;padding:7px 14px;background:#fff;border-bottom:1px solid #e2e8f0;box-shadow:0 1px 2px rgba(15,23,42,.04);flex-wrap:wrap}
+  #comboBar .cb-title{font-size:13px;font-weight:600;color:#0f172a;white-space:nowrap;margin-right:4px}
+  nav#nav{display:flex;gap:4px;flex-wrap:wrap}
+  #nav button{border:1px solid transparent;background:transparent;color:#475569;font-size:13.5px;padding:5px 16px;border-radius:7px;cursor:pointer;white-space:nowrap;font-family:inherit;transition:background .12s,color .12s}
+  #nav button:hover{background:#eef2f7;color:#0f172a}
+  #nav button.on{background:#eff6ff;color:#2563eb;border-color:#bfdbfe;font-weight:600}
+  #comboBar .cb-hint{margin-left:auto;font-size:12px;color:#94a3b8;white-space:nowrap}
+  .cb-stage{flex:1;position:relative;min-height:0}
+  /* 两个子页面都保持加载，未选中的只是不可见、不可点（不用 display:none，避免子页初始化时量不到宽度） */
+  .cb-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;visibility:hidden;pointer-events:none}
+  .cb-stage iframe.on{visibility:visible;pointer-events:auto}
+  .cb-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#fff;color:#94a3b8;font-size:14px;letter-spacing:2px;z-index:2;pointer-events:none;transition:opacity .2s}
+  .cb-loading.hide{opacity:0}
+  @media (max-width:720px){
+    #comboBar .cb-hint{display:none}
+    #nav button{padding:5px 11px;font-size:13px}
+  }
+</style>
+</head>
+<body>
+  <div id="comboBar">
+    <span class="cb-title" id="cbTitle"></span>
+    <nav id="nav"></nav>
+    <span class="cb-hint">两个页面同时保持打开，切换不会丢失已填内容</span>
+  </div>
+  <div class="cb-stage" id="stage">
+    <div class="cb-loading" id="cbLoading">正在加载…</div>
+  </div>
+<script>
+/* 二合一页面：把两个现有的业务页面装进同一个页面，用顶部按钮切换。
+   各组合按路径配置；两个子页面同时保持加载（未选中的只是隐藏），所以切换即时、不丢已填内容。
+   在统一操控台内，本页的切换条会隐藏，由操控台的二级视图条承接（协议见 assets/shell-bridge.js）。 */
+const COMBOS = {
+  "/kaoqin-gangxiao": { title: "考勤统计 · 岗效报表", views: [
+    { id: "kaoqin",   name: "考勤统计系统",   src: "/kaoqin" },
+    { id: "gangxiao", name: "半制品岗效报表", src: "/gangxiao" }
+  ] },
+  "/kaoqin-warn-kpi": { title: "加班预警 · 班次KPI", views: [
+    { id: "kaoqin-warn", name: "加班预警看板",     src: "/kaoqin-warn" },
+    { id: "kpi",         name: "工序班次KPI汇总", src: "/kpi" }
+  ] }
+};
+const combo = COMBOS[location.pathname] || COMBOS["/kaoqin-gangxiao"];
+document.title = combo.title;
+document.getElementById("cbTitle").textContent = combo.title;
+
+const nav = document.getElementById("nav");
+const stage = document.getElementById("stage");
+const loading = document.getElementById("cbLoading");
+let active = "";
+
+combo.views.forEach(function (v) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.dataset.v = v.id;
+  b.textContent = v.name;
+  b.onclick = function () { show(v.id); };
+  nav.appendChild(b);
+  const f = document.createElement("iframe");
+  f.src = v.src;
+  f.title = v.name;
+  f.dataset.v = v.id;
+  f.setAttribute("allowfullscreen", "true");
+  f.addEventListener("load", function () {
+    f.dataset.loaded = "1";
+    syncLoading();
+  });
+  stage.appendChild(f);
+});
+
+function syncLoading() {
+  const cur = stage.querySelector("iframe[data-v='" + active + "']");
+  loading.classList.toggle("hide", !!(cur && cur.dataset.loaded === "1"));
+}
+
+function show(id, skipUrl) {
+  if (!combo.views.some(function (v) { return v.id === id; })) return;
+  active = id;
+  nav.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === id); });
+  stage.querySelectorAll("iframe").forEach(function (f) { f.classList.toggle("on", f.dataset.v === id); });
+  syncLoading();
+  // 当前视图写进地址，刷新后仍停在同一页
+  if (!skipUrl) {
+    try { history.replaceState(null, "", location.pathname + "?view=" + encodeURIComponent(id)); } catch (e) {}
+  }
+}
+
+/* 被合并的原页面地址 → 合并页地址（独立打开时使用；操控台内有同样的映射，见 console.html 的 MERGED_INTO） */
+const MERGED_URL = {
+  "/kaoqin": "/kaoqin-gangxiao?view=kaoqin",
+  "/gangxiao": "/kaoqin-gangxiao?view=gangxiao",
+  "/kaoqin-warn": "/kaoqin-warn-kpi?view=kaoqin-warn",
+  "/kpi": "/kaoqin-warn-kpi?view=kpi"
+};
+
+/* 子页面里的站内跳转（如 KPI 页的「加班预警看板 →」）：目标就是本页的另一个视图时，就地切换；
+   目标是另一组合并页里的视图时，改指向合并页；其余跳转交由桥接层按常规处理。
+   返回 true = 已就地处理；返回字符串 = 改用该地址继续跳转；返回 false = 不接管。
+   该钩子由 shell-bridge.js 在转发跳转前调用 */
+window.__ledgerNavigateHook = function (url) {
+  try {
+    const u = new URL(url, location.origin);
+    const v = combo.views.find(function (x) { return x.src === u.pathname; });
+    if (v) { show(v.id); return true; }
+    return MERGED_URL[u.pathname] || false;
+  } catch (e) { return false; }
+};
+
+(function () {
+  const q = new URLSearchParams(location.search).get("view") || "";
+  show(combo.views.some(function (v) { return v.id === q; }) ? q : combo.views[0].id, true);
+})();
+</script>
+</body>
+</html>

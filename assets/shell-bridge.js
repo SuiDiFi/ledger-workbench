@@ -14,11 +14,13 @@
     } catch (e) { return false; }
   })();
 
-  // 带自身侧栏的页面：在操控台内由外壳的「二级视图条」承接其导航，并隐藏页面自己的侧栏，
-  // 避免“控制台里还有一个控制台”的套娃观感；独立打开时页面侧栏照旧。
+  // 带自身导航的页面（侧栏 / 切换条）：在操控台内由外壳的「二级视图条」承接其导航，并隐藏页面自己的导航，
+  // 避免“控制台里还有一个控制台”的套娃观感；独立打开时页面导航照旧。hide = 在操控台内要隐藏的元素。
   const SUBNAV_PAGES = {
-    "/badge": { items: "#nav button[data-v]", label: ".tx" },
-    "/prodembed": { items: '#nav button[data-act="nav"][data-v]', label: null }
+    "/badge": { items: "#nav button[data-v]", label: ".tx", hide: "aside.side" },
+    "/prodembed": { items: '#nav button[data-act="nav"][data-v]', label: null, hide: "aside.side" },
+    "/kaoqin-gangxiao": { items: "#nav button[data-v]", label: null, hide: "#comboBar" },
+    "/kaoqin-warn-kpi": { items: "#nav button[data-v]", label: null, hide: "#comboBar" }
   };
   const subnav = IN_CONSOLE ? SUBNAV_PAGES[window.location.pathname] : null;
   let subnavRaf = 0;
@@ -67,7 +69,8 @@
 
   const KNOWN_ROUTES = new Set([
     "/", "/panel", "/weigh", "/wms", "/prodembed", "/badge", "/gangxiao",
-    "/yywb", "/huisi", "/glm", "/kaoqin", "/kaoqin-warn", "/kpi", "/huisi-fhj", "/admin"
+    "/yywb", "/huisi", "/glm", "/kaoqin", "/kaoqin-warn", "/kpi", "/huisi-fhj", "/admin",
+    "/kaoqin-gangxiao", "/kaoqin-warn-kpi"
   ]);
 
   function showNotice(msg, isErr) {
@@ -135,7 +138,7 @@
         "header a[href='/'], nav a[href='/'] { display:none !important; }",
         "body > footer { display:none !important; }",
         window.location.pathname === "/admin" ? "body > header { display:none !important; } body > main { margin-top:14px !important; }" : "",
-        subnav ? "aside.side { display:none !important; }" : ""
+        subnav ? subnav.hide + " { display:none !important; }" : ""
       ].join("\n");
       document.head.appendChild(style);
 
@@ -231,4 +234,27 @@
       document.body.appendChild(wrap);
     });
   }
+
+  // 7. 级联转发：本页里再嵌入的业务子页（二合一页面等）发给本页的操控台消息，继续上报给真正的操控台；
+  //    本页自己就是顶层页面时，按独立页面的方式处理（站内跳转 / 回登录页）
+  window.addEventListener("message", function (e) {
+    let d = e.data;
+    if (e.origin !== window.location.origin || e.source === window.parent || !d || typeof d.type !== "string" || d.type.indexOf("ledger:") !== 0) return;
+    // 页面可以接管“切到本页另一个视图”这类跳转（二合一页面的两个子页之间互跳）：返回 true 表示已就地处理，
+    // 返回字符串表示改用该地址继续跳转，返回 false 表示不接管
+    if (d.type === "ledger:navigate" && d.url && typeof window.__ledgerNavigateHook === "function") {
+      try {
+        const r = window.__ledgerNavigateHook(d.url);
+        if (r === true) return;
+        if (typeof r === "string" && r) d = Object.assign({}, d, { url: r });
+      } catch (err) {}
+    }
+    if (IN_CONSOLE) {
+      try { window.parent.postMessage(d, window.location.origin); } catch (err) {}
+      return;
+    }
+    if (window.self !== window.top) return;   // 被别的业务页内嵌、且不在操控台里：交给嵌入它的页面处理
+    if (d.type === "ledger:navigate" && d.url) window.top.location.href = d.url;
+    else if (d.type === "ledger:auth-expired" || d.type === "ledger:logout") window.top.location.replace("/login");
+  });
 })();

@@ -637,10 +637,8 @@ const GROUPS = [
   {
     id: "hr", title: "考勤与绩效", desc: "月度考勤录入、加班预警、KPI 与岗效报表", color: "#dc2626", bg: "#fef2f2", icon: "calendar",
     items: [
-      { id: "kaoqin", path: "/kaoqin", name: "考勤统计系统", desc: "班组考勤录入、Excel 导入与校验", icon: "calendar", kw: "kaoqin kq 考勤 统计 班次" },
-      { id: "kaoqin-warn", path: "/kaoqin-warn", name: "加班预警看板", desc: "连续出勤监控与高风险人员预警", icon: "alert", kw: "warn jiaban 加班 预警 连续" },
-      { id: "kpi", path: "/kpi", name: "工序班次KPI汇总", desc: "每日出勤定员对比与周 KPI 汇总", icon: "target", kw: "kpi 工序 班次 定员" },
-      { id: "gangxiao", path: "/gangxiao", name: "半制品岗效报表", desc: "岗效工时、人员岗位产出分析", icon: "award", kw: "gangxiao gx 岗效 报表" },
+      { id: "kaoqin-gangxiao", path: "/kaoqin-gangxiao", name: "考勤统计 · 岗效报表", desc: "班组考勤录入与岗效工时、人员产出分析（二合一）", icon: "calendar", kw: "kaoqin kq 考勤 统计 班次 gangxiao gx 岗效 报表 二合一" },
+      { id: "kaoqin-warn-kpi", path: "/kaoqin-warn-kpi", name: "加班预警 · 班次KPI", desc: "连续出勤预警与每日出勤、周 KPI 汇总（二合一）", icon: "alert", kw: "warn jiaban 加班 预警 连续 kpi 工序 班次 定员 二合一" },
     ]
   },
   {
@@ -832,14 +830,43 @@ document.getElementById("subnavList").addEventListener("click", e => {
   iframe.contentWindow.postMessage({ type: "ledger:subnav-set", v: b.dataset.v }, location.origin);
 });
 
+// 已合并的页面：旧地址（首页卡片、地址直达、子页互跳仍在使用）打开对应的合并页，并切到指定视图
+const MERGED_INTO = {
+  "/kaoqin": ["/kaoqin-gangxiao", "kaoqin"],
+  "/gangxiao": ["/kaoqin-gangxiao", "gangxiao"],
+  "/kaoqin-warn": ["/kaoqin-warn-kpi", "kaoqin-warn"],
+  "/kpi": ["/kaoqin-warn-kpi", "kpi"]
+};
+const COMBO_PAGES = new Set(Object.values(MERGED_INTO).map(m => m[0]));
+
+// 请合并页切到指定视图；子页还没上报就绪（ledger:ready）时先记下，就绪后再发
+function showModuleView(tab, view) {
+  if (!view) return;
+  const iframe = document.querySelector(`#pane-${tab.id} iframe`);
+  if (!iframe) return;
+  if (tab.ready) {
+    try { iframe.contentWindow.postMessage({ type: "ledger:subnav-set", v: view }, location.origin); } catch (e) {}
+  } else {
+    tab.pendingView = view;
+  }
+}
+
 function openModule(rawUrl) {
   if (!rawUrl || rawUrl === "/") { activateHome(); return; }
   const u = new URL(rawUrl, location.origin);
   const basePath = u.pathname === "/wrms" ? "/weigh" : u.pathname;
-  const fullUrl = u.pathname === "/wrms" ? "/weigh?view=registry" : (u.pathname + u.search);
-  const mod = BY_PATH[basePath];
-  if (!mod) { window.open(fullUrl, "_blank"); return; }
+  let mod = BY_PATH[basePath];
+  let view = "";
+  if (!mod && MERGED_INTO[basePath]) {
+    mod = BY_PATH[MERGED_INTO[basePath][0]];
+    view = MERGED_INTO[basePath][1];
+  }
+  // 合并页地址自带的 ?view=（如子页互跳改写后的地址）：同样只切换视图，标签仍用合并页的基础地址，不触发重载
+  if (mod && COMBO_PAGES.has(basePath) && u.searchParams.get("view")) view = u.searchParams.get("view");
+  if (!mod) { window.open(u.pathname + u.search, "_blank"); return; }
   if (mod.adminOnly && !isAdmin()) { alert("无权限访问系统管理后台"); return; }
+  // 标签对应的地址：合并页始终用它自己的地址（旧地址只是入口），其余模块保留原有查询参数
+  const fullUrl = view ? mod.path : (u.pathname === "/wrms" ? "/weigh?view=registry" : (u.pathname + u.search));
 
   let tab = openTabs.find(t => t.id === mod.id);
   if (!tab) {
@@ -860,12 +887,14 @@ function openModule(rawUrl) {
     document.getElementById("stage").appendChild(pane);
   } else if (tab.url !== fullUrl) {
     tab.url = fullUrl;
+    tab.ready = false;
     const iframe = document.querySelector(`#pane-${mod.id} iframe`);
     if (iframe) iframe.src = fullUrl;
   }
 
   recordRecent(mod.path);
   activateTab(mod.id);
+  if (view) showModuleView(tab, view);
 }
 
 function closeTab(id, ev) {
@@ -911,8 +940,10 @@ function closeAllTabs() {
 
 function refreshActive() {
   if (activeId === "home") { loadDashboardMetrics(); return; }
+  const tab = openTabs.find(t => t.id === activeId);
   const iframe = document.querySelector(`#pane-${activeId} iframe`);
   if (iframe) {
+    if (tab) tab.ready = false;   // 重新加载后需等子页再次上报就绪
     try { iframe.contentWindow.location.reload(); }
     catch (e) { iframe.src = iframe.src; }
   }
@@ -1040,6 +1071,17 @@ window.addEventListener("message", e => {
     subnavData[d.path] = { groups: Array.isArray(d.groups) ? d.groups : [], current: d.current || "" };
     const tab = openTabs.find(t => t.id === activeId);
     if (tab && tab.path === d.path) renderSubnav();
+  }
+  else if (d.type === "ledger:ready") {
+    // 子页已就绪：补发之前因未就绪而暂存的视图切换请求（合并页按旧地址打开时使用）
+    const tab = openTabs.find(t => {
+      const f = document.querySelector(`#pane-${t.id} iframe`);
+      return f && f.contentWindow === e.source;
+    });
+    if (tab) {
+      tab.ready = true;
+      if (tab.pendingView) { const v = tab.pendingView; tab.pendingView = ""; showModuleView(tab, v); }
+    }
   }
 });
 

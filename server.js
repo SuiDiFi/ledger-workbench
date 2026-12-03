@@ -576,6 +576,9 @@ const PAGE = {
   "/kaoqin-warn": ["kaoqin-warn.html", "text/html; charset=utf-8"],
   "/kpi": ["kpi.html", "text/html; charset=utf-8"],
   "/huisi-fhj": ["huisi-fhj.html", "text/html; charset=utf-8"],
+  // 二合一页面：考勤统计 + 岗效报表 / 加班预警看板 + 班次KPI（同一个 combo.html，按路径选择组合）
+  "/kaoqin-gangxiao": ["combo.html", "text/html; charset=utf-8"],
+  "/kaoqin-warn-kpi": ["combo.html", "text/html; charset=utf-8"],
 };
 
 // 统一操控台桥接：所有子页在响应时注入 shell-bridge.js（不改动任何业务 HTML 源文件）
