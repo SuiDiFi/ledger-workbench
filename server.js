@@ -1017,6 +1017,10 @@ const WMS_KINDS = [
 ];
 const KAOQIN_INFO_LABEL = { bh: "编号", banzu: "班组", gongcheng: "工程", gangwei: "岗位" };
 const KAOQIN_KNOWN_CODES = new Set(["Y1", "Y2", "Y3", "1", "H/2", "E", "+", "M", "休", "0", "？", "?", "离职", "调岗", "调走", "开除", "旷离", "公", "Y", "Y11", "Y3Y", "3Y", "3"]);
+/* 考勤代码的常见错写（大小写、全角 / 半角的差别在 kqNormCode 里统一，这里只列统一之后仍然对不上的） */
+const KAOQIN_CODE_ALIAS = { YI: "Y1", "Y1Y": "Y1", "Y.3": "Y3", "Y3.": "Y3" };
+/* 各代码折合的出勤天数，与 kaoqin.html 里 CODES 的 day 一致；只用来核对 Excel 自带的「在岗天数」列 */
+const KAOQIN_CODE_DAY = { Y1: 1, Y: 1, Y11: 1, Y2: 1, Y3: 1, "3": 1, Y3Y: 1, "3Y": 1, "1": 1, "H/2": 0.5 };
 const IMP_MAX_ROWS = 5000;
 const IMP_MAX_NOTE = 200;
 
@@ -1132,8 +1136,15 @@ const IMPORT_MODULES = {
   },
   xldays: {
     label: "考勤在岗天数", key: "kaoqin_xldays_v1", kind: "map",
-    desc: "Excel 表核对过的在岗天数，岗效报表优先用它。「班组|姓名」必须与考勤统计里完全一致。",
-    example: { "2026-12": { "坛丰劳务|徐甫寿": 25 } },
+    desc: "Excel 表核对过的在岗天数，岗效报表优先用它。「班组|姓名」必须与考勤统计里完全一致；名单里有同名的人时用列表写法带上班组或编号。",
+    /* 「班组|姓名」在当月考勤统计里找不到时返回一句提醒（不阻止写入）：以前写错的人名会悄悄成为一条谁也用不上的数据 */
+    checkKey: (month, person) => {
+      const i = person.indexOf("|");
+      return db.prepare("SELECT 1 FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").get(month, person.slice(0, i), person.slice(i + 1)) ? "" : person;
+    },
+    /* 列表写法 [{ grp, name, banzu?, bh?, days }]：按考勤统计里实际的名字认人 */
+    fromList: (month, list) => impXlFromList(month, list),
+    example: { "2026-12": { "坛丰劳务|徐甫寿": 25, "坛丰劳务|方晨(B)": 26 } },
   },
   kaoqinwarn: {
     label: "每日出勤名单", key: "kaoqinwarn_data_v1", kind: "replace",
@@ -1142,8 +1153,12 @@ const IMPORT_MODULES = {
   },
   kaoqin: {
     label: "考勤统计", kind: "kaoqin",
-    desc: "整月考勤：文件里出现的班组整组替换（与页面导入 Excel 相同），不在文件里的班组保持原样。",
-    example: { month: "2026-12", teams: [{ grp: "坛丰劳务", people: [{ name: "徐甫寿", bh: "", banzu: "", gongcheng: "", gangwei: "", days: { "1": "Y1", "2": "休" } }] }] },
+    desc: "整月考勤：文件里出现的班组整组替换（与页面导入 Excel 相同），不在文件里的班组保持原样。同一班组里同名的人照原表填，系统按「姓名(班组)」区分。",
+    example: { month: "2026-12", teams: [{ grp: "坛丰劳务", people: [
+      { name: "徐甫寿", bh: "1", banzu: "A", gongcheng: "压出", gangwei: "内衬供料", days: { "1": "Y1", "2": "Y3", "3": "休" } },
+      { name: "方晨", bh: "6", banzu: "A", gongcheng: "压出", gangwei: "胎侧卷取", days: { "1": "Y1", "2": "休" } },
+      { name: "方晨", bh: "41", banzu: "B", gongcheng: "压出", gangwei: "胎侧卷取", days: { "1": "Y3", "2": "休" } },
+    ] }] },
   },
 };
 
@@ -1442,9 +1457,20 @@ function impPlanMap(mod, data, state) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return { errors: ["data 必须是对象：{ \"YYYY-MM\": { \"班组|姓名\": 天数 } }"], warnings, changes, summary };
   for (const [month, persons] of Object.entries(data)) {
     if (!/^\d{4}-\d{2}$/.test(month) || Number(month.slice(5)) < 1 || Number(month.slice(5)) > 12) { errors.push("月份「" + month + "」格式应为 YYYY-MM（月份 01~12）"); continue; }
-    if (!persons || typeof persons !== "object" || Array.isArray(persons)) { errors.push(month + "：必须是 { \"班组|姓名\": 天数 } 这样的对象"); continue; }
-    for (const [person, v] of Object.entries(persons)) {
-      const where = month + " 「" + person + "」";
+    // 两种写法：{ "班组|姓名": 天数 }；名单里有同名的人时用列表 [{ grp, name, banzu?, bh?, days }]，由模块自己换成库里的名字
+    let entries;
+    if (Array.isArray(persons)) {
+      if (!mod.fromList) { errors.push(month + "：必须是 { \"班组|姓名\": 天数 } 这样的对象"); continue; }
+      const r = mod.fromList(month, persons);
+      errors.push(...r.errors);
+      if (r.errors.length) continue;
+      entries = r.entries;
+    } else {
+      if (!persons || typeof persons !== "object") { errors.push(month + "：必须是 { \"班组|姓名\": 天数 } 这样的对象"); continue; }
+      entries = Object.entries(persons).map(([person, v]) => ({ person, v, where: month + " 「" + person + "」" }));
+    }
+    const missing = [];
+    for (const { person, v, where } of entries) {
       const parts = person.split("|");
       if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) { errors.push(where + "：应写成「班组|姓名」，与考勤统计里的班组和姓名完全一致"); continue; }
       const n = impNormNum(v);
@@ -1453,13 +1479,39 @@ function impPlanMap(mod, data, state) {
       const before = cur[person];
       const val = Math.round(n * 10) / 10;
       if (impValEq(before, val)) { summary.same++; continue; }
+      // 要写的这个人得在当月考勤统计里：写错的名字以前会悄悄存成一条谁也用不上的数据
+      if (mod.checkKey && mod.checkKey(month, person)) missing.push(person);
       const isAdd = before === undefined;
       changes.push({ op: isAdd ? "add" : "upd", mk: month + "\u0001" + person, before: isAdd ? null : before, after: val, label: month + " " + person,
         diff: [{ f: "days", label: "在岗天数", from: impShow(before), to: val }] });
       if (isAdd) summary.add++; else summary.upd++;
     }
+    if (missing.length) warnings.push(month + "：有 " + missing.length + " 个「班组|姓名」在当月考勤统计里找不到（" + missing.slice(0, 5).join("、") + (missing.length > 5 ? " 等" : "") + "）。班组和姓名要与考勤统计完全一致；同名的人写成区分后的名字（如 方晨(B)），或改用列表写法带上班组 banzu / 编号 bh；考勤统计还没导入的可先忽略");
   }
   return { errors, warnings, changes, summary };
+}
+
+/* 在岗天数的列表写法：[{ grp, name, banzu?, bh?, days }]。名单里有同名的人时用它并带上班组或编号，
+   服务端按考勤统计里实际的名字认人（kqAssignNames），调用方不用去猜「方晨(B)」这样的入库名字 */
+function impXlFromList(month, list) {
+  const entries = [], errors = [];
+  const seen = new Map();        // 「班组|库里的名字」→ 第几条：两条指向同一个人就没法都写进去（不同班组里的同名人是两个人）
+  const rosters = new Map();
+  list.forEach((e, i) => {
+    const where = month + " 第 " + (i + 1) + " 条";
+    if (!e || typeof e !== "object" || Array.isArray(e)) { errors.push(where + "：必须是 { \"grp\": 班组, \"name\": 姓名, \"days\": 天数 } 这样的对象"); return; }
+    const grp = String(e.grp == null ? "" : e.grp).trim(), name = String(e.name == null ? "" : e.name).trim();
+    if (!grp || !name) { errors.push(where + "：班组 grp 和姓名 name 不能为空"); return; }
+    if (!rosters.has(grp)) rosters.set(grp, kqRoster(month, grp));
+    const roster = rosters.get(grp);
+    const person = { name, bh: String(e.bh == null ? "" : e.bh).trim(), banzu: String(e.banzu == null ? "" : e.banzu).trim() };
+    const hit = kqAssignNames(roster, [person]).get(person);
+    if (!hit) { errors.push(where + "：当月考勤统计的「" + grp + "」里没有「" + name + "」这个人" + (roster.length ? "" : "（这个班组还没有导入考勤统计）") + "，请先导入考勤统计"); return; }
+    if (seen.has(grp + "|" + hit)) { errors.push(where + "：和第 " + seen.get(grp + "|" + hit) + " 条是同一个人（库里都记作「" + grp + "|" + hit + "」），同名的人请带上 banzu 班组或 bh 编号"); return; }
+    seen.set(grp + "|" + hit, i + 1);
+    entries.push({ person: grp + "|" + hit, v: e.days, where: month + " 「" + grp + "|" + name + (person.banzu ? " " + person.banzu + "班" : "") + "」" });
+  });
+  return { entries, errors };
 }
 
 function impDecodeLs(raw) {
@@ -1495,7 +1547,9 @@ function impPlanReplace(mod, data, state) {
   return { errors, warnings, changes, summary };
 }
 
-/* ---------- 考勤月表：文件里出现的班组整组替换（与页面导入 Excel 同口径；那边的写入逻辑在 /api/kaoqin/import 里，两处需保持一致） ---------- */
+/* ---------- 考勤月表：文件里出现的班组整组替换 ----------
+   页面导入 Excel（/api/kaoqin/import）和 AI 导入（/api/import/kaoqin）在这里汇合：解析脚本只负责把表读出来，
+   代码规范化、同名区分和各项提醒都是下面这一份，两条导入路径对同一份表得到同样的结果。 ---------- */
 function impKaoqinGrpRows(month, grp) {
   return {
     people: db.prepare("SELECT name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? AND grp = ? ORDER BY name").all(month, grp),
@@ -1533,6 +1587,124 @@ function impTrimDiff(diff, max) {
   return diff.slice(0, max).concat([{ f: "…", label: "另有 " + (diff.length - max) + " 处", from: "", to: "" }]);
 }
 
+/* ============ 考勤导入的共用加工（页面导入 Excel 与 AI 导入都走这里） ============ */
+
+/* 考勤代码的规范写法，与页面录入时的 normCode 同一口径：去首尾空格、全角转半角、转大写、半角问号记成「？」；
+   再把公认的错写（YI、Y.3 …）归到正字上，页面才认得。不认识的代码不在这里改写：表是用户核对过的，原样保存，只在导入时提醒 */
+function kqNormCode(v) {
+  let s = String(v == null ? "" : v).trim().replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).toUpperCase();
+  if (s === "?") s = "？";
+  return KAOQIN_CODE_ALIAS[s] || s;
+}
+
+/* 「方晨(B)」→ { base: "方晨", sfx: "B" }；没有括号后缀时 base 就是原名 */
+function kqSplitName(name) {
+  const m = /^(.*)\(([^()]*)\)$/.exec(name);
+  return m && m[1] ? { base: m[1], sfx: m[2] } : { base: name, sfx: "" };
+}
+
+/* 人员信息留空的入库时存 NULL（页面导入一直这样存，两条导入路径保持一致）。撤销走 impKaoqinWrite 原样写回，不经过这里 */
+const kqInfoRow = (p) => ({ name: p.name, bh: p.bh || null, banzu: p.banzu || null, gongcheng: p.gongcheng || null, gangwei: p.gangwei || null });
+
+/* 库里这个班组在这个月的人，只取认人用得到的几项 */
+function kqRoster(month, grp) {
+  return db.prepare("SELECT name, bh, banzu FROM kaoqin_people WHERE month = ? AND grp = ? ORDER BY name").all(month, grp)
+    .map((s) => Object.assign(kqSplitName(s.name), { name: s.name, bh: String(s.bh == null ? "" : s.bh).trim(), banzu: String(s.banzu == null ? "" : s.banzu).trim() }));
+}
+
+/* 认人：people 里的每个人对应 roster（库里这个班组现有的人）里的哪一个。名字对不上的不算（不是同一个人）。
+   同名的几个按 ① 编号 ② 班组 ③ 名字恰好对得上 的顺序来认；都不对时，没带后缀的名字按原顺序依次对应库里剩下的同名的人
+   （和第一次导入时的排法一致；同名的只有一位时就是对上那一位）。自己写了带后缀的名字（方晨(C)）却谁也对不上的，当作新的人，不并到别人名下。
+   返回「人 → 库里的名字」，没认出来的不在里面。 */
+function kqAssignNames(roster, people) {
+  const own = new Map();
+  const groups = new Map();
+  for (const p of people) {
+    const base = kqSplitName(p.name).base;
+    if (!groups.has(base)) groups.set(base, { persons: [], cand: roster.filter((s) => s.base === base) });
+    groups.get(base).persons.push(p);
+  }
+  for (const { persons, cand } of groups.values()) {
+    // 原名排最前（对应「排在前面的保留原名」），带后缀的按名字排
+    cand.sort((a, b) => (a.sfx ? 1 : 0) - (b.sfx ? 1 : 0) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const free = new Set(cand.map((s) => s.name));
+    const by = [(p, s) => p.bh && s.bh === p.bh, (p, s) => p.banzu && s.banzu === p.banzu, (p, s) => s.name === p.name, (p) => !kqSplitName(p.name).sfx];
+    for (const ok of by) {
+      for (const p of persons) {
+        if (own.has(p)) continue;
+        const s = cand.find((c) => free.has(c.name) && ok(p, c));
+        if (s) { free.delete(s.name); own.set(p, s.name); }
+      }
+    }
+  }
+  return own;
+}
+
+/* 同一个班组里有同名的人（外包名单里常见：A 班、B 班各有一个「方晨」）。库里的主键是「月份 + 班组 + 姓名」，
+   同名的两个人必须分开存：排在前面的那位保留原名，后面的写成「方晨(B)」。
+   已经导入过的月份不只看顺序：先按编号、再按班组对回库里原来那个人（kqAssignNames），名单顺序变了也不会把两个人的考勤调换。
+   就地把各人的 name 换成入库用的名字，返回提醒。 */
+function kqResolveNames(month, grp, people) {
+  const own = kqAssignNames(kqRoster(month, grp), people);
+  const warnings = [];
+  const groups = new Map();
+  for (const p of people) {
+    const base = kqSplitName(p.name).base;
+    if (!groups.has(base)) groups.set(base, []);
+    groups.get(base).push(p);
+  }
+  for (const [base, group] of groups) {
+    const used = new Set(group.filter((p) => own.has(p)).map((p) => own.get(p)));
+    for (const p of group) {
+      const before = p.name;
+      if (own.has(p)) p.name = own.get(p);
+      else {
+        // 库里没有的人：用自己的名字；已被同名的人占用时用「姓名(班组)」区分开
+        let name = before, k = 2;
+        while (used.has(name)) { name = base + "(" + (p.banzu ? p.banzu + (k > 2 ? k : "") : k) + ")"; k++; }
+        used.add(name);
+        p.name = name;
+      }
+      if (p.name !== before) warnings.push(kqSplitName(before).sfx ? `${grp}：${before} 在库里记作 ${p.name}，已按库里的名字写入` : `${grp}: 重名 ${before} 已区分为 ${p.name}`);
+    }
+  }
+  return warnings;
+}
+
+/* 一组人员入库前的加工，返回提醒：
+   ① 考勤代码归到规范写法（y1 → Y1、Y.3 → Y3、全角 → 半角）；不认识的代码原样保存，只提醒——表是用户核对过的，不替用户改
+   ② 同名的人区分开（kqResolveNames）
+   ③ Excel 自带的「在岗天数」和按代码实算的对不上时提醒（岗效报表优先用 Excel 的数，两者不一致得让人知道） */
+function kqPrepareTeam(month, grp, people) {
+  const warnings = [];
+  for (const p of people) {
+    for (const [d, raw] of Object.entries(p.days)) {
+      const c = kqNormCode(raw);
+      if (c !== raw) p.days[d] = c;
+      if (!KAOQIN_KNOWN_CODES.has(c)) warnings.push(`${grp}/${p.name} ${d}日: 代码[${raw}]系统不认识，已原样保存，请核对它的含义`);
+    }
+  }
+  warnings.push(...kqResolveNames(month, grp, people));
+  for (const p of people) {
+    if (p.xl_days === undefined || p.xl_days === "" || p.xl_days == null) continue;
+    const xl = Number(p.xl_days);
+    if (!Number.isFinite(xl)) continue;
+    const calc = Object.values(p.days).reduce((a, c) => a + (KAOQIN_CODE_DAY[c] || 0), 0);
+    if (Math.abs(calc - xl) > 0.51) warnings.push(`${grp}/${p.name}: Excel出勤${xl}天 vs 系统计算${calc}天`);
+  }
+  return warnings;
+}
+
+/* days 的键是几号（"1"~"31"）；写成这个月的日期（2026-12-01、12-01）也认。不是这个月的日子返回 null */
+function kqDayOfKey(dk, month) {
+  const s = String(dk).trim();
+  const md = /^(\d{2})-(\d{1,2})$/.exec(s);
+  if (md) return md[1] === month.slice(5) ? Number(md[2]) : null;
+  const full = /^(\d{4})-(\d{2})-(\d{1,2})$/.exec(s);
+  if (full) return full[1] + "-" + full[2] === month ? Number(full[3]) : null;
+  return Number.isInteger(Number(s)) ? Number(s) : null;
+}
+
 function impPlanKaoqin(data) {
   const errors = [], warnings = [], changes = [];
   const summary = { addPeople: 0, removePeople: 0, infoUpd: 0, addCells: 0, updCells: 0, removeCells: 0, sameCells: 0 };
@@ -1545,23 +1717,21 @@ function impPlanKaoqin(data) {
     const grp = String((t && typeof t === "object" && t.grp) || "").trim();
     if (!grp || grp.length > 40) { errors.push("第 " + (ti + 1) + " 个班组：班组名 grp 不能为空且不超过 40 字"); return; }
     if (!Array.isArray(t.people)) { errors.push(grp + "：people 必须是数组"); return; }
-    const seen = new Set();
     const people = [];
     t.people.forEach((p, pi) => {
       const pw = grp + " 第 " + (pi + 1) + " 人";
       const name = String((p && typeof p === "object" && p.name) || "").trim();
       if (!name || name.length > 20) { errors.push(pw + "：姓名不能为空且不超过 20 字"); return; }
-      if (seen.has(name)) { errors.push(pw + "：同一班组里姓名重复"); return; }
-      seen.add(name);
+      if (name.includes("\uFFFD")) { errors.push(pw + "：姓名不是有效的文字（乱码），请按原表重新填写"); return; }
       const days = {};
       const src = (p && p.days && typeof p.days === "object" && !Array.isArray(p.days)) ? p.days : {};
       for (const [dk, code] of Object.entries(src)) {
         const c = String(code == null ? "" : code).trim();
         if (c === "") continue;
-        const d = Number(dk);
-        if (!Number.isInteger(d) || d < 1 || d > nd) { errors.push(pw + "：" + dk + " 不在 1~" + nd + " 内"); continue; }
+        const d = kqDayOfKey(dk, month);
+        if (d === null || d < 1 || d > nd) { errors.push(pw + "：" + dk + " 不是 " + month + " 里的日子（写成几号，如 \"3\"）"); continue; }
         if (c.length > 8) { errors.push(pw + "：" + d + " 日的代码过长"); continue; }
-        if (!KAOQIN_KNOWN_CODES.has(c)) warnings.push(pw + "：" + d + " 日的代码「" + c + "」不在常见考勤代码里，请核对");
+        if (c.includes("\uFFFD")) { errors.push(pw + "：" + d + " 日的代码不是有效的文字（乱码），请按原表重新填写"); continue; }
         days[d] = c;
       }
       people.push({ name, bh: String((p && p.bh) || "").trim(), banzu: String((p && p.banzu) || "").trim(), gongcheng: String((p && p.gongcheng) || "").trim(), gangwei: String((p && p.gangwei) || "").trim(), days });
@@ -1569,6 +1739,13 @@ function impPlanKaoqin(data) {
     teams.push({ grp, people });
   });
   if (teams.reduce((a, t) => a + t.people.length, 0) > IMP_MAX_ROWS) errors.push("一次最多导入 " + IMP_MAX_ROWS + " 人，请分批");
+  if (errors.length) return { errors, warnings, changes, summary };
+  // 同一个班组里同名的人在这里区分开（以前是直接报「姓名重复」拒掉整份文件；实际名单里 A 班、B 班各有一个同名的人很常见）
+  for (const t of teams) {
+    warnings.push(...kqPrepareTeam(month, t.grp, t.people));
+    const dup = t.people.map((p) => p.name).filter((n, i, a) => a.indexOf(n) !== i);
+    if (dup.length) errors.push(t.grp + "：同名的人区分之后仍有重名（" + [...new Set(dup)].join("、") + "），请检查名单");
+  }
   if (errors.length) return { errors, warnings, changes, summary };
   const cur = new Map();
   for (const p of db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY grp, name").all(month)) {
@@ -1661,7 +1838,7 @@ function impApply(mod, plan, state) {
       impKaoqinClear(plan.month, t.grp);
       const days = [];
       for (const p of t.people) for (const [d, c] of Object.entries(p.days)) days.push({ name: p.name, d: Number(d), code: c });
-      impKaoqinWrite(plan.month, t.grp, t.people, days);
+      impKaoqinWrite(plan.month, t.grp, t.people.map(kqInfoRow), days);
       nPeople += t.people.length;
       nDays += days.length;
       plan.snap[t.grp] = { before, after: impKaoqinGrpRows(plan.month, t.grp) };
@@ -2851,26 +3028,34 @@ const server = http.createServer(async (req, res) => {
       }
       const parsed = JSON.parse(stdout);
       const warnings = parsed.warnings || [];
-      let nPeople = 0, nDays = 0;
-      for (const t of parsed.teams) {
-        await exec(`DELETE FROM kaoqin_people WHERE month=${qs(month)} AND grp=${qs(t.grp)}`);
-        await exec(`DELETE FROM kaoqin_days WHERE month=${qs(month)} AND grp=${qs(t.grp)}`);
-        for (let i = 0; i < t.people.length; i += 80) {
-          const chunk = t.people.slice(i, i + 80);
-          await exec(`INSERT INTO kaoqin_people (month,grp,name,bh,banzu,gongcheng,gangwei) VALUES ${chunk.map((p) => `(${[qs(month), qs(t.grp), qs(p.name), qs(p.bh), qs(p.banzu), qs(p.gongcheng), qs(p.gangwei)].join(",")})`).join(", ")}`);
-          nPeople += chunk.length;
-        }
-        const drows = [];
-        for (const p of t.people) for (const [d, code] of Object.entries(p.days)) drows.push({ name: p.name, d: Number(d), code });
-        for (let i = 0; i < drows.length; i += 120) {
-          const chunk = drows.slice(i, i + 120);
-          await exec(`INSERT INTO kaoqin_days (month,grp,name,d,code) VALUES ${chunk.map((r) => `(${[qs(month), qs(t.grp), qs(r.name), qn(r.d), qs(r.code)].join(",")})`).join(", ")}`);
-          nDays += chunk.length;
-        }
+      // 解析脚本只把表读出来；代码规范化、同名区分、提醒都在这里——与 AI 导入（/api/import/kaoqin）是同一段（kqPrepareTeam）
+      const teams = [];
+      for (const t of parsed.teams || []) {
+        const people = (t.people || []).map((p) => ({
+          name: String(p.name == null ? "" : p.name).trim(), bh: String(p.bh == null ? "" : p.bh).trim(), banzu: String(p.banzu == null ? "" : p.banzu).trim(),
+          gongcheng: String(p.gongcheng == null ? "" : p.gongcheng).trim(), gangwei: String(p.gangwei == null ? "" : p.gangwei).trim(), xl_days: p.xl_days, days: Object.assign({}, p.days),
+        }));
+        warnings.push(...kqPrepareTeam(month, t.grp, people));
+        teams.push({ grp: t.grp, people });
       }
-      await exec(`INSERT INTO synclog (sync_time, direction, local_count, cloud_count, pushed_add, pushed_update, pulled_to_local) VALUES (now(), 'kaoqin-import:${month}', ${nPeople}, ${nDays}, 1, 0, 0)`);
+      // 与 AI 导入用同一组写入函数，整个月在同一个事务里换完；人员信息留空的照旧存 NULL
+      const counts = impTransaction(() => {
+        let nPeople = 0, nDays = 0;
+        for (const t of teams) {
+          impKaoqinClear(month, t.grp);
+          const days = [];
+          for (const p of t.people) for (const [d, c] of Object.entries(p.days)) days.push({ name: p.name, d: Number(d), code: c });
+          impKaoqinWrite(month, t.grp, t.people.map(kqInfoRow), days);
+          nPeople += t.people.length;
+          nDays += days.length;
+        }
+        db.prepare("INSERT INTO synclog (sync_time, direction, local_count, cloud_count, pushed_add, pushed_update, pulled_to_local) VALUES (?, ?, ?, ?, 1, 0, 0)")
+          .run(Math.floor(Date.now() / 1000), "kaoqin-import:" + month, nPeople, nDays);
+        return { nPeople, nDays };
+      });
+      const { nPeople, nDays } = counts;
       writeAudit(currentUser, "kaoqin_import", `${month} ${nPeople}人/${nDays}条`, ip);
-      json(res, 200, { ok: true, teams: parsed.teams.map((t) => ({ grp: t.grp, people: t.people.length })), nPeople, nDays, warnings });
+      json(res, 200, { ok: true, teams: teams.map((t) => ({ grp: t.grp, people: t.people.length })), nPeople, nDays, warnings });
       return;
     }
 
