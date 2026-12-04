@@ -937,7 +937,7 @@ document.getElementById("imp").addEventListener("change", async (e) => {
     const warns = r.warnings || [];
     box.innerHTML = `<h3>导入完成</h3>
       <div class="ok-item">${r.teams.map((t) => `${esc(t.grp)} ${t.people} 人`).join(" ｜ ")}　合计 ${r.nPeople} 人 / ${r.nDays} 条班次记录</div>
-      ${warns.length ? `<p style="margin:10px 0 6px"><b>${warns.length} 条提醒</b>（未知代码已按待确认处理；出勤天数与 Excel 公式缓存不一致的，以系统重新计算为准）：</p>` + warns.map((w) => `<div class="warn-item">${esc(w)}</div>`).join("") : "<p class='muted' style='margin-top:10px'>无异常提醒。</p>"}
+      ${warns.length ? `<p style="margin:10px 0 6px"><b>${warns.length} 条提醒</b>（系统不认识的代码已原样保存，请核对其含义；同名的人已自动区分；Excel 自带的在岗天数与按代码实算的不一致的已列出）：</p>` + warns.map((w) => `<div class="warn-item">${esc(w)}</div>`).join("") : "<p class='muted' style='margin-top:10px'>无异常提醒。</p>"}
       <p style="margin-top:14px;text-align:right"><button onclick="closeModal();load()">关闭并刷新</button></p>`;
   }
   document.getElementById("modal").style.display = "flex";

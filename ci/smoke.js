@@ -272,6 +272,33 @@ async function waitForServer(child) {
     if (kq.ok && kqd.ok && kqd.teams.length === 1 && kqd.teams[0].people[0].days["2"] === "休" && qu.ok && (await jget("/api/kaoqin/data?m=2099-01")).teams.length === 0)
       ok("导入考勤月表（页面接口能读到；撤销后清空）"); else fail("import kaoqin", JSON.stringify({ kq, kqd, qu }).slice(0, 400));
 
+    // 同一个班组里同名的人（A 班、B 班各一个「方晨」）：以前报「姓名重复」把整份文件拒掉，现在按「姓名(班组)」分开存；
+    // 再导一次时顺序颠倒，按编号对回库里原来那个人，两个人的考勤不会调换
+    const duo = (reversed) => ({ month: "2099-02", teams: [{ grp: "ci同名", people: (reversed ? [
+      { name: "方晨", bh: "2", banzu: "B", days: { "1": "Y3" } }, { name: "方晨", bh: "1", banzu: "A", days: { "1": "Y1" } }] : [
+      { name: "方晨", bh: "1", banzu: "A", days: { "1": "Y1" } }, { name: "方晨", bh: "2", banzu: "B", days: { "1": "Y3" } }]) }] });
+    const d1 = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-duo", data: duo(false) });
+    const dd = (await jget("/api/kaoqin/data?m=2099-02")).teams[0].people.map((p) => p.name + "=" + p.days["1"]).sort().join(",");
+    const d2 = await tokPost("/api/import/kaoqin", { dryRun: true, data: duo(true) });
+    if (d1.ok && (d1.warnings || []).join("|").includes("重名 方晨 已区分为 方晨(B)") && dd === "方晨(B)=Y3,方晨=Y1" && d2.ok && d2.total === 0)
+      ok("导入考勤月表：同名的人按「姓名(班组)」区分，不再整份拒绝；顺序颠倒后按编号对回原来那个人"); else fail("import kaoqin same name", JSON.stringify({ d1, dd, d2 }).slice(0, 500));
+    // 考勤代码：公认的错写归到正字（y1 / Y.3 / 全角 / 半角问号），日期形式的键也认；不认识的代码原样保存并提醒；乱码报错
+    const kc2 = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-codes", data: { month: "2099-02", teams: [{ grp: "ci代码", people: [{ name: "甲", days: { "1": "y1", "2": "Y.3", "3": "A", "2099-02-04": "休", "02-05": "ｅ", "6": "?" } }] }] } });
+    const kd2 = (((await jget("/api/kaoqin/data?m=2099-02")).teams.find((t) => t.grp === "ci代码") || { people: [{}] }).people[0].days || {});
+    const kbad = await tokPost("/api/import/kaoqin", { dryRun: true, data: { month: "2099-02", teams: [{ grp: "ci代码", people: [{ name: "乙\uFFFD", days: { "1": "Y1" } }] }] } });
+    if (kc2.ok && kd2["1"] === "Y1" && kd2["2"] === "Y3" && kd2["3"] === "A" && kd2["4"] === "休" && kd2["5"] === "E" && kd2["6"] === "？" &&
+        (kc2.warnings || []).some((w) => /代码\[A\]系统不认识，已原样保存/.test(w)) && kbad.ok === false && /乱码/.test((kbad.errors || [])[0] || ""))
+      ok("导入考勤月表：代码错写归正、不认识的代码原样保存并提醒、乱码姓名报错"); else fail("import kaoqin codes", JSON.stringify({ kc2, kd2, kbad }).slice(0, 500));
+    // 在岗天数：名单里有同名的人时用列表写法带上班组，服务端按考勤统计里的名字认人；两条指向同一个人要报错；对象写法里写错的名字给提醒
+    const xl1 = await tokPost("/api/import/xldays", { dryRun: true, data: { "2099-02": [{ grp: "ci同名", name: "方晨", banzu: "B", days: 20 }, { grp: "ci同名", name: "方晨", days: 21 }] } });
+    const xl2 = await tokPost("/api/import/xldays", { dryRun: true, data: { "2099-02": [{ grp: "ci同名", name: "方晨", days: 1 }, { grp: "ci同名", name: "方晨", days: 2 }] } });
+    const xl3 = await tokPost("/api/import/xldays", { dryRun: true, data: { "2099-02": { "ci同名|方晨": 9, "ci同名|方dd": 9 } } });
+    const xlGot = Object.fromEntries((xl1.changes || []).map((c) => [c.label, c.diff[0].to]));
+    if (xl1.ok && xl1.summary.add === 2 && xlGot["2099-02 ci同名|方晨(B)"] === 20 && xlGot["2099-02 ci同名|方晨"] === 21 &&
+        xl2.ok === false && /同一个人/.test((xl2.errors || [])[0] || "") && xl3.ok && xl3.warnings.length === 1 && /ci同名\|方dd/.test(xl3.warnings[0]))
+      ok("导入在岗天数：列表写法认得出同名的人；对象写法里找不到的人给提醒"); else fail("import xldays same name", JSON.stringify({ xl1, xl2, xl3 }).slice(0, 500));
+    for (const b of [d1.batch, kc2.batch]) if (b && b.id) await tokPost("/api/import/batches/" + b.id + "/undo", {});
+
     // 镜像表归属：物料收发存推送不再清掉原料称重的胶料收进 / 回丝 / 称重明细
     await jpost("/api/ls/put", { k: "weigh_sys_v1", v: JSON.stringify({ records: [{ id: "a1", m: "compound", s: "JL-001", d: "2099-01-01", k: "plan", qty: 1 }], shoujinEntries: [{ id: "s1", t: "shoujin", d: "2099-01-01", sh: "早班", jin: 1, cz: 1 }], huisiEntries: [{ id: "h1", d: "2099-01-01", sh: "早班", name: "A", price: 1, kg: 1 }] }) });
     await jpost("/api/ls/put", { k: "wms_inout_v3", v: JSON.stringify({ records: [{ id: "b1", m: "compound", s: "JL-002", d: "2099-01-01", k: "plan", qty: 2 }] }) });
