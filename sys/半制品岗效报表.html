@@ -228,6 +228,7 @@ function rxDayCalc(date){
     rows[i]={i,t,r,c:rxCalcRow(t,r,P),q:rxNum(r.q)};
   }
   /* 2. 组长行：报废指标/实际=向前连续机台行之和；脱节实际=抽查机台 */
+  const YACHU_SUM_PTS = ['胎面', '胎侧', '内衬'];   /* 压出的三道工序：抽查机台留空时，回退取同工序已填机台 */
   const claimed = new Set();   /* 已被某个组长认领的机台行，避免值班长重复累加 */
   for(let i=0;i<N;i++){
     const t=DB.tpl[i];
@@ -256,7 +257,15 @@ function rxDayCalc(date){
       pk.forEach(mid=>{
         const j=DB.tpl.findIndex((x,k)=>x.sh===t.sh && x.mid===mid && x.rt==='机台');
         if(j<0) return;
-        const rr=rxPeekRec(date,j); const v=rxNum(rr&&rr.d);
+        let rr=rxPeekRec(date,j); let v=rxNum(rr&&rr.d);
+        /* 压出组长：抽查机台留空（如 B403 未开）时，取同工序（胎面/胎侧/内衬）其他已填机台的脱节值，避免漏算一道工序 */
+        if(v==null && t.pj==='压出'){
+          const pt=(DB.tpl[j]||{}).pt;
+          if(YACHU_SUM_PTS.indexOf(pt)>=0){
+            const fb=ms.find(k=>(DB.tpl[k]||{}).pt===pt && rxNum((rxPeekRec(date,k)||{}).d)!=null);
+            if(fb!=null) v=rxNum((rxPeekRec(date,fb)||{}).d);
+          }
+        }
         if(v!=null){ dq+=v; dAny=true; }
       });
     }
