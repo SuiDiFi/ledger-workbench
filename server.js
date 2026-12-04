@@ -715,12 +715,11 @@ const PAGE = {
   "/huisi": ["sys/回丝率分析看板.html", "text/html; charset=utf-8"],
   "/glm": ["sys/隔离膜台账看板.html", "text/html; charset=utf-8"],
   "/kaoqin": ["kaoqin.html", "text/html; charset=utf-8"],
-  "/kaoqin-warn": ["kaoqin-warn.html", "text/html; charset=utf-8"],
-  "/kpi": ["kpi.html", "text/html; charset=utf-8"],
   "/huisi-fhj": ["huisi-fhj.html", "text/html; charset=utf-8"],
-  // 二合一页面：考勤统计 + 岗效报表 / 加班预警看板 + 班次KPI（同一个 combo.html，按路径选择组合）
+  // 二合一页面：考勤统计 + 岗效报表（combo.html，按路径选择组合）
   "/kaoqin-gangxiao": ["combo.html", "text/html; charset=utf-8"],
-  "/kaoqin-warn-kpi": ["combo.html", "text/html; charset=utf-8"],
+  // 工时核对 · 加班管控：原「加班预警看板」「工序班次KPI汇总」合并成的统一页面（旧地址 /kaoqin-warn、/kpi 在下方 302 到这里）
+  "/kaoqin-warn-kpi": ["workhour.html", "text/html; charset=utf-8"],
 };
 
 // 统一操控台桥接：所有子页在响应时注入 shell-bridge.js（不改动任何业务 HTML 源文件）
@@ -763,7 +762,184 @@ const EDITOR_WRITE_PATHS = new Set([
   "/api/kpi/quota",
   "/api/kpi/import",
   "/api/kaoqin-warn/import",
+  "/api/workhour/settings",
+  "/api/workhour/action",
 ]);
+
+/* ================= 工时核对 · 加班管控：统一的出勤人日模型 =================
+   数据来源与 /api/kpi/data 相同（kpi_raw_v1 → kaoqinwarn_data_v1.detail，两份都有时取日期更新的一份），定员读 kpi_quota_v1；
+   口径设置（workhour_settings_v1）与处理记录（workhour_actions_v1）也存在 ls_store。
+   服务端只做「清洗 + 每人连续出勤天数 + 管控状态」，工时汇总、筛选和下钻都由页面在同一份模型上计算。 */
+const WORKHOUR_DEFAULTS = { shiftHours: { "白班": 12, "夜班": 12 }, remindDay: 5, restDay: 6, placeholders: ["停机"] };
+
+async function lsJson(key, fallback) {
+  const r = await exec(`SELECT value FROM ls_store WHERE key = ${qs(key)}`);
+  if (!r.length || !r[0].value) return fallback;
+  try { return JSON.parse(r[0].value); } catch (e) { return fallback; }
+}
+
+// 日期按 UTC 的 YYYY-MM-DD 推算，不受服务器时区影响
+function whAddDays(ds, n) {
+  const t = new Date(ds + "T00:00:00Z");
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+}
+
+async function loadWorkhourSource() {
+  const cand = [];
+  const raw = await lsJson("kpi_raw_v1", null);
+  if (raw && Array.isArray(raw.days) && raw.days.length) {
+    cand.push({ days: raw.days, meta: null, generated: raw.generated || null, source: "kpi_raw" });
+  }
+  const kr = await exec("SELECT value FROM ls_store WHERE key = 'kaoqinwarn_data_v1'");
+  if (kr.length && kr[0].value) {
+    try {
+      const val = kr[0].value;
+      const warn = val.trim().startsWith("{") ? JSON.parse(val) : JSON.parse(Buffer.from(val, "base64").toString("utf8"));
+      if (warn && Array.isArray(warn.detail)) {
+        const groups = new Map();
+        for (const row of warn.detail) {
+          if (!Array.isArray(row) || row.length < 7) continue;
+          const [date, , shift, proc, machine, role, name] = row;
+          if (!date || !proc || !shift || !name) continue;
+          const key = date + "\u0001" + proc + "\u0001" + shift;
+          let g = groups.get(key);
+          if (!g) {
+            g = { date: String(date), shift: String(shift), process: String(proc), entries: [], leave: [] };
+            groups.set(key, g);
+          }
+          g.entries.push({ name: String(name), role: String(role || ""), machine: String(machine || "") });
+        }
+        if (groups.size) cand.push({ days: [...groups.values()], meta: warn, generated: warn.generated || null, source: "kaoqinwarn" });
+      }
+    } catch (e) {}
+  }
+  if (!cand.length) return null;
+  cand.forEach((c) => { c.last = c.days.reduce((m, d) => (d.date && d.date > m ? d.date : m), ""); });
+  cand.sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0));
+  return cand[0];
+}
+
+// 两个名字是否只差一个字（替换 / 多字 / 少字）
+function whEdit1(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (a.length === b.length) { i++; j++; } else if (a.length > b.length) i++; else j++;
+  }
+  return true;
+}
+
+async function whSettings() {
+  const s = (await lsJson("workhour_settings_v1", null)) || {};
+  return Object.assign({}, WORKHOUR_DEFAULTS, s, { shiftHours: Object.assign({}, WORKHOUR_DEFAULTS.shiftHours, s.shiftHours || {}) });
+}
+
+function buildWorkhourModel(src, settings, quotas, actions) {
+  const placeholders = new Set((Array.isArray(settings.placeholders) ? settings.placeholders : []).map((s) => String(s).trim()).filter(Boolean));
+  const issues = [];
+  const records = [];        // 清洗后的出勤记录：每人 · 每天 · 每班次一条
+  const seen = new Set();    // 姓名|日期|班次 去重
+  const personDay = new Map();
+  for (const d of src.days) {
+    const leave = new Set(d.leave || []);
+    for (const e of d.entries || []) {
+      const name = String(e.name || "").trim();
+      if (!name || !d.date || leave.has(name)) continue;
+      if (placeholders.has(name)) { issues.push({ t: "placeholder", d: d.date, s: d.shift || "", p: d.process || "", n: name }); continue; }
+      const s = String(d.shift || ""), p = String(d.process || "");
+      const k = name + "\u0001" + d.date + "\u0001" + s;
+      if (seen.has(k)) { issues.push({ t: "dup", d: d.date, s, p, n: name }); continue; }
+      seen.add(k);
+      records.push({ d: d.date, s, p, m: String(e.machine || ""), r: String(e.role || ""), n: name });
+      const pk = name + "\u0001" + d.date;
+      if (!personDay.has(pk)) personDay.set(pk, new Set());
+      personDay.get(pk).add(s);
+    }
+  }
+  for (const [pk, shifts] of personDay) {
+    if (shifts.size > 1) {
+      const i = pk.indexOf("\u0001");
+      issues.push({ t: "double", d: pk.slice(i + 1), n: pk.slice(0, i), shifts: [...shifts] });
+    }
+  }
+
+  const dates = [...new Set(src.days.map((d) => d.date).filter(Boolean))].sort();
+  const dateSet = new Set(dates);
+  const last = dates[dates.length - 1] || "";
+  const month = last.slice(0, 7);
+  const wkFrom = last ? whAddDays(last, -((new Date(last + "T00:00:00Z").getUTCDay() + 6) % 7)) : "";
+  const hoursOf = (s) => {
+    const h = settings.shiftHours ? settings.shiftHours[s] : null;
+    return typeof h === "number" && h > 0 ? h : 12;
+  };
+  const byName = new Map();
+  for (const r of records) {
+    let o = byName.get(r.n);
+    if (!o) { o = { days: new Set(), recs: [], hours: 0, procs: new Map(), posts: new Map() }; byName.set(r.n, o); }
+    o.days.add(r.d); o.recs.push(r); o.hours += hoursOf(r.s);
+    o.procs.set(r.p, (o.procs.get(r.p) || 0) + 1);
+    if (r.r) { const key = [r.m, r.r].filter(Boolean).join(" "); o.posts.set(key, (o.posts.get(key) || 0) + 1); }
+  }
+  const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+  const meta = src.meta && Array.isArray(src.meta.rows) ? new Map(src.meta.rows.filter((r) => r && r.name).map((r) => [String(r.name), r])) : null;
+  const people = [];
+  for (const [name, o] of byName) {
+    // 连续出勤：从数据最后一天往前数；数到窗口起点仍没断开，说明窗口之前的情况未知（streak 只是个下限）
+    let streak = 0, start = last, truncated = false;
+    if (last && o.days.has(last)) {
+      let cur = last;
+      for (;;) {
+        streak++; start = cur;
+        const prev = whAddDays(cur, -1);
+        if (!dateSet.has(prev)) { truncated = true; break; }
+        if (!o.days.has(prev)) break;
+        cur = prev;
+      }
+    }
+    const state = streak >= settings.restDay + 1 ? "limit" : streak >= settings.restDay ? "rest" : streak >= settings.remindDay ? "remind" : "normal";
+    // 处理记录只在「登记时的那一轮连班」内有效：休息之后再连班是新一轮，旧记录自动失效
+    const act = actions[name];
+    const handled = act && streak > 0 && act.roundStart === start ? act : null;
+    const pending = state !== "normal" && (!handled || state === "limit");
+    const m = meta ? meta.get(name) : null;
+    const dayList = [...o.days].sort();
+    people.push({
+      name,
+      proc: m && m.proc ? String(m.proc) : (top(o.procs)[0] || ""),
+      post: m && m.post ? String(m.post) : top(o.posts).slice(0, 3).join("、"),
+      days: dayList, streak, start: streak ? start : "", truncated, state, handled: handled || null, pending,
+      weekDays: dayList.filter((d) => d >= wkFrom && d <= last).length,
+      monthDays: dayList.filter((d) => d.slice(0, 7) === month).length,
+      hours: o.hours,
+    });
+  }
+
+  // 疑似同名异写：三个字及以上、同姓、只差一个字、在同一工序同一岗位、且从未在同一天同时出现 —— 只提示，不自动合并
+  // （只看「像」会把 陈小丽 / 陈小斌 这种本来就不同的两个人也算进来，所以再加工序与岗位都要对得上）
+  const names = people.map((p) => p.name).filter((n) => n.length >= 3).sort();
+  const daySets = new Map(people.map((p) => [p.name, p.days]));
+  const jobs = new Map([...byName].map(([n, o]) => [n, { procs: top(o.procs), posts: top(o.posts).map((x) => x.split(" ").pop()) }]));
+  for (let i = 0; i < names.length; i++) {
+    for (let j = i + 1; j < names.length; j++) {
+      const a = names[i], b = names[j];
+      if (a[0] !== b[0] || !whEdit1(a, b)) continue;
+      const ja = jobs.get(a), jb = jobs.get(b);
+      if (!ja.procs.some((p) => jb.procs.includes(p)) || !ja.posts.some((p) => jb.posts.includes(p))) continue;
+      if (!daySets.get(a).some((d) => daySets.get(b).includes(d))) issues.push({ t: "variant", n: a, n2: b });
+    }
+  }
+
+  const summary = { remind: 0, rest: 0, limit: 0, people: people.length, maxStreak: 0 };
+  for (const p of people) {
+    if (p.streak > summary.maxStreak) summary.maxStreak = p.streak;
+    if (p.pending) summary[p.state]++;
+  }
+  people.sort((a, b) => a.proc.localeCompare(b.proc, "zh") || a.name.localeCompare(b.name, "zh"));
+  return { records, dates, people, issues, summary };
+}
 
 /* ================= HTTP 服务器 ================= */
 const server = http.createServer(async (req, res) => {
@@ -1129,6 +1305,16 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(302, { Location: "/badge" });
       res.end();
       return;
+    }
+
+    // 已合并的旧页面：加班预警看板 / 工序班次KPI汇总 → 统一页「工时核对 · 加班管控」的对应页签
+    if (req.method === "GET") {
+      const mergedView = pathname === "/kaoqin-warn" ? "kaoqin-warn" : (pathname === "/kpi" ? "kpi" : "");
+      if (mergedView) {
+        res.writeHead(302, { Location: "/kaoqin-warn-kpi?view=" + mergedView });
+        res.end();
+        return;
+      }
     }
 
     if (req.method === "GET" && PAGE[pathname]) {
@@ -1582,6 +1768,74 @@ const server = http.createServer(async (req, res) => {
       const ts = Date.now();
       await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('kpi_quota_v1', ${qs(JSON.stringify(quotas))}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
       json(res, 200, { ok: true, quotas });
+      return;
+    }
+
+    /* ---------- 10. 工时核对 · 加班管控 ---------- */
+    if (req.method === "GET" && pathname === "/api/workhour/data") {
+      try {
+        const src = await loadWorkhourSource();
+        const [settings, quotas, actions] = await Promise.all([
+          whSettings(), lsJson("kpi_quota_v1", {}), lsJson("workhour_actions_v1", {}),
+        ]);
+        if (!src) return json(res, 200, { ok: false, error: "暂无考勤原始数据（可在管理后台或接口导入）" });
+        const model = buildWorkhourModel(src, settings, quotas || {}, actions || {});
+        json(res, 200, Object.assign({
+          ok: true, source: src.source, generated: src.generated,
+          window: { from: model.dates[0] || "", to: model.dates[model.dates.length - 1] || "", days: model.dates.length },
+          settings, quotas: quotas || {},
+        }, model));
+      } catch (e) {
+        json(res, 200, { ok: false, error: e.message });
+      }
+      return;
+    }
+
+    if (req.method === "POST" && pathname === "/api/workhour/settings") {
+      const b = await readBody(req);
+      const num = (v) => (v === null || v === undefined || (typeof v === "string" && !v.trim()) ? NaN : Number(v));
+      const remindDay = Math.round(num(b.remindDay)), restDay = Math.round(num(b.restDay));
+      if (!(remindDay >= 1 && remindDay <= 31)) return json(res, 400, { ok: false, error: "提醒线需为 1~31 的整数" });
+      if (!(restDay > remindDay && restDay <= 31)) return json(res, 400, { ok: false, error: "休息线必须大于提醒线" });
+      if (!b.shiftHours || typeof b.shiftHours !== "object") return json(res, 400, { ok: false, error: "缺少班次时长" });
+      const shiftHours = {};
+      for (const [k, v] of Object.entries(b.shiftHours)) {
+        const h = num(v);
+        if (!/^[\u4e00-\u9fa5A-Za-z0-9]{1,6}$/.test(k)) continue;
+        if (!(h >= 0.5 && h <= 24)) return json(res, 400, { ok: false, error: `「${k}」的班次时长需在 0.5 ~ 24 小时之间` });
+        shiftHours[k] = h;
+      }
+      const placeholders = [...new Set((Array.isArray(b.placeholders) ? b.placeholders : []).map((s) => String(s).trim()).filter(Boolean))].slice(0, 20);
+      if (placeholders.some((s) => s.length > 12)) return json(res, 400, { ok: false, error: "占位姓名过长" });
+      const next = { shiftHours, remindDay, restDay, placeholders };
+      const ts = Date.now();
+      await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('workhour_settings_v1', ${qs(JSON.stringify(next))}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
+      writeAudit(currentUser, "workhour_settings", `提醒 ${remindDay} 天 / 休息 ${restDay} 天 / 时长 ${Object.entries(shiftHours).map(([k, v]) => k + v + "h").join(" ")}`, ip);
+      json(res, 200, { ok: true, settings: next });
+      return;
+    }
+
+    if (req.method === "POST" && pathname === "/api/workhour/action") {
+      const { name, action, date, note } = await readBody(req);
+      const nm = String(name || "").trim();
+      if (!nm || nm.length > 20) return json(res, 400, { ok: false, error: "姓名无效" });
+      if (!["rest", "ack", "undo"].includes(action)) return json(res, 400, { ok: false, error: "未知操作" });
+      const dt = String(date || "");
+      if (dt && !/^\d{4}-\d{2}-\d{2}$/.test(dt)) return json(res, 400, { ok: false, error: "休息日期格式应为 YYYY-MM-DD" });
+      if (action === "rest" && !dt) return json(res, 400, { ok: false, error: "请选择休息日期" });
+      const src = await loadWorkhourSource();
+      if (!src) return json(res, 400, { ok: false, error: "暂无考勤原始数据" });
+      const [settings, actions] = await Promise.all([whSettings(), lsJson("workhour_actions_v1", {})]);
+      const person = buildWorkhourModel(src, settings, {}, {}).people.find((p) => p.name === nm);
+      if (!person) return json(res, 400, { ok: false, error: `名单里没有「${nm}」` });
+      if (action !== "undo" && !person.streak) return json(res, 400, { ok: false, error: `「${nm}」当前没有连班记录` });
+      const next = Object.assign({}, actions || {});
+      if (action === "undo") delete next[nm];
+      else next[nm] = { kind: action, date: dt, note: String(note || "").trim().slice(0, 200), roundStart: person.start, by: currentUser.username, at: Date.now() };
+      const ts = Date.now();
+      await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('workhour_actions_v1', ${qs(JSON.stringify(next))}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
+      writeAudit(currentUser, "workhour_action", `${nm} ${{ rest: "安排休息", ack: "已知晓", undo: "撤销" }[action]}${dt ? " " + dt : ""}${note ? " " + String(note).trim().slice(0, 60) : ""}`, ip);
+      json(res, 200, { ok: true });
       return;
     }
 

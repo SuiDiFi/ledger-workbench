@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工时核对 · 加班管控</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  [hidden]{display:none!important}
+  body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;background:#eef1f6;color:#22303f;font-size:14px}
+  :focus-visible{outline:2px solid #2563eb;outline-offset:1px}
+  header{background:#1c2b3a;color:#fff;padding:12px 20px;display:flex;align-items:center;gap:12px 14px;flex-wrap:wrap;position:sticky;top:0;z-index:10}
+  header h1{font-size:17px;font-weight:600}
+  header .sp{flex:1}
+  header button{padding:6px 12px;border-radius:6px;border:1px solid #3d5166;background:#28404f;color:#fff;cursor:pointer;font-size:13px;font-family:inherit}
+  header button:hover{filter:brightness(1.2)}
+  main{max-width:1720px;margin:14px auto;padding:0 14px}
+  .meta{color:#66788c;font-size:12px;margin-left:8px;line-height:1.5}
+  header .meta{color:#b4c2d1}
+  .muted{color:#66788c;font-size:12px}
+  .hints{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .hchip{font-size:12px;padding:2px 9px;border-radius:10px;white-space:nowrap}
+  .hchip.yel{background:#FFF2CC;color:#7a4f00}
+  .hchip.red{background:#FDECEA;color:#a01414}
+  .box{background:#fff;border:1px solid #e2e7ee;border-radius:10px;padding:10px 14px;margin-bottom:12px}
+  .bar{display:flex;gap:10px 14px;flex-wrap:wrap;align-items:center}
+  .bar label{font-size:13px;color:#556;display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .bar input,.bar select{padding:6px 9px;border:1px solid #d6dde6;border-radius:6px;font-size:13px;background:#fff;font-family:inherit;color:inherit}
+  .bar input[type=checkbox]{padding:0}
+  .btn{padding:6px 13px;border-radius:6px;border:1px solid #2e7dd7;background:#2e7dd7;color:#fff;cursor:pointer;font-size:13px;font-family:inherit;white-space:nowrap}
+  .btn:hover{filter:brightness(1.1)}
+  .btn.ghost{background:#fff;color:#2e7dd7}
+  .btn.warn{border-color:#c0392b;background:#c0392b}
+  .btn.warn.ghost{color:#c0392b}
+  .btn.sm{padding:3px 9px;font-size:12px}
+  .banner{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:10px;margin-bottom:12px;border:1px solid #f1d18a;background:#FFF7E6;color:#7a5a00;font-size:13.5px;flex-wrap:wrap}
+  .banner.hot{border-color:#f0b4ad;background:#FDECEA;color:#9c0006}
+  .banner svg{flex:none}
+  .banner .sp{flex:1}
+  .tabs{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+  .tabs button{padding:7px 16px;border-radius:8px;border:1px solid #d6dde6;background:#fff;cursor:pointer;font-size:14px;font-family:inherit;color:inherit}
+  .tabs button:hover{background:#f3f6fa}
+  .tabs button.on{background:#1c2b3a;color:#fff;border-color:#1c2b3a}
+  .tabs button .cnt{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:9px;background:#c0392b;color:#fff;font-size:11px;line-height:18px;text-align:center}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:12px;margin-bottom:12px}
+  .card{background:#fff;border:1px solid #e2e7ee;border-radius:10px;padding:12px 14px;transition:border-color .12s,box-shadow .12s}
+  /* 概览卡分三组（人员 / 工时 / 加班管控），按组换行，不会出现孤零零的一两张卡 */
+  .cgroup{background:#fff;border:1px solid #e2e7ee;border-radius:10px;overflow:hidden}
+  .cg-title{font-size:12px;color:#66788c;padding:9px 14px 0;line-height:1.5}
+  .cg-body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .cg-body .card{border:0;border-radius:0;padding:6px 12px 12px;min-width:0}
+  .cg-body .card+.card{border-left:1px solid #edf1f6}
+  .card.go{cursor:pointer}
+  .card.go:hover{box-shadow:inset 0 0 0 1px #b9cde6}
+  .card .lbl{font-size:12px;color:#5f7183}
+  .card .num{font-size:26px;font-weight:600;margin-top:4px;line-height:1.2}
+  .card .num small{font-size:12px;color:#889;font-weight:400;margin-left:3px}
+  .card .sub{font-size:12px;color:#66788c;margin-top:4px;line-height:1.5;min-height:18px}
+  .card.c-warn{background:#FEF3F1;border-color:#f0b4ad}
+  .card.c-warn .num{color:#c0392b}
+  .card.c-yel{background:#FFFAE6;border-color:#efd9a0}
+  .card.c-yel .num{color:#9c6500}
+  .card.c-ok .num{color:#2e9e5b}
+  .pane{display:none}
+  .pane.on{display:block}
+  .note{display:flex;gap:6px 18px;flex-wrap:wrap;align-items:center;background:#fff;border:1px solid #e2e7ee;border-radius:10px;padding:8px 14px;margin-bottom:12px;font-size:12.5px;color:#667}
+  .note.lk{cursor:pointer}
+  .lk{color:#1d4e9e;text-decoration:underline dotted;cursor:pointer}
+  .lk:hover{text-decoration:underline solid}
+  .seg{display:inline-flex;border:1px solid #d6dde6;border-radius:8px;overflow:hidden;background:#fff;margin-bottom:10px}
+  .seg button{border:0;background:transparent;padding:6px 14px;cursor:pointer;font-size:13px;font-family:inherit;color:#445769}
+  .seg button+button{border-left:1px solid #e2e8f0}
+  .seg button.on{background:#eff6ff;color:#2563eb;font-weight:600}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .chips button{padding:4px 12px;border-radius:12px;border:1px solid #d6dde6;background:#fff;cursor:pointer;font-size:12.5px;font-family:inherit;color:#445769}
+  .chips button.on{background:#1c2b3a;color:#fff;border-color:#1c2b3a}
+  .chips .spacer{flex:1}
+  .sec{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:14px 0 8px;font-size:14px;font-weight:600}
+  .sec:first-child{margin-top:0}
+  .wrap{background:#fff;border:1px solid #e2e7ee;border-radius:10px;overflow:auto}
+  .wrap.tall{max-height:calc(100vh - 330px);min-height:260px}
+  .wrap.mid{max-height:46vh}
+  .wrap.short{max-height:36vh}
+  table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+  th,td{border:1px solid #dde4ec;padding:5px 8px;text-align:center;white-space:nowrap}
+  th{background:#f0f4f8;position:sticky;top:0;z-index:3;font-weight:600;color:#44576b}
+  tfoot td{background:#f0f4f8;font-weight:600;position:sticky;bottom:0;z-index:3}
+  tr:nth-child(even) td{background:#f7f9fc}
+  tr:nth-child(even) td.nm{background:#f7f9fc}
+  td.nm,th.nm{text-align:left;font-weight:600}
+  .sticky td.nm,.sticky th.nm{position:sticky;left:0;z-index:2;background:#fff}
+  .sticky th.nm{z-index:5;background:#f0f4f8}
+  .over{color:#c0392b;font-weight:600}
+  .save{color:#0e7c66;font-weight:600}
+  .pending{color:#8a5200;font-weight:600}
+  td.lt{text-align:left;max-width:280px;overflow:hidden;text-overflow:ellipsis;font-weight:400}
+  .cards.day{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+  .red{background:#F8CBAD!important;color:#9c0006;font-weight:600}
+  .yel{background:#FFF2CC!important;color:#9c6500;font-weight:600}
+  input.quota{width:66px;padding:3px 5px;border:1px solid #2e7dd7;border-radius:5px;text-align:center;font-size:13px;background:#f5faff;font-family:inherit;color:inherit}
+  input.quota::placeholder{color:#8a5200}
+  td.qp{background:#FFF7E6!important}
+  .empty{padding:32px 14px;text-align:center;color:#66788c;font-size:14px;line-height:1.6}
+  .tag{display:inline-block;padding:1px 9px;border-radius:10px;font-size:12px;font-weight:600;white-space:nowrap}
+  .tag.normal{background:#f1f4f8;color:#5f7183;font-weight:500}
+  .tag.remind{background:#FFF2CC;color:#7a4f00}
+  .tag.rest{background:#F8CBAD;color:#9c0006}
+  .tag.limit{background:#c0392b;color:#fff}
+  .sub{font-size:12px;color:#66788c;margin-top:3px;line-height:1.5;white-space:normal;min-width:96px}
+  .acts{display:flex;gap:4px;justify-content:center;flex-wrap:wrap}
+  .chip{display:inline-block;min-width:22px;padding:0 2px;border-radius:4px;font-size:11.5px;line-height:18px;font-weight:600}
+  .chip.d{background:#E2EFDA;color:#256428}
+  .chip.n{background:#dbe9fb;color:#1d4e9e}
+  .chip.x{background:#fff;color:#c0392b;border:1px solid #e6a19a}
+  .chip.lim{background:#c0392b;color:#fff}
+  .chip sup{font-size:10px;margin-left:1px;font-weight:700}
+  .rest{color:#647383;font-size:12px}
+  table.mx th,table.mx td{padding:3px 5px}
+  table.mx th.dt{min-width:36px;line-height:1.25}
+  table.mx th.dt small{display:block;font-weight:400;color:#5f7183;font-size:11px}
+  table.mx th.dt.we small{color:#8a6500}
+  table.mx th.dt.cur{background:#e3ecf8}
+  td.stk{font-size:14px;font-weight:700}
+  td.stk.remind{background:#FFF2CC!important;color:#7a4f00}
+  td.stk.rest{background:#F8CBAD!important;color:#9c0006}
+  td.stk.limit{background:#c0392b!important;color:#fff}
+  .dline{display:flex;gap:12px;align-items:center;padding:4px 8px;font-size:12.5px;white-space:nowrap;border-top:1px dashed #e2e8f0}
+  .dline:first-child{border-top:0}
+  .dline .ord{margin-left:auto;font-weight:600}
+  .dline .ord.lim{color:#c0392b}
+  #modal{position:fixed;inset:0;background:rgba(15,23,42,.42);display:none;align-items:center;justify-content:center;z-index:100;padding:16px}
+  #modal.open{display:flex}
+  .dialog{background:#fff;border-radius:12px;width:min(460px,100%);box-shadow:0 18px 50px rgba(15,23,42,.28);overflow:hidden}
+  .dialog h3{font-size:15px;padding:14px 18px;background:#f0f4f8;color:#22303f}
+  .dialog .body{padding:16px 18px 4px;display:grid;gap:12px;font-size:13.5px}
+  .dialog .row{display:grid;grid-template-columns:80px minmax(0,1fr);align-items:center;gap:10px}
+  .dialog .row>span:first-child{color:#556}
+  .dialog input,.dialog textarea{padding:7px 9px;border:1px solid #d6dde6;border-radius:6px;font-size:13.5px;font-family:inherit;width:100%}
+  .dialog textarea{resize:vertical}
+  .dialog input[type=number]{width:76px;text-align:center}
+  .dialog .tip{font-size:12px;color:#66788c;line-height:1.6;margin:-4px 0 12px;padding:0 18px}
+  .dialog .err{display:none;margin:0 18px 10px;padding:7px 10px;border-radius:6px;background:#FDECEA;color:#9c0006;font-size:12.5px}
+  .dialog .err.show{display:block}
+  .dialog .foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #e8edf3}
+  #toast{position:fixed;right:20px;bottom:20px;background:#1c2b3a;color:#fff;padding:9px 16px;border-radius:7px;opacity:0;transition:opacity .25s;pointer-events:none;font-size:13px;z-index:120}
+  #toast.show{opacity:1}
+  @media (max-width:720px){
+    header{padding:10px 12px}
+    main{padding:0 10px}
+    .cards{grid-template-columns:1fr}
+    .card .num{font-size:22px}
+    .wrap.tall{max-height:none}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>工时核对 · 加班管控</h1>
+  <span class="meta" id="gen"></span>
+  <span class="sp"></span>
+  <button type="button" onclick="openSettings()">口径设置</button>
+  <button type="button" onclick="exportCurrent()">导出</button>
+  <button type="button" onclick="load()">刷新数据</button>
+</header>
+<main>
+  <div class="hints" id="hint" hidden></div>
+  <div class="banner" id="banner" hidden></div>
+
+  <div class="box bar">
+    <label>日期
+      <select id="rangeSel" onchange="F.range=this.value;syncControls();renderAll()">
+        <option value="7d">近 7 天</option>
+        <option value="week">本周（周一至今）</option>
+        <option value="lastWeek">上周</option>
+        <option value="month">本月</option>
+        <option value="all">全部（数据窗口）</option>
+        <option value="custom">自定义</option>
+      </select>
+    </label>
+    <span id="customRange" hidden><input type="date" id="fromInp" onchange="F.customFrom=this.value;renderAll()"> <span class="meta">至</span> <input type="date" id="toInp" onchange="F.customTo=this.value;renderAll()"></span>
+    <span class="meta" id="rangeMeta"></span>
+    <label>工序 <select id="procSel" onchange="F.proc=this.value;renderAll()"></select></label>
+    <label>班次 <select id="shiftSel" onchange="F.shift=this.value;renderAll()"></select></label>
+    <input id="qInp" placeholder="搜索姓名 / 岗位 / 机台" oninput="F.q=this.value.trim();renderAll()" style="width:200px">
+    <label title="标准工时核对只显示超定员或未填定员的工序班次；加班管控只显示需要处理的人员"><input type="checkbox" id="abnChk" onchange="F.onlyAbn=this.checked;renderAll()"> 只看异常</label>
+  </div>
+
+  <div class="tabs" id="tabsBar">
+    <nav id="nav">
+      <button type="button" data-v="kpi" onclick="show('kpi')"><span>标准工时核对</span></button>
+      <button type="button" data-v="detail" onclick="show('detail')"><span>超工时明细</span> <span class="cnt"></span></button>
+      <button type="button" data-v="kaoqin-warn" onclick="show('kaoqin-warn')"><span>加班管控</span> <span class="cnt"></span></button>
+    </nav>
+  </div>
+
+  <div class="cards" id="cards"></div>
+
+  <div class="pane" id="pane-kpi"></div>
+  <div class="pane" id="pane-detail"></div>
+  <div class="pane" id="pane-kaoqin-warn"></div>
+</main>
+
+<div id="modal">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <h3 id="dlgTitle"></h3>
+    <div class="body" id="dlgBody"></div>
+    <div class="tip" id="dlgTip"></div>
+    <div class="err" id="dlgErr" role="alert"></div>
+    <div class="foot">
+      <button type="button" class="btn ghost" onclick="closeDialog()">取消</button>
+      <button type="button" class="btn" id="dlgOk" onclick="dlgConfirm()">确定</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+/* 工时核对 · 加班管控 —— 原「加班预警看板」「工序班次KPI汇总」合并成的统一页面。
+   数据只从 /api/workhour/data 拉一次（出勤记录已清洗，每人的连续出勤天数与管控状态服务端已算好），
+   三个页签是同一份模型的三个视角：kpi 工序×班次汇总 → detail 逐日逐班次明细 → kaoqin-warn 按人管控。
+   页签按钮的 data-v 同时是操控台二级视图条的视图标识（旧地址 /kaoqin-warn、/kpi 也靠它落到对应页签）。 */
+let M=null;                    // /api/workhour/data 返回的模型（ok=false 表示暂无数据）
+let CUR='kpi';                 // 当前页签
+let DMODE='list';              // 超工时明细页签的两种看法：list 异常清单 / day 每日出勤名单
+let DTYPE='all';               // 异常清单的类型筛选：all / over / person / issue
+let CFILT='all';               // 加班管控的人员筛选：all / pending / remind / rest / limit / handled
+let REC={};                    // 姓名 -> { 日期 -> [出勤记录] }
+let EXPAND={};                 // 异常清单里展开了逐日记录的人员
+const F={range:'7d',customFrom:'',customTo:'',proc:'',shift:'',q:'',onlyAbn:false,minStreak:0,day:''};
+const VIEWS=['kpi','detail','kaoqin-warn'];
+const PROCS=['压出','帘布','带束','钢丝圈','钢丝压延','纤维压延'];
+const SHIFTS=['白班','夜班'];
+const APPR=['学徒','徒弟','新员工','实习','见学'];
+const AUX=['物流','叉车','收发'];
+const ROLE_ORDER=['主手','供料','卷曲'];
+const WEEK=['周一','周二','周三','周四','周五','周六','周日'];
+const VIEW_NAME={kpi:'标准工时核对',detail:'超工时明细','kaoqin-warn':'加班管控'};
+const STATE_NAME={normal:'正常',remind:'提醒',rest:'待安排休息',limit:'超限上班'};
+const STATE_RANK={normal:0,remind:1,rest:2,limit:3};
+const ISSUE_NAME={placeholder:'占位行',dup:'重复行',double:'同日双班',variant:'疑似同名异写'};
+
+const $=id=>document.getElementById(id);
+function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function toast(s,bad){const t=$('toast');t.textContent=s;t.style.background=bad?'#b91c1c':'#1c2b3a';t.classList.add('show');clearTimeout(t.__t);t.__t=setTimeout(()=>t.classList.remove('show'),bad?3800:1600)}
+function qkey(p,s){return p+'|'+s}
+function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function addDays(ds,n){const d=new Date(ds+'T00:00:00');d.setDate(d.getDate()+n);return ymd(d)}
+function diffDays(a,b){return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/864e5)}
+function monday(ds){const d=new Date(ds+'T00:00:00');d.setDate(d.getDate()-(d.getDay()+6)%7);return ymd(d)}
+function weekday(ds){return WEEK[(new Date(ds+'T00:00:00').getDay()+6)%7]}
+function md(ds){return ds?ds.slice(5).replace('-','/'):'—'}
+function int(n){return Math.round(n).toLocaleString('zh-CN')}
+function pct(delta,base){return base?(delta>=0?'+':'')+Math.round(delta/base*100)+'%':'—'}
+function hoursOf(s){const h=M.settings.shiftHours[s];return typeof h==='number'&&h>0?h:12}
+function pRank(p){const i=PROCS.indexOf(p);return i<0?99:i}
+function sRank(s){const i=SHIFTS.indexOf(s);return i<0?99:i}
+function keyCmp(a,b){const x=a.split('|'),y=b.split('|');return pRank(x[0])-pRank(y[0])||sRank(x[1])-sRank(y[1])||x[1].localeCompare(y[1],'zh')||x[0].localeCompare(y[0],'zh')}
+function streakText(p){return (p.truncated?'≥':'')+p.streak}
+function errBox(){return '<div class="box empty">'+esc(M.error||'数据不可用')+'<br><span class="muted">请先导入考勤原始数据（管理后台或 /api/kaoqin-warn/import）</span></div>'}
+function shiftHoursText(){return Object.keys(M.settings.shiftHours).map(s=>esc(s)+' '+M.settings.shiftHours[s]+'h').join('、')}
+
+/* ---------- 数据 ---------- */
+async function load(){
+  try{
+    const r=await fetch('/api/workhour/data',{cache:'no-store'});
+    const d=await r.json();
+    M=d&&d.ok?d:{ok:false,error:(d&&d.error)||'加载失败'};
+  }catch(e){M={ok:false,error:e.message}}
+  if(M.ok){
+    REC={};
+    for(const r of M.records){const pd=REC[r.n]=REC[r.n]||{};(pd[r.d]=pd[r.d]||[]).push(r)}
+  }
+  initFilters();
+  renderAll();
+}
+
+function fillSel(id,opts,cur,onReset){
+  const el=$(id);
+  el.innerHTML='<option value="">全部</option>'+opts.map(o=>'<option value="'+esc(o)+'">'+esc(o)+'</option>').join('');
+  if(opts.includes(cur))el.value=cur;else{el.value='';onReset('')}
+}
+function initFilters(){
+  if(!M.ok)return;
+  const ps=[...new Set(M.records.map(r=>r.p))].sort((a,b)=>pRank(a)-pRank(b)||a.localeCompare(b,'zh'));
+  fillSel('procSel',ps,F.proc,v=>{F.proc=v});
+  const ss=[...new Set(M.records.map(r=>r.s))];
+  fillSel('shiftSel',SHIFTS.filter(s=>ss.includes(s)).concat(ss.filter(s=>!SHIFTS.includes(s)).sort()),F.shift,v=>{F.shift=v});
+  if(!M.dates.includes(F.day))F.day=M.dates[M.dates.length-1]||'';
+}
+function syncControls(){
+  $('rangeSel').value=F.range;
+  $('customRange').hidden=F.range!=='custom';
+  $('fromInp').value=F.customFrom;$('toInp').value=F.customTo;
+  $('qInp').value=F.q;$('abnChk').checked=F.onlyAbn;
+  // 下拉里没有的选项先补上，保证显示与状态一致
+  for(const [id,v] of [['procSel',F.proc],['shiftSel',F.shift]]){
+    const el=$(id);
+    if(v&&![...el.options].some(o=>o.value===v))el.add(new Option(v,v));
+    el.value=v;
+  }
+}
+
+// 范围以「数据最后一天」为基准：本周 / 上周 / 近 7 天 / 本月都按数据截止日推算，再收进数据窗口内
+function rangeOf(){
+  const w=M.window,first=w.from,last=w.to;
+  let from=first,to=last;
+  if(F.range==='week')from=monday(last);
+  else if(F.range==='lastWeek'){const m=monday(last);from=addDays(m,-7);to=addDays(m,-1)}
+  else if(F.range==='7d')from=addDays(last,-6);
+  else if(F.range==='month')from=last.slice(0,8)+'01';
+  else if(F.range==='custom'){if(F.customFrom)from=F.customFrom;if(F.customTo)to=F.customTo}
+  if(from<first)from=first;
+  if(to>last)to=last;
+  if(from>to){from=first;to=last}
+  return {from,to};
+}
+// 上一期：紧挨着当前范围、同样长度的那一段（收进数据窗口内）
+function prevRange(from,to){
+  const len=diffDays(from,to)+1,raw=addDays(from,-len),pto=addDays(from,-1);
+  if(pto<M.window.from)return {has:false,label:'上期无数据'};
+  const pfrom=raw<M.window.from?M.window.from:raw;
+  return {has:true,pfrom,pto,label:'上期 '+md(pfrom)+' ~ '+md(pto)};
+}
+
+// 范围内每个 工序×班次 的逐日记录（受工序 / 班次筛选影响）
+function aggRange(from,to){
+  const o={};
+  for(const r of M.records){
+    if(r.d<from||r.d>to)continue;
+    if(F.proc&&r.p!==F.proc)continue;
+    if(F.shift&&r.s!==F.shift)continue;
+    const k=qkey(r.p,r.s);
+    const x=o[k]||(o[k]={p:r.p,s:r.s,days:{}});
+    const dd=x.days[r.d]||(x.days[r.d]={recs:[],appr:0});
+    dd.recs.push(r);
+    if(APPR.includes(r.r))dd.appr++;
+  }
+  return o;
+}
+// 标准工时 = 定员 × 班次时长 × 排班天数；超工时 / 节余工时逐日算 max(0, 实际人数 − 定员) 再求和
+function sumKey(x){
+  const dates=Object.keys(x.days).sort(),h=hoursOf(x.s),q=M.quotas[qkey(x.p,x.s)];
+  const hasQ=q!==undefined&&q!==null&&q!=='';
+  let actual=0,appr=0,std=0,over=0,save=0,overDays=0,overPs=0;
+  for(const d of dates){
+    const n=x.days[d].recs.length;
+    actual+=n;appr+=x.days[d].appr;
+    if(!hasQ)continue;
+    std+=q*h;
+    if(n>q){over+=(n-q)*h;overDays++;overPs+=n-q}else save+=(q-n)*h;
+  }
+  return {p:x.p,s:x.s,dates,days:dates.length,h,quota:hasQ?Number(q):null,hasQ,actual,appr,std,over,save,overDays,overPs,act:actual*h};
+}
+// 当前这一轮连班里的全部出勤记录（按日期）
+function streakRecs(p){
+  const out=[],pd=REC[p.name]||{};
+  if(!p.streak)return out;
+  for(const d of p.days)if(d>=p.start)for(const r of pd[d]||[])out.push(r);
+  return out;
+}
+function hitPerson(p){
+  return !F.q||p.name.includes(F.q)||p.post.includes(F.q)||p.proc.includes(F.q);
+}
+function hitRec(r){
+  return !F.q||r.n.includes(F.q)||r.r.includes(F.q)||(r.m||'').includes(F.q);
+}
+
+/* ---------- 渲染 ---------- */
+function show(v){
+  if(!VIEWS.includes(v))return;
+  CUR=v;
+  renderAll();
+}
+function go(v,f){
+  if(f==='settings'){openSettings();return}
+  if(f==='day'){DMODE='day';CUR='detail'}
+  else if(f){CFILT=f;CUR='kaoqin-warn'}
+  else{if(v==='kaoqin-warn')CFILT='all';CUR=v}
+  renderAll();
+}
+// 从汇总数字下钻：带上该工序 / 班次
+function drillKey(k){
+  const i=k.indexOf('|');
+  F.proc=k.slice(0,i);F.shift=k.slice(i+1);
+  DMODE='list';DTYPE='over';CUR='detail';
+  syncControls();renderAll();
+}
+function drillDay(d,p,s){
+  F.proc=p;F.shift=s;F.day=d;
+  DMODE='day';CUR='detail';
+  syncControls();renderAll();
+}
+function clearDrill(){
+  F.proc='';F.shift='';
+  syncControls();renderAll();
+}
+
+function renderAll(){
+  if(!M)return;
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===CUR));
+  VIEWS.forEach(v=>$('pane-'+v).classList.toggle('on',v===CUR));
+  renderHeader();
+  renderBanner();
+  renderCards();
+  renderKpi();
+  renderDetail();
+  renderControl();
+  syncUrl();
+}
+function syncUrl(){
+  const u=new URL(location.href);
+  const {from,to}=M.ok?rangeOf():{from:'',to:''};
+  const set=(k,v)=>{if(v)u.searchParams.set(k,v);else u.searchParams.delete(k)};
+  set('view',CUR==='kpi'?'':CUR);
+  set('range',F.range==='7d'?'':F.range);
+  set('from',F.range==='custom'?from:'');set('to',F.range==='custom'?to:'');
+  set('proc',F.proc);set('shift',F.shift);
+  history.replaceState(null,'',u.pathname+(u.search?'?'+u.searchParams.toString():''));
+}
+
+function renderHeader(){
+  const gen=$('gen'),hint=$('hint');
+  $('rangeMeta').textContent='';
+  if(!M.ok){gen.textContent=M.error||'数据不可用';hint.innerHTML='';hint.hidden=true;return}
+  const w=M.window,S=M.settings,{from,to}=rangeOf();
+  gen.textContent='数据截至 '+w.to+' · 窗口 '+md(w.from)+' ~ '+md(w.to)+'（'+w.days+' 天）'+(M.generated?' · 导入于 '+String(M.generated).replace('T',' ').slice(0,16):'');
+  $('rangeMeta').textContent='当前范围 '+md(from)+' ~ '+md(to)+'（'+(diffDays(from,to)+1)+' 天）';
+  const msgs=[];
+  const lag=diffDays(w.to,ymd(new Date()));
+  if(lag>=2)msgs.push(['red','数据已 '+lag+' 天未更新，提醒可能滞后']);
+  const need=S.restDay+2;
+  if(w.days<need)msgs.push(['yel','数据只有 '+w.days+' 天：连续第 '+(S.restDay+1)+' 天的状态，要往前数满 '+need+' 天才能判定']);
+  hint.innerHTML=msgs.map(m=>'<span class="hchip '+m[0]+'">'+esc(m[1])+'</span>').join('');
+  hint.hidden=!msgs.length;
+}
+
+const ICON_WARN='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+function renderBanner(){
+  const el=$('banner');
+  document.querySelectorAll('#nav button .cnt').forEach(c=>{c.textContent=''});
+  if(!M.ok){el.hidden=true;el.innerHTML='';return}
+  const s=M.summary,S=M.settings;
+  const pending=s.remind+s.rest+s.limit;
+  const cw=document.querySelector('#nav button[data-v="kaoqin-warn"] .cnt');
+  if(pending&&cw)cw.textContent=pending;
+  const co=document.querySelector('#nav button[data-v="detail"] .cnt');
+  const nOver=overRows(rangeOf().from,rangeOf().to).length;
+  if(nOver&&co)co.textContent=nOver;
+  const parts=[];
+  if(s.limit)parts.push('<b>'+s.limit+'</b> 人已连上第 '+(S.restDay+1)+' 天（超限上班），必须立即安排休息');
+  if(s.rest)parts.push('<b>'+s.rest+'</b> 人已连续 '+S.restDay+' 天，明天（第 '+(S.restDay+1)+' 天）必须休息');
+  if(s.remind)parts.push('<b>'+s.remind+'</b> 人已连续 '+S.remindDay+' 天，请提前安排休息');
+  if(!pending){el.hidden=true;el.innerHTML='';return}
+  el.hidden=false;
+  el.className='banner'+((s.limit||s.rest)?' hot':'');
+  el.innerHTML=ICON_WARN+'<div>加班管控：'+parts.join('；')+'</div><span class="sp"></span><button type="button" class="btn sm '+(s.limit||s.rest?'warn':'')+'" onclick="go(\'\',\'pending\')">去处理</button>';
+}
+
+function renderCards(){
+  const el=$('cards');
+  if(!M.ok){el.innerHTML='';return}
+  const {from,to}=rangeOf(),a=aggRange(from,to),pv=prevRange(from,to),pa=pv.has?aggRange(pv.pfrom,pv.pto):{},S=M.settings,s=M.summary;
+  const persons=new Set();
+  let d1=0,n1=0,appr=0,stdH=0,actH=0,overH=0,overPs=0,noQ=0,pAct=0,pOver=0,pStd=0;
+  for(const k in a){
+    const x=a[k],z=sumKey(x);
+    for(const d in x.days)for(const r of x.days[d].recs){persons.add(r.n);if(r.s==='白班')d1++;else n1++}
+    appr+=z.appr;actH+=z.act;overH+=z.over;overPs+=z.overPs;
+    if(z.hasQ)stdH+=z.std;else noQ++;
+    if(pa[k]){const pz=sumKey(pa[k]);pAct+=pz.act;pOver+=pz.over;pStd+=pz.hasQ?pz.std:0}
+  }
+  const cards=[
+    ['', '在岗人数',int(persons.size),'人','范围内有出勤记录的人','','', 'kaoqin-warn',''],
+    ['', '出勤人次',int(d1+n1),'人次','白班 '+int(d1)+' · 夜班 '+int(n1),'','','detail','day'],
+    ['', '标准工时',int(stdH),'h','定员 × 班次时长 × 排班天数'+(pStd?' · 上期 '+int(pStd)+' h':''),'','','kpi',''],
+    ['', '实际工时',int(actH),'h',pAct?'上期 '+int(pAct)+' h · 环比 '+pct(actH-pAct,pAct):'上期无数据','','','kpi',''],
+    [overH?'warn':'ok','超工时',int(overH),'h',overH?'折合 '+int(overPs)+' 人·班'+(pOver?' · 上期 '+int(pOver)+' h':''):'范围内没有超出定员的班次','','','kpi',''],
+    [s.remind?'yel':'ok','待提醒',s.remind,'人','已连续 '+S.remindDay+' 天','','','kaoqin-warn','remind'],
+    [s.rest?'warn':'ok','待安排休息',s.rest,'人','已连续 '+S.restDay+' 天','','','kaoqin-warn','rest'],
+    [s.limit?'warn':'ok','超限上班',s.limit,'人','第 '+(S.restDay+1)+' 天仍有出勤','','','kaoqin-warn','limit'],
+    [noQ?'yel':'ok','定员未填',noQ,'个','工序班次，未计入标准工时','','','kpi','']
+  ];
+  const card=c=>'<div class="card go '+(c[0]?'c-'+c[0]:'')+'" data-act="go" data-v="'+c[7]+'" data-f="'+c[8]+'" title="点击查看"><div class="lbl">'+c[1]+'</div><div class="num">'+c[2]+'<small>'+c[3]+'</small></div><div class="sub">'+esc(c[4])+'</div></div>';
+  const group=(title,list)=>'<div class="cgroup"><div class="cg-title">'+esc(title)+'</div><div class="cg-body">'+list.map(card).join('')+'</div></div>';
+  el.innerHTML=group('出勤人员 · '+md(from)+' ~ '+md(to),[cards[0],cards[1],cards[8]])
+    +group('工时核对 · '+shiftHoursText(),[cards[2],cards[3],cards[4]])
+    +group('加班管控 · 截至数据日 '+M.window.to,[cards[5],cards[6],cards[7]]);
+}
+
+function renderKpi(){
+  const pane=$('pane-kpi');
+  if(!M.ok){pane.innerHTML=errBox();return}
+  const {from,to}=rangeOf(),a=aggRange(from,to),pv=prevRange(from,to),pa=pv.has?aggRange(pv.pfrom,pv.pto):{};
+  const rows=[];
+  for(const k in a){
+    const x=a[k],z=sumKey(x);
+    if(F.q&&!x.p.includes(F.q))continue;
+    if(F.onlyAbn&&!(z.over>0||!z.hasQ))continue;
+    z.prev=pa[k]?sumKey(pa[k]):null;
+    rows.push(z);
+  }
+  rows.sort((b,c)=>keyCmp(qkey(b.p,b.s),qkey(c.p,c.s)));
+  let h='<div class="note"><span>标准工时 = 定员 × 班次时长 × 排班天数</span><span>超工时 = 逐日 max(0, 实际人数 − 定员) × 班次时长</span><span>班次时长：'+shiftHoursText()+'</span><span>'+esc(pv.label)+'</span><span class="lk" data-act="go" data-f="settings">口径设置</span></div>';
+  if(!rows.length){pane.innerHTML=h+'<div class="box empty">当前范围内没有出勤记录</div>';return}
+  h+='<div class="wrap sticky"><table class="exp"><thead><tr><th class="nm">工序</th><th>班次</th>'
+    +'<th title="范围内有出勤记录的天数">排班天数</th><th title="标准人数，可直接修改，自动保存">定员</th><th title="定员 × 班次时长 × 排班天数">标准工时</th>'
+    +'<th title="范围内每日实际人数之和">实际人次</th><th title="实际人次 ÷ 排班天数">日均</th><th title="岗位为学徒 / 徒弟 / 新员工 / 实习 / 见学 的人次">学徒</th>'
+    +'<th title="实际人次 × 班次时长">实际工时</th><th title="逐日超出定员的人数 × 班次时长，点击查看明细">超工时</th><th title="逐日少于定员的人数 × 班次时长">节余工时</th>'
+    +'<th title="'+esc(pv.label)+'">上期实际工时</th><th title="实际工时相对上期的变化">环比</th><th title="实际人数大于定员的天数">超定员天数</th><th title="实际工时 ÷ 标准工时">实际 / 标准</th></tr></thead><tbody>';
+  const T={std:0,actual:0,appr:0,act:0,over:0,save:0,pAct:0,hasP:false,overDays:0,hasStd:false};
+  for(const z of rows){
+    const k=qkey(z.p,z.s),prev=z.prev;
+    const mom=prev&&prev.act?pct(z.act-prev.act,prev.act):'—';
+    h+='<tr><td class="nm">'+esc(z.p)+'</td><td>'+esc(z.s)+'</td><td>'+z.days+'</td>'
+      +'<td'+(z.hasQ?'':' class="qp"')+'><input class="quota" type="number" min="0" placeholder="待填" value="'+(z.hasQ?z.quota:'')+'" data-k="'+esc(k)+'" aria-label="'+esc(z.p+z.s)+'定员"></td>'
+      +'<td'+(z.hasQ?'':' class="pending"')+'>'+(z.hasQ?int(z.std):'待填')+'</td>'
+      +'<td class="lk" data-act="day" data-d="'+esc(z.dates[z.dates.length-1])+'" data-p="'+esc(z.p)+'" data-s="'+esc(z.s)+'" title="查看当日出勤名单">'+int(z.actual)+'</td>'
+      +'<td>'+(z.days?(z.actual/z.days).toFixed(1):'—')+'</td><td>'+z.appr+'</td>'
+      +'<td><b>'+int(z.act)+'</b></td>'
+      +(z.over>0?'<td class="over lk" data-act="key" data-k="'+esc(k)+'" title="查看超工时明细">+'+int(z.over)+'</td>':'<td class="save">0</td>')
+      +'<td class="save">'+int(z.save)+'</td>'
+      +'<td>'+(prev?int(prev.act):'—')+'</td><td>'+mom+'</td>'
+      +'<td'+(z.overDays?' class="over"':'')+'>'+z.overDays+'</td><td>'+(z.hasQ&&z.std?(z.act/z.std*100).toFixed(1)+'%':'—')+'</td></tr>';
+    if(z.hasQ){T.std+=z.std;T.hasStd=true}
+    T.actual+=z.actual;T.appr+=z.appr;T.act+=z.act;T.over+=z.over;T.save+=z.save;T.overDays+=z.overDays;
+    if(prev){T.pAct+=prev.act;T.hasP=true}
+  }
+  h+='</tbody><tfoot><tr><td class="nm">合计</td><td>'+rows.length+' 个</td><td>—</td><td>—</td><td>'+(T.hasStd?int(T.std):'—')+'</td><td>'+int(T.actual)+'</td><td>—</td><td>'+T.appr+'</td><td>'+int(T.act)+'</td>'
+    +(T.over?'<td class="over">+'+int(T.over)+'</td>':'<td>0</td>')+'<td class="save">'+int(T.save)+'</td><td>'+(T.hasP?int(T.pAct):'—')+'</td><td>'+(T.hasP?pct(T.act-T.pAct,T.pAct):'—')+'</td><td'+(T.overDays?' class="over"':'')+'>'+T.overDays+'</td><td>'+(T.hasStd?(T.act/T.std*100).toFixed(1)+'%':'—')+'</td></tr></tfoot></table></div>';
+  pane.innerHTML=h;
+}
+
+function overRows(from,to){
+  const a=aggRange(from,to),out=[];
+  for(const k in a){
+    const x=a[k],q=M.quotas[k];
+    if(q===undefined||q===null||q==='')continue;
+    for(const d of Object.keys(x.days)){
+      const recs=x.days[d].recs,n=recs.length;
+      if(n<=q)continue;
+      if(F.q&&!recs.some(hitRec))continue;
+      out.push({d,p:x.p,s:x.s,q:Number(q),n,over:n-q,h:hoursOf(x.s),appr:recs.filter(r=>APPR.includes(r.r)).length});
+    }
+  }
+  return out.sort((b,c)=>c.d.localeCompare(b.d)||c.over-b.over||keyCmp(qkey(b.p,b.s),qkey(c.p,c.s)));
+}
+function personRows(){
+  const S=M.settings;
+  return M.people.filter(p=>p.streak>=S.remindDay&&(!F.proc||p.proc===F.proc)&&(!F.shift||streakRecs(p).some(r=>r.s===F.shift))&&hitPerson(p))
+    .sort((b,c)=>STATE_RANK[c.state]-STATE_RANK[b.state]||c.streak-b.streak||b.name.localeCompare(c.name,'zh'));
+}
+function issueRows(){
+  return M.issues.filter(i=>!(F.proc&&i.p&&i.p!==F.proc)&&!(F.q&&!((i.n||'').includes(F.q)||(i.n2||'').includes(F.q))));
+}
+
+function stateCell(p){
+  let h='<span class="tag '+p.state+'">'+STATE_NAME[p.state]+'</span>';
+  if(p.handled)h+='<div class="sub">'+(p.handled.kind==='rest'?'已安排休息 '+md(p.handled.date):'已知晓')+(p.state==='limit'?'，仍在出勤':'')+(p.handled.note?'<br>'+esc(p.handled.note):'')+'</div>';
+  return h;
+}
+function actionCell(p){
+  if(p.state==='normal')return '<span class="muted">—</span>';
+  let b='';
+  if(!p.handled||p.state==='limit')b+='<button type="button" class="btn sm '+(p.state==='remind'?'ghost':'warn')+'" data-act="rest" data-name="'+esc(p.name)+'">'+(p.state==='remind'?'预约休息':'安排休息')+'</button>';
+  if(!p.handled&&p.state==='remind')b+='<button type="button" class="btn sm ghost" data-act="ack" data-name="'+esc(p.name)+'">已知晓</button>';
+  if(p.handled)b+='<button type="button" class="btn sm ghost" data-act="undo" data-name="'+esc(p.name)+'" title="撤销处理记录">撤销</button>';
+  return '<div class="acts">'+b+'</div>';
+}
+// 应休息日 = 连班第 restDay+1 天；相对数据截止日显示成「明日 / 后天」
+function restDue(p){
+  if(!p.streak)return '—';
+  const S=M.settings,last=M.window.to,due=addDays(p.start,S.restDay),gap=diffDays(last,due);
+  if(gap<0)return '<span class="over">应在 '+md(due)+' 休息</span>';
+  return md(due)+(gap===0?'（今天）':gap===1?'（明天）':gap===2?'（后天）':'');
+}
+
+function renderDetail(){
+  const pane=$('pane-detail');
+  if(!M.ok){pane.innerHTML=errBox();return}
+  const {from,to}=rangeOf(),S=M.settings;
+  let h='<div class="seg"><button type="button" class="'+(DMODE==='list'?'on':'')+'" data-act="dmode" data-v="list">超工时明细</button><button type="button" class="'+(DMODE==='day'?'on':'')+'" data-act="dmode" data-v="day">每日出勤名单</button></div>';
+  if(F.proc||F.shift)h+='<div class="chips"><span class="muted">当前限定：</span>'+(F.proc?'<button type="button" class="on">'+esc(F.proc)+'</button>':'')+(F.shift?'<button type="button" class="on">'+esc(F.shift)+'</button>':'')+'<button type="button" onclick="clearDrill()">清除限定</button></div>';
+  if(DMODE==='day'){pane.innerHTML=h+dayView();return}
+  const over=overRows(from,to),per=personRows(),iss=issueRows();
+  h+='<div class="chips">'
+    +[['all','全部',over.length+per.length+iss.length],['over','班次超定员',over.length],['person','人员连班',per.length],['issue','数据待核实',iss.length]].map(c=>'<button type="button" class="'+(DTYPE===c[0]?'on':'')+'" data-act="dtype" data-v="'+c[0]+'">'+c[1]+' '+c[2]+'</button>').join('')
+    +'<span class="spacer"></span><span class="muted">'+md(from)+' ~ '+md(to)+' · 实际人数超出定员的班次按班次时长折算成工时</span></div>';
+  if(DTYPE==='all'||DTYPE==='over'){
+    const tO=over.reduce((s,r)=>s+r.over,0),tH=over.reduce((s,r)=>s+r.over*r.h,0);
+    h+='<div class="sec">班次超定员<span class="meta">'+over.length+' 条 · 超出 '+tO+' 人·班 · 超工时 '+int(tH)+' h</span></div>';
+    h+=over.length?'<div class="wrap mid"><table class="exp"><thead><tr><th>日期</th><th>星期</th><th class="nm">工序</th><th>班次</th><th>定员</th><th>实际</th><th>超出</th><th>班次时长</th><th>超工时</th><th>学徒</th><th>名单</th></tr></thead><tbody>'
+      +over.map(r=>'<tr><td>'+md(r.d)+'</td><td>'+weekday(r.d)+'</td><td class="nm">'+esc(r.p)+'</td><td>'+esc(r.s)+'</td><td>'+r.q+'</td><td>'+r.n+'</td><td class="over">+'+r.over+'</td><td>'+r.h+'h</td><td class="over">+'+int(r.over*r.h)+'</td><td>'+r.appr+'</td><td><button type="button" class="btn sm ghost" data-act="day" data-d="'+r.d+'" data-p="'+esc(r.p)+'" data-s="'+esc(r.s)+'">查看名单</button></td></tr>').join('')
+      +'</tbody><tfoot><tr><td colspan="6">合计</td><td class="over">+'+tO+'</td><td></td><td class="over">+'+int(tH)+'</td><td colspan="2"></td></tr></tfoot></table></div>'
+      :'<div class="box empty">当前范围内没有超出定员的班次</div>';
+  }
+  if(DTYPE==='all'||DTYPE==='person'){
+    h+='<div class="sec">人员连班<span class="meta">连续出勤已到第 '+S.remindDay+' 天（提醒线）的人员；第 '+(S.restDay+1)+' 天及以后的出勤标红</span></div>';
+    h+=per.length?'<div class="wrap mid"><table class="exp"><thead><tr><th></th><th class="nm">姓名</th><th>工序</th><th>岗位</th><th>连续出勤</th><th>本周</th><th>本轮工时</th><th>应休息日</th><th>状态</th><th>处理</th></tr></thead><tbody>'
+      +per.map(p=>{
+        const recs=streakRecs(p),hrs=recs.reduce((s,r)=>s+hoursOf(r.s),0),open=!!EXPAND[p.name];
+        let r='<tr><td><button type="button" class="btn sm ghost" data-act="exp" data-name="'+esc(p.name)+'" aria-expanded="'+open+'">'+(open?'收起':'逐日记录')+'</button></td><td class="nm">'+esc(p.name)+'</td><td>'+esc(p.proc)+'</td><td class="lt" title="'+esc(p.post)+'">'+esc(p.post)+'</td>'
+          +'<td class="stk '+p.state+'">'+streakText(p)+' 天'+(p.truncated?'<div class="sub">窗口之前未知</div>':'')+'</td><td>'+p.weekDays+'</td><td>'+int(hrs)+'h</td><td>'+restDue(p)+'</td><td>'+stateCell(p)+'</td><td>'+actionCell(p)+'</td></tr>';
+        if(open){
+          r+='<tr><td></td><td colspan="9" style="white-space:normal;padding:0">'+recs.map(x=>{const n=diffDays(p.start,x.d)+1;return '<div class="dline"><span>'+x.d+' '+weekday(x.d)+'</span><span class="chip '+(x.s==='白班'?'d':'n')+'">'+esc(x.s.slice(0,1))+'</span><span>'+esc(x.p)+(x.m?' · '+esc(x.m):'')+(x.r?' · '+esc(x.r):'')+'</span><span class="muted">'+hoursOf(x.s)+'h</span><span class="ord'+(n>=S.restDay+1?' lim':'')+'">第 '+n+' 天</span></div>'}).join('')+'</td></tr>';
+        }
+        return r;
+      }).join('')
+      +'</tbody></table></div>'
+      :'<div class="box empty">目前没有人连续出勤达到 '+S.remindDay+' 天</div>';
+  }
+  if(DTYPE==='all'||DTYPE==='issue'){
+    h+='<div class="sec">数据待核实<span class="meta">只标记，不自动改；占位行不计入人数，重复行按 1 条计，同日双班按 24h 计</span></div>';
+    h+=iss.length?'<div class="wrap mid"><table class="exp"><thead><tr><th>类型</th><th>日期</th><th class="nm">姓名</th><th>工序 / 班次</th><th>说明</th></tr></thead><tbody>'
+      +iss.map(i=>'<tr><td><span class="tag '+(i.t==='variant'?'rest':'remind')+'">'+ISSUE_NAME[i.t]+'</span></td><td>'+(i.d?md(i.d):'—')+'</td><td class="nm">'+esc(i.n)+'</td><td>'+esc(i.p||'')+(i.s?' / '+esc(i.s):'')+'</td><td class="lt" style="white-space:normal;text-align:left">'+issueText(i)+'</td></tr>').join('')
+      +'</tbody></table></div>'
+      :'<div class="box empty">没有发现需要核实的记录</div>';
+  }
+  pane.innerHTML=h;
+}
+function issueText(i){
+  if(i.t==='placeholder')return '「'+esc(i.n)+'」不是人名，是名单里的机台状态标记，已从人数和工时中剔除';
+  if(i.t==='dup')return '同一人同一班次出现多条记录，按 1 条计';
+  if(i.t==='double')return '同一天 '+esc((i.shifts||[]).join(' 和 '))+' 都有记录，按 '+int((i.shifts||[]).reduce((s,x)=>s+hoursOf(x),0))+'h 计，请核实是双班还是录入重复';
+  return '「'+esc(i.n)+'」和「'+esc(i.n2)+'」只差一个字且从未同一天出现，可能是同一个人写错；如确认是同一人，请在原始名单里统一写法';
+}
+
+// 每日出勤名单：沿用原 KPI 页的版式 —— 工序卡片（实际 / 定员）+ 按 Excel 样板排的岗位明细
+function dayView(){
+  const date=F.day;
+  if(!date)return '<div class="box empty">没有日期数据</div>';
+  const a=aggRange(date,date);
+  // 搜索只影响名单里显示哪些人，卡片上的实际人数仍按全部名单算
+  const rows=Object.keys(a).sort(keyCmp).map(k=>({x:a[k],entries:(a[k].days[date]?a[k].days[date].recs:[]).map(r=>({name:r.n,role:r.r,machine:r.m}))}));
+  const shown=rows.map(r=>({x:r.x,entries:r.entries.filter(e=>hitRec({n:e.name,r:e.role,m:e.machine}))}));
+  let h='<div class="bar" style="background:#fff;border:1px solid #e2e7ee;border-radius:10px;padding:10px 14px;margin-bottom:12px"><label>日期 <select id="daySel" onchange="F.day=this.value;renderDetail()">'+M.dates.map(d=>'<option value="'+d+'"'+(d===date?' selected':'')+'>'+d+' '+weekday(d)+'</option>').join('')+'</select></label><span class="meta">'+date+' '+weekday(date)+' · 共 '+rows.length+' 个工序班次</span></div>';
+  if(!rows.length)return h+'<div class="box empty">该日期在当前筛选条件下没有出勤数据</div>';
+  rows.sort((b,c)=>pRank(b.x.p)-pRank(c.x.p)||sRank(b.x.s)-sRank(c.x.s));
+  // 一个工序一张卡，白班/夜班上下排列（各自定员、实际、学徒、汇总）
+  const byProc={};
+  for(const r of rows)(byProc[r.x.p]=byProc[r.x.p]||[]).push(r);
+  h+='<div class="cards day">'+Object.keys(byProc).sort((b,c)=>pRank(b)-pRank(c)).map(proc=>{
+    const segs=byProc[proc].sort((b,c)=>sRank(b.x.s)-sRank(c.x.s));
+    const body=segs.map(r=>{
+      const k=qkey(r.x.p,r.x.s),q=M.quotas[k],actual=r.entries.length,hasQ=q!==undefined&&q!==null&&q!=='';
+      const diff=hasQ?actual-Number(q):null;
+      const apps=r.entries.filter(e=>APPR.includes(e.role));
+      const summary=hasQ?'定员'+Number(q)+'人 · 实际'+actual+'人 · '+(diff>=0?'多':'少')+Math.abs(diff)+'人':'定员待填 · 实际'+actual+'人';
+      // 说明「多的人是谁」：学徒名单优先；多出的人数超出学徒数时提示核对
+      let expl='';
+      if(hasQ&&diff>0){
+        expl='多'+diff+'人'+(apps.length?'，其中学徒'+apps.length+'人（'+esc(apps.map(e=>e.name).join('、'))+'）':'，请核对名单');
+        if(diff>apps.length&&apps.length)expl+='，其余'+(diff-apps.length)+'人请核对名单';
+      }else if(!hasQ&&apps.length)expl='其中学徒'+apps.length+'人（'+esc(apps.map(e=>e.name).join('、'))+'）';
+      const diffColor=diff>0?'#c0392b':(diff<0?'#0e7c66':'#5a7d5a');
+      return '<div style="padding:6px 0;border-top:1px dashed #dbe3ee">'
+        +'<div class="lbl"><span>'+esc(r.x.s)+'</span></div>'
+        +'<div style="display:flex;gap:8px;margin:6px 0 4px">'
+          +'<div style="flex:1;background:#EEF4FF;border-radius:8px;padding:5px 6px;text-align:center"><div style="font-size:11px;color:#5a6b85">实际（名单）</div><div style="font-size:25px;font-weight:700;color:#1F3864;line-height:1.25">'+actual+'<span style="font-size:11px;font-weight:400;color:#6b7c8f"> 人</span></div></div>'
+          +'<div style="flex:1;background:'+(hasQ?(diff>0?'#FDECEA':(diff<0?'#E8F6F3':'#FFF7E6')):'#FFF7E6')+';border-radius:8px;padding:5px 6px;text-align:center"><div style="font-size:11px;color:#8a6d1a">定员（可填）</div>'
+          +'<input class="quota" type="number" min="0" placeholder="—" value="'+(hasQ?q:'')+'" data-k="'+esc(k)+'" aria-label="'+esc(proc+r.x.s)+'定员" onchange="saveQuota(this.dataset.k,this.value)" style="width:100%;border:none;background:transparent;font-size:25px;font-weight:700;color:'+(hasQ?diffColor:'#B26A00')+';text-align:center;outline:none;padding:0;line-height:1.25"></div>'
+        +'</div>'
+        +'<div class="sub" style="color:'+diffColor+';font-weight:600;min-width:0"><span>'+summary+'</span></div>'
+        +(expl?'<div class="sub" style="color:#b06;min-width:0">'+expl+'</div>':'')
+        +'</div>';
+    }).join('');
+    return '<div class="card" style="cursor:default"><div class="lbl" style="display:flex;justify-content:space-between"><span><b>'+esc(proc)+'</b></span><span>'+segs.length+' 个班次</span></div>'+body+'</div>';
+  }).join('')+'</div>';
+
+  // 按 Excel 样板：工序×班次 一块，组长单独一行；下面各机台行「岗位|姓名」成对横向展开，不再重复组长
+  // 岗位固定顺序：主手 → 供料 → 卷曲，其余岗位保持名单原顺序依次排在其后（同岗位多人相邻，内部仍按名单原顺序）
+  const roleRank=r=>{const i=ROLE_ORDER.indexOf(String(r||'').trim());return i<0?ROLE_ORDER.length:i};
+  const byRoleOrder=es=>es.map((e,i)=>({e,i})).sort((a,b)=>roleRank(a.e.role)-roleRank(b.e.role)||a.i-b.i).map(x=>x.e);
+  const keyOf=x=>qkey(x.p,x.s);
+  const leaders={};
+  for(const r of rows)for(const e of r.entries)if(e.role==='组长'&&(!e.machine||e.machine==='—'))leaders[keyOf(r.x)]=leaders[keyOf(r.x)]||e.name;
+  const blocks=[];
+  for(const r of rows){
+    const gm=new Map(),aux=[];
+    for(const e of r.entries){
+      if(e.role==='组长')continue; // 组长单独成行，不进机台岗位列
+      if(AUX.includes(e.role)){aux.push(e);continue} // 辅助岗不挂机台，另起一行
+      const m=e.machine||'—';
+      if(!gm.has(m))gm.set(m,[]);
+      gm.get(m).push(e);
+    }
+    const machines=[];
+    for(const [m,es] of gm)if(es.length)machines.push({machine:m,es:byRoleOrder(es)});
+    if(!machines.length&&!aux.length)continue;
+    blocks.push({x:r.x,leader:leaders[keyOf(r.x)]||'',machines,aux:byRoleOrder(aux)});
+  }
+  let maxCols=0;
+  for(const b of blocks){for(const g of b.machines)maxCols=Math.max(maxCols,g.es.length);maxCols=Math.max(maxCols,b.aux.length)}
+  const nPeople=rows.reduce((s,r)=>s+r.entries.length,0);
+  h+='<div class="sec">出勤人员岗位明细<span class="meta">'+blocks.length+' 个工序班次 · '+blocks.reduce((s,b)=>s+b.machines.length,0)+' 个机台 · '+nPeople+' 人 · 机台行岗位顺序：主手 → 供料 → 卷曲 → 其余（名单原顺序）</span></div>';
+  let t='<thead><tr><th>工序</th><th>类别</th><th>岗位</th><th class="nm">姓名</th>';
+  for(let i=1;i<maxCols;i++)t+='<th>岗位</th><th class="nm">姓名</th>';
+  t+='<th>备注</th></tr></thead><tbody>';
+  for(const b of blocks){
+    const tag=esc(b.x.p)+'<span style="color:#9aa4b2;font-size:11px;margin-left:5px">'+esc(b.x.s)+'</span>';
+    const rest=maxCols>1?'<td colspan="'+(2*(maxCols-1))+'"></td>':'';
+    t+='<tr style="background:#fff8e6;border-top:2px solid #d6b656"><td>'+tag+'</td><td>组长</td><td>—</td><td class="nm">'+esc(b.leader||'—')+'</td>'+rest+'<td></td></tr>';
+    for(const g of b.machines){
+      const notes=g.es.filter(e=>APPR.includes(e.role)).map(e=>e.role+'：'+esc(e.name));
+      t+='<tr><td>'+tag+'</td><td>'+esc(g.machine)+'</td>';
+      for(let i=0;i<maxCols;i++){
+        const e=g.es[i];
+        if(e){
+          const ap=APPR.includes(e.role);
+          t+='<td'+(ap?' style="color:#c0392b;font-weight:600"':'')+'>'+esc(e.role)+'</td><td class="nm">'+esc(e.name)+'</td>';
+        }else t+='<td></td><td></td>';
+      }
+      t+='<td>'+notes.join('；')+'</td></tr>';
+    }
+    if(b.aux.length){ // 辅助岗（物流/叉车/收发）单独一行，一目了然
+      t+='<tr style="background:#f4f7fb"><td>'+tag+'</td><td>辅助</td>';
+      for(let i=0;i<maxCols;i++){
+        const e=b.aux[i];
+        if(e)t+='<td>'+esc(e.role)+'</td><td class="nm">'+esc(e.name)+'</td>';
+        else t+='<td></td><td></td>';
+      }
+      t+='<td></td></tr>';
+    }
+  }
+  return h+'<div class="wrap"><table>'+t+'</tbody></table></div>';
+}
+
+function renderControl(){
+  const pane=$('pane-kaoqin-warn');
+  if(!M.ok){pane.innerHTML=errBox();return}
+  const S=M.settings,{from,to}=rangeOf(),last=M.window.to;
+  // 待处理：提醒 / 待安排休息里还没登记的，加上所有超限上班的（登记过也仍在出勤，要继续跟）
+  const pend=M.people.filter(p=>p.pending&&(!F.proc||p.proc===F.proc)&&hitPerson(p))
+    .sort((b,c)=>STATE_RANK[c.state]-STATE_RANK[b.state]||c.streak-b.streak||b.name.localeCompare(c.name,'zh'));
+  let h='<div class="sec">待处理名单<span class="meta">'+(S.remindDay)+' 天提醒 · '+S.restDay+' 天安排休息 · 第 '+(S.restDay+1)+' 天不能上班</span></div>';
+  h+=pend.length?'<div class="wrap short sticky"><table class="exp"><thead><tr><th class="nm">姓名</th><th>工序</th><th>岗位</th><th>连续出勤</th><th>本周</th><th>首次预警</th><th>应休息日</th><th>状态</th><th>处理</th></tr></thead><tbody>'
+    +pend.map(p=>'<tr><td class="nm">'+esc(p.name)+'</td><td>'+esc(p.proc)+'</td><td class="lt" title="'+esc(p.post)+'">'+esc(p.post)+'</td><td class="stk '+p.state+'">'+streakText(p)+' 天'+(p.truncated?'<div class="sub">窗口之前未知</div>':'')+'</td><td>'+p.weekDays+'</td><td>'+md(addDays(p.start,S.remindDay-1))+'</td><td>'+restDue(p)+'</td><td>'+stateCell(p)+'</td><td>'+actionCell(p)+'</td></tr>').join('')
+    +'</tbody></table></div>'
+    :'<div class="box empty">目前没有需要处理的人员</div>';
+
+  // 人员矩阵：行是在岗人员，列是数据窗口内的每一天
+  const list=M.people.filter(p=>{
+    if(F.proc&&p.proc!==F.proc)return false;
+    if(!hitPerson(p))return false;
+    if(F.shift){const pd=REC[p.name]||{};let ok=false;for(const d in pd){if(d<from||d>to)continue;if(pd[d].some(r=>r.s===F.shift)){ok=true;break}}if(!ok)return false}
+    if(p.streak<(F.minStreak||0))return false;
+    if(F.onlyAbn&&p.state==='normal')return false;
+    if(CFILT==='pending'&&!p.pending)return false;
+    if((CFILT==='remind'||CFILT==='rest'||CFILT==='limit')&&p.state!==CFILT)return false;
+    if(CFILT==='handled'&&!p.handled)return false;
+    return true;
+  }).sort((b,c)=>STATE_RANK[c.state]-STATE_RANK[b.state]||(c.pending-b.pending)||c.streak-b.streak||pRank(b.proc)-pRank(c.proc)||b.name.localeCompare(c.name,'zh'));
+  const cnt={all:0,pending:0,remind:0,rest:0,limit:0,handled:0};
+  h+='<div class="sec">人员考勤矩阵<span class="meta">'+list.length+' 人 · 单元格里的数字是连班第几天 · 连续出勤天数按数据截止日往前数，不受筛选范围影响</span></div>';
+  h+='<div class="chips">'+[['all','全部'],['pending','待处理'],['remind','提醒'],['rest','待安排休息'],['limit','超限上班'],['handled','已处理']].map(c=>'<button type="button" class="'+(CFILT===c[0]?'on':'')+'" data-act="cfilt" data-v="'+c[0]+'">'+c[1]+'</button>').join('')
+    +'<span class="spacer"></span><label class="muted" style="display:flex;align-items:center;gap:4px">连续天数 ≥ <input type="number" id="minStreak" min="0" max="31" value="'+(F.minStreak||0)+'" onchange="F.minStreak=+this.value||0;renderControl()" style="width:56px;padding:3px 5px;border:1px solid #d6dde6;border-radius:6px;font-size:13px;font-family:inherit"></label></div>';
+  if(!list.length)return void(pane.innerHTML=h+'<div class="box empty">没有符合条件的人员</div>');
+  let t='<thead><tr><th class="nm">姓名</th><th>工序 · 岗位</th>';
+  for(const d of M.dates)t+='<th class="dt'+((new Date(d+'T00:00:00').getDay()===0||new Date(d+'T00:00:00').getDay()===6)?' we':'')+(d>=from&&d<=to?' cur':'')+'">'+md(d)+'<small>'+weekday(d)+'</small></th>';
+  t+='<th title="当前筛选范围内的出勤天数">期内出勤</th><th title="从数据截止日往前数，连续有出勤的天数">连续出勤</th><th title="本周一至数据截止日">本周</th><th title="数据截止日所在自然月">本月</th><th title="数据窗口内全部出勤折算的工时">工时</th><th>状态</th><th>处理</th></tr></thead><tbody>';
+  for(const p of list){
+    const pd=REC[p.name]||{};
+    t+='<tr><td class="nm">'+esc(p.name)+'</td><td class="lt" title="'+esc(p.post)+'">'+esc(p.proc)+(p.post?' · '+esc(p.post.length>14?p.post.slice(0,14)+'…':p.post):'')+'</td>';
+    for(const d of M.dates){
+      const recs=pd[d];
+      if(!recs){t+='<td><span class="rest">休</span></td>';continue}
+      const shifts=[...new Set(recs.map(r=>r.s))];
+      const n=p.streak&&d>=p.start?diffDays(p.start,d)+1:0;
+      const lim=n>=S.restDay+1;
+      const title=d+' '+weekday(d)+'：'+recs.map(r=>r.s+' · '+r.p+(r.m?' · '+r.m:'')+(r.r?' · '+r.r:'')).join('\n');
+      t+='<td title="'+esc(title)+'"><span class="chip '+(shifts.length>1?'x'+(lim?' lim':''):(shifts[0]==='白班'?'d':'n')+(lim?' lim':''))+'">'+(shifts.length>1?'双':esc(shifts[0].slice(0,1)))+(n?'<sup>'+n+'</sup>':'')+'</span></td>';
+    }
+    t+='<td>'+p.days.filter(d=>d>=from&&d<=to).length+'</td><td class="stk '+p.state+'">'+streakText(p)+'</td><td>'+p.weekDays+'</td><td>'+p.monthDays+'</td><td>'+int(p.hours)+'</td><td>'+stateCell(p)+'</td><td>'+actionCell(p)+'</td></tr>';
+  }
+  pane.innerHTML=h+'<div class="wrap tall sticky"><table class="mx exp">'+t+'</tbody></table></div>';
+}
+
+/* ---------- 定员 / 处理 / 口径设置 ---------- */
+async function saveQuota(k,v){
+  try{
+    const r=await fetch('/api/kpi/quota',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:k,value:v===''?null:Number(v)})});
+    const j=await r.json();
+    if(!j.ok)throw new Error(j.error);
+    M.quotas=j.quotas;toast('定员已保存');renderAll();
+  }catch(e){toast('保存失败：'+e.message,true)}
+}
+// 成功返回 null；失败返回错误信息（弹窗据此保持打开）。成功后重新拉数据
+async function postAction(body){
+  try{
+    const r=await fetch('/api/workhour/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j=await r.json();
+    if(!j.ok)throw new Error(j.error||'保存失败');
+  }catch(e){return e.message||'保存失败'}
+  toast(body.action==='undo'?'已撤销':(body.action==='ack'?'已记为已知晓':'已登记休息'));
+  await load();
+  return null;
+}
+async function quickAction(body){const err=await postAction(body);if(err)toast('保存失败：'+err,true)}
+
+let dlgOk=null;
+function showDialog(title,body,tip,okText,onOk){
+  $('dlgTitle').textContent=title;$('dlgBody').innerHTML=body;$('dlgTip').textContent=tip||'';
+  $('dlgErr').classList.remove('show');$('dlgOk').textContent=okText||'确定';
+  dlgOk=onOk;$('modal').classList.add('open');
+  const first=$('dlgBody').querySelector('input,textarea');if(first)first.focus();
+}
+function closeDialog(){$('modal').classList.remove('open');dlgOk=null}
+function dlgError(msg){const e=$('dlgErr');e.textContent=msg;e.classList.add('show')}
+async function dlgConfirm(){
+  if(!dlgOk){closeDialog();return}
+  const err=await dlgOk();
+  if(err){dlgError(err);return}
+  closeDialog();
+}
+function openRest(name){
+  const p=M.people.find(x=>x.name===name);
+  if(!p)return;
+  const S=M.settings,last=M.window.to,due=p.streak?addDays(p.start,S.restDay):'';
+  showDialog((p.state==='remind'?'预约休息':'安排休息')+' · '+name,
+    '<div class="row"><span>当前状态</span><span>已连续出勤 '+streakText(p)+' 天 · '+STATE_NAME[p.state]+'</span></div>'
+    +'<div class="row"><span>休息日期</span><span><input type="date" id="restDate" value="'+(due>last?due:addDays(last,1))+'" min="'+addDays(last,1)+'"></span></div>'
+    +'<div class="row"><span>备注</span><textarea id="restNote" rows="2" maxlength="200" placeholder="可选，如：已通知班组长"></textarea></div>',
+    due?'连班第 '+(S.restDay+1)+' 天（'+due+'）不能排班。登记后，那天仍有出勤会标为「超限上班」。':'',
+    '确认',
+    async()=>{
+      const date=$('restDate').value;
+      if(!date)return '请选择休息日期';
+      if(due&&date>due)return '休息日期不能晚于连班第 '+(S.restDay+1)+' 天（'+due+'）';
+      const err=await postAction({name,action:'rest',date,note:$('restNote').value});
+      return err;
+    });
+}
+function openSettings(){
+  const S=M.settings;
+  const shifts=[...new Set(SHIFTS.concat(Object.keys(S.shiftHours),M.records.map(r=>r.s)))];
+  showDialog('口径设置',
+    '<div class="row"><span>提醒线</span><span>连续出勤第 <input type="number" id="setRemind" min="1" max="30" value="'+S.remindDay+'"> 天，发出提醒</span></div>'
+    +'<div class="row"><span>休息线</span><span>连续出勤第 <input type="number" id="setRest" min="2" max="31" value="'+S.restDay+'"> 天，安排休息；第 <b id="setLim">'+(S.restDay+1)+'</b> 天不能上班</span></div>'
+    +shifts.map(s=>'<div class="row"><span>'+esc(s)+'时长</span><span><input type="number" class="setH" data-s="'+esc(s)+'" min="0.5" max="24" step="0.5" value="'+S.shiftHours[s]+'"> 小时 / 班</span></div>').join('')
+    +'<div class="row"><span>占位姓名</span><input id="setPh" value="'+esc(S.placeholders.join('、'))+'" placeholder="名单里不是人名的行，用顿号分隔"></div>',
+    '标准工时 = 定员 × 班次时长 × 排班天数；超工时 = 逐日 max(0, 实际人数 − 定员) × 班次时长。',
+    '保存',
+    async()=>{
+      const remindDay=+$('setRemind').value,restDay=+$('setRest').value;
+      if(!(remindDay>=1))return '提醒线需为不小于 1 的整数';
+      if(!(restDay>remindDay&&restDay<=31))return '休息线必须大于提醒线';
+      const shiftHours={};
+      for(const el of document.querySelectorAll('#dlgBody .setH')){const v=+el.value;if(!(v>=0.5&&v<=24))return '「'+el.dataset.s+'」的班次时长需在 0.5 ~ 24 小时之间';shiftHours[el.dataset.s]=v}
+      const placeholders=$('setPh').value.split(/[、,，\s]+/).map(s=>s.trim()).filter(Boolean);
+      try{
+        const r=await fetch('/api/workhour/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({remindDay,restDay,shiftHours,placeholders})});
+        const j=await r.json();
+        if(!j.ok)throw new Error(j.error);
+        toast('口径已保存');
+        await load();
+      }catch(e){return e.message||'保存失败'}
+    });
+  $('setRest').addEventListener('input',()=>{$('setLim').textContent=(+$('setRest').value||0)+1});
+}
+
+/* ---------- 导出 / 事件 ---------- */
+function cellText(td){
+  const inp=td.querySelector('input');
+  return inp?(inp.value||''):td.innerText.trim().replace(/\s*\n\s*/g,' ');
+}
+function exportCurrent(){
+  if(!M.ok){toast('没有可导出的数据',true);return}
+  const tables=[...document.querySelectorAll('#pane-'+CUR+' table')];
+  if(!tables.length){toast('当前页签没有可导出的表格',true);return}
+  const out=[];
+  for(const t of tables){
+    const sec=t.closest('.wrap')&&t.closest('.wrap').previousElementSibling;
+    if(sec&&sec.classList.contains('sec'))out.push([sec.firstChild.textContent.trim()]);
+    for(const tr of [...t.querySelectorAll('thead tr')].concat([...t.querySelectorAll('tbody tr')],[...t.querySelectorAll('tfoot tr')]))
+      out.push([...tr.querySelectorAll('th,td')].map(cellText));
+  }
+  const csv=out.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  const {from,to}=rangeOf();
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
+  a.download='工时核对_'+VIEW_NAME[CUR]+'_'+from+'_'+to+'.csv';
+  document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+  toast('已导出当前页签的表格');
+}
+
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]');
+  if(!el)return;
+  const act=el.dataset.act,name=el.dataset.name;
+  if(act==='rest')openRest(name);
+  else if(act==='ack')quickAction({name,action:'ack'});
+  else if(act==='undo')quickAction({name,action:'undo'});
+  else if(act==='key')drillKey(el.dataset.k);
+  else if(act==='day')drillDay(el.dataset.d,el.dataset.p,el.dataset.s);
+  else if(act==='go')go(el.dataset.v,el.dataset.f);
+  else if(act==='exp'){EXPAND[name]=!EXPAND[name];renderDetail()}
+  else if(act==='dmode'){DMODE=el.dataset.v;renderDetail()}
+  else if(act==='dtype'){DTYPE=el.dataset.v;renderDetail()}
+  else if(act==='cfilt'){CFILT=el.dataset.v;renderControl()}
+  else if(act==='clearDrill')clearDrill();
+});
+// 标准工时核对表里的定员输入框（每日出勤名单里的用 onchange 直接保存）
+document.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.matches('#pane-kpi input.quota'))saveQuota(el.dataset.k,el.value);
+});
+$('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeDialog()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('modal').classList.contains('open'))closeDialog()});
+// 每 5 分钟静默刷新一次；正在输入、下拉框聚焦或弹窗打开时不打扰
+setInterval(()=>{
+  const a=document.activeElement;
+  if(document.hidden||!M||!M.ok||$('modal').classList.contains('open'))return;
+  if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))return;
+  load();
+},300000);
+
+(function(){
+  const q=new URLSearchParams(location.search);
+  CUR=VIEWS.includes(q.get('view'))?q.get('view'):'kpi';
+  F.range=q.get('range')||'7d';
+  if(F.range==='custom'){F.customFrom=q.get('from')||'';F.customTo=q.get('to')||''}
+  if(q.get('proc'))F.proc=q.get('proc');
+  if(q.get('shift'))F.shift=q.get('shift');
+  syncControls();
+  load();
+})();
+</script>
+</body>
+</html>

@@ -45,10 +45,6 @@ const COMBOS = {
   "/kaoqin-gangxiao": { title: "考勤统计 · 岗效报表", views: [
     { id: "kaoqin",   name: "考勤统计系统",   src: "/kaoqin" },
     { id: "gangxiao", name: "半制品岗效报表", src: "/gangxiao" }
-  ] },
-  "/kaoqin-warn-kpi": { title: "加班预警 · 班次KPI", views: [
-    { id: "kaoqin-warn", name: "加班预警看板",     src: "/kaoqin-warn" },
-    { id: "kpi",         name: "工序班次KPI汇总", src: "/kpi" }
   ] }
 };
 const combo = COMBOS[location.pathname] || COMBOS["/kaoqin-gangxiao"];
@@ -96,7 +92,8 @@ function show(id, skipUrl) {
   }
 }
 
-/* 被合并的原页面地址 → 合并页地址（独立打开时使用；操控台内有同样的映射，见 console.html 的 MERGED_INTO） */
+/* 被合并的原页面地址 → 合并页地址（独立打开时使用；操控台内有同样的映射，见 console.html 的 MERGED_INTO）。
+   /kaoqin-warn、/kpi 原是这里的第二组，现已并入统一页「工时核对 · 加班管控」（workhour.html），地址保持有效 */
 const MERGED_URL = {
   "/kaoqin": "/kaoqin-gangxiao?view=kaoqin",
   "/gangxiao": "/kaoqin-gangxiao?view=gangxiao",

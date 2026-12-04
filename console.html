@@ -528,12 +528,12 @@
 
               <div class="kpi-card" onclick="openModule('/kaoqin-warn')">
                 <div class="kpi-top">
-                  <span>连续出勤 / 加班预警</span>
+                  <span>加班管控 · 连班预警</span>
                   <div class="kpi-ico" style="background:#fffbeb;color:#d97706">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                   </div>
                 </div>
-                <div class="kpi-val" id="m-warn">--<small>人预警</small></div>
+                <div class="kpi-val" id="m-warn">--<small>人待处理</small></div>
                 <div class="kpi-sub"><span class="ks-txt" id="m-warn-sub">正在读取预警快照…</span><span class="ks-link">查看 →</span></div>
               </div>
 
@@ -644,10 +644,10 @@ const GROUPS = [
     ]
   },
   {
-    id: "hr", title: "考勤与绩效", desc: "月度考勤录入、加班预警、KPI 与岗效报表", color: "#dc2626", bg: "#fef2f2", icon: "calendar",
+    id: "hr", title: "考勤与绩效", desc: "月度考勤录入、工时核对、加班管控与岗效报表", color: "#dc2626", bg: "#fef2f2", icon: "calendar",
     items: [
       { id: "kaoqin-gangxiao", path: "/kaoqin-gangxiao", name: "考勤统计 · 岗效报表", desc: "班组考勤录入与岗效工时、人员产出分析（二合一）", icon: "calendar", kw: "kaoqin kq 考勤 统计 班次 gangxiao gx 岗效 报表 二合一" },
-      { id: "kaoqin-warn-kpi", path: "/kaoqin-warn-kpi", name: "加班预警 · 班次KPI", desc: "连续出勤预警与每日出勤、周 KPI 汇总（二合一）", icon: "alert", kw: "warn jiaban 加班 预警 连续 kpi 工序 班次 定员 二合一" },
+      { id: "kaoqin-warn-kpi", path: "/kaoqin-warn-kpi", name: "工时核对 · 加班管控", desc: "标准工时核对、超工时明细与在岗人员连班管控", icon: "alert", kw: "gongshi 工时 核对 chaogongshi 超工时 定员 warn jiaban 加班 预警 连班 连续 kpi 工序 班次 排休 休息 kaoqin-warn" },
     ]
   },
   {
@@ -868,7 +868,7 @@ const MERGED_INTO = {
   "/prodembed": ["/badge", "q_daily"],   // 产量统计系统：报表已并入报废系统，页面文件仍由报废系统内嵌
   "/yywb": ["/badge", "q_daily"]         // 压出产量工作台：页面与路由均已删除
 };
-// 二合一页面：地址自带 ?view= 时只切换视图、不重载
+// 带内部视图的合并页（二合一页面、工时核对·加班管控）：地址自带 ?view= 时只切换视图、不重载
 const COMBO_PAGES = new Set(["/kaoqin-gangxiao", "/kaoqin-warn-kpi"]);
 
 // 请合并页切到指定视图；子页还没上报就绪（ledger:ready）时先记下，就绪后再发
@@ -1141,14 +1141,16 @@ async function loadDashboardMetrics() {
     document.getElementById("m-kq-sub").textContent = `覆盖 ${teams.length} 支班组队伍`;
   }).catch(() => { document.getElementById("m-kq-sub").textContent = "考勤数据读取失败"; });
 
-  getJson("/api/kaoqin-warn/data").then((d) => {
-    if (d.error) { document.getElementById("m-warn-sub").textContent = d.error; return; }
-    const wc = Number(d.warnCount || 0);
+  // 加班管控：口径（第几天提醒 / 第几天安排休息）与「工时核对 · 加班管控」页面共用 /api/workhour/data
+  getJson("/api/workhour/data").then((d) => {
+    if (!d || !d.ok) { document.getElementById("m-warn-sub").textContent = (d && d.error) || "预警数据读取失败"; return; }
+    const s = d.summary || {};
+    const pending = (s.remind || 0) + (s.rest || 0) + (s.limit || 0);
     const el = document.getElementById("m-warn");
-    el.innerHTML = `${wc}<small>人预警</small>`;
-    el.style.color = wc > 0 ? "#dc2626" : "#16a34a";
-    document.getElementById("m-warn-sub").textContent = `${(d.rows || []).length} 人受控 · 连班峰值 ${d.maxStreak || 0} 天`;
-  }).catch(() => {});
+    el.innerHTML = `${pending}<small>人待处理</small>`;
+    el.style.color = (s.limit || s.rest) ? "#dc2626" : (s.remind ? "#d97706" : "#16a34a");
+    document.getElementById("m-warn-sub").textContent = `${s.people || 0} 人受控 · 连班峰值 ${s.maxStreak || 0} 天 · 提醒 ${s.remind || 0} / 待休息 ${s.rest || 0} / 超限 ${s.limit || 0}`;
+  }).catch(() => { document.getElementById("m-warn-sub").textContent = "预警数据读取失败"; });
 
   // 报废记录：当月暂无数据时自动回看上月
   (async () => {
