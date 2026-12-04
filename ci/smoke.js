@@ -2,12 +2,13 @@
 /**
  * 冒烟测试 —— 提交 PR 前与 CI 中都会运行：node ci/smoke.js
  * 用临时数据库启动 server.js，登录后逐个打开所有页面路由并核对内容与源文件一致，
- * 再调用几个只读接口；结束后关闭服务、删除临时数据。约 3~5 秒，不触碰任何真实数据。
+ * 再走一遍 AI 数据导入（令牌 → 预览 → 提交 → 回读 → 撤销，含命令行工具 tools/ledger-import.js）；
+ * 结束后关闭服务、删除临时数据。约 5~8 秒，不触碰任何真实数据。
  */
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 
 const ROOT = path.join(__dirname, "..");
 const PORT = Number(process.env.CI_PORT || 3788);
@@ -112,6 +113,144 @@ async function waitForServer(child) {
     const wh = await (await fetch(BASE + "/api/workhour/data", { headers: hdr })).json();
     if (wh && wh.ok === false && wh.error) ok("GET /api/workhour/data（空库返回 ok=false 并带提示）");
     else fail("GET /api/workhour/data", JSON.stringify(wh).slice(0, 200));
+
+    /* ===== AI 数据导入：令牌 → 预览 → 提交 → 回读 → 撤销，以及本地命令行工具 =====
+       全部写在临时库上。月份用 2099，避免和真实数据撞车。 */
+    const jpost = async (p, body, headers) => (await fetch(BASE + p, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, headers || hdr), body: JSON.stringify(body) })).json();
+    const jget = async (p, headers) => (await fetch(BASE + p, { headers: headers || hdr })).json();
+    const lsVal = async (k) => { const d = await jget("/api/ls/get?keys=" + k); return d.data && d.data[k] ? d.data[k].v : null; };
+    const tk = await jpost("/api/admin/tokens", { name: "ci", scopes: ["weigh", "xldays", "kaoqinwarn", "kaoqin"], expiresInDays: 0 });
+    if (tk.ok && /^ldg_[A-Za-z0-9_-]{30,}$/.test(tk.token)) ok("POST /api/admin/tokens（生成导入令牌，明文只返回一次）");
+    else fail("POST /api/admin/tokens", JSON.stringify(tk).slice(0, 200));
+    const tok = { Authorization: "Bearer " + (tk.token || "") };
+    const tokGet = async (p) => fetch(BASE + p, { headers: tok, redirect: "manual" });
+    const tokPost = async (p, body) => (await fetch(BASE + p, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, tok), body: JSON.stringify(body) })).json();
+
+    const sch = await (await tokGet("/api/import/schema")).json();
+    if (sch.ok && ["weigh", "wms", "xldays", "kaoqinwarn", "kaoqin"].every((k) => sch.modules[k])) ok("GET /api/import/schema（令牌可读模块与字段）");
+    else fail("GET /api/import/schema", JSON.stringify(sch).slice(0, 200));
+    if ((await tokGet("/api/admin/system")).status === 403 && (await tokGet("/weigh")).status === 302) ok("导入令牌只能调用导入接口（管理接口 403、页面 302）");
+    else fail("导入令牌权限边界", "admin=" + (await tokGet("/api/admin/system")).status + " page=" + (await tokGet("/weigh")).status);
+
+    // 预览：不写入；应补金额与页面 sjCalc 同口径（161 架收进、68 架称重、差异总和 -599 → 18,308.96）
+    const file = { dryRun: true, note: "ci", data: {
+      shoujin: [{ d: "2099-01-02", sh: "夜班", jin: "161", cz: "68", dsum: "-599" }, { d: "2099-01-02", sh: "早班", jin: 200, cz: 90, avg: 8.8 }],
+      huisi: [{ d: "2099-01-02", sh: "夜班", name: "J172", price: 9.95, kg: 1586 }],
+      weigh: [{ d: "2099-01-02", sh: "夜班", m: "10", v: -25 }, { d: "2099-01-02", sh: "夜班", m: "10", v: -8 }],
+      registry: [{ "胶名": "J172", "实重(KG)": 696, "差异(KG)": -4, "称重日期": "2099-01-01" }],
+    } };
+    const pv = await tokPost("/api/import/weigh", file);
+    const sj = pv.ok && pv.changes.find((c) => c.coll === "shoujin" && c.label === "2099-01-02 夜班");
+    if (pv.ok && pv.dryRun === true && pv.total === 6 && sj && sj.calc && sj.calc.money === 18308.96 && sj.calc.zcy === 1418.2 && (await lsVal("weigh_sys_v1")) === null)
+      ok("POST /api/import/weigh dryRun（只预览不写入，应补金额与页面同口径）");
+    else fail("POST /api/import/weigh dryRun", JSON.stringify(pv).slice(0, 400));
+    const bad = await tokPost("/api/import/weigh", { dryRun: true, data: { shoujin: [{ d: "2099-13-40", sh: "中班", jin: "abc", cz: 68 }] } });
+    if (bad.ok === false && Array.isArray(bad.errors) && bad.errors.length === 3) ok("POST /api/import/weigh 数据校验（逐行报错，未做任何修改）");
+    else fail("POST /api/import/weigh 数据校验", JSON.stringify(bad).slice(0, 300));
+
+    // 提交：带上预览时的基线；基线不符要拒绝
+    const stale = await tokPost("/api/import/weigh", Object.assign({ dryRun: false, expectBase: "12345", batchKey: "ci-1" }, { data: file.data }));
+    if (stale.code === "stale") ok("POST /api/import/weigh 提交（预览后数据有变化 → 409 拒绝）"); else fail("import stale check", JSON.stringify(stale).slice(0, 200));
+    const c1 = await tokPost("/api/import/weigh", { dryRun: false, expectBase: pv.base, batchKey: "ci-1", note: "ci", data: file.data });
+    const W = JSON.parse(await lsVal("weigh_sys_v1") || "{}");
+    const nSj = (W.shoujinEntries || []).find((e) => e.d === "2099-01-02" && e.sh === "夜班");
+    const nHs = (W.huisiEntries || []).find((e) => e.d === "2099-01-02");
+    const nReg = (W.registryRows || [])[0];
+    if (c1.ok && c1.changed === true && c1.batch && c1.batch.id >= 1 && nSj && nSj.jin === 161 && nSj.cz === 68 && nSj.dsum === -599 && nSj.avg === 8.81 && nSj.t === "shoujin" &&
+        nHs && nHs.money === 15780.7 && (W.weighEntries || []).length === 2 && W.weighEntries.every((e) => e.t === "compound") && nReg && nReg["序号"] === 1 && nReg["称重日期"] === "2099/01/01")
+      ok("POST /api/import/weigh 提交（按行合并进整包，行结构与页面一致）");
+    else fail("POST /api/import/weigh 提交", JSON.stringify({ c1, nSj, nHs, nReg }).slice(0, 500));
+    const again = await tokPost("/api/import/weigh", { dryRun: false, batchKey: "ci-1", data: file.data });
+    if (again.ok && again.duplicate === true && again.batch.id === c1.batch.id) ok("同一 batchKey 重复提交（不重复写入）"); else fail("import idempotency", JSON.stringify(again).slice(0, 200));
+    const rb = await tokPost("/api/import/weigh", { dryRun: true, data: { shoujin: [{ d: "2099-01-02", sh: "夜班", jin: 161, cz: 68, dsum: -599 }] } });
+    if (rb.ok && rb.total === 0 && rb.summary.same === 1) ok("导入后回读（再预览 → 无变化）"); else fail("import read-back", JSON.stringify(rb).slice(0, 200));
+
+    // 第二批只改一格；之后模拟页面把回丝那行改掉；撤销第一批时那一行保留并计为冲突
+    const p2 = await tokPost("/api/import/weigh", { dryRun: true, data: { shoujin: [{ d: "2099-01-02", sh: "夜班", cz: 70 }] } });
+    const c2 = await tokPost("/api/import/weigh", { dryRun: false, expectBase: p2.base, batchKey: "ci-2", data: { shoujin: [{ d: "2099-01-02", sh: "夜班", cz: 70 }] } });
+    const W2 = JSON.parse(await lsVal("weigh_sys_v1"));
+    const e2 = W2.shoujinEntries.find((e) => e.d === "2099-01-02" && e.sh === "夜班");
+    if (p2.ok && p2.changes[0] && p2.changes[0].op === "upd" && JSON.stringify(p2.changes[0].diff.map((d) => d.f)) === JSON.stringify(["cz", "avg"]) &&
+        e2.cz === 70 && e2.jin === 161 && e2.dsum === -599 && e2.avg === 8.56 && e2.id === nSj.id)
+      ok("修改已有行（只改文件里写的字段，平均值跟着重算）"); else fail("import partial update", JSON.stringify({ p2: p2.changes, e2 }).slice(0, 400));
+    const u2 = await tokPost("/api/import/batches/" + c2.batch.id + "/undo", {});
+    if (u2.ok && u2.undone === 1 && JSON.stringify(JSON.parse(await lsVal("weigh_sys_v1")).shoujinEntries.find((e) => e.d === "2099-01-02" && e.sh === "夜班")) === JSON.stringify(nSj))
+      ok("POST /api/import/batches/:id/undo（撤销第二批，整行恢复原样）"); else fail("import undo batch 2", JSON.stringify(u2).slice(0, 200));
+    const W3 = JSON.parse(await lsVal("weigh_sys_v1"));
+    W3.huisiEntries[0].kg = 999;                                           // 模拟页面的后续修改（页面就是整包写回的）
+    await jpost("/api/ls/put", { k: "weigh_sys_v1", v: JSON.stringify(W3) });
+    const u1 = await tokPost("/api/import/batches/" + c1.batch.id + "/undo", {});
+    const W4 = JSON.parse(await lsVal("weigh_sys_v1"));
+    if (u1.ok && u1.undone === 5 && u1.conflicts === 1 && W4.shoujinEntries.length === 0 && W4.weighEntries.length === 0 && W4.registryRows.length === 0 && W4.huisiEntries.length === 1 && W4.huisiEntries[0].kg === 999)
+      ok("撤销第一批（导入后被页面改过的行保留，其余恢复）"); else fail("import undo with conflict", JSON.stringify({ u1, W4 }).slice(0, 400));
+    const bl = await (await tokGet("/api/import/batches?limit=10")).json();
+    if (bl.ok && bl.batches.length === 2 && bl.batches.every((b) => b.undoneAt)) ok("GET /api/import/batches（批次列表与撤销状态）"); else fail("GET /api/import/batches", JSON.stringify(bl).slice(0, 300));
+
+    // 其余模块：整份替换 / 月表 / 两级对象，提交后都能精确撤销
+    const kw = { dates: ["2099-01-02"], detail: [["2099-01-02", "周五", "白班", "压出", "", "供料", "张三"]] };
+    const kc = await tokPost("/api/import/kaoqinwarn", { dryRun: false, data: kw });
+    const kwh = await jget("/api/kaoqin-warn/data");
+    const ku = await tokPost("/api/import/batches/" + kc.batch.id + "/undo", {});
+    if (kc.ok && kwh.ok !== false && Array.isArray(kwh.detail) && kwh.detail.length === 1 && ku.ok && (await lsVal("kaoqinwarn_data_v1")) === null)
+      ok("导入出勤名单（整份替换；撤销后回到没有数据）"); else fail("import kaoqinwarn", JSON.stringify({ kc, kwh, ku }).slice(0, 300));
+    const xd = await tokPost("/api/import/xldays", { dryRun: false, data: { "2099-01": { "甲组|张三": 25 } } });
+    const xBefore = JSON.parse(await lsVal("kaoqin_xldays_v1") || "{}")["2099-01"];          // 先读再撤
+    const xu = await tokPost("/api/import/batches/" + xd.batch.id + "/undo", {});
+    if (xd.ok && xBefore && xBefore["甲组|张三"] === 25 && xu.ok && !JSON.parse(await lsVal("kaoqin_xldays_v1") || "{}")["2099-01"])
+      ok("导入在岗天数（按月份 → 班组|姓名 合并；撤销后撤空）"); else fail("import xldays", JSON.stringify({ xd, xu }).slice(0, 300));
+    const kq = await tokPost("/api/import/kaoqin", { dryRun: false, data: { month: "2099-01", teams: [{ grp: "ci班组", people: [{ name: "张三", banzu: "A", days: { "1": "Y1", "2": "休" } }] }] } });
+    const kqd = await jget("/api/kaoqin/data?m=2099-01");
+    const qu = await tokPost("/api/import/batches/" + kq.batch.id + "/undo", {});
+    if (kq.ok && kqd.ok && kqd.teams.length === 1 && kqd.teams[0].people[0].days["2"] === "休" && qu.ok && (await jget("/api/kaoqin/data?m=2099-01")).teams.length === 0)
+      ok("导入考勤月表（页面接口能读到；撤销后清空）"); else fail("import kaoqin", JSON.stringify({ kq, kqd, qu }).slice(0, 400));
+
+    // 镜像表归属：物料收发存推送不再清掉原料称重的胶料收进 / 回丝 / 称重明细
+    await jpost("/api/ls/put", { k: "weigh_sys_v1", v: JSON.stringify({ records: [{ id: "a1", m: "compound", s: "JL-001", d: "2099-01-01", k: "plan", qty: 1 }], shoujinEntries: [{ id: "s1", t: "shoujin", d: "2099-01-01", sh: "早班", jin: 1, cz: 1 }], huisiEntries: [{ id: "h1", d: "2099-01-01", sh: "早班", name: "A", price: 1, kg: 1 }] }) });
+    await jpost("/api/ls/put", { k: "wms_inout_v3", v: JSON.stringify({ records: [{ id: "b1", m: "compound", s: "JL-002", d: "2099-01-01", k: "plan", qty: 2 }] }) });
+    const mr = async (t) => (await jget("/api/rows?table=" + t)).rows || [];
+    if ((await mr("shoujin_entries")).length === 1 && (await mr("huisi_entries")).length === 1 && (await mr("weigh_records")).map((r) => r.id).join() === "b1")
+      ok("镜像表按归属更新（收发存推送不再清掉收进 / 回丝；流水表跟物料收发存）"); else fail("mirror ownership", JSON.stringify({ sj: await mr("shoujin_entries"), hs: await mr("huisi_entries"), rec: await mr("weigh_records") }).slice(0, 300));
+
+    // 本地命令行工具：预览 → 缺 --yes 不写 → 写入 → 重复提交 → 批次 → 撤销
+    const cli = (args2) => {
+      const r = spawnSync(process.execPath, [path.join(ROOT, "tools", "ledger-import.js"), ...args2], { encoding: "utf8", env: Object.assign({}, process.env, { LEDGER_URL: BASE, LEDGER_TOKEN: tk.token, LEDGER_CONFIG: path.join(tmp, "no-config.json") }) });
+      return { code: r.status, out: (r.stdout || "") + (r.stderr || "") };
+    };
+    const cliFile = path.join(tmp, "ci-import.json");
+    // 文件里带一条追加型的称重明细：第二次提交时预览仍会显示「新增」，要靠 batchKey 挡住重复写入
+    fs.writeFileSync(cliFile, JSON.stringify({ module: "weigh", note: "ci cli", data: {
+      shoujin: [{ d: "2099-01-02", sh: "夜班", jin: 161, cz: 68, dsum: -599 }],
+      weigh: [{ d: "2099-01-02", sh: "夜班", m: "10", v: -25 }],
+    } }));
+    const cliBlob = async () => { const w = JSON.parse(await lsVal("weigh_sys_v1")); return { sj: (w.shoujinEntries || []).length, we: (w.weighEntries || []).length }; };
+    let c = cli(["preview", cliFile]);
+    if (c.code === 0 && /应补 18,308\.96 元/.test(c.out) && /只预览，未写入/.test(c.out)) ok("tools/ledger-import.js preview"); else fail("tools/ledger-import.js preview", "exit " + c.code + " " + c.out.slice(0, 300));
+    c = cli(["commit", cliFile]);
+    if (c.code === 3 && /未写入/.test(c.out) && (await cliBlob()).sj === 1 && (await cliBlob()).we === 0) ok("tools/ledger-import.js commit（没有 --yes 只预览）"); else fail("tools/ledger-import.js commit guard", "exit " + c.code + " " + c.out.slice(0, 300));
+    c = cli(["commit", cliFile, "--yes"]);
+    const cliBid = Number((/已写入 · 批次 #(\d+)/.exec(c.out) || [])[1]);
+    if (c.code === 0 && cliBid > 0 && (await cliBlob()).sj === 2 && (await cliBlob()).we === 1) ok("tools/ledger-import.js commit --yes"); else fail("tools/ledger-import.js commit --yes", "exit " + c.code + " " + c.out.slice(0, 300));
+    c = cli(["commit", cliFile, "--yes"]);
+    if (c.code === 0 && /之前已经提交过/.test(c.out) && (await cliBlob()).we === 1) ok("tools/ledger-import.js（同一文件重复提交不重复写入）"); else fail("tools/ledger-import.js duplicate", "exit " + c.code + " " + c.out.slice(0, 300));
+    c = cli(["batches"]);
+    if (c.code === 0 && new RegExp("#" + cliBid + "\\b").test(c.out)) ok("tools/ledger-import.js batches"); else fail("tools/ledger-import.js batches", "exit " + c.code + " " + c.out.slice(0, 300));
+    c = cli(["undo", String(cliBid), "--yes"]);
+    if (c.code === 0 && /已撤销/.test(c.out) && (await cliBlob()).sj === 1 && (await cliBlob()).we === 0) ok("tools/ledger-import.js undo"); else fail("tools/ledger-import.js undo", "exit " + c.code + " " + c.out.slice(0, 300));
+    c = cli(["schema", "nosuch"]);
+    if (c.code === 2) ok("tools/ledger-import.js 用法错误退出码 2"); else fail("tools/ledger-import.js usage exit", "exit " + c.code);
+
+    // 权限边界：录入员不能撤销批次；只读账号不能导入；吊销后令牌立刻失效
+    await jpost("/api/admin/users", { username: "ci_editor", display_name: "ci", role: "editor", password: "ci-editor-pass" });
+    await jpost("/api/admin/users", { username: "ci_viewer", display_name: "ci", role: "viewer", password: "ci-viewer-pass" });
+    const loginAs = async (u, p) => { const r = await fetch(BASE + "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: u, password: p }) }); return { Cookie: (r.headers.get("set-cookie") || "").split(";")[0] }; };
+    const edH = await loginAs("ci_editor", "ci-editor-pass"), vwH = await loginAs("ci_viewer", "ci-viewer-pass");
+    const edUndo = await jpost("/api/import/batches/" + c1.batch.id + "/undo", {}, edH);
+    const vwPost = await fetch(BASE + "/api/import/weigh", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: "{}" });
+    if (edUndo.ok === false && vwPost.status === 403) ok("权限边界（录入员不能撤销批次；只读账号不能导入）"); else fail("import permissions", JSON.stringify(edUndo).slice(0, 200) + " viewer=" + vwPost.status);
+    await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
+    if ((await tokGet("/api/import/schema")).status === 401) ok("吊销令牌后立刻失效（401）"); else fail("token revoke", "status " + (await tokGet("/api/import/schema")).status);
+    const audit = await jget("/api/admin/audit?limit=300");
+    if (["token_create", "import_commit", "import_undo", "token_revoke"].every((a) => audit.logs.some((l) => l.action === a))) ok("审计日志记录了令牌与导入操作"); else fail("audit log", JSON.stringify(audit).slice(0, 200));
   } catch (e) {
     failed++;
     console.log("FAIL " + e.message);
