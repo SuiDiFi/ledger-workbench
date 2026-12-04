@@ -92,7 +92,13 @@ async function waitForServer(child) {
     // 已下线的页面：旧地址要跳到接替它的页面，而不是 404
     r = await fetch(BASE + "/yywb", { headers: { Cookie: cookie }, redirect: "manual" });
     if (r.status === 302 && r.headers.get("location") === "/badge") ok("GET /yywb（已下线页面 → 302 /badge）");
-    else fail("GET /yywb 旧地址跳转", "status " + r.status + " location " + r.headers.get("location"));
+      else fail("GET /yywb 旧地址跳转", "status " + r.status + " location " + r.headers.get("location"));
+    // 已合并的旧页面：加班预警看板 / 工序班次KPI汇总 → 统一页「工时核对 · 加班管控」的对应页签
+    for (const [oldPath, view] of [["/kaoqin-warn", "kaoqin-warn"], ["/kpi", "kpi"]]) {
+      r = await fetch(BASE + oldPath, { headers: { Cookie: cookie }, redirect: "manual" });
+      if (r.status === 302 && r.headers.get("location") === "/kaoqin-warn-kpi?view=" + view) ok("GET " + oldPath + "（旧地址 → 302 统一页）");
+      else fail("GET " + oldPath + " 旧地址跳转", "status " + r.status + " location " + r.headers.get("location"));
+    }
 
     const hdr = { Cookie: cookie };
     const me = await (await fetch(BASE + "/api/auth/me", { headers: hdr })).json();
@@ -101,7 +107,11 @@ async function waitForServer(child) {
     if (sys.ok) ok("GET /api/admin/system"); else fail("GET /api/admin/system", JSON.stringify(sys).slice(0, 200));
     const chk = await (await fetch(BASE + "/api/admin/update/check", { headers: hdr })).json();
     if (chk.ok && chk.supported === false) ok("GET /api/admin/update/check（无代码仓库 → supported=false）");
-    else fail("GET /api/admin/update/check", JSON.stringify(chk).slice(0, 200));
+      else fail("GET /api/admin/update/check", JSON.stringify(chk).slice(0, 200));
+    // 工时核对 · 加班管控：空库时应返回 ok=false 并带提示，而不是报错
+    const wh = await (await fetch(BASE + "/api/workhour/data", { headers: hdr })).json();
+    if (wh && wh.ok === false && wh.error) ok("GET /api/workhour/data（空库返回 ok=false 并带提示）");
+    else fail("GET /api/workhour/data", JSON.stringify(wh).slice(0, 200));
   } catch (e) {
     failed++;
     console.log("FAIL " + e.message);

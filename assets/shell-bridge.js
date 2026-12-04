@@ -20,7 +20,7 @@
   const SUBNAV_PAGES = {
     "/badge": { items: "#nav button[data-v]", label: ".tx", hide: "aside.side" },
     "/kaoqin-gangxiao": { items: "#nav button[data-v]", label: null, hide: "#comboBar" },
-    "/kaoqin-warn-kpi": { items: "#nav button[data-v]", label: null, hide: "#comboBar" },
+    "/kaoqin-warn-kpi": { items: "#nav button[data-v]", label: null, hide: "#tabsBar" },
     "/admin": { nav: "#adminNav", items: "#adminNav button[data-v]", label: ".nl", hide: "#adminNav" }
   };
   const subnav = IN_CONSOLE ? SUBNAV_PAGES[window.location.pathname] : null;
