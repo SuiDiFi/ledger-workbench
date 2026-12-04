@@ -1,7 +1,8 @@
 /**
  * 车间台账工作台 · 云端版服务器（Node 22 原生 SQLite，零外部 npm 依赖）
  * - 多账号分级权限（admin / editor / viewer）+ HttpOnly 签名会话 Cookie
- * - AI 数据导入：导入令牌 + 按行合并（先预览再写入、按批次撤销），命令行工具见 tools/ledger-import.js，接口文档见 /api-docs（免登录）
+ * - AI 数据导入：导入令牌 + 按行合并（先预览再写入、按批次撤销），命令行工具见 tools/ledger-import.js；
+ *   接口文档 /api-docs、它的纯文本版 /api-docs.md、导入工具本身 /api-docs/ledger-import.js 都免登录提供（AI 助手不需要拿到仓库）
  * - 代码与数据彻底分离：页面仅读磁盘文件（停用旧 PAGE_SYNC 覆写），数据存独立 DB_PATH
  * - 支持蓝绿双端口无感在线更新（通过 GitHub 拉取）+ SQLite 热备 + 操作审计
  */
@@ -1925,6 +1926,79 @@ function apiDocsHtml() {
   return html.replace(/<!-- gen:([\w.:-]+) -->[\s\S]*?<!-- \/gen -->/g, (m, name) => "<!-- gen:" + name + " -->" + docGen(name) + "<!-- /gen -->");
 }
 
+/* ---- 同一份文档的纯文本（Markdown）版 /api-docs.md：给读网页不方便的 AI 助手，命令行工具的 guide 命令打印的就是它 ----
+   页面只用了一小组标签（标题 / 段落 / 列表 / 表格 / 代码块 / 提示框 / 问答），按这些标签逐类转换，两份输出永远同源 */
+function docUnescape(s) {
+  return String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+}
+
+/* 行内标签 → Markdown（代码 / 加粗 / 链接 / 业务键标记），其余标签去掉 */
+function docInlineMd(s) {
+  return docUnescape(String(s)
+    .replace(/<br\s*\/?>/g, " ")
+    .replace(/<code>([\s\S]*?)<\/code>/g, "`$1`")
+    .replace(/<b>([\s\S]*?)<\/b>/g, "**$1**")
+    .replace(/<a [^>]*?href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g, "[$2]($1)")
+    .replace(/<span class="chip">([\s\S]*?)<\/span>/g, "（$1）")
+    .replace(/<[^>]+>/g, ""));
+}
+
+function docFence(code) {
+  const t = docUnescape(code).replace(/^\n+/, "").replace(/\s+$/, "");
+  const lang = /^(POST|GET|PUT|DELETE|PATCH) /.test(t) ? "http" : /^(#|node |npm |npx |curl |Invoke-)/.test(t) ? "bash" : /^(\{|\/\/)/.test(t) ? "json" : "";
+  return "```" + lang + "\n" + t + "\n```";
+}
+
+/* 表格 → Markdown 管道表；跨行单元格（rowspan）在后面几行补上同样的内容，免得读的时候对不上是哪个板块 */
+function docTableMd(tbl) {
+  const rows = [...tbl.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) => [...r[1].matchAll(/<t([hd])([^>]*)>([\s\S]*?)<\/t[hd]>/g)]
+    .map((c) => ({ span: Number((/rowspan="(\d+)"/.exec(c[2]) || [])[1] || 1), text: docInlineMd(c[3]).replace(/\s+/g, " ").trim().replace(/\|/g, "\\|") })));
+  const spanLeft = [], spanText = [];
+  const grid = rows.map((cells) => {
+    const line = [];
+    let i = 0;
+    for (let col = 0; i < cells.length || spanLeft[col] > 0; col++) {
+      if (spanLeft[col] > 0) { line.push(spanText[col]); spanLeft[col]--; continue; }
+      const c = cells[i++];
+      line.push(c.text);
+      if (c.span > 1) { spanLeft[col] = c.span - 1; spanText[col] = c.text; }
+    }
+    return line;
+  });
+  const width = Math.max(1, ...grid.map((r) => r.length));
+  const line = (r) => "| " + r.concat(Array(Math.max(0, width - r.length)).fill("")).join(" | ") + " |";
+  return [line(grid[0].map((c) => c || " ")), "|" + Array(width).fill(" --- ").join("|") + "|", ...grid.slice(1).map(line)].join("\n");
+}
+
+function docToMarkdown(html) {
+  let s = String(html);
+  s = s.slice(Math.max(0, s.indexOf("<main")));                    // 只要正文：丢掉样式和左侧目录
+  const saved = [];
+  const keep = (text) => "\u0000" + (saved.push(text) - 1) + "\u0000";
+  s = s.replace(/<pre class="ex"><code>([\s\S]*?)<\/code><\/pre>/g, (m, code) => "\n\n" + keep(docFence(code)) + "\n\n");
+  s = s.replace(/<table[^>]*>[\s\S]*?<\/table>/g, (m) => "\n\n" + keep(docTableMd(m)) + "\n\n");
+  s = s.replace(/<ol>([\s\S]*?)<\/ol>/g, (m, raw) => { let k = 0; return raw.replace(/<\/li>\s*<li>/g, "</li><li>").replace(/<li>([\s\S]*?)<\/li>/g, (x, c) => `\n${++k}. ${c}`); });
+  s = s.replace(/<ul>([\s\S]*?)<\/ul>/g, (m, raw) => raw.replace(/<\/li>\s*<li>/g, "</li><li>").replace(/<li>([\s\S]*?)<\/li>/g, "\n- $1"));
+  s = s.replace(/<h1>([\s\S]*?)<\/h1>/g, "\n\n# $1\n\n").replace(/<h2>([\s\S]*?)<\/h2>/g, "\n\n## $1\n\n").replace(/<h3>([\s\S]*?)<\/h3>/g, "\n\n### $1\n\n");
+  s = s.replace(/<p[^>]*>([\s\S]*?)<\/p>/g, "\n\n$1\n\n").replace(/<div class="note">([\s\S]*?)<\/div>/g, "\n\n> $1\n\n");
+  s = s.replace(/<dt>([\s\S]*?)<\/dt>/g, "\n\n**$1**\n\n").replace(/<dd>([\s\S]*?)<\/dd>/g, "$1\n\n");
+  s = docInlineMd(s);                                               // 行内标签转 Markdown，其余容器标签直接去掉（换行都由上面的块级规则负责）
+  s = s.replace(/\u0000(\d+)\u0000/g, (m, i) => saved[Number(i)]);
+  return s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+}
+
+/* 导入工具随接口一起对外提供：AI 助手一般不在仓库目录里工作，拿不到 tools/ledger-import.js，从 TOOL_URL 免登录下载，
+   给的就是和接口同一个版本的那份。工具自己比对下面的指纹，手里的文件不是这一份时提醒重新下载 */
+const TOOL_FILE = path.join(__dirname, "tools", "ledger-import.js");
+const TOOL_URL = "/api-docs/ledger-import.js";
+let toolShaCache = null;
+function toolSha() {
+  if (toolShaCache == null) {
+    try { toolShaCache = sha256hex(fs.readFileSync(TOOL_FILE, "utf8").replace(/\r/g, "")); } catch (e) { toolShaCache = ""; }
+  }
+  return toolShaCache;
+}
+
 /* /api/import/* 的全部路由。调用方已做完登录态校验；令牌只能到这里（见上面的白名单）。 */
 async function handleImportApi(req, res, url, pathname, user, ip) {
   if (req.method !== "GET" && user.role === "viewer") return json(res, 403, { ok: false, error: "当前账号为只读权限（viewer），无权导入数据" });
@@ -2034,6 +2108,7 @@ const server = http.createServer(async (req, res) => {
         branch: VERSION_INFO.branch,
         deployedAt: VERSION_INFO.deployedAt,
         uptimeSec: Math.floor((Date.now() - START_TS) / 1000),
+        tool: { sha256: toolSha(), url: TOOL_URL },        // 导入工具的指纹：tools/ledger-import.js 用它判断手里的文件是不是线上这一份
       });
       return;
     }
@@ -2042,6 +2117,22 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && pathname === "/api-docs") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
       res.end(apiDocsHtml());
+      return;
+    }
+
+    // 文档的纯文本版（命令行里的 AI 助手读它：tools/ledger-import.js guide 打印的就是这份）
+    if (req.method === "GET" && pathname === "/api-docs.md") {
+      res.writeHead(200, { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+      res.end(docToMarkdown(apiDocsHtml()));
+      return;
+    }
+
+    // 导入工具本身：免登录下载（源码本来就在公开仓库里），AI 助手不需要拿到仓库
+    if (req.method === "GET" && pathname === TOOL_URL) {
+      let js;
+      try { js = fs.readFileSync(TOOL_FILE); } catch (e) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("not found"); return; }
+      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "Content-Disposition": "attachment; filename=\"ledger-import.js\"", "X-Robots-Tag": "noindex" });
+      res.end(js);
       return;
     }
 

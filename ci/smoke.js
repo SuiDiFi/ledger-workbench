@@ -3,12 +3,14 @@
  * 冒烟测试 —— 提交 PR 前与 CI 中都会运行：node ci/smoke.js
  * 用临时数据库启动 server.js，登录后逐个打开所有页面路由并核对内容与源文件一致，
  * 再走一遍 AI 数据导入（令牌 → 预览 → 提交 → 回读 → 撤销，含命令行工具 tools/ledger-import.js），
- * 并核对免登录的接口文档页 /api-docs（正文与源文件一致、字段表等由登记表生成）；
+ * 并核对免登录的接口文档页 /api-docs（正文与源文件一致、字段表等由登记表生成）、它的纯文本版 /api-docs.md、
+ * 免登录下载的导入工具 /api-docs/ledger-import.js，以及命令行工具的接入流程（setup → guide → 提醒）；
  * 结束后关闭服务、删除临时数据。约 5~8 秒，不触碰任何真实数据。
  */
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const crypto = require("crypto");
 const { spawn, spawnSync } = require("child_process");
 
 const ROOT = path.join(__dirname, "..");
@@ -83,6 +85,31 @@ async function waitForServer(child) {
       ok("接口文档的字段表 / 板块对照 / 行示例由登记表生成（" + genNames.length + " 处，无空块；板块名与左侧栏一致）");
     else fail("接口文档生成块", "空块=" + genEmpty.join(","));
     if (!/ldg_[A-Za-z0-9_-]{24,}/.test(docBody)) ok("接口文档不含真实令牌"); else fail("接口文档泄露令牌", "");
+
+    // 文档的纯文本版：和网页版同一份内容（标题 / 列表 / 表格 / 代码块都转成 Markdown），没有残留标签
+    r = await fetch(BASE + "/api-docs.md", { redirect: "manual" });
+    const md = r.status === 200 ? await r.text() : "";
+    const mdPre = (docBody.match(/<pre class="ex"/g) || []).length;
+    const mdClean = r.status === 200 && /markdown/.test(r.headers.get("content-type") || "")
+      && !/<\/?(div|span|table|thead|tbody|tr|td|th|ul|ol|li|p|h[123]|pre|code|section|header|footer|b|a|dl|dt|dd)\b[^>]*>/i.test(md) && !md.includes("\u0000")
+      && (md.match(/^```/gm) || []).length === 2 * mdPre && mdPre >= 10;
+    if (mdClean) ok("GET /api-docs.md（免登录；文档纯文本版，无残留标签，" + mdPre + " 个代码块齐全）"); else fail("GET /api-docs.md", "status " + r.status + " 代码块围栏=" + (md.match(/^```/gm) || []).length + "/" + 2 * mdPre);
+    const mdNeed = ["# 车间台账工作台 · AI 数据导入接口文档", "## 5 · 原料称重管理系统", "### 3.3 AI 助手的固定工作方式", "1. **接入（只做一次）**",
+      "| **原料称重管理系统** | `weigh` | 胶料收进 `shoujin` | 按业务键新增或修改 |", "| `d` （业务键） | 日期 | 日期 | **必填** |", "| **考勤统计 · 岗效报表** | `kaoqin` | 考勤统计 |", '`{ "YYYY-MM": { "班组|姓名": 天数 } }`', "- 同一份文件里**业务键相同的两行**会报错"];
+    const mdMiss = mdNeed.filter((s) => !md.includes(s));
+    if (mdClean && !mdMiss.length && (md.match(/\*\*原料称重管理系统\*\* \| `weigh`/g) || []).length === 4)
+      ok("纯文本版的板块对照 / 字段表 / 编号步骤转换正确（跨行单元格每行都带上板块名）");
+    else fail("纯文本版内容", "缺：" + mdMiss.join(" ；") + " 跨行=" + (md.match(/\*\*原料称重管理系统\*\* \| `weigh`/g) || []).length);
+
+    // 导入工具免登录下载：给的就是仓库里的那一份（和接口同一个版本）；/api/health 带着它的指纹
+    r = await fetch(BASE + "/api-docs/ledger-import.js", { redirect: "manual" });
+    const toolBody = r.status === 200 ? await r.text() : "";
+    const toolDisk = fs.readFileSync(path.join(ROOT, "tools", "ledger-import.js"), "utf8");
+    const toolHash = crypto.createHash("sha256").update(toolDisk.replace(/\r/g, "")).digest("hex");
+    const healthTool = ((await (await fetch(BASE + "/api/health")).json()).tool) || {};
+    if (r.status === 200 && /javascript/.test(r.headers.get("content-type") || "") && toolBody === toolDisk && healthTool.sha256 === toolHash && healthTool.url === "/api-docs/ledger-import.js")
+      ok("GET /api-docs/ledger-import.js（免登录下载导入工具，与仓库文件一致；/api/health 带工具指纹）");
+    else fail("GET /api-docs/ledger-import.js", "status " + r.status + " 一致=" + (toolBody === toolDisk) + " 指纹一致=" + (healthTool.sha256 === toolHash));
 
     r = await fetch(BASE + "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: USER, password: PASS }) });
     if (r.status !== 200) throw new Error("登录失败 status " + r.status + " " + (await r.text()).slice(0, 200));
@@ -252,6 +279,8 @@ async function waitForServer(child) {
     const cliBlob = async () => { const w = JSON.parse(await lsVal("weigh_sys_v1")); return { sj: (w.shoujinEntries || []).length, we: (w.weighEntries || []).length }; };
     let c = cli(["preview", cliFile]);
     if (c.code === 0 && /应补 18,308\.96 元/.test(c.out) && /只预览，未写入/.test(c.out)) ok("tools/ledger-import.js preview"); else fail("tools/ledger-import.js preview", "exit " + c.code + " " + c.out.slice(0, 300));
+    // 结尾提醒：还没读过文档 → 提示运行 guide；工具就是线上这一份 → 不提示重新下载
+    if (/还没有读过接口文档.*guide/.test(c.out) && !/不是同一份/.test(c.out)) ok("命令结尾提醒（没读过文档时提示 guide；工具与线上一致时不提示）"); else fail("cli notes", c.out.slice(-300));
     c = cli(["commit", cliFile]);
     if (c.code === 3 && /未写入/.test(c.out) && (await cliBlob()).sj === 1 && (await cliBlob()).we === 0) ok("tools/ledger-import.js commit（没有 --yes 只预览）"); else fail("tools/ledger-import.js commit guard", "exit " + c.code + " " + c.out.slice(0, 300));
     c = cli(["commit", cliFile, "--yes"]);
@@ -271,6 +300,26 @@ async function waitForServer(child) {
     c = cli(["schema", "xldays"]);
     if (c.code === 0 && /板块「考勤统计 · 岗效报表」 · 模块 xldays · 考勤在岗天数/.test(c.out) && /\/api-docs/.test(c.out)) ok("tools/ledger-import.js schema（标明所属板块与接口文档地址）");
     else fail("tools/ledger-import.js schema", "exit " + c.code + " " + c.out.slice(0, 300));
+
+    // AI 助手的接入流程：setup（保存令牌、给出下一步）→ guide（打印纯文本版文档，记下读的是哪个线上版本）→ 之后不再提醒
+    const cfgFile = path.join(tmp, "no-config.json");
+    const readCfg = () => { try { return JSON.parse(fs.readFileSync(cfgFile, "utf8")); } catch (e) { return {}; } };
+    c = cli(["setup", "--url", BASE, "--token", tk.token]);
+    if (c.code === 0 && /已保存到/.test(c.out) && /下一步/.test(c.out) && /guide/.test(c.out) && readCfg().url === BASE && readCfg().token === tk.token)
+      ok("tools/ledger-import.js setup（保存令牌，并提示下一步读文档）"); else fail("tools/ledger-import.js setup", "exit " + c.code + " " + c.out.slice(0, 300));
+    c = cli(["guide"]);
+    if (c.code === 0 && /# 车间台账工作台 · AI 数据导入接口文档/.test(c.out) && /### 3\.3 AI 助手的固定工作方式/.test(c.out) && readCfg().docVersion)
+      ok("tools/ledger-import.js guide（打印纯文本版文档，记下读过的线上版本）"); else fail("tools/ledger-import.js guide", "exit " + c.code + " " + c.out.slice(0, 300));
+    c = cli(["preview", cliFile]);
+    if (c.code === 0 && !/还没有读过接口文档/.test(c.out) && !/更新过/.test(c.out) && !/不是同一份/.test(c.out)) ok("读过文档后不再提醒（工具与线上是同一份）");
+    else fail("cli notes after guide", c.out.slice(-300));
+    // 手里的工具文件被改过（或过期）→ 提示重新下载
+    const toolCopy = path.join(tmp, "ledger-import-old.js");
+    fs.writeFileSync(toolCopy, toolDisk + "\n// 这是一份被改过的副本\n");
+    const oldRun = spawnSync(process.execPath, [toolCopy, "schema", "xldays"], { encoding: "utf8", env: Object.assign({}, process.env, { LEDGER_URL: BASE, LEDGER_TOKEN: tk.token, LEDGER_CONFIG: cfgFile }) });
+    const oldOut = (oldRun.stdout || "") + (oldRun.stderr || "");
+    if (oldRun.status === 0 && /不是同一份.*请重新下载/.test(oldOut) && oldOut.includes(BASE + "/api-docs/ledger-import.js")) ok("工具文件与线上不一致时提示重新下载");
+    else fail("cli tool mismatch", "exit " + oldRun.status + " " + oldOut.slice(-300));
 
     // 权限边界：录入员不能撤销批次；只读账号不能导入；吊销后令牌立刻失效
     await jpost("/api/admin/users", { username: "ci_editor", display_name: "ci", role: "editor", password: "ci-editor-pass" });

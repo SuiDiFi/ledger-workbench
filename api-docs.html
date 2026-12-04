@@ -90,8 +90,8 @@
 
 <header class="hd">
   <h1>车间台账工作台 · AI 数据导入接口文档</h1>
-  <p class="meta">免登录只读 · 对应线上版本 <code><!-- gen:version --><!-- /gen --></code> · 字段表由线上代码的导入登记表自动生成</p>
-  <p class="lead">这份文档写给 AI 助手和脚本看：把从照片、Excel 里整理出来的数据写成 JSON，经「预览 → 确认 → 写入」合并进台账，提取错了可以整批撤销。给 AI 助手的交代可以只有一句：<b>“请先阅读 https://tz.moncloud.cn/api-docs，按其中的规则把我给你的数据整理成导入文件，先预览给我看，我确认后再写入。”</b></p>
+  <p class="meta">免登录只读 · 纯文本版 <code>/api-docs.md</code> · 对应线上版本 <code><!-- gen:version --><!-- /gen --></code> · 字段表由线上代码的导入登记表自动生成</p>
+  <p class="lead">这份文档写给 AI 助手和脚本看：把从照片、Excel 里整理出来的数据写成 JSON，经「预览 → 确认 → 写入」合并进台账，提取错了可以整批撤销。给 AI 助手的交代可以只有一句：<b>“请先阅读 https://tz.moncloud.cn/api-docs，按其中的规则把我给你的数据整理成导入文件，先预览给我看，我确认后再写入。”</b>能运行命令的 AI 助手，接入步骤见第 3.3 节。</p>
 </header>
 
 <section class="card" id="start">
@@ -108,7 +108,7 @@
   <li>调用时放在请求头里：<code>Authorization: Bearer ldg_xxxxxxxx</code></li>
   <li>令牌只能调用第 9 节列出的导入接口：不能打开工作台页面，不能进管理后台，不能改账号。</li>
   <li>令牌有有效期，可随时吊销；吊销后用它配置的工具立刻失效，已经导入的数据不受影响。</li>
-  <li>保管：不要写进代码仓库，不要贴到聊天记录或截图里。用命令行工具时执行一次 <code>setup</code>，令牌会保存在本机 <code>~/.ledger/import.json</code>。</li>
+  <li>保管：令牌只交给要用它的那个 AI 助手（随管理后台里的「接入说明」一起发），不要发到群里或公开场合；怀疑泄露就在后台吊销重新生成。用命令行工具时执行一次 <code>setup</code>，令牌会保存在本机 <code>~/.ledger/import.json</code>，之后的对话里不要再重复它。</li>
 </ul>
 <div class="tw"><table>
 <thead><tr><th>返回</th><th>含义</th></tr></thead><tbody>
@@ -120,13 +120,22 @@
 <section class="card" id="usage">
 <h2>3 · 两种用法</h2>
 <h3>3.1 命令行工具（推荐）</h3>
-<p>仓库里的 <code>tools/ledger-import.js</code>，需要 Node 18 以上，不用装别的依赖。它把「先预览、带上预览基线、防重复提交」都包好了。</p>
-<pre class="ex"><code>node tools/ledger-import.js setup --url https://tz.moncloud.cn --token ldg_xxxxxxxx   # 保存一次即可
-node tools/ledger-import.js schema [模块]                                          # 字段、业务键、行示例
-node tools/ledger-import.js preview 导入文件.json                                   # 只预览，不写入
-node tools/ledger-import.js commit  导入文件.json --yes --note "12月3日夜班称重"      # 写入（会先自动预览）
-node tools/ledger-import.js batches [--module 模块] [--limit 20]                    # 最近的导入批次
-node tools/ledger-import.js undo 12 --yes                                           # 撤销批次 #12</code></pre>
+<p>一个单文件的 Node 脚本，零依赖，需要 Node 18 以上。它把「先预览、带上预览基线、防重复提交」都包好了。工具和接口是同一个线上版本，<b>不需要拿到代码仓库</b>：不在仓库目录里工作时，从线上下载到当前工作目录（三种写法，哪种能用就用哪种）。</p>
+<pre class="ex"><code># Windows PowerShell
+Invoke-WebRequest https://tz.moncloud.cn/api-docs/ledger-import.js -OutFile ledger-import.js
+# macOS / Linux（Windows 的 cmd 里也可以用这条）
+curl -fsSL https://tz.moncloud.cn/api-docs/ledger-import.js -o ledger-import.js
+# 只有 Node、没有 curl 和 PowerShell 时
+node -e "fetch('https://tz.moncloud.cn/api-docs/ledger-import.js').then(r=>r.text()).then(t=>require('fs').writeFileSync('ledger-import.js',t))"</code></pre>
+<p>下载到当前工作目录后这样用（文件路径按你实际存放的位置写；在仓库里运行时是 <code>node tools/ledger-import.js …</code>）：</p>
+<pre class="ex"><code>node ledger-import.js setup --url https://tz.moncloud.cn --token ldg_xxxxxxxx   # 保存一次即可
+node ledger-import.js guide                                                        # 打印本文档的纯文本版，整理数据前先读
+node ledger-import.js schema [模块]                                                # 字段、业务键、行示例
+node ledger-import.js preview 导入文件.json                                        # 只预览，不写入
+node ledger-import.js commit  导入文件.json --yes --note "12月3日夜班称重"         # 写入（会先自动预览）
+node ledger-import.js batches [--module 模块] [--limit 20]                         # 最近的导入批次
+node ledger-import.js undo 12 --yes                                                # 撤销批次 #12</code></pre>
+<p>工具会在命令的结尾提醒两件事：还没读过文档、或文档随线上版本更新过时，提示运行 <code>guide</code>；手里的工具文件和线上不是同一份时，提示重新下载。</p>
 <p>导入文件是一个 JSON：<code>{ "module": "模块", "note": "备注", "data": { … } }</code>。<code>data</code> 的写法见第 5～8 节，每个数据集都给了可以直接提交的示例。退出码：<code>0</code> 成功 · <code>1</code> 数据校验或接口出错 · <code>2</code> 用法或配置问题 · <code>3</code> 只预览未写入（缺 <code>--yes</code>）· <code>4</code> 预览后数据有变化，需要重新预览。</p>
 <h3>3.2 直接调用 HTTP 接口</h3>
 <pre class="ex"><code>POST https://tz.moncloud.cn/api/import/weigh
@@ -139,6 +148,13 @@ Content-Type: application/json
   "data": { "shoujin": [ { "d": "2026-12-03", "sh": "夜班", "jin": 161, "cz": 68, "dsum": -599 } ] }
 }</code></pre>
 <p>模块名放在路径里（<code>weigh</code> / <code>wms</code> / <code>kaoqin</code> / <code>xldays</code> / <code>kaoqinwarn</code>）。同样的请求体把 <code>dryRun</code> 改成 <code>false</code> 并带上 <code>expectBase</code> 就是写入，详见第 4、9 节。</p>
+<h3>3.3 AI 助手的固定工作方式</h3>
+<ol>
+  <li><b>接入（只做一次）</b>：读完本文档 → 按第 3.1 节下载工具 → <code>setup</code> 保存令牌 → <code>guide</code> 把纯文本规则读一遍。做完向用户报告「已就绪」，并说明这个令牌能导入哪些板块。</li>
+  <li><b>每次导入</b>：先确认数据属于哪个板块、哪个数据集 → 按第 5～8 节的字段表整理成导入文件，<code>note</code> 写清数据来源 → <code>preview</code> → 把逐行改动和提醒<b>原样</b>给用户看 → <b>等用户明确说可以</b> → <code>commit --yes</code> → 把批次号和撤销方法告诉用户。</li>
+  <li><b>纪律</b>：用户没有明确确认就不写入；预览报错就改文件重新预览，不要想办法绕过校验；只调用本文档列出的接口；不在对话里重复令牌；拿不准的字段先问用户，不要猜；导入成功后提醒用户 30 秒内不要在旧页面里编辑。</li>
+  <li><b>撤销</b>：用户要撤销某个批次时，先说明会恢复哪些、哪些会因后来改过而保留，确认后再执行 <code>undo</code>。</li>
+</ol>
 </section>
 
 <section class="card" id="rules">
@@ -387,6 +403,8 @@ Content-Type: application/json
   <dt>报「字段「xxx」不可导入」</dt><dd>字段名写错了，或者传了系统自动生成的字段（编号、时间、金额、平均差异等）。对照字段表，只传列出的字段。</dd>
   <dt>报 409 stale</dt><dd>预览之后有人在页面上改过数据。重新预览，把最新结果给用户看，再提交。</dd>
   <dt>导入成功了，页面上没变化</dt><dd>页面每 30 秒自动刷新一次，稍等片刻；还没有就手动刷新页面。</dd>
+  <dt>提示「还没有阅读过接口文档」或「接口文档更新了」</dt><dd>这是工具的提醒：运行 <code>guide</code> 把最新的规则读一遍再整理数据。</dd>
+  <dt>提示「本工具文件与线上版本不是同一份」</dt><dd>手里的 <code>ledger-import.js</code> 不是线上这一份（过期了，或被本地改过）。按第 3.1 节重新下载覆盖；在仓库里运行的，更新仓库即可。</dd>
   <dt>怎么删除一条记录？</dt><dd>「按业务键新增或修改」的数据集不能删除记录，只能改字段，或者把非必填字段清空；要删除请在页面上操作。考勤统计可以通过整组替换移除人员，每日出勤名单是整份替换。</dd>
   <dt>能不能一次导入好几天的数据？</dt><dd>可以，数组里放多行即可，一次最多 5000 行。</dd>
 </dl>
