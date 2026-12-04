@@ -37,6 +37,10 @@
   #adminNav button.on { background:var(--brand-soft); color:var(--brand); border-color:var(--brand-line); font-weight:600; }
   .nav-new { display:inline-block; background:var(--danger); color:#fff; font-size:10.5px; font-style:normal; font-weight:700; line-height:1; padding:2px 5px; border-radius:999px; }
 
+  /* 新版管理后台入口：独立打开时的页头和上面的区块导航在操控台内都会被隐藏，所以放在正文最前面 */
+  .v2-entry { display:flex; align-items:center; justify-content:space-between; gap:8px 14px; flex-wrap:wrap; margin-bottom:14px; padding:8px 8px 8px 14px; background:var(--brand-soft); border:1px solid var(--brand-line); border-radius:10px; color:var(--ink-2); font-size:12.5px; }
+  .v2-entry b { color:var(--ink); font-weight:600; margin-right:6px; }
+
   /* 卡片：标题 + 说明 + 右侧操作 */
   .card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-bottom:14px; }
   .card-h { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
@@ -179,6 +183,12 @@
     <button data-v="users" onclick="switchTab('users')"><span class="nl">账号与角色</span></button>
     <button data-v="backup" onclick="switchTab('backup')"><span class="nl">备份与审计</span></button>
   </nav>
+
+  <!-- 新标签页打开：在操控台里时不在它的内嵌框里套娃，本页保持不变 -->
+  <div class="v2-entry">
+    <span><b>新版管理后台</b>功能与这里相同，另有工作台总览、深色主题和命令面板。</span>
+    <a class="btn sm" href="/admin-v2" target="_blank" rel="noopener" title="在新标签页打开，本页保持不变">打开新版 ↗</a>
+  </div>
 
   <!-- ===================== 在线更新 ===================== -->
   <section id="pane-update">

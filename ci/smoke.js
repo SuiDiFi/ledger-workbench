@@ -117,6 +117,18 @@ async function waitForServer(child) {
     if (!cookie) throw new Error("登录未返回 Cookie");
     ok("POST /api/auth/login");
 
+    // 新版管理后台：独立的一套界面，静态页面与源文件一致；不注入操控台桥接脚本（它不在操控台里打开）
+    r = await fetch(BASE + "/admin-v2", { redirect: "manual" });
+    const v2Body = r.status === 200 ? await r.text() : "";
+    const v2Disk = fs.readFileSync(path.join(ROOT, "admin-v2.html"), "utf8");
+    if (r.status === 200 && v2Body === v2Disk && !v2Body.includes("/assets/shell-bridge.js") && !/ldg_[A-Za-z0-9_-]{24,}/.test(v2Body)) ok("GET /admin-v2（新版管理后台；与 admin-v2.html 一致，不含桥接脚本与令牌）");
+    else fail("GET /admin-v2", "status " + r.status + " 一致=" + (v2Body === v2Disk));
+    // 旧后台里进入新版的入口：页头与区块导航在操控台内会被隐藏，所以入口放在正文里；新标签页打开，不在操控台的内嵌框里套娃
+    r = await fetch(BASE + "/admin", { headers: { Cookie: cookie } });
+    const adminBody = r.status === 200 ? await r.text() : "";
+    if (r.status === 200 && /<div class="v2-entry">\s*<span>[\s\S]*?<a class="btn sm" href="\/admin-v2" target="_blank" rel="noopener"/.test(adminBody)) ok("GET /admin（正文顶部有「打开新版」入口，指向 /admin-v2，新标签页打开）");
+    else fail("GET /admin 新版入口", "status " + r.status);
+
     for (const { route, file } of routes) {
       const name = "GET " + route;
       const res = await fetch(BASE + route, { headers: { Cookie: cookie } });
@@ -185,6 +197,8 @@ async function waitForServer(child) {
     else fail("import scope by group", JSON.stringify({ noScope, denied }).slice(0, 300));
     if ((await tokGet("/api/admin/system")).status === 403 && (await tokGet("/weigh")).status === 302) ok("导入令牌只能调用导入接口（管理接口 403、页面 302）");
     else fail("导入令牌权限边界", "admin=" + (await tokGet("/api/admin/system")).status + " page=" + (await tokGet("/weigh")).status);
+    if ((await tokGet("/admin-v2")).status === 302) ok("导入令牌不能浏览新版管理后台页面（带令牌访问 /admin-v2 → 302 登录页）");
+    else fail("导入令牌浏览 /admin-v2", "status " + (await tokGet("/admin-v2")).status);
 
     // 预览：不写入；应补金额与页面 sjCalc 同口径（161 架收进、68 架称重、差异总和 -599 → 18,308.96）
     const file = { dryRun: true, note: "ci", data: {

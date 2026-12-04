@@ -2149,6 +2149,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // 新版管理后台：与 /admin 并行的另一套独立界面，只调用下面已有的管理接口，不影响 /admin 与统一操控台。
+    // 页面是纯静态文件、不含任何数据，未登录 / 无权限等状态由页面自己按 /api/auth/me 的结果呈现。
+    // 带了 Authorization 头（导入令牌）的请求不走这里，照旧落到下面的登录校验被 302：导入令牌不能浏览任何页面。
+    if (req.method === "GET" && pathname === "/admin-v2" && !req.headers.authorization) {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+      res.end(fs.readFileSync(path.join(__dirname, "admin-v2.html"), "utf8"));
+      return;
+    }
+
     if (req.method === "POST" && pathname === "/api/auth/login") {
       const limit = checkLoginRateLimit(ip);
       if (!limit.ok) return json(res, 429, { ok: false, error: limit.error });
