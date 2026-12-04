@@ -394,6 +394,10 @@ input.cell-film[readonly]{background:#f2f4f8;border-color:#e3e8ef;color:#8a97a8;
   .seg.gseg{background:#e8eefb;box-shadow:inset 0 0 0 1px #d7e2f5}
   .seg.gseg button{padding:4px 14px;font-weight:600}
   .seg.gseg button.on{background:var(--primary,#2563eb);color:#fff;box-shadow:0 1px 4px rgba(37,99,235,.35)}
+  /* 回丝录入迁走后的指路小标签（回丝大类沿用橙色） */
+  .hs-moved-link{display:inline-block;font-size:12px;font-weight:600;line-height:1.5;padding:3px 10px;border-radius:20px;text-decoration:none;white-space:nowrap;
+    background:#fff1e6;color:#c2410c;border:1px solid #f6cfae}
+  .hs-moved-link:hover{background:#ffe6d1;border-color:#eaa86f}
   /* v17 胶料自动汇总看板 */
   .jl-switch-bar{display:flex;align-items:center;gap:10px;margin-bottom:10px}
   .jl-card{margin-bottom:12px;overflow:hidden}
@@ -1067,6 +1071,88 @@ function save(){
   catch(e){ toast('保存失败：本地存储空间不足'); }
 }
 
+/* ================= 回丝（正本在回丝率分析看板）只读并入 =================
+ * 回丝的收进 / 发出改在「回丝率分析看板 › 数据录入」里录，存在独立键 HS_DAILY_KEY，记录结构与本页流水相同（c:'回丝'）。
+ * 本页不写那个键：只把它读进来，复制成带 src 标记的流水并进 DB.records，
+ * 于是收发日报 / 分类统计 / 导出里照常有回丝，口径与原来在本页录时一模一样。
+ *  - 只认云端那一份：启动 3 秒后、之后每 30 秒 / 窗口聚焦校准一次；同一浏览器里回丝率看板存了数，也会跟着再校准一次
+ *  - 启动时不动数据（并进来的回丝已经在数据包里，跟着数据包一起同步）。启动时若按本机缓存改数据包，
+ *    没打开过回丝率看板的电脑每次启动都会把回丝摘掉再补回，各台电脑之间会来回覆盖、互相刷新
+ *  - 动手前先确认本页数据包不落后于云端（见 hsDailyRefresh），落后就等云同步刷新完再并，绝不拿旧数据包回写
+ *  - 同一笔只算一次：本页以前手录的回丝（无 src），新键里出现同一 id（在回丝率看板迁入过）后让位给新键的那份 */
+function hsDailyParse(raw){
+  try{
+    const j = JSON.parse(raw);
+    const recs = (j && Array.isArray(j.recs)) ? j.recs : (Array.isArray(j) ? j : []);
+    return recs.filter(r=> r && typeof r==='object' && r.c==='回丝' && r.id && (r.k==='in'||r.k==='use') && r.d && r.s);
+  }catch(e){ return []; }
+}
+/** 新键记录对应的本页胶名：先按编码找；编码被改过就按录入时的胶名找回；胶名已被删除则不并进来（和删胶名连带删流水一个道理） */
+function hsSpecFor(r){
+  const arr = (DB && DB.specs && DB.specs.compound) || [];
+  return arr.find(s=> s.code===r.s) || (r.nm ? arr.find(s=> s.name===r.nm) : null) || null;
+}
+const hsSig = arr => arr.map(r=> JSON.stringify([r.id,r.s,r.d,r.k,r.qty,(r.act==null?null:r.act),r.c,(r.sh||''),(r.doc||''),(r.party||''),(r.rm||''),(r.ts||0)])).sort().join('|');
+/** 把云端新键里的回丝记录并进 DB.records；没有变化返回 false（不落库、不惊动云同步） */
+function hsDailyApply(raw){
+  if(!DB || LOAD_ERROR) return false;
+  const ext  = hsDailyParse(raw);
+  const cur  = DB.records.filter(isHsExternal);
+  const want = [];
+  ext.forEach(r=>{
+    const sp = hsSpecFor(r);
+    if(sp) want.push(Object.assign({}, r, {m:'compound', s:sp.code, c:'回丝', src:HS_SRC}));
+  });
+  /* 本页以前手录的回丝（无 src），新键里已经有同一笔 → 旧记录让位，只留新键的这一份 */
+  const newIds     = new Set(want.map(r=>r.id));
+  const legacyGone = DB.records.some(r=> isHsLegacy(r) && newIds.has(r.id));
+  if(!legacyGone && hsSig(want) === hsSig(cur)) return false;
+  DB.records = DB.records.filter(r=> !isHsExternal(r) && !(legacyGone && isHsLegacy(r) && newIds.has(r.id)));
+  want.forEach(r=> DB.records.push(r));
+  return true;
+}
+/** 并入结果落库；表里还有没保存的数字时不重绘（重绘会把输入清掉），其余情况立即刷新画面 */
+function hsDailyCommit(){
+  save();
+  if(ledgerDirty() || (UI.view==='daily' && !LEDGERS[DB.curMod] && dailyDirty())){
+    toast('回丝数据有更新（来自回丝率分析看板），保存当前录入后切一下页签即可看到');
+    return;
+  }
+  renderTop(); renderNotice(); renderView();
+}
+/* 按云端那份新键校准（只读 GET；不写新键，也不把新键写进本机 localStorage——那个键归回丝率看板管）
+ * force：跳过「和上次看到的一样就不看」的判断（上一次可能因为页面落后于云端而没并成） */
+let hsCloudV = null;
+function hsDailyRefresh(force){
+  if(location.protocol === 'file:' || !DB || LOAD_ERROR) return;
+  try{
+    const x = new XMLHttpRequest();
+    x.open('GET', '/api/ls/get?keys=' + encodeURIComponent(HS_DAILY_KEY + ',' + STORE_KEY), true);
+    x.onload = function(){
+      let v = null, w = null, wTs = 0;
+      try{
+        const j = JSON.parse(x.responseText), dd = (j && j.ok && j.data) ? j.data : {};
+        v   = dd[HS_DAILY_KEY] ? dd[HS_DAILY_KEY].v : null;
+        w   = dd[STORE_KEY]    ? dd[STORE_KEY].v    : null;
+        wTs = dd[STORE_KEY]    ? (dd[STORE_KEY].ts || 0)    : 0;
+      }catch(e){}
+      if(v == null || (!force && v === hsCloudV)) return;
+      const ls = localStorage.getItem(STORE_KEY);
+      /* ① 云同步刚把缓存换成云端那份、页面还没刷新：内存里是旧数据，这时落库会把它写回去 → 先不并 */
+      if(ls !== JSON.stringify(DB)) return;
+      /* ② 云端数据包比云同步层见过的更新（别的电脑刚上传、还没轮到本页刷新）：等云同步处理完（刷新后 3 秒会再校准）。
+       *    数据包和云端一致、或本机有云同步层已经裁定保留的修改时，不受这一条限制 */
+      if(w != null && w !== ls && wTs > window.PG_SYNC_SEEN_TS(STORE_KEY)) return;
+      hsCloudV = v;
+      if(hsDailyApply(v)) hsDailyCommit();
+    };
+    x.onerror = function(){};
+    x.send();
+  }catch(e){}
+}
+/* 同一浏览器里回丝率看板存了回丝（那边 2 秒后上传）：等它上了云再按云端那份校准 */
+window.addEventListener('storage', function(e){ if(e.key === HS_DAILY_KEY) setTimeout(function(){ hsDailyRefresh(true); }, 2600); });
+
 /* ================= 数据计算 ================= */
 const SHIFTS = ['白班','夜班'];
 
@@ -1076,6 +1162,16 @@ const IN_CATS  = GOODS.slice();
 const OUT_CATS = GOODS.slice();
 const OUT_CAT  = '原料';                     // 默认大类
 const OUT_GOODS = ['原料','回丝'];           // 发出只分这两个模块（返回胶只出现在收进）
+/* 回丝的录入已迁到「回丝率分析看板 › 数据录入」（存 huangsi_huisi_daily_v1，本页只读、不写）：
+   每日录入 / 单据明细里只剩原料、返回胶两个大类可录；GOODS 等统计口径一律不动——
+   历史回丝记录和新位置录的回丝（见 hsDailyApply，并进 DB.records 时带 src 标记）照常进汇总 / 报表 / 导出 */
+const HS_DAILY_KEY = 'huangsi_huisi_daily_v1';
+const HS_SRC = 'huangsi_huisi_daily_v1';
+const IN_ENTRY_CATS  = ['原料','返回胶'];    // 收进还能在本页录的大类
+const OUT_ENTRY_CATS = ['原料'];             // 发出还能在本页录的大类
+const isHsExternal = r => !!(r && r.c==='回丝' && r.src===HS_SRC);
+const isHsLegacy   = r => !!(r && r.c==='回丝' && !r.src);
+const HS_BOARD_URL = '/huisi?tab=entry&hs=1';
 const CAT_STYLE = {
   '原料':   'background:#e8f0ff;color:#1d4ed8',
   '返回胶': 'background:#e9f7ef;color:#0f7a4a',
@@ -2393,9 +2489,10 @@ const diff = Math.round((act-doc)*1000)/1000;
         <div class="card-title">每日录入</div>
         <div style="width:146px"><input type="date" class="inp" id="dailyDate" value="${UI.date}" style="padding:5px 8px"></div>
 
-        <div class="seg gseg" id="goodsSeg" title="按模块分开录：原料 / 返回胶 / 回丝">
-          ${GOODS.map(c=>`<button data-goods="${esc(c)}" class="${gc===c?'on':''}">${esc(c)}</button>`).join('')}
+        <div class="seg gseg" id="goodsSeg" title="按模块分开录：原料 / 返回胶（回丝已迁到回丝率分析看板）">
+          ${IN_ENTRY_CATS.map(c=>`<button data-goods="${esc(c)}" class="${gc===c?'on':''}">${esc(c)}</button>`).join('')}
         </div>
+        <a class="hs-moved-link" href="${HS_BOARD_URL}" title="回丝的收进 / 发出已迁到「回丝率分析看板 › 数据录入」，点这里过去录">回丝 ↗ 回丝率看板</a>
         <button class="btn sm" data-act="export-in" title="导出当前收进模块（${esc(gc)}）本月的逐笔收进明细：开单量 / 实际收进 / 差异，含每日小计">导出收进</button>
         <button class="btn sm" data-act="move-day" title="把输错日期的盘存 / 计划 / 收进 / 发出整体搬到另一天（比如 3 号输的搬到 4 号）">搬到另一天</button>
 
@@ -2494,9 +2591,9 @@ const diff = Math.round((act-doc)*1000)/1000;
     <div class="card out-card" id="cardOut">
       <div class="card-head" style="flex-wrap:wrap;gap:8px">
         <div class="card-title">② 发出（领用到车间）</div>
-        <div class="seg gseg" id="outGoodsSeg" title="按模块分开录：原料 / 回丝">
-          ${OUT_GOODS.map(c=>`<button data-ogoods="${esc(c)}" class="${oc===c?'on':''}">${esc(c)}</button>`).join('')}
-        </div>
+        ${OUT_ENTRY_CATS.length>1?`<div class="seg gseg" id="outGoodsSeg" title="按模块分开录：${OUT_ENTRY_CATS.join(' / ')}（回丝已迁到回丝率分析看板）">
+          ${OUT_ENTRY_CATS.map(c=>`<button data-ogoods="${esc(c)}" class="${oc===c?'on':''}">${esc(c)}</button>`).join('')}
+        </div>`:''}
         <span class="card-sub">当前模块：${outCatBadge(oc)}</span>
         <span class="spacer"></span>
         <input class="inp" id="outSearch" placeholder="🔍 输入胶名 / 编码快速找到" value="${esc(UI.dq||'')}" style="width:190px;padding:5px 8px">
@@ -4791,7 +4888,8 @@ function renderQuery(host){
       <td class="c">${isIn? '<span class="tag ok">收进</span>'
                     : r.k==='use'? `<span class="tag warn">发出</span>`
                     : '<span class="tag info">计划</span>'}</td>
-      <td class="c">${isIn? inCatBadge(inCatOf(r)) : (r.k==='use'? outCatBadge(outCatOf(r)) : '<span class="muted">-</span>')}</td>
+      <td class="c">${isIn? inCatBadge(inCatOf(r)) : (r.k==='use'? outCatBadge(outCatOf(r)) : '<span class="muted">-</span>')}
+        ${isHsExternal(r)? `<div class="muted" style="font-size:11px;margin-top:2px" title="回丝记录在「回丝率分析看板 › 数据录入」里维护，这里只看">回丝率看板</div>`:''}</td>
       <td class="c">${hasShift(r.k)? shTag(r.sh||'') : '<span class="muted">-</span>'}</td>
       <td class="r">${n2(Number(r.qty)||0,1)}</td>
       <td class="r" style="color:#0f7a4a">${isIn? n2(posIn(r),1) : '-'}</td>
@@ -4854,7 +4952,7 @@ function renderQuery(host){
       </div>
       <div style="padding:8px 16px;background:#f7faff;border-bottom:1px solid var(--line-soft);font-size:12px;color:#5b6b82;line-height:1.7">
         查某一种胶料这天<b>收进多少、发出多少</b>：选日期 ＋ 选胶料（或输关键字），下面就是这一天的收进三大类汇总和逐笔单据。
-        收进按<b>实际收进量</b>统计；发出按 <b>原料 / 返回胶 / 回丝</b> 三类分别统计（每笔发出单据都能在「每日录入」里改类别）。
+        收进按<b>实际收进量</b>统计；发出按 <b>原料 / 返回胶 / 回丝</b> 三类分别统计（回丝在「回丝率分析看板 › 数据录入」里录，这里只看）。
       </div>
     </div>
 
@@ -4943,27 +5041,32 @@ function renderDetail(host){
   const LIMIT = 500;
   const rows = recs.slice(0, LIMIT).map(r=>{
     const sp = sm[r.s] || { name:'(规格已删除)' };
+    /* 回丝率看板并进来的回丝记录：那边才是正本，这里只读（要改 / 删回回丝率看板），免得改了下次同步又被换回去 */
+    const ext = isHsExternal(r);
+    const ro = v => `<span class="muted" title="回丝记录在「回丝率分析看板 › 数据录入」里维护，这里只读">${esc(v===''||v==null?'-':v)}</span>`;
     const tag = r.k==='in'  ? '<span class="tag ok">收进</span>'
               : r.k==='use' ? '<span class="tag warn">发出</span>'
               : r.k==='open'? '<span class="tag info" title="这天手工填的期初结存">期初</span>'
               : '<span class="tag info">计划</span>';
     const shCell = !hasShift(r.k) ? '<span class="muted">-</span>'
+      : ext ? ro(SH_TEXT[r.sh||''])
       : `<select class="cat-inp" data-rid="${r.id}" data-f="sh" style="width:74px">
            <option value="" ${!(r.sh||'')?'selected':''}>未分班</option>
            ${SHIFTS.map(s=>`<option value="${s}" ${r.sh===s?'selected':''}>${s}</option>`).join('')}
          </select>`;
-    const catCell = r.k==='in'
+    const catCell = ext ? `${inCatBadge('回丝')}<div class="muted" style="font-size:11px;margin-top:2px">回丝率看板</div>`
+      : r.k==='in'
       ? `<select class="cat-inp" data-rid="${r.id}" data-f="c" style="width:82px">
-           ${IN_CATS.map(c=>`<option value="${c}" ${inCatOf(r)===c?'selected':''}>${c}</option>`).join('')}
+           ${hsEntryCatOptions(true, inCatOf(r))}
          </select>`
       : r.k==='use'
       ? `<select class="cat-inp" data-rid="${r.id}" data-f="c" style="width:82px" title="这笔发出属于哪一类">
-           ${OUT_CATS.map(c=>`<option value="${c}" ${outCatOf(r)===c?'selected':''}>${c}</option>`).join('')}
+           ${hsEntryCatOptions(false, outCatOf(r))}
          </select>`
       : '<span class="muted">-</span>';
-    const actCell = r.k==='in'
-      ? `<input class="cell-in" data-rid="${r.id}" data-f="act" value="${r.act===null||r.act===undefined||r.act===''?'':r.act}" placeholder="同数量" style="width:84px" title="实际收进量，留空按数量计">`
-      : '<span class="muted">-</span>';
+    const actCell = r.k!=='in' ? '<span class="muted">-</span>'
+      : ext ? ro(r.act===null||r.act===undefined||r.act===''?'同数量':r.act)
+      : `<input class="cell-in" data-rid="${r.id}" data-f="act" value="${r.act===null||r.act===undefined||r.act===''?'':r.act}" placeholder="同数量" style="width:84px" title="实际收进量，留空按数量计">`;
     return `<tr>
       <td class="num">${r.d}</td>
       <td class="cell-code">${r.s}</td>
@@ -4971,11 +5074,11 @@ function renderDetail(host){
       <td class="c">${tag}</td>
       <td class="c">${catCell}</td>
       <td class="c">${shCell}</td>
-      <td class="r"><input class="cell-in" data-rid="${r.id}" data-f="qty" value="${r.qty||''}" placeholder="0" style="width:84px"></td>
+      <td class="r">${ext? ro(r.qty||'') : `<input class="cell-in" data-rid="${r.id}" data-f="qty" value="${r.qty||''}" placeholder="0" style="width:84px">`}</td>
       <td class="r">${actCell}</td>
-      <td><input class="name-inp" data-rid="${r.id}" data-f="doc" value="${esc(r.doc||'')}" placeholder="单据号" style="width:126px"></td>
-      <td><input class="name-inp" data-rid="${r.id}" data-f="party" value="${esc(r.party||'')}" placeholder="${r.k==='in'?'供应商':(r.k==='use'?'领用部门':'')}" style="width:116px"></td>
-      <td class="c"><button class="btn sm danger" data-act="del-rec" data-id="${r.id}">删</button></td>
+      <td>${ext? ro(r.doc||'') : `<input class="name-inp" data-rid="${r.id}" data-f="doc" value="${esc(r.doc||'')}" placeholder="单据号" style="width:126px">`}</td>
+      <td>${ext? ro(r.party||'') : `<input class="name-inp" data-rid="${r.id}" data-f="party" value="${esc(r.party||'')}" placeholder="${r.k==='in'?'供应商':(r.k==='use'?'领用部门':'')}" style="width:116px">`}</td>
+      <td class="c">${ext? `<a class="hs-moved-link" href="${HS_BOARD_URL}" title="回丝记录在回丝率分析看板里改">去改 ↗</a>` : `<button class="btn sm danger" data-act="del-rec" data-id="${r.id}">删</button>`}</td>
     </tr>`;
   }).join('');
 
@@ -5129,6 +5232,13 @@ function closeModal(){ $('#mask').classList.remove('on'); }
 let MODAL_LINES = null;
 let MODAL_CTX = null;
 
+/** 单据明细「大类」下拉：回丝已迁走，只剩本页还能录的大类（万一这一笔本来就是回丝，仍原样列出，不悄悄改它的数） */
+function hsEntryCatOptions(isIn, cur){
+  const list = (isIn?IN_ENTRY_CATS:OUT_ENTRY_CATS).slice();
+  if(cur==='回丝' && list.indexOf('回丝')<0) list.push('回丝');
+  return list.map(c=>`<option value="${c}" ${cur===c?'selected':''}>${c}</option>`).join('');
+}
+
 function openLinesModal(code, kind){
   if(kind==='act') kind = 'in';              // 「实际收进量」格子打开的就是收进单据
   const gc = UI.gcat || '原料';
@@ -5170,7 +5280,7 @@ function renderLinesModal(){
 <td style="width:96px"><input class="n" type="number" step="0.001" data-idx="${i}" data-f="qty" value="${l.qty? l.qty : ''}" placeholder="0" title="单据/送货单数量（可填 3 位小数）"></td>
 ${isIn? `<td style="width:96px"><input class="n" type="number" step="0.001" data-idx="${i}" data-f="act" value="${l.act}" placeholder="同上" title="实际过磅收进量，留空按数量计（可填 3 位小数）"></td>` : ''}
       ${(isIn || ctx.kind==='use')? `<td style="width:96px"><select data-idx="${i}" data-f="c" style="width:100%;padding:5px 6px;border:1px solid #dfe6f0;border-radius:5px" title="${isIn?'收进大类':'发出类别'}">
-          ${(isIn?IN_CATS:OUT_CATS).map(c=>`<option value="${c}" ${l.c===c?'selected':''}>${c}</option>`).join('')}
+          ${hsEntryCatOptions(isIn, l.c)}
         </select></td>` : ''}
       ${hasSh? `<td style="width:84px">
         <select data-idx="${i}" data-f="sh" style="width:100%;padding:5px 6px;border:1px solid #dfe6f0;border-radius:5px">
@@ -5207,9 +5317,9 @@ ${isIn? `<span class="muted">实际收进合计 <b style="color:#1d4ed8;font-siz
 <span>合计</span><b id="linesTotal">${n2(total,3)}</b><span class="muted">${esc(spec.unit||'')}</span>
     </div>
     <div class="hint">${isIn
-      ? '每张送货单填一行：<b>数量</b>是单据量，<b>实际收进</b>是过磅实收（留空就按数量算）；<b>大类</b>默认当前模块（原料／返回胶／回丝），不用改。'
+      ? '每张送货单填一行：<b>数量</b>是单据量，<b>实际收进</b>是过磅实收（留空就按数量算）；<b>大类</b>默认当前模块（原料／返回胶），不用改。回丝已迁到「回丝率分析看板 › 数据录入」录。'
       : (ctx.kind==='use'
-        ? '每张领料 / 出库单填一行，<b>大类</b>默认当前模块（原料／返回胶／回丝）；班次留空表示全天。保存后按类汇总回每日录入。'
+        ? '每张领料 / 出库单填一行，<b>大类</b>默认当前模块（原料）；班次留空表示全天。保存后按类汇总回每日录入。回丝已迁到「回丝率分析看板 › 数据录入」录。'
         : '每张单据填一行，保存后自动汇总回每日录入表格。数量填 0 的行会被忽略。')}</div>
   `, `<button class="btn" data-act="add-line">+ 添加一笔</button>
       <span class="spacer"></span>
@@ -5420,7 +5530,7 @@ case 'export-report': exportReport(); break;
           <label><input type="checkbox" id="mvUse"> 发出</label>
         </div>
         <label style="display:block;font-size:13px"><input type="checkbox" id="mvAllMod"> 搬全部模块（胶料 / 隔离膜 / 钢丝 / 大桶），不勾只搬「${esc(modOf(DB.curMod).name)}」</label>
-        <div class="hint" style="margin-top:10px">目标日期已有的数据不会被删除；若目标日期同一规格已有盘存 / 计划，那一笔会跳过不搬，搬完会提示跳过几笔。</div>
+        <div class="hint" style="margin-top:10px">目标日期已有的数据不会被删除；若目标日期同一规格已有盘存 / 计划，那一笔会跳过不搬，搬完会提示跳过几笔。<br>回丝记录不在这里搬：它的正本在「回丝率分析看板 › 数据录入」，请到那边改日期。</div>
       `, `<button class="btn" data-act="modal-cancel">取消</button>
           <button class="btn primary" data-act="do-move-day">确认搬移</button>`);
       break;
@@ -5438,10 +5548,11 @@ case 'export-report': exportReport(); break;
       if(!kinds.length){ toast('请至少勾选一种要搬的数据'); return; }
       const allMod = $('#mvAllMod') && $('#mvAllMod').checked;
       const scope  = allMod ? null : DB.curMod;
-      let moved = 0, skip = 0;
+      let moved = 0, skip = 0, hsN = 0;
       DB.records.forEach(r=>{
         if(r.d !== from || kinds.indexOf(r.k) < 0) return;
         if(scope && r.m !== scope) return;
+        if(isHsExternal(r)){ hsN++; return; }   // 回丝的正本在回丝率看板，搬了也会被同步换回来：不动，提示去那边搬
         if(r.k==='stock' || r.k==='open' || r.k==='plan'){
           // 目标日期同规格已有同类数据：跳过，避免出现重复格子
           const ex = DB.records.some(x=> x!==r && x.m===r.m && x.s===r.s && x.d===to && x.k===r.k);
@@ -5450,7 +5561,8 @@ case 'export-report': exportReport(); break;
         r.d = to; moved++;
       });
       save(); closeModal(); renderTop(); renderView();
-      if(moved) toast(`已把 ${from} 的 ${moved} 笔数据搬到 ${to}` + (skip ? `（另有 ${skip} 笔目标日期已有，已跳过）` : ''));
+      if(moved) toast(`已把 ${from} 的 ${moved} 笔数据搬到 ${to}` + (skip ? `（另有 ${skip} 笔目标日期已有，已跳过）` : '') + (hsN ? `；${hsN} 笔回丝请到回丝率看板搬` : ''));
+      else if(hsN) toast(`${from} 的 ${hsN} 笔回丝在回丝率看板里搬（回丝率分析看板 › 数据录入 › 搬到另一天）`);
       else toast(skip ? `没有搬：目标日期 ${to} 已有同规格的盘存 / 计划` : `${from} 没有符合条件的数据`);
       break;
     }
@@ -5647,6 +5759,8 @@ case 'export-report': exportReport(); break;
     }
     case 'del-rec': {
       const id = el.dataset.id;
+      const hsRec = DB.records.find(r=>r.id===id);
+      if(hsRec && isHsExternal(hsRec)){ toast('回丝记录在「回丝率分析看板 › 数据录入」里删，这里只读'); break; }
       if(!confirm('删除这张单据？')) return;
       DB.records = DB.records.filter(r=>r.id!==id);
       save(); renderView(); toast('已删除');
@@ -7306,6 +7420,7 @@ document.addEventListener('change', function(e){
     }
     if(t.dataset.rid){
       const r = DB.records.find(x=>x.id===t.dataset.rid);
+      if(r && isHsExternal(r)){ toast('回丝记录在「回丝率分析看板 › 数据录入」里改，这里只读'); renderView(); return; }
       if(r){
         const f = t.dataset.f;
         if(f==='qty' || f==='act'){
@@ -10305,6 +10420,7 @@ function renderView(){
 
 function boot(){
   load();
+  /* 回丝：启动时不动数据（并进来的回丝已经在数据包里）；3 秒后按云端那份校准一次，之后每 30 秒 / 聚焦轮询 */
   autoApplyStockBatch();
   autoApplyPlanStock();
   jlAutoSeed();          // v17：首次打开把内嵌的胶料汇总数据灌进看板（只跑一次）
@@ -10315,6 +10431,9 @@ function boot(){
   renderTop();
   renderNotice();
   renderView();
+  setTimeout(hsDailyRefresh, 3000);
+  setInterval(hsDailyRefresh, 30000);
+  window.addEventListener('focus', function(){ if(!document.hidden) hsDailyRefresh(); });
 }
 
 /* 备份 / 恢复 */
@@ -10332,7 +10451,9 @@ $('#btnRestore').addEventListener('click', ()=>{
         if(!d.specs || !d.records) throw new Error('格式不对');
         if(!confirm('恢复会覆盖当前全部数据，确定继续？')) return;
         DB = normalize(migrate(d)); if(!DB.curMod) DB.curMod='compound';
+        try{ if(hsCloudV) hsDailyApply(hsCloudV); }catch(_){}         // 备份里的回丝副本可能过期：先按新键最近看到的那份对齐
         save(); renderTop(); renderNotice(); renderView();
+        setTimeout(function(){ hsDailyRefresh(true); }, 0);           // 再按云端最新那份校准一次
         toast('数据已恢复');
       }catch(err){ alert('恢复失败：文件格式不正确'); }
     };
@@ -10631,6 +10752,10 @@ window.PG_SYNC_CFG = {
       }
     }
   }, 2000);
+
+  /* 给页面主体用的只读接口：云同步层到目前为止见过的某个键的云端时间（回丝并入用它判断页面是否落后于云端）。
+     不能去读 localStorage 里的 pgsync_v1_state：那份是各页面各存一份、整包覆盖的，别的页面会把本页的条目冲掉 */
+  window.PG_SYNC_SEEN_TS = function (k) { return st[k] || 0; };
 
   bootPull();
 })();
