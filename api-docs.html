@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>AI 数据导入接口文档 · 车间台账工作台</title>
+<style>
+  /* 配色与统一操控台、管理后台保持一致。免登录的只读文档页，不含任何业务数据；
+     字段表、板块对照、行示例由服务端按导入登记表生成后填进 <!-- gen:名字 --><!-- /gen --> 占位块。 */
+  :root {
+    --bg:#f1f5f9; --surface:#fff; --line:#e2e8f0; --ink:#0f172a; --ink-2:#475569; --ink-3:#94a3b8;
+    --brand:#2563eb; --brand-soft:#eff6ff; --brand-line:#bfdbfe;
+    --warn:#d97706; --warn-soft:#fffbeb; --warn-line:#fde68a;
+    --font:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;
+    --mono:Consolas,Menlo,"Courier New",monospace;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:var(--font); background:var(--bg); color:var(--ink); font-size:14px; line-height:1.75; }
+  .wrap { display:grid; grid-template-columns:236px minmax(0,1fr); gap:20px; max-width:1280px; margin:0 auto; padding:20px 18px 60px; align-items:start; }
+  nav.toc { position:sticky; top:16px; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px 10px; font-size:13px; line-height:1.5; }
+  nav.toc .t { font-size:11.5px; font-weight:700; color:var(--ink-3); letter-spacing:.06em; padding:0 10px 6px; }
+  nav.toc a { display:block; color:var(--ink-2); text-decoration:none; padding:5px 10px; border-radius:7px; }
+  nav.toc a:hover { background:var(--bg); color:var(--ink); }
+  main { min-width:0; }
+  code { font-family:var(--mono); font-size:12.5px; background:#f1f5f9; border:1px solid #e8edf3; border-radius:5px; padding:0 5px; color:#1e3a8a; }
+  .hd { background:linear-gradient(135deg,#1d4ed8,#2563eb 55%,#3b82f6); color:#fff; border-radius:14px; padding:24px 28px; margin-bottom:16px; }
+  .hd h1 { font-size:21px; font-weight:700; line-height:1.35; }
+  .hd .meta { font-size:12.5px; color:#dbeafe; margin-top:6px; }
+  .hd .meta code { background:rgba(255,255,255,.16); border-color:transparent; color:#fff; }
+  .hd .lead { margin-top:12px; font-size:14px; line-height:1.75; color:#f8fafc; max-width:880px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:22px 26px; margin-bottom:16px; }
+  h2 { font-size:17px; font-weight:700; line-height:1.4; margin-bottom:10px; padding-bottom:8px; border-bottom:1px solid var(--line); }
+  h3 { font-size:14.5px; font-weight:600; margin:20px 0 6px; }
+  p, ul, ol { margin:6px 0; }
+  ul, ol { padding-left:22px; }
+  li { margin:3px 0; }
+  .tw { overflow:auto; border:1px solid var(--line); border-radius:10px; margin:10px 0; }
+  table { width:100%; border-collapse:collapse; font-size:13px; line-height:1.6; }
+  th { text-align:left; font-weight:600; color:var(--ink-2); background:#f8fafc; border-bottom:1px solid var(--line); padding:8px 12px; vertical-align:bottom; }
+  td { border-bottom:1px solid var(--line); padding:8px 12px; vertical-align:top; }
+  tr:last-child td { border-bottom:0; }
+  td[rowspan] { background:#f8fafc; border-right:1px solid var(--line); }
+  .nw { white-space:nowrap; }
+  .chip { display:inline-block; font-size:11px; font-weight:600; line-height:1.5; color:var(--brand); background:var(--brand-soft); border:1px solid var(--brand-line); border-radius:999px; padding:0 7px; }
+  pre.ex { background:#0f172a; color:#e2e8f0; border-radius:10px; padding:14px 16px; overflow:auto; font-family:var(--mono); font-size:12.5px; line-height:1.65; margin:10px 0; }
+  pre.ex code { background:none; border:0; color:inherit; padding:0; white-space:pre; }
+  .note { background:var(--warn-soft); border:1px solid var(--warn-line); border-radius:10px; padding:10px 14px; font-size:13px; margin:10px 0; }
+  .tip { background:var(--brand-soft); border:1px solid var(--brand-line); border-radius:10px; padding:10px 14px; font-size:13px; margin:10px 0; }
+  dl { display:grid; grid-template-columns:240px minmax(0,1fr); }
+  dt { font-weight:600; padding:8px 12px 8px 0; border-bottom:1px solid var(--line); }
+  dd { padding:8px 0; border-bottom:1px solid var(--line); }
+  dl dt:last-of-type, dl dd:last-of-type { border-bottom:0; }
+  footer { color:var(--ink-3); font-size:12.5px; text-align:center; padding-top:6px; }
+  @media (max-width: 920px) {
+    .wrap { grid-template-columns:1fr; padding:12px; }
+    nav.toc { position:static; }
+    .card { padding:16px; }
+    dl { grid-template-columns:1fr; }
+    dt { border-bottom:0; padding-bottom:0; }
+  }
+  @media print {
+    body { background:#fff; }
+    nav.toc { display:none; }
+    .wrap { display:block; padding:0; }
+    .card { border:0; padding:0; margin:0 0 14px; }
+    .hd { background:none; color:var(--ink); padding:0; }
+    .hd .meta, .hd .lead { color:var(--ink-2); }
+    .hd .meta code { background:none; border-color:transparent; color:inherit; }
+    pre.ex { white-space:pre-wrap; word-break:break-all; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="toc">
+  <div class="t">目录</div>
+  <a href="#start">1 · 先看这里：数据属于哪个板块</a>
+  <a href="#token">2 · 准备：导入令牌</a>
+  <a href="#usage">3 · 两种用法</a>
+  <a href="#rules">4 · 通用写入规则</a>
+  <a href="#weigh">5 · 原料称重管理系统</a>
+  <a href="#wms">6 · 物料收发存系统</a>
+  <a href="#kaoqin">7 · 考勤统计 · 岗效报表</a>
+  <a href="#kaoqinwarn">8 · 工时核对 · 加班管控</a>
+  <a href="#api">9 · 接口一览</a>
+  <a href="#faq">10 · 常见问题</a>
+</nav>
+<main>
+
+<header class="hd">
+  <h1>车间台账工作台 · AI 数据导入接口文档</h1>
+  <p class="meta">免登录只读 · 对应线上版本 <code><!-- gen:version --><!-- /gen --></code> · 字段表由线上代码的导入登记表自动生成</p>
+  <p class="lead">这份文档写给 AI 助手和脚本看：把从照片、Excel 里整理出来的数据写成 JSON，经「预览 → 确认 → 写入」合并进台账，提取错了可以整批撤销。给 AI 助手的交代可以只有一句：<b>“请先阅读 https://tz.moncloud.cn/api-docs，按其中的规则把我给你的数据整理成导入文件，先预览给我看，我确认后再写入。”</b></p>
+</header>
+
+<section class="card" id="start">
+<h2>1 · 先看这里：数据属于哪个板块</h2>
+<p>能导入的只有下表列出的数据。板块名与工作台左侧栏一致，也和生成令牌时勾选的名字一致。</p>
+<div class="tw"><!-- gen:groups --><!-- /gen --></div>
+<div class="note"><b>暂不支持导入、只能在页面上录入的数据：</b>回丝率分析看板、回丝与返回胶汇总、隔离膜台账看板、半制品报废与脱节（报废 / 脱节记录、产量统计）、综合录入看板；物料收发存系统里的领料台账和胶料日汇总。表里的「回丝」指在原料称重管理系统里录入的回丝台账（胶名 / 单价 / 重量）。</div>
+</section>
+
+<section class="card" id="token">
+<h2>2 · 准备：导入令牌</h2>
+<ul>
+  <li>令牌由管理员在 <b>系统管理与在线更新 → 账号与角色 → AI 导入令牌</b> 里生成，生成时勾选这个令牌允许导入的板块。</li>
+  <li>调用时放在请求头里：<code>Authorization: Bearer ldg_xxxxxxxx</code></li>
+  <li>令牌只能调用第 9 节列出的导入接口：不能打开工作台页面，不能进管理后台，不能改账号。</li>
+  <li>令牌有有效期，可随时吊销；吊销后用它配置的工具立刻失效，已经导入的数据不受影响。</li>
+  <li>保管：不要写进代码仓库，不要贴到聊天记录或截图里。用命令行工具时执行一次 <code>setup</code>，令牌会保存在本机 <code>~/.ledger/import.json</code>。</li>
+</ul>
+<div class="tw"><table>
+<thead><tr><th>返回</th><th>含义</th></tr></thead><tbody>
+<tr><td class="nw"><code>401</code></td><td>没带令牌，或令牌无效、已过期、已吊销</td></tr>
+<tr><td class="nw"><code>403</code></td><td>令牌没有勾选这个板块（错误信息里会写缺哪个板块），或者用它访问了导入以外的接口</td></tr>
+</tbody></table></div>
+</section>
+
+<section class="card" id="usage">
+<h2>3 · 两种用法</h2>
+<h3>3.1 命令行工具（推荐）</h3>
+<p>仓库里的 <code>tools/ledger-import.js</code>，需要 Node 18 以上，不用装别的依赖。它把「先预览、带上预览基线、防重复提交」都包好了。</p>
+<pre class="ex"><code>node tools/ledger-import.js setup --url https://tz.moncloud.cn --token ldg_xxxxxxxx   # 保存一次即可
+node tools/ledger-import.js schema [模块]                                          # 字段、业务键、行示例
+node tools/ledger-import.js preview 导入文件.json                                   # 只预览，不写入
+node tools/ledger-import.js commit  导入文件.json --yes --note "12月3日夜班称重"      # 写入（会先自动预览）
+node tools/ledger-import.js batches [--module 模块] [--limit 20]                    # 最近的导入批次
+node tools/ledger-import.js undo 12 --yes                                           # 撤销批次 #12</code></pre>
+<p>导入文件是一个 JSON：<code>{ "module": "模块", "note": "备注", "data": { … } }</code>。<code>data</code> 的写法见第 5～8 节，每个数据集都给了可以直接提交的示例。退出码：<code>0</code> 成功 · <code>1</code> 数据校验或接口出错 · <code>2</code> 用法或配置问题 · <code>3</code> 只预览未写入（缺 <code>--yes</code>）· <code>4</code> 预览后数据有变化，需要重新预览。</p>
+<h3>3.2 直接调用 HTTP 接口</h3>
+<pre class="ex"><code>POST https://tz.moncloud.cn/api/import/weigh
+Authorization: Bearer ldg_xxxxxxxx
+Content-Type: application/json
+
+{
+  "dryRun": true,
+  "note": "12月3日夜班称重",
+  "data": { "shoujin": [ { "d": "2026-12-03", "sh": "夜班", "jin": 161, "cz": 68, "dsum": -599 } ] }
+}</code></pre>
+<p>模块名放在路径里（<code>weigh</code> / <code>wms</code> / <code>kaoqin</code> / <code>xldays</code> / <code>kaoqinwarn</code>）。同样的请求体把 <code>dryRun</code> 改成 <code>false</code> 并带上 <code>expectBase</code> 就是写入，详见第 4、9 节。</p>
+</section>
+
+<section class="card" id="rules">
+<h2>4 · 通用写入规则（所有模块适用）</h2>
+<h3>4.1 请求体</h3>
+<div class="tw"><table>
+<thead><tr><th>字段</th><th>必填</th><th>说明</th></tr></thead><tbody>
+<tr><td class="nw"><code>data</code></td><td>必填</td><td>要导入的数据，结构见第 5～8 节</td></tr>
+<tr><td class="nw"><code>dryRun</code></td><td>选填</td><td>不写或 <code>true</code> = 只预览；必须明确写 <code>false</code> 才会写入</td></tr>
+<tr><td class="nw"><code>note</code></td><td>选填</td><td>备注，最多 200 字，显示在「AI 导入批次」列表里。建议写清数据来源，如「12月3日夜班称重单」</td></tr>
+<tr><td class="nw"><code>expectBase</code></td><td>写入时建议带</td><td>预览结果里的 <code>base</code>。带上它，预览之后数据若被别人改过，写入会被拒绝（409），不会盖掉对方的修改</td></tr>
+<tr><td class="nw"><code>batchKey</code></td><td>选填</td><td>防重复提交的标识，只能用字母、数字和 <code>. _ -</code>，最多 80 位。同一个标识的批次还在时，重复提交直接返回上一次的结果，不会再写一遍</td></tr>
+</tbody></table></div>
+<h3>4.2 先预览，后写入</h3>
+<ol>
+  <li><b>预览</b>不写任何数据，返回将要新增 / 修改的清单：<code>changes</code>（每处改了哪些字段、从什么改成什么，最多列 300 处）、<code>summary</code>（新增 / 修改 / 无变化各几条）、<code>warnings</code>（不阻止写入的提醒）。把这个清单给用户核对。</li>
+  <li><b>写入</b>：<code>dryRun: false</code> 加 <code>expectBase</code>（取预览返回的 <code>base</code>）。数据在预览之后变过会返回 409，重新预览即可。</li>
+  <li>有校验错误时返回 400 和 <code>errors</code> 清单（最多 100 条），<b>整批都不写入</b>，不存在「一部分成功」。</li>
+</ol>
+<h3>4.3 值的格式</h3>
+<div class="tw"><table>
+<thead><tr><th>类型</th><th>接受的写法</th><th>存成</th></tr></thead><tbody>
+<tr><td class="nw">日期</td><td><code>2026-12-03</code>、<code>2026/12/3</code>、<code>2026.12.3</code>、<code>2026年12月3日</code>、<code>20261203</code></td><td><code>YYYY-MM-DD</code>（原料登记表的称重日期存为 <code>YYYY/MM/DD</code>）</td></tr>
+<tr><td class="nw">数字</td><td>数字或数字字符串都行；全角数字、全角负号、千分位逗号都认：<code>-599</code>、<code>"－599"</code>、<code>"1,830"</code></td><td>按字段要求取整或保留小数，见字段表的「格式」列</td></tr>
+<tr><td class="nw">枚举</td><td>只能是字段表里列出的值</td><td>原样</td></tr>
+<tr><td class="nw">文本</td><td>去掉首尾空格，长度不超过字段表的上限</td><td>原样</td></tr>
+<tr><td class="nw">规格</td><td>规格名册里的编号（如 <code>JL-001</code>）或完整名称；比较时忽略空格、连字符和大小写</td><td>名册里的编号</td></tr>
+<tr><td class="nw">空值</td><td><code>null</code> 或 <code>""</code></td><td>清空这个字段（必填字段、业务键不能清空）</td></tr>
+</tbody></table></div>
+<ul>
+  <li><b>没写的字段</b>：修改已有行时保持原值不动；新增行时取默认值或留空。</li>
+  <li><b>写错的字段名</b>（表里没有的）会报错，不会被悄悄忽略，防止拼错字段把数据丢掉。</li>
+  <li>同一份文件里<b>业务键相同的两行</b>会报错，请先合并成一行。</li>
+</ul>
+<h3>4.4 五种写入方式</h3>
+<div class="tw"><table>
+<thead><tr><th>写入方式</th><th>规则</th><th>用于</th></tr></thead><tbody>
+<tr><td class="nw">按业务键新增或修改</td><td>业务键相同就是同一条记录：本次传的字段覆盖原值，没传的保持不变；业务键不同就新增一条。<b>不能用来删除记录。</b></td><td>胶料收进、回丝、收发存流水</td></tr>
+<tr><td class="nw">整批追加</td><td>不判断有没有，每次提交都新增行；与已有记录完全相同的行会提示「疑似重复」</td><td>称重明细、原料登记表</td></tr>
+<tr><td class="nw">按月份合并</td><td>只改文件里出现的「月份 + 人员」，其余不动</td><td>在岗天数</td></tr>
+<tr><td class="nw">按班组整组替换</td><td>文件里出现的班组，名单和考勤格都以文件为准；不在文件里的班组不动</td><td>考勤统计</td></tr>
+<tr><td class="nw">整份替换</td><td>文件就是全部数据，原有内容整体换成这份</td><td>每日出勤名单</td></tr>
+</tbody></table></div>
+<h3>4.5 不要和页面互相覆盖</h3>
+<ul>
+  <li>页面是把整份数据存起来的。导入只传「新增或修改的行」，由服务端合并进整份，所以不要用别的接口整份覆盖（令牌也调不了那些接口）。</li>
+  <li>导入成功后，已经打开的页面会在 30 秒内自动刷新显示新数据。<b>刷新之前不要在旧页面里编辑</b>，否则旧页面保存时会把刚导入的数据盖掉。</li>
+</ul>
+<h3>4.6 撤销</h3>
+<ul>
+  <li>每次写入记成一个批次。<code>POST /api/import/batches/&lt;批次号&gt;/undo</code> 把这一批恢复成导入前的样子。</li>
+  <li>只恢复「现在仍是导入时写入的样子」的行；导入之后又在页面上改过的行保留不动，返回里用 <code>conflicts</code> 计数。全部都是冲突时不撤销，返回 409。</li>
+  <li>令牌只能撤销自己导入的批次；管理员在「备份与审计 → AI 导入批次」里可以撤销任何批次。</li>
+</ul>
+<h3>4.7 限制</h3>
+<ul>
+  <li>一次最多 5000 行（考勤统计按人数算），超了就分批提交。</li>
+  <li>请求体最大 20 MB；备注最多 200 字。</li>
+</ul>
+</section>
+
+<section class="card" id="weigh">
+<h2>5 · 原料称重管理系统</h2>
+<p>模块 <code>weigh</code>。一条请求里可以同时带下面四个数据集，也可以只带其中一个；每个数据集是一个数组。</p>
+<h3>5.1 胶料收进 <code>shoujin</code> · 按业务键新增或修改</h3>
+<p>每天每班一条：当天收进多少架、称了多少架、差异多少。</p>
+<div class="tw"><!-- gen:fields:weigh.shoujin --><!-- /gen --></div>
+<ul>
+  <li>业务键是<b>日期 + 班次</b>。同一天同一班再次导入，就是修改这条记录。</li>
+  <li><b>差异总和</b> = 实称 − 手写，少了为负数，单位 kg。</li>
+  <li><b>平均差异</b>不用填：填了差异总和，系统自动算 <b>平均差异 = −差异总和 ÷ 称重架数</b>（kg/架，保留两位小数）。只有手填的平均值、没有差异总和时，才直接传 <code>avg</code>。</li>
+  <li>预览时每条收进会顺带算出来给人核对（不入库）：<b>预计总少</b> = 平均差异 × 总收进架数（kg，一位小数）；<b>应补金额</b> = 预计总少 × 12.91（元）。例：收进 161 架、称重 68 架、差异总和 −599 → 平均差异 8.81，预计总少 1418.2 kg，应补 18,308.96 元。</li>
+  <li>行里的编号、时间、称重项目归属由系统自动补，不用传。</li>
+</ul>
+<!-- gen:example:weigh.shoujin --><!-- /gen -->
+<h3>5.2 回丝 <code>huisi</code> · 按业务键新增或修改</h3>
+<p>每条是某天某班某个胶名的回丝单价和重量。<b>金额</b> = 单价 × 重量，系统自动算，不要传。</p>
+<div class="tw"><!-- gen:fields:weigh.huisi --><!-- /gen --></div>
+<!-- gen:example:weigh.huisi --><!-- /gen -->
+<h3>5.3 称重明细 <code>weigh</code> · 整批追加</h3>
+<p>各机台的称重差异记录（如当班抽查）：某天某班、哪台机、差异多少 kg。每次提交都会新增，同一天同一机台的数据只提交一次。</p>
+<div class="tw"><!-- gen:fields:weigh.weigh --><!-- /gen --></div>
+<!-- gen:example:weigh.weigh --><!-- /gen -->
+<h3>5.4 原料登记表 <code>registry</code> · 整批追加</h3>
+<p>照原始登记表逐行录入。字段名就是页面表格的列名（带单位）。序号由系统自动往下排；生产日期、班次、生产车次、来源页照原表填写，不做转换。</p>
+<div class="tw"><!-- gen:fields:weigh.registry --><!-- /gen --></div>
+<!-- gen:example:weigh.registry --><!-- /gen -->
+</section>
+
+<section class="card" id="wms">
+<h2>6 · 物料收发存系统</h2>
+<p>模块 <code>wms</code>。目前可导入的是<b>收发存流水</b> <code>records</code>（盘存 / 计划 / 收进 / 发出 / 期初）；领料台账、胶料日汇总暂不支持。</p>
+<h3>6.1 收发存流水 <code>records</code> · 按业务键新增或修改</h3>
+<div class="tw"><!-- gen:fields:wms.records --><!-- /gen --></div>
+<ul>
+  <li>业务键是<b>物料类别 + 规格 + 日期 + 类型 + 班次 + 大类 + 单据号 + 对方单位</b>八项，全部相同才算同一条；任何一项不同就是新的一条。</li>
+  <li><b>规格</b>必须是「规格名册」里已有的编号或完整名称（在物料收发存系统的规格设置里维护）。名册里没有会报「规格不存在」，不会自动新建。</li>
+  <li><b>物料类别</b>不填时，按这个规格在名册里归属的类别自动补。</li>
+  <li><b>大类</b>：收进、发出不填默认「原料」；其余类型默认空。</li>
+  <li><b>数量</b>的单位与页面一致：胶料按吨，钢丝、钢丝圈、外供物料按 kg，原材料按个。收进填单据量，实际收进量与单据量不同时再填 <code>act</code>。</li>
+  <li>修改已有流水时只传要改的字段，业务键要带上，用来定位是哪一条。</li>
+</ul>
+<!-- gen:example:wms.records --><!-- /gen -->
+</section>
+
+<section class="card" id="kaoqin">
+<h2>7 · 考勤统计 · 岗效报表</h2>
+<p>这个板块有两个模块：<code>kaoqin</code> 考勤统计月表、<code>xldays</code> 在岗天数，两份文件分开提交。岗效报表用到的报废 / 脱节记录暂不支持导入。</p>
+<h3>7.1 考勤统计 <code>kaoqin</code> · 按班组整组替换</h3>
+<p>一次提交一个月里的若干个班组，规则与页面上的「导入 Excel」相同：</p>
+<ul>
+  <li><b>文件里出现的班组整组替换</b>：名单和每天的考勤格都以文件为准。文件里没有的人会从该班组移除，某人没写的日子会被清空。</li>
+  <li>不在文件里的班组保持原样，预览会提示哪些班组没动。</li>
+  <li>月份写成 <code>YYYY-MM</code>；班组名最多 40 字；同一班组里姓名不能重复，姓名最多 20 字。</li>
+  <li><code>days</code> 的键是几号（<code>"1"</code>～<code>"31"</code>），值是考勤代码。</li>
+</ul>
+<div class="tw"><table>
+<thead><tr><th>考勤代码</th><th>含义</th><th>考勤代码</th><th>含义</th></tr></thead><tbody>
+<tr><td class="nw"><code>Y1</code></td><td>白班 12h</td><td class="nw"><code>E</code></td><td>事假</td></tr>
+<tr><td class="nw"><code>Y2</code></td><td>中班 12h</td><td class="nw"><code>+</code></td><td>病假</td></tr>
+<tr><td class="nw"><code>Y3</code></td><td>夜班 12h</td><td class="nw"><code>M</code></td><td>年休</td></tr>
+<tr><td class="nw"><code>1</code></td><td>白班 8h</td><td class="nw"><code>休</code></td><td>休息</td></tr>
+<tr><td class="nw"><code>H/2</code></td><td>四小时</td><td class="nw"><code>0</code></td><td>旷工</td></tr>
+<tr><td class="nw"><code>？</code> / <code>?</code></td><td>待确认</td><td><code>离职</code> / <code>调岗</code> 等</td><td>人员状态标记</td></tr>
+</tbody></table></div>
+<p>其它代码（<code>Y</code>、<code>Y11</code>、<code>Y3Y</code>、<code>3Y</code>、<code>3</code>、<code>公</code>、<code>调走</code>、<code>开除</code>、<code>旷离</code>）也能导入；不在常见代码里的，预览会提醒「请核对」，不阻止写入。</p>
+<!-- gen:example:kaoqin --><!-- /gen -->
+<h3>7.2 在岗天数 <code>xldays</code> · 按月份合并</h3>
+<p>Excel 表核对过的在岗天数，岗效报表优先用它。结构：<code>{ "YYYY-MM": { "班组|姓名": 天数 } }</code>。</p>
+<ul>
+  <li>「班组|姓名」里的班组和姓名必须与考勤统计里<b>完全一致</b>，中间是竖线 <code>|</code>。</li>
+  <li>天数是不小于 0 的数字，保留一位小数。只改文件里出现的月份和人员。</li>
+  <li>不支持通过导入删除某人的天数，需要删除请在页面上操作。</li>
+</ul>
+<!-- gen:example:xldays --><!-- /gen -->
+</section>
+
+<section class="card" id="kaoqinwarn">
+<h2>8 · 工时核对 · 加班管控</h2>
+<p>模块 <code>kaoqinwarn</code>，每日出勤名单，<b>整份替换</b>：提交的这份就是页面用的全部名单。</p>
+<ul>
+  <li><code>detail</code> 每行一条出勤记录，固定 7 列：<b>[日期, 星期, 班次, 工序, 机台, 岗位, 姓名]</b>。同一人在同一天的不同工序 / 班次各占一行。</li>
+  <li>日期写 <code>YYYY-MM-DD</code>；班次、工序、姓名不能为空；机台、岗位可以是空字符串。</li>
+  <li>姓名要与「考勤统计」里的写法一致，页面按姓名统计连续出勤天数。班次通常是「白班」「夜班」，时长在页面的口径设置里按班次名配置。</li>
+  <li><code>dates</code> 是可选的日期列表，页面以 <code>detail</code> 里的日期为准。</li>
+</ul>
+<!-- gen:example:kaoqinwarn --><!-- /gen -->
+</section>
+
+<section class="card" id="api">
+<h2>9 · 接口一览</h2>
+<p>所有接口都要带令牌（<code>Authorization: Bearer ldg_…</code>），返回都是 JSON。地址是工作台的域名，线上为 <code>https://tz.moncloud.cn</code>，本地调试时换成对应地址。</p>
+<div class="tw"><table>
+<thead><tr><th>方法</th><th>路径</th><th>说明</th></tr></thead><tbody>
+<tr><td class="nw"><code>POST</code></td><td class="nw"><code>/api/import/&lt;模块&gt;</code></td><td>预览或写入。<code>&lt;模块&gt;</code> 是 <code>weigh</code> / <code>wms</code> / <code>kaoqin</code> / <code>xldays</code> / <code>kaoqinwarn</code></td></tr>
+<tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/import/schema</code></td><td>机器可读的字段定义：板块、模块、数据集、字段、业务键、行示例（与本文档的字段表同源）</td></tr>
+<tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/import/batches?module=模块&amp;limit=50</code></td><td>导入批次列表，新的在前。<code>limit</code> 默认 50，最多 300；不传 <code>module</code> 就是全部板块</td></tr>
+<tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/import/batches/&lt;批次号&gt;</code></td><td>某个批次改了什么（逐行差异）</td></tr>
+<tr><td class="nw"><code>POST</code></td><td class="nw"><code>/api/import/batches/&lt;批次号&gt;/undo</code></td><td>撤销该批次，返回 <code>{ ok, undone, conflicts }</code></td></tr>
+<tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/auth/me</code></td><td>检查令牌：返回令牌名称、可导入的板块（<code>user.scopes</code>）、线上版本</td></tr>
+</tbody></table></div>
+<h3>9.1 预览 / 写入的返回</h3>
+<p>预览成功（下面是第 3.2 节那个请求的结果）：</p>
+<pre class="ex"><code>{
+  "ok": true, "dryRun": true, "module": "weigh", "moduleLabel": "原料称重",
+  "base": "1733300000000",
+  "summary": { "add": 1, "upd": 0, "same": 0 },
+  "warnings": [],
+  "total": 1, "truncated": false,
+  "changes": [
+    {
+      "coll": "shoujin", "collLabel": "胶料收进", "op": "add", "label": "2026-12-03 夜班",
+      "diff": [
+        { "f": "d", "label": "日期", "from": "", "to": "2026-12-03" },
+        { "f": "sh", "label": "班次", "from": "", "to": "夜班" },
+        { "f": "jin", "label": "总收进架数", "from": "", "to": 161 },
+        { "f": "cz", "label": "称重架数", "from": "", "to": 68 },
+        { "f": "dsum", "label": "差异总和", "from": "", "to": -599 },
+        { "f": "avg", "label": "平均差异", "from": "", "to": 8.81 }
+      ],
+      "calc": { "avg": 8.808823529411765, "zcy": 1418.2, "money": 18308.96 }
+    }
+  ]
+}</code></pre>
+<ul>
+  <li><code>op</code>：<code>add</code> 新增、<code>upd</code> 修改、<code>remove</code> 移除（考勤统计）、<code>replace</code> 整份替换。<code>coll</code> 是数据集名，考勤统计、在岗天数、每日出勤名单没有这一项。</li>
+  <li><code>calc</code> 只有胶料收进（<code>avg</code> 平均差异、<code>zcy</code> 预计总少 kg、<code>money</code> 应补金额）和回丝（<code>money</code> 金额）才有。</li>
+  <li><code>summary</code>：考勤统计是 <code>{ addPeople, removePeople, infoUpd, addCells, updCells, removeCells, sameCells }</code>，其余模块是 <code>{ add, upd, same }</code>。</li>
+</ul>
+<p>写入成功：</p>
+<pre class="ex"><code>{
+  "ok": true, "dryRun": false, "module": "weigh", "moduleLabel": "原料称重", "changed": true,
+  "base": "1733300012345",
+  "summary": { "add": 1, "upd": 0, "same": 0 },
+  "warnings": [],
+  "batch": {
+    "id": 12, "module": "weigh", "moduleLabel": "原料称重",
+    "note": "12月3日夜班称重", "created_at": 1733300012345,
+    "summary": { "add": 1, "upd": 0, "same": 0 }
+  }
+}</code></pre>
+<ul>
+  <li>没有任何变化时返回 <code>"changed": false</code>，没有 <code>batch</code>，也不记批次。</li>
+  <li>带了 <code>batchKey</code> 且这个标识的批次还在时，返回 <code>{ "ok": true, "duplicate": true, "batch": { …同上… } }</code>，不会重复写入。</li>
+</ul>
+<p>出错时的返回：</p>
+<pre class="ex"><code>// 400 数据校验未通过，整批未写入
+{ "ok": false, "error": "数据校验未通过（2 处），未做任何修改",
+  "errors": [
+    "胶料收进 第 1 行：日期（d）日期无法识别（应形如 2026-12-03），收到 \"2099-13-40\"",
+    "胶料收进 第 1 行：班次（sh）只能是 早班 / 夜班，收到 \"中班\""
+  ] }
+
+// 409 预览之后数据变过
+{ "ok": false, "error": "预览之后数据发生了变化，请重新预览再提交", "code": "stale" }
+
+// 401 令牌无效 / 过期 / 已吊销（没带令牌时提示「未登录或登录已过期」）
+{ "ok": false, "error": "导入令牌无效、已过期或已被吊销" }
+
+// 403 令牌没有勾选这个板块
+{ "ok": false, "error": "该导入令牌没有「物料收发存系统」的导入权限" }</code></pre>
+<h3>9.2 批次列表、明细、撤销</h3>
+<pre class="ex"><code>// GET /api/import/batches
+{ "ok": true, "batches": [
+  {
+    "id": 12, "module": "weigh", "moduleLabel": "原料称重", "groupLabel": "原料称重管理系统",
+    "note": "12月3日夜班称重", "batchKey": "weigh-20261203-night",
+    "createdAt": 1733300012345, "by": "AI令牌·我的电脑上的 AI 助手",
+    "summary": { "add": 1, "upd": 0, "same": 0 },
+    "undoneAt": null, "undoneBy": ""
+  }
+] }
+
+// GET /api/import/batches/12
+{ "ok": true, "batch": { …同列表里的一条… }, "total": 1,
+  "changes": [ { "coll": "shoujin", "collLabel": "胶料收进", "op": "add", "label": "2026-12-03 夜班", "diff": [ … ], "calc": { … } } ] }
+
+// POST /api/import/batches/12/undo
+{ "ok": true, "undone": 1, "conflicts": 0 }</code></pre>
+</section>
+
+<section class="card" id="faq">
+<h2>10 · 常见问题</h2>
+<dl>
+  <dt>报「规格不存在」</dt><dd>规格名册里没有这个规格。先到物料收发存系统的规格设置里加好，或者改用名册里已有的编号 / 名称。</dd>
+  <dt>报「字段「xxx」不可导入」</dt><dd>字段名写错了，或者传了系统自动生成的字段（编号、时间、金额、平均差异等）。对照字段表，只传列出的字段。</dd>
+  <dt>报 409 stale</dt><dd>预览之后有人在页面上改过数据。重新预览，把最新结果给用户看，再提交。</dd>
+  <dt>导入成功了，页面上没变化</dt><dd>页面每 30 秒自动刷新一次，稍等片刻；还没有就手动刷新页面。</dd>
+  <dt>怎么删除一条记录？</dt><dd>「按业务键新增或修改」的数据集不能删除记录，只能改字段，或者把非必填字段清空；要删除请在页面上操作。考勤统计可以通过整组替换移除人员，每日出勤名单是整份替换。</dd>
+  <dt>能不能一次导入好几天的数据？</dt><dd>可以，数组里放多行即可，一次最多 5000 行。</dd>
+</dl>
+</section>
+
+<footer>本文档的板块对照、字段表、行示例由线上代码自动生成，与页面顶部的版本一致。</footer>
+
+</main>
+</div>
+</body>
+</html>
