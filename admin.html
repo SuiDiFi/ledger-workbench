@@ -134,8 +134,19 @@
   .r-admin { background:var(--danger-soft); color:var(--danger); }
   .r-editor { background:var(--brand-soft); color:var(--brand); }
   .r-viewer { background:#f1f5f9; color:var(--ink-2); }
+  .r-token { background:var(--warn-soft); color:var(--warn); }
   .st-on { color:var(--ok); font-weight:600; }
   .st-off { color:var(--ink-3); }
+  .st-exp { color:var(--danger); font-weight:600; }
+
+  /* AI 导入令牌 / 导入批次 */
+  /* AI 导入令牌 / 导入批次（勾选框要盖掉上面 .form-row input 的通用输入框样式，否则会被撑到 150px 宽） */
+  .chk-group { display:flex; gap:4px 18px; flex-wrap:wrap; padding:8px 0; max-width:560px; }
+  .chk-group label { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:400; color:var(--ink); cursor:pointer; white-space:nowrap; }
+  .chk-group input { width:15px; height:15px; min-width:0; margin:0; padding:0; border:0; border-radius:0; accent-color:var(--brand); cursor:pointer; }
+  .modal.wide { max-width:660px; }
+  .tm-warn { font-size:13px; color:#92400e; background:var(--warn-soft); border:1px solid var(--warn-line); border-radius:8px; padding:9px 12px; margin-bottom:12px; line-height:1.6; }
+  .tm-cmd { background:#fff; color:var(--ink); border:1px solid var(--line); }
 
   .logbox { background:#0f172a; color:#cbd5e1; padding:14px 16px; border-radius:10px; font-family:var(--mono); font-size:12px; line-height:1.6; max-height:340px; overflow:auto; white-space:pre-wrap; word-break:break-all; }
 
@@ -260,6 +271,35 @@
         </table>
       </div>
     </div>
+
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">AI 导入令牌</div>
+          <div class="card-d">给 AI 助手 / 脚本用的导入凭据：只能调用导入接口（先预览、确认后写入、可按批次撤销），不能登录页面、不能进管理后台。明文只在生成时显示一次，可随时吊销</div>
+        </div>
+        <div class="ops"><button class="btn ghost sm" onclick="loadTokens()">刷新</button></div>
+      </div>
+      <div class="form-row">
+        <div class="fg"><label>名称（这台令牌给谁用）</label><input id="tk_name" placeholder="如：我的电脑上的 AI 助手" maxlength="30" style="min-width:230px"></div>
+        <div class="fg"><label>可导入的模块</label><div class="chk-group" id="tk_scopes">读取中…</div></div>
+        <div class="fg"><label>有效期</label>
+          <select id="tk_days">
+            <option value="90">90 天</option>
+            <option value="30">30 天</option>
+            <option value="365">1 年</option>
+            <option value="0">长期有效</option>
+          </select>
+        </div>
+        <button class="btn green" onclick="createToken()">生成令牌</button>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>名称</th><th>令牌</th><th>可导入模块</th><th>最近使用</th><th>有效期至</th><th>状态</th><th>操作</th></tr>
+          <tbody id="tokenTbody"><tr><td colspan="7" class="empty">读取中…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 
   <!-- ===================== 备份与审计 ===================== -->
@@ -272,7 +312,7 @@
         </div>
         <div class="ops">
           <button class="btn green" onclick="createBackup()">立即热备份数据库</button>
-          <button class="btn ghost sm" onclick="loadSystem(); loadAudit();">刷新</button>
+          <button class="btn ghost sm" onclick="loadSystem(); loadAudit(); loadBatches();">刷新</button>
         </div>
       </div>
       <div class="tbl-wrap">
@@ -298,6 +338,23 @@
         <button class="btn green" id="btnIncImport" onclick="importIncrementalJson()">先热备再导入</button>
       </div>
       <pre class="logbox" id="incLogBox" style="display:none;max-height:200px"></pre>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <div>
+          <div class="card-t">AI 导入批次</div>
+          <div class="card-d">每次通过导入接口写入的数据记成一个批次，可整批撤销（恢复成导入前的样子；导入之后又在页面上改过的行会保留不动）</div>
+        </div>
+        <div class="ops"><button class="btn ghost sm" onclick="loadBatches()">刷新</button></div>
+      </div>
+      <div class="tbl-wrap" style="max-height:380px">
+        <table>
+          <thead><tr><th>时间</th><th>模块</th><th>说明</th><th>操作者</th><th>结果</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="batchTbody"><tr><td colspan="7" class="empty">读取中…</td></tr></tbody>
+        </table>
+      </div>
+      <pre class="logbox" id="batchDetail" style="display:none;max-height:300px;margin-top:12px"></pre>
     </div>
 
     <div class="card">
@@ -343,9 +400,23 @@
   </div>
 </div>
 
+<div class="modal-bg" id="tokenModal">
+  <div class="modal wide">
+    <h3>令牌已生成：<span id="tm_name"></span></h3>
+    <div class="tm-warn">请现在复制保存：出于安全，令牌明文只显示这一次，关闭后无法再查看（丢了就吊销并重新生成一个）。</div>
+    <pre class="logbox" id="tm_token" style="max-height:none;user-select:all"></pre>
+    <div class="dim" style="margin:12px 0 6px;font-size:12.5px;line-height:1.6">在运行 AI 助手的那台电脑上执行一次下面的命令保存令牌（<code>ledger-import.js</code> 在仓库的 <code>tools/</code> 目录），之后就能预览、写入和撤销导入：</div>
+    <pre class="logbox tm-cmd" id="tm_cmd" style="max-height:none;user-select:all"></pre>
+    <div class="acts">
+      <button class="btn ghost" onclick="copyToken()">复制令牌</button>
+      <button class="btn" onclick="closeTokenModal()">我已保存</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 <script>
-const ROLE_LABEL = { admin: "管理员", editor: "录入员", viewer: "只读查看员" };
+const ROLE_LABEL = { admin: "管理员", editor: "录入员", viewer: "只读查看员", token: "导入令牌" };
 const TABS = ["update", "users", "backup"];
 /* 更新流程的 6 个步骤（与 deploy.sh 的 [n/6] 标记一一对应） */
 const STEPS = ["拉取代码", "构建发布目录", "语法预检", "启动新版本", "健康检查", "备份并切换"];
@@ -381,8 +452,8 @@ function switchTab(t) {
   document.querySelectorAll("#adminNav button").forEach(b => b.classList.toggle("on", b.dataset.v === t));
   TABS.forEach(k => document.getElementById("pane-" + k).style.display = k === t ? "" : "none");
   try { history.replaceState(null, "", location.pathname + "?tab=" + t); } catch (e) {}
-  if (t === "users") loadUsers();
-  if (t === "backup") { loadSystem(); loadAudit(); }
+  if (t === "users") { loadUsers(); loadTokens(); }
+  if (t === "backup") { loadSystem(); loadAudit(); loadBatches(); }
   if (t === "update") {
     loadSystem();
     loadUpdateLog();
@@ -495,6 +566,157 @@ async function delUser(id, name) {
     });
     toast("账号已删除");
     loadUsers();
+  } catch (e) { toast(e.message); }
+}
+
+/* ===================== AI 导入令牌 ===================== */
+let tokenModules = [], cachedTokens = [], newTokenValue = "";
+
+/* 可导入的模块以服务端的模块表为准（导入接口、本地工具 tools/ledger-import.js 看到的是同一份） */
+async function loadTokenModules() {
+  if (tokenModules.length) return;
+  try {
+    const d = await api("/api/import/schema");
+    tokenModules = Object.entries(d.modules || {}).map(([k, m]) => ({ key: k, label: m.label }));
+    document.getElementById("tk_scopes").innerHTML = tokenModules.map((m) => `<label><input type="checkbox" value="${esc(m.key)}" checked> ${esc(m.label)}</label>`).join("");
+  } catch (e) {
+    document.getElementById("tk_scopes").textContent = "模块列表读取失败：" + e.message;
+  }
+}
+
+async function loadTokens() {
+  try {
+    await loadTokenModules();
+    const d = await api("/api/admin/tokens");
+    cachedTokens = d.tokens || [];
+    const now = Date.now();
+    document.getElementById("tokenTbody").innerHTML = cachedTokens.length ? cachedTokens.map(t => {
+      const st = t.revoked_at ? '<span class="st-off">已吊销</span>'
+        : (t.expires_at && Number(t.expires_at) < now) ? '<span class="st-exp">已过期</span>' : '<span class="st-on">有效</span>';
+      let scopes = t.scopes;
+      try { if (typeof scopes === "string") scopes = JSON.parse(scopes); } catch (e) {}
+      scopes = Array.isArray(scopes) ? scopes : [];
+      return `
+      <tr>
+        <td><b>${esc(t.name)}</b></td>
+        <td class="mono">${esc(t.prefix)}</td>
+        <td>${scopes.map((k) => `<span class="chip">${esc((tokenModules.find((m) => m.key === k) || {}).label || k)}</span>`).join(" ")}</td>
+        <td class="nowrap">${fmtTs(t.last_used_at)}</td>
+        <td class="nowrap">${t.expires_at ? fmtTs(t.expires_at) : "长期"}</td>
+        <td>${st}</td>
+        <td class="ops">${t.revoked_at ? '<span class="dim">—</span>' : `<button class="btn sm red" onclick="revokeToken(${t.id})">吊销</button>`}</td>
+      </tr>`;
+    }).join("") : `<tr><td colspan="7" class="empty">还没有生成过令牌</td></tr>`;
+  } catch (e) { toast(e.message); }
+}
+
+async function createToken() {
+  const name = document.getElementById("tk_name").value.trim();
+  if (!name) return toast("请先填写令牌名称");
+  const scopes = Array.from(document.querySelectorAll("#tk_scopes input:checked")).map((x) => x.value);
+  if (!scopes.length) return toast("请至少勾选一个可导入的模块");
+  try {
+    const d = await api("/api/admin/tokens", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, scopes, expiresInDays: Number(document.getElementById("tk_days").value) }),
+    });
+    document.getElementById("tk_name").value = "";
+    newTokenValue = d.token;
+    document.getElementById("tm_name").textContent = d.tokenInfo.name;
+    document.getElementById("tm_token").textContent = d.token;
+    document.getElementById("tm_cmd").textContent = `node tools/ledger-import.js setup --url ${location.origin} --token ${d.token}`;
+    document.getElementById("tokenModal").classList.add("show");
+    loadTokens();
+  } catch (e) { toast(e.message); }
+}
+
+/* 关掉弹窗就把明文从页面上清掉 */
+function closeTokenModal() {
+  document.getElementById("tokenModal").classList.remove("show");
+  newTokenValue = "";
+  document.getElementById("tm_token").textContent = "";
+  document.getElementById("tm_cmd").textContent = "";
+}
+
+function copyToken() {
+  const el = document.getElementById("tm_token");
+  const fallback = () => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    const s = getSelection();
+    s.removeAllRanges();
+    s.addRange(r);
+    toast("请按 Ctrl+C 复制选中的令牌");
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(newTokenValue).then(() => toast("令牌已复制")).catch(fallback);
+  } else fallback();
+}
+
+async function revokeToken(id) {
+  const t = cachedTokens.find((x) => x.id === id);
+  if (!t) return;
+  if (!confirm(`确定吊销令牌「${t.name}」吗？吊销后用它配置的导入工具会立刻失效（已经导入的数据不受影响）。`)) return;
+  try {
+    await api("/api/admin/tokens/revoke", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+    toast("令牌已吊销");
+    loadTokens();
+  } catch (e) { toast(e.message); }
+}
+
+/* ===================== AI 导入批次 ===================== */
+function batchResultText(s) {
+  s = s || {};
+  if ("addPeople" in s) return `新增 ${s.addPeople} 人<br><span class="dim">考勤格 +${s.addCells} ~${s.updCells} −${s.removeCells}</span>`;
+  return `新增 ${s.add || 0} / 修改 ${s.upd || 0}` + (s.same ? `<br><span class="dim">无变化 ${s.same}</span>` : "");
+}
+
+async function loadBatches() {
+  try {
+    const d = await api("/api/import/batches?limit=50");
+    const list = d.batches || [];
+    document.getElementById("batchTbody").innerHTML = list.length ? list.map(b => `
+      <tr>
+        <td class="nowrap">${fmtTs(b.createdAt)}</td>
+        <td>${esc(b.moduleLabel)}</td>
+        <td class="ellip" title="${esc(b.note)}">${esc(b.note) || '<span class="dim">—</span>'}</td>
+        <td>${esc(b.by)}</td>
+        <td class="nowrap">${batchResultText(b.summary)}</td>
+        <td>${b.undoneAt ? `<span class="st-off" title="${esc(b.undoneBy)}">已撤销</span>` : '<span class="st-on">有效</span>'}</td>
+        <td class="ops">
+          <button class="btn sm ghost" onclick="showBatch(${b.id})">明细</button>
+          ${b.undoneAt ? "" : `<button class="btn sm amber" onclick="undoBatch(${b.id})">撤销</button>`}
+        </td>
+      </tr>`).join("") : `<tr><td colspan="7" class="empty">还没有导入批次</td></tr>`;
+  } catch (e) { toast(e.message); }
+}
+
+async function showBatch(id) {
+  const box = document.getElementById("batchDetail");
+  try {
+    const d = await api("/api/import/batches/" + id);
+    const b = d.batch;
+    const OP = { add: "新增", upd: "修改", remove: "移除" };
+    const lines = [`批次 #${b.id} · ${b.moduleLabel} · ${fmtTs(b.createdAt)} · ${b.by}${b.note ? " · " + b.note : ""}`];
+    for (const c of d.changes || []) {
+      const parts = (c.diff || []).map((x) => (c.op === "upd" ? `${x.label} ${x.from} → ${x.to}` : `${x.label}=${x.to}`)).join("；");
+      lines.push(`${OP[c.op] || c.op} ${c.label}${c.collLabel ? "【" + c.collLabel + "】" : ""}：${parts}`);
+    }
+    if (d.total > (d.changes || []).length) lines.push(`…（只显示前 ${(d.changes || []).length} 处，共 ${d.total} 处）`);
+    box.textContent = lines.join("\n");
+    box.style.display = "";
+    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (e) { toast(e.message); }
+}
+
+async function undoBatch(id) {
+  if (!confirm(`确定撤销导入批次 #${id} 吗？\n\n这批写入的数据会恢复成导入前的样子；导入之后又在页面上改过的行会保留不动。`)) return;
+  try {
+    const d = await api(`/api/import/batches/${id}/undo`, { method: "POST" });
+    toast(`批次 #${id} 已撤销：恢复 ${d.undone} 处` + (d.conflicts ? `，${d.conflicts} 处因后来改过而保留` : ""));
+    document.getElementById("batchDetail").style.display = "none";
+    loadBatches();
   } catch (e) { toast(e.message); }
 }
 
@@ -851,7 +1073,7 @@ async function importIncrementalJson() {
   }
 }
 
-const ACTION_LABEL = { login_ok: "登录", login_fail: "登录失败", logout: "退出登录", change_password: "修改密码", user_create: "新增账号", user_update: "修改账号", user_delete: "删除账号", db_backup: "数据备份", db_backup_download: "下载备份", db_restore_staged: "恢复暂存", online_update: "在线更新", online_rollback: "版本回滚", kaoqin_import: "考勤导入", kaoqinwarn_import: "加班预警导入", kpi_import: "KPI 导入" };
+const ACTION_LABEL = { login_ok: "登录", login_fail: "登录失败", logout: "退出登录", change_password: "修改密码", user_create: "新增账号", user_update: "修改账号", user_delete: "删除账号", db_backup: "数据备份", db_backup_download: "下载备份", db_restore_staged: "恢复暂存", online_update: "在线更新", online_rollback: "版本回滚", kaoqin_import: "考勤导入", kaoqinwarn_import: "加班预警导入", kpi_import: "KPI 导入", token_create: "生成导入令牌", token_revoke: "吊销导入令牌", import_commit: "AI 导入写入", import_undo: "撤销 AI 导入" };
 async function loadAudit() {
   try {
     const d = await api("/api/admin/audit?limit=150");

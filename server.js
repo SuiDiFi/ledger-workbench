@@ -1,6 +1,7 @@
 /**
  * 车间台账工作台 · 云端版服务器（Node 22 原生 SQLite，零外部 npm 依赖）
  * - 多账号分级权限（admin / editor / viewer）+ HttpOnly 签名会话 Cookie
+ * - AI 数据导入：导入令牌 + 按行合并（先预览再写入、按批次撤销），命令行工具见 tools/ledger-import.js
  * - 代码与数据彻底分离：页面仅读磁盘文件（停用旧 PAGE_SYNC 覆写），数据存独立 DB_PATH
  * - 支持蓝绿双端口无感在线更新（通过 GitHub 拉取）+ SQLite 热备 + 操作审计
  */
@@ -78,6 +79,7 @@ const TABLES = {
   weigh_records:  { pk: ["id"], cols: ["id", "m", "s", "d", "k", "qty", "doc", "party", "sh", "rm", "ts"] },
   weigh_entries:  { pk: ["id"], cols: ["id", "t", "d", "sh", "m", "v", "rm", "ts"] },
   shoujin_entries:{ pk: ["id"], cols: ["id", "t", "d", "sh", "jin", "cz", "sn", "skg", "mn", "mkg", "avg", "ts"] },
+  huisi_entries:  { pk: ["id"], cols: ["id", "d", "sh", "name", "price", "kg", "money", "ts"] },
   badge_records:  { pk: ["id"], cols: ["id", "o", "s", "r", "d", "a1", "a2", "a3"] },
   scrap_days:     { pk: ["d", "cat"], cols: ["d", "cat", "zh", "ns", "a", "note"] },
   prod_machines:  { pk: ["id"], cols: ["id", "name", "grp", "cat", "unit", "plan"] },
@@ -202,6 +204,35 @@ const LS_DDL = [
     detail TEXT,
     ip TEXT
   )`,
+  /* ===== 新增：AI 数据导入（导入令牌 + 按批次撤销） ===== */
+  `CREATE TABLE IF NOT EXISTS api_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    token_hash TEXT UNIQUE NOT NULL,
+    prefix TEXT NOT NULL,
+    scopes TEXT NOT NULL,
+    created_by TEXT,
+    created_at BIGINT NOT NULL,
+    expires_at BIGINT,
+    last_used_at BIGINT,
+    revoked_at BIGINT
+  )`,
+  `CREATE TABLE IF NOT EXISTS import_batches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    module TEXT NOT NULL,
+    note TEXT,
+    batch_key TEXT,
+    created_at BIGINT NOT NULL,
+    by_user TEXT,
+    by_token_id INTEGER,
+    summary TEXT,
+    changes TEXT,
+    base_after TEXT,
+    undone_at BIGINT,
+    undone_by TEXT,
+    ip TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_import_batches_module ON import_batches(module, id)`,
 ];
 
 for (const ddl of LS_DDL) {
@@ -359,6 +390,31 @@ function writeAudit(user, action, detail, ip) {
   } catch (e) {}
 }
 
+/* ================= 导入令牌：给 AI 导入工具用的长期凭据 =================
+   与登录会话相互独立：不是账号、没有密码、不能浏览页面，只能调用 /api/import/*。
+   库里只存 SHA-256，明文只在生成那一刻返回一次；可随时吊销。请求头：Authorization: Bearer ldg_… */
+const TOKEN_PREFIX = "ldg_";
+
+function sha256hex(s) {
+  return crypto.createHash("sha256").update(String(s)).digest("hex");
+}
+
+function getTokenPrincipal(req) {
+  const m = new RegExp("^Bearer\\s+(" + TOKEN_PREFIX + "[A-Za-z0-9_-]{16,128})$").exec(String(req.headers.authorization || ""));
+  if (!m) return null;
+  const row = db.prepare("SELECT id, name, scopes, expires_at, revoked_at, last_used_at FROM api_tokens WHERE token_hash = ?").get(sha256hex(m[1]));
+  if (!row || row.revoked_at) return null;
+  const now = Date.now();
+  if (row.expires_at && Number(row.expires_at) < now) return null;
+  let scopes = [];
+  try { scopes = JSON.parse(row.scopes) || []; } catch (e) {}
+  // last_used_at 至多每分钟记一次，避免每个请求都写库
+  if (!row.last_used_at || now - Number(row.last_used_at) > 60000) {
+    try { db.prepare("UPDATE api_tokens SET last_used_at = ? WHERE id = ?").run(now, row.id); } catch (e) {}
+  }
+  return { token: true, tokenId: row.id, tokenName: row.name, scopes, username: "AI令牌·" + row.name, display_name: "导入令牌「" + row.name + "」", role: "token" };
+}
+
 // 登录防爆破限频：单 IP 15 分钟内连续失败 10 次锁定 15 分钟
 const loginFailMap = new Map();
 function checkLoginRateLimit(ip) {
@@ -408,9 +464,18 @@ function buildValue(table, col, val) {
   return qs(val);
 }
 
+/* 镜像表只是给 /api/rows、/api/month 这类汇总接口用的派生数据，页面本身不读它。
+   原料称重与物料收发存由同一套程序分出、整包结构相同，却镜像进同一组表：mirrorTable 会删掉「本次没传」的行，
+   所以每个键只镜像自己负责的数组（owns）——否则后推送的一方会拿旧副本替换甚至清空先推送一方的行
+   （物料收发存一推送，胶料收进 / 回丝 / 称重明细就变成它那份很旧的副本）。 */
+const WEIGH_ARRAY_TABLES = [
+  ["records", "weigh_records"], ["weighEntries", "weigh_entries"], ["shoujinEntries", "shoujin_entries"],
+  ["rawWeigh", "raw_weigh"], ["outWeigh", "out_weigh"], ["huisiEntries", "huisi_entries"],
+];
+
 const M = {
-  "weigh_sys_v1": { tables: "weigh", meta: "weigh_meta", arrays: ["records", "weighEntries", "shoujinEntries", "rawWeigh", "outWeigh", "huisiEntries"] },
-  "wms_inout_v3": { tables: "weigh", meta: "weigh_meta", arrays: ["records", "weighEntries", "shoujinEntries", "rawWeigh", "outWeigh", "huisiEntries"] },
+  "weigh_sys_v1": { tables: "weigh", meta: "weigh_meta", arrays: ["records", "weighEntries", "shoujinEntries", "rawWeigh", "outWeigh", "huisiEntries"], owns: ["weighEntries", "shoujinEntries", "rawWeigh", "outWeigh", "huisiEntries"] },
+  "wms_inout_v3": { tables: "weigh", meta: null, arrays: ["records", "weighEntries", "shoujinEntries", "rawWeigh", "outWeigh", "huisiEntries"], owns: ["records"] },
   "prod_stat_v1": { tables: "prod",  meta: "sys_meta",  arrays: [] },
   "scrapDB_v2":   { tables: "scrap", meta: "sys_meta",  arrays: [] },
   "badge_v3":     { tables: "badge", meta: "sys_meta",  arrays: ["recs_dict"] },
@@ -483,14 +548,12 @@ async function mirrorKey(k, raw) {
   let j;
   try { j = JSON.parse(raw); } catch (e) { return; }
   if (cfg.tables === "weigh") {
-    await mirrorTable("weigh_records", j.records || [], ["id"]);
-    await mirrorTable("weigh_entries", j.weighEntries || [], ["id"]);
-    await mirrorTable("shoujin_entries", j.shoujinEntries || [], ["id"]);
-    await mirrorTable("raw_weigh", j.rawWeigh || [], ["id"]);
-    await mirrorTable("out_weigh", j.outWeigh || [], ["id"]);
-    await mirrorTable("huisi_entries", j.huisiEntries || [], ["id"]);
+    for (const [arr, table] of WEIGH_ARRAY_TABLES) {
+      if (cfg.owns && !cfg.owns.includes(arr)) continue;
+      await mirrorTable(table, j[arr] || [], ["id"]);
+    }
     const metaPairs = Object.entries(j).filter(([mk]) => !cfg.arrays.includes(mk)).map(([mk, mv]) => [mk, mv]);
-    await upsertMeta("weigh_meta", metaPairs);
+    if (cfg.meta) await upsertMeta(cfg.meta, metaPairs);
   } else if (cfg.tables === "prod") {
     await mirrorTable("prod_machines", j.machines || [], ["id"]);
     await mirrorTable("prod_people", j.people || [], ["id"]);
@@ -941,6 +1004,914 @@ function buildWorkhourModel(src, settings, quotas, actions) {
   return { records, dates, people, issues, summary };
 }
 
+/* ================= AI 数据导入：按行合并 / 预览 / 按批次撤销 =================
+   页面（PGSync）把整包 JSON 覆盖写入 ls_store。外部程序如果也整包写，会和开着的页面互相覆盖：
+   页面里的旧副本在下一次编辑后 2 秒内整包回传，导入的数据就没了。所以导入不走整包——
+   导入方只传「新增或修改的行」，服务端在一个同步事务里把它们合并进整包并刷新 updated_at，
+   页面照常在 30 秒轮询里发现新版本后自动刷新。每次导入记成一个批次（import_batches），保存逐行旧值，可整批撤销。 */
+const SJ_PRICE = 12.91;                 /* 与 sys/原料称重管理系统.html 的 SJ_PRICE 一致；只用于预览时算「应补」给导入方核对 */
+const SJ_SHIFTS = ["早班", "夜班"];
+const WMS_KINDS = [
+  ["stock", "盘存（当日结存数）"], ["plan", "计划（当日计划量）"], ["in", "收进（按单据）"], ["use", "发出（按班组/大类）"], ["open", "期初（旧数据用）"],
+];
+const KAOQIN_INFO_LABEL = { bh: "编号", banzu: "班组", gongcheng: "工程", gangwei: "岗位" };
+const KAOQIN_KNOWN_CODES = new Set(["Y1", "Y2", "Y3", "1", "H/2", "E", "+", "M", "休", "0", "？", "?", "离职", "调岗", "调走", "开除", "旷离", "公", "Y", "Y11", "Y3Y", "3Y", "3"]);
+const IMP_MAX_ROWS = 5000;
+const IMP_MAX_NOTE = 200;
+
+const IMP_F = (type, label, extra) => Object.assign({ type, label }, extra || {});
+/* short：给人看的短名（预览 / 批次明细用）；label 是给导入方看的完整说明 */
+
+/* 可导入的模块。新增一类数据 = 在这里加一条（字段 + 业务键），接口、预览、撤销、schema、本地工具自动跟上。
+   kind: keyed  按 nk（业务键）判断是新增还是修改；修改时「文件里没写的字段保持原值，写 null 清空」
+         append 整批追加（同一条记录可以有好多行，如一架一行的称重明细）；靠工具自动带的 batchKey 防止同一文件重复提交
+         map    「月份 → {班组|姓名: 天数}」这样的两级对象
+         replace 整份替换（只有导入接口会写的键）
+         kaoqin 考勤月表（kaoqin_people / kaoqin_days），按班组整组替换 */
+const IMPORT_MODULES = {
+  weigh: {
+    label: "原料称重", key: "weigh_sys_v1", kind: "blob",
+    collections: {
+      shoujin: {
+        label: "胶料收进", array: "shoujinEntries", kind: "keyed", nk: ["d", "sh"], t: "shoujin",
+        example: { d: "2026-12-03", sh: "夜班", jin: 161, cz: 68, dsum: -599 },
+        fields: {
+          d: IMP_F("date", "日期"),
+          sh: IMP_F("enum", "班次", { options: SJ_SHIFTS }),
+          jin: IMP_F("num", "总收进架数", { required: true, int: true, min: 0, short: "总收进架数" }),
+          cz: IMP_F("num", "称重架数", { required: true, int: true, min: 0, short: "称重架数" }),
+          dsum: IMP_F("num", "差异总和 kg（实称−手写，少为负，如 -599）", { round: 3, short: "差异总和" }),
+          avg: IMP_F("num", "平均差异 kg/架（填了差异总和就不用填，系统会算）", { round: 2, short: "平均差异" }),
+        },
+        /* 与页面 sjSync 同口径：填了差异总和，平均值 = −差异总和 ÷ 称重架数，存两位小数 */
+        finalize: (row, ctx, ex) => {
+          const ds = row.dsum !== undefined ? row.dsum : (ex ? ex.dsum : undefined);
+          if (ds === "" || ds == null) return {};
+          const cz = Number(row.cz !== undefined ? row.cz : (ex ? ex.cz : 0));
+          return { avg: cz > 0 ? Math.round(-Number(ds) / cz * 100) / 100 : "" };
+        },
+        calc: (e) => sjCalcPreview(e),
+      },
+      huisi: {
+        label: "回丝", array: "huisiEntries", kind: "keyed", nk: ["d", "sh", "name"],
+        example: { d: "2026-12-03", sh: "夜班", name: "A883", price: 9.73, kg: 1830 },
+        fields: {
+          d: IMP_F("date", "日期"),
+          sh: IMP_F("enum", "班次", { options: SJ_SHIFTS }),
+          name: IMP_F("str", "胶名", { maxLen: 30 }),
+          price: IMP_F("num", "单价 元/kg", { required: true, min: 0, round: 3 }),
+          kg: IMP_F("num", "重量 kg", { required: true, min: 0, round: 1 }),
+        },
+        finalize: (row, ctx, ex) => ({ money: Math.round(Number(row.price !== undefined ? row.price : ex.price) * Number(row.kg !== undefined ? row.kg : ex.kg) * 100) / 100 }),
+        calc: (e) => ({ money: e.money }),
+      },
+      weigh: {
+        label: "称重明细", array: "weighEntries", kind: "append", t: "weigh",
+        example: { d: "2026-12-03", sh: "夜班", m: "10", v: -25, rm: "抽查1203夜班" },
+        fields: {
+          d: IMP_F("date", "日期", { required: true }),
+          sh: IMP_F("enum", "班次（不填 = 全天）", { options: ["", "白班", "夜班"], default: "", short: "班次" }),
+          m: IMP_F("str", "机台", { required: true, maxLen: 12 }),
+          v: IMP_F("num", "差异 kg（实际−标准，少为负）", { required: true, short: "差异 kg" }),
+          rm: IMP_F("str", "备注 / 这批的说明（如 抽查1203夜班）", { maxLen: 60, short: "备注" }),
+        },
+        labelOf: (r) => `${r.d} ${r.sh || "全天"} · ${r.m}号机台 · ${r.v}`,
+      },
+      registry: {
+        label: "原料登记表", array: "registryRows", kind: "append", autoIndex: "序号", idField: "序号",
+        example: { "胶名": "J267", "生产日期": "11.14", "班次": "G10", "生产车次": "Y3B 20-21", "标签净重(KG)": 788, "盖皮重量(KG)": 728, "实重(KG)": 714, "毛重(KG)": 761, "差异(KG)": -74, "架子类型(KG)": 47, "备注": "", "来源页": "12/1夜2", "称重日期": "2026-12-01" },
+        fields: {
+          "胶名": IMP_F("str", "胶名", { required: true, maxLen: 30 }),
+          "生产日期": IMP_F("str", "生产日期（照原表填，如 11.14）", { maxLen: 20, short: "生产日期" }),
+          "班次": IMP_F("str", "班次 / 机台（如 G10）", { maxLen: 20, short: "班次" }),
+          "生产车次": IMP_F("str", "生产车次（如 Y3B 20-21）", { maxLen: 30, short: "生产车次" }),
+          "标签净重(KG)": IMP_F("num", "标签净重 kg", { min: 0 }),
+          "盖皮重量(KG)": IMP_F("num", "盖皮重量 kg", { min: 0 }),
+          "实重(KG)": IMP_F("num", "实重 kg", { required: true, min: 0 }),
+          "毛重(KG)": IMP_F("num", "毛重 kg", { min: 0 }),
+          "差异(KG)": IMP_F("num", "差异 kg", { required: true }),
+          "架子类型(KG)": IMP_F("num", "架子类型 kg", { min: 0 }),
+          "备注": IMP_F("str", "备注", { maxLen: 200 }),
+          "来源页": IMP_F("str", "来源页（如 12/1夜2）", { maxLen: 30 }),
+          "称重日期": IMP_F("slashdate", "称重日期", { required: true }),
+        },
+        labelOf: (r) => `#${r["序号"]} ${r["称重日期"]} ${r["胶名"]} · 实重 ${r["实重(KG)"]}`,
+      },
+    },
+  },
+  wms: {
+    label: "物料收发存", key: "wms_inout_v3", kind: "blob",
+    collections: {
+      records: {
+        label: "收发存流水", array: "records", kind: "keyed",
+        nk: ["m", "s", "d", "k", "sh", "c", "doc", "party"],
+        example: [{ s: "JL-001", d: "2026-12-03", k: "stock", qty: 3.2 }, { s: "J140", d: "2026-12-03", k: "in", doc: "1990", sh: "白班", qty: 1.972 }],
+        fields: {
+          m: IMP_F("enum", "物料类别", { options: ["compound", "steel", "bead", "outmat", "mat"], default: "compound" }),
+          s: IMP_F("spec", "规格（编号如 JL-001，或规格名册里的完整名称）", { required: true, short: "规格" }),
+          d: IMP_F("date", "日期", { required: true }),
+          k: IMP_F("enum", "类型（stock 盘存 / plan 计划 / in 收进 / use 发出 / open 期初）", { options: WMS_KINDS.map((x) => x[0]), required: true, short: "类型" }),
+          sh: IMP_F("enum", "班次（收进、发出分班；其余不填）", { options: ["", "白班", "夜班"], default: "", short: "班次" }),
+          c: IMP_F("str", "大类（原料 / 返回胶 / 回丝；收进、发出不填按「原料」）", { maxLen: 20, default: "", short: "大类" }),
+          doc: IMP_F("str", "单据号", { maxLen: 40, default: "", short: "单据号" }),
+          party: IMP_F("str", "对方单位", { maxLen: 40, default: "", short: "对方单位" }),
+          qty: IMP_F("num", "数量（收进 = 单据量；其余 = 实际数量）", { required: true, short: "数量" }),
+          act: IMP_F("num", "实际收进量（仅收进可填；不填按单据量）", { short: "实际收进量" }),
+          rm: IMP_F("str", "备注", { maxLen: 100, default: "", short: "备注" }),
+        },
+        /* 页面默认大类是「原料」；规格名册里每个规格归属哪个物料类别也是现成的：文件没写就按名册补上 */
+        defaults: (raw, row, ctx) => {
+          if (!Object.prototype.hasOwnProperty.call(raw, "c")) row.c = (row.k === "in" || row.k === "use") ? "原料" : "";
+          if (!Object.prototype.hasOwnProperty.call(raw, "m")) row.m = ctx.specIndex.get("code:" + row.s) || row.m;
+        },
+        labelOf: (r) => `${r.d} ${r.s} ${WMS_KINDS.find((x) => x[0] === r.k)?.[1] || r.k}${r.sh ? " " + r.sh : ""}${r.doc ? " 单据 " + r.doc : ""}`,
+      },
+    },
+  },
+  xldays: {
+    label: "考勤在岗天数", key: "kaoqin_xldays_v1", kind: "map",
+    desc: "Excel 表核对过的在岗天数，岗效报表优先用它。「班组|姓名」必须与考勤统计里完全一致。",
+    example: { "2026-12": { "坛丰劳务|徐甫寿": 25 } },
+  },
+  kaoqinwarn: {
+    label: "每日出勤名单", key: "kaoqinwarn_data_v1", kind: "replace",
+    desc: "工时核对 · 加班管控页的数据源，整份替换。每行 7 列：[日期, 星期, 班次, 工序, 机台, 岗位, 姓名]。",
+    example: { dates: ["2026-12-03"], detail: [["2026-12-03", "周三", "白班", "压出", "", "供料", "张三"]] },
+  },
+  kaoqin: {
+    label: "考勤统计", kind: "kaoqin",
+    desc: "整月考勤：文件里出现的班组整组替换（与页面导入 Excel 相同），不在文件里的班组保持原样。",
+    example: { month: "2026-12", teams: [{ grp: "坛丰劳务", people: [{ name: "徐甫寿", bh: "", banzu: "", gongcheng: "", gangwei: "", days: { "1": "Y1", "2": "休" } }] }] },
+  },
+};
+
+/* 与页面 sjCalc 同口径（仅用于预览展示，不参与入库）：有差异总和按差异总和算，否则按手填的平均值 */
+function sjCalcPreview(e) {
+  const jin = Number(e.jin) || 0, cz = Number(e.cz) || 0;
+  const hasD = e.dsum !== "" && e.dsum != null && !Number.isNaN(Number(e.dsum));
+  const hasA = e.avg !== "" && e.avg != null && !Number.isNaN(Number(e.avg));
+  const avg = hasD ? (cz > 0 ? -Number(e.dsum) / cz : null) : (hasA ? Number(e.avg) : null);
+  const zcy = (avg != null && jin > 0) ? Math.round(avg * jin * 10) / 10 : null;
+  return { avg, zcy, money: zcy != null ? Math.round(zcy * SJ_PRICE * 100) / 100 : null };
+}
+
+/* 页面里的 uid()：同一格式，页面据此认行 */
+function impGenId(used) {
+  let id;
+  do { id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7); } while (used.has(id));
+  used.add(id);
+  return id;
+}
+
+/* 日期：接受 2026-12-03 / 2026/12/3 / 2026.12.3 / 2026年12月3日 / 20261203；slash = 输出页面用的斜杠格式（原料登记表） */
+function impNormDate(v, slash) {
+  const s = String(v == null ? "" : v).trim();
+  const m = /^(\d{4})[-/.年]\s*(\d{1,2})[-/.月]\s*(\d{1,2})日?$/.exec(s) || /^(\d{4})(\d{2})(\d{2})$/.exec(s);
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]), da = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, da));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== da) return null;
+  const p = (n) => String(n).padStart(2, "0");
+  return slash ? `${y}/${p(mo)}/${p(da)}` : `${y}-${p(mo)}-${p(da)}`;
+}
+
+/* 数字："" / null → ""（表示清空）；全角数字、全角负号、千分位逗号都接受；非法返回 null */
+function impNormNum(v) {
+  if (v === "" || v == null) return "";
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  let s = String(v).trim();
+  if (!s) return "";
+  s = s.replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0)).replace(/[−–—]/g, "-").replace(/，/g, ",");
+  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, "");
+  else if (/[,\s]/.test(s)) return null;
+  const n = Number(s);
+  return (s !== "" && Number.isFinite(n)) ? n : null;
+}
+
+/* 与页面 stockKey 同口径：忽略空格 / 连字符 / 大小写后比较规格 */
+function impStockKey(v) {
+  return String(v == null ? "" : v).replace(/[\uFEFF\u200B\u00A0]/g, "").replace(/[\s\-－—_·]/g, "").toUpperCase();
+}
+
+function impNormValue(spec, v, ctx) {
+  if (spec.type === "date" || spec.type === "slashdate") {
+    const s = impNormDate(v, spec.type === "slashdate");
+    return s ? { value: s } : { error: "日期无法识别（应形如 2026-12-03），收到 " + JSON.stringify(v) };
+  }
+  if (spec.type === "enum") {
+    const s = String(v).trim();
+    return spec.options.includes(s) ? { value: s } : { error: "只能是 " + spec.options.filter(Boolean).join(" / ") + (spec.options.includes("") ? " / 不填" : "") + "，收到 " + JSON.stringify(v) };
+  }
+  if (spec.type === "str" || spec.type === "spec") {
+    const s = String(v).trim();
+    if (s.length > (spec.maxLen || 60)) return { error: "过长（最多 " + (spec.maxLen || 60) + " 个字）" };
+    if (spec.type === "spec") {
+      const hit = ctx.specIndex.get(impStockKey(s));
+      return hit ? { value: hit.code } : { error: "规格不存在（" + s + "）：请填规格名册里的编号或完整名称" };
+    }
+    return { value: s };
+  }
+  const n = impNormNum(v);
+  if (n === null) return { error: "不是有效的数字，收到 " + JSON.stringify(v) };
+  if (spec.int && !Number.isInteger(n)) return { error: "必须是整数，收到 " + n };
+  if (spec.min !== undefined && n < spec.min) return { error: "不能小于 " + spec.min + "，收到 " + n };
+  return { value: spec.round !== undefined ? Math.round(n * 10 ** spec.round) / 10 ** spec.round : n };
+}
+
+/* 把一行原始数据规整成可入库的字段（按行计算的派生字段见 impFinalize 的调用处）。
+   写 null 或 "" = 清空；业务键字段必须有值（默认值为 "" 的除外，如班次不填）。 */
+function impNormalizeRow(coll, raw, ctx, where) {
+  const row = {}, errors = [], explicit = new Set(), bad = new Set();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { errors: [where + "：每一行必须是对象"], bad };
+  const nk = new Set(coll.nk || []);
+  for (const key of Object.keys(raw)) {
+    if (!coll.fields[key]) errors.push(where + "：字段「" + key + "」不可导入（可导入字段见 schema）");
+  }
+  for (const [f, spec] of Object.entries(coll.fields)) {
+    const provided = Object.prototype.hasOwnProperty.call(raw, f);
+    if (!provided) {
+      if (coll.kind === "append" || spec.default !== undefined) row[f] = spec.default !== undefined ? spec.default : "";
+      if (row[f] === undefined && (coll.kind === "append" || nk.has(f))) { errors.push(where + "：缺少" + spec.label + "（" + f + "）"); bad.add(f); }
+      continue;
+    }
+    let v = raw[f];
+    if (v === null || (typeof v === "string" && v.trim() === "")) v = "";
+    if (v === "") {
+      if (spec.required || (nk.has(f) && spec.default === undefined)) { errors.push(where + "：" + spec.label + "（" + f + "）不能为空"); bad.add(f); continue; }
+      row[f] = "";
+      explicit.add(f);
+      continue;
+    }
+    const out = impNormValue(spec, v, ctx);
+    if (out.error) { errors.push(where + "：" + spec.label + "（" + f + "）" + out.error); bad.add(f); continue; }
+    row[f] = out.value;
+    explicit.add(f);
+  }
+  if (!errors.length && coll.defaults) coll.defaults(raw, row, ctx);
+  nk.forEach((f) => { if (f in row) explicit.add(f); });
+  return { row, errors, explicit: [...explicit], bad };
+}
+
+function impNkOf(coll, row) {
+  return (coll.nk || []).map((f) => String(row[f] == null ? "" : row[f])).join("\u0001");
+}
+
+/* 行标识：大多数集合是 id；原料登记表这类没有 id 的行用自增的「序号」（idField） */
+function impRowId(coll, r) {
+  return coll.idField ? r[coll.idField] : (r ? r.id : undefined);
+}
+
+function impFindRow(arr, coll, id) {
+  return arr.findIndex((r) => r && String(impRowId(coll, r)) === String(id));
+}
+
+function impKeyText(coll, row) {
+  if (coll.labelOf) return coll.labelOf(row);
+  return coll.nk.map((f) => String(row[f] == null ? "" : row[f])).filter(Boolean).join(" ");
+}
+
+function impFingerprint(coll, row) {
+  return JSON.stringify(Object.keys(coll.fields).map((f) => [f, row[f]]));
+}
+
+function impShow(v) {
+  return v === undefined || v === null ? "" : v;
+}
+
+/* 空值口径：undefined / null / "" 视为相等 */
+function impValEq(x, y) {
+  const empty = (v) => v === undefined || v === null || v === "";
+  if (empty(x) && empty(y)) return true;
+  return x === y;
+}
+
+function impSameRow(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!impValEq(a[k], b[k])) return false;
+  return true;
+}
+
+/* 键序无关的稳定序列化，用来比较「现在的是不是还是导入当时写进去的那份」 */
+function impCanonical(v) {
+  if (Array.isArray(v)) return "[" + v.map(impCanonical).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + impCanonical(v[k])).join(",") + "}";
+  return JSON.stringify(v === undefined ? null : v);
+}
+
+/* 差异清单：按字段顺序列出真正变了的字段；按行计算出来的字段（如回丝金额）排在最后 */
+const IMP_COMPUTED_LABEL = { money: "金额 元" };
+
+function impDiff(coll, before, set) {
+  const out = [];
+  // id / ts 是行内部字段，不算业务差异
+  const keys = Object.keys(coll.fields).filter((f) => f in set).concat(Object.keys(set).filter((f) => !coll.fields[f] && f !== "id" && f !== "ts"));
+  for (const f of keys) {
+    const from = before ? before[f] : undefined, to = set[f];
+    if (before ? impValEq(from, to) : impValEq(to, "")) continue;
+    out.push({ f, label: coll.fields[f] ? (coll.fields[f].short || coll.fields[f].label) : (IMP_COMPUTED_LABEL[f] || f), from: impShow(from), to: impShow(to) });
+  }
+  return out;
+}
+
+/* 各模块的上下文：从整包里取导入时要参照的东西（称重项目的 key、规格名册） */
+function impContext(mod, doc) {
+  const types = Array.isArray(doc.weighTypes) ? doc.weighTypes : [];
+  const typeKey = (kind) => {
+    const t = types.find((x) => x && x.key && (kind === "weigh" ? (!x.kind || x.kind === "weigh") : x.kind === kind));
+    return t ? t.key : (kind === "shoujin" ? "shoujin" : "compound");
+  };
+  const specIndex = new Map();
+  for (const [m, list] of Object.entries(doc.specs || {})) {
+    if (!Array.isArray(list)) continue;
+    for (const s of list) {
+      if (!s || !s.code) continue;
+      const kc = impStockKey(s.code), kn = impStockKey(s.name);
+      if (kc && !specIndex.has(kc)) specIndex.set(kc, { code: s.code, m });
+      if (kn && !specIndex.has(kn)) specIndex.set(kn, { code: s.code, m });
+      specIndex.set("code:" + s.code, m);
+    }
+  }
+  return { typeKeys: { shoujin: typeKey("shoujin"), weigh: typeKey("weigh") }, specIndex };
+}
+
+/* ---------- 计划：只读当前数据，算出「将要发生什么」，不改任何东西 ---------- */
+function impPlan(mod, data, state) {
+  if (mod.kind === "kaoqin") return impPlanKaoqin(data);
+  if (mod.kind === "replace") return impPlanReplace(mod, data, state);
+  if (mod.kind === "map") return impPlanMap(mod, data, state);
+  return impPlanCollections(mod, data, state);
+}
+
+function impPlanCollections(mod, data, state) {
+  const errors = [], warnings = [], changes = [];
+  const summary = { add: 0, upd: 0, same: 0 };
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { errors: ["data 必须是对象：{ 数据集名: [行, …] }"], warnings, changes, summary };
+  const ctx = impContext(mod, state.doc);
+  const used = new Set();
+  for (const c of Object.values(mod.collections)) for (const r of (Array.isArray(state.doc[c.array]) ? state.doc[c.array] : [])) if (r) { const v = impRowId(c, r); if (v !== undefined && v !== "") used.add(String(v)); }
+  const now = Date.now();
+  let seq = 0;
+  for (const [name, rawRows] of Object.entries(data)) {
+    const coll = mod.collections[name];
+    if (!coll) { errors.push("未知的数据集「" + name + "」（本模块可导入：" + Object.keys(mod.collections).join(" / ") + "）"); continue; }
+    if (!Array.isArray(rawRows)) { errors.push(coll.label + "：必须是数组"); continue; }
+    if (!rawRows.length) { warnings.push(coll.label + "：没有数据，已跳过"); continue; }
+    const arr = Array.isArray(state.doc[coll.array]) ? state.doc[coll.array] : (state.doc[coll.array] = []);
+    const index = new Map();
+    for (const r of arr) { const k = impNkOf(coll, r); if (!index.has(k)) index.set(k, r); }
+    const seen = new Set();
+    let seqNo = coll.autoIndex ? arr.reduce((mx, r) => Math.max(mx, Number(r[coll.autoIndex]) || 0), 0) : 0;
+    let fingerprints = null, dup = 0;
+    if (coll.kind === "append") fingerprints = new Set(arr.map((r) => impFingerprint(coll, r)));
+    rawRows.forEach((raw, i) => {
+      const where = coll.label + " 第 " + (i + 1) + " 行";
+      const n = impNormalizeRow(coll, raw, ctx, where);
+      const base = coll.t ? { t: ctx.typeKeys[coll.t] } : {};
+      if (coll.kind === "append") {
+        if (n.errors.length) { errors.push(...n.errors); return; }
+        let id;
+        if (coll.autoIndex) { n.row[coll.autoIndex] = ++seqNo; id = n.row[coll.autoIndex]; }
+        else { id = impGenId(used); n.row.id = id; }
+        // 原料登记表这类「列名就是字段」的行没有 id / ts：拿自增序号当行标识
+        const row = Object.assign({}, base, n.row, coll.idField ? {} : { ts: now + (seq++) });
+        const fp = impFingerprint(coll, row);
+        if (fingerprints.has(fp)) dup++;
+        fingerprints.add(fp);
+        changes.push({ c: name, op: "add", id, after: row, label: impKeyText(coll, row), diff: impDiff(coll, null, n.row) });
+        summary.add++;
+        return;
+      }
+      const key = n.errors.length ? "" : impNkOf(coll, n.row);
+      if (key && seen.has(key)) { errors.push(where + "：与本次导入里的另一行是同一条记录（" + impKeyText(coll, n.row) + "），请合并成一行"); return; }
+      if (key) seen.add(key);
+      const ex = (key && index.get(key)) || null;
+      if (!ex) {
+        // 新记录（或业务键还不完整、无从判断是不是已有行）：必填字段都得有；已经报过错的字段不重复报
+        for (const [f, spec] of Object.entries(coll.fields)) {
+          if (spec.required && impValEq(n.row[f], "") && !n.bad.has(f)) errors.push(where + "：缺少" + spec.label + "（" + f + "）");
+        }
+      }
+      if (n.errors.length) { errors.push(...n.errors); return; }
+      if (coll.finalize) {
+        const computed = coll.finalize(n.row, ctx, ex) || {};
+        for (const [f, v] of Object.entries(computed)) { n.row[f] = v; n.explicit.push(f); }
+      }
+      if (!ex) {
+        const id = impGenId(used);
+        const row = Object.assign({ id }, base, n.row, { ts: now + (seq++) });
+        changes.push({ c: name, op: "add", id, nk: key, after: row, label: impKeyText(coll, row), diff: impDiff(coll, null, n.row), calc: coll.calc ? coll.calc(row) : undefined });
+        summary.add++;
+        index.set(key, row);
+        return;
+      }
+      const set = {};
+      for (const f of n.explicit) if (f in n.row) set[f] = n.row[f];
+      const diff = impDiff(coll, ex, set);
+      if (!diff.length) { summary.same++; return; }
+      const after = Object.assign({}, ex, set);
+      changes.push({ c: name, op: "upd", id: ex.id, nk: key, before: ex, after, label: impKeyText(coll, ex), diff, calc: coll.calc ? coll.calc(after) : undefined });
+      summary.upd++;
+      index.set(key, after);
+    });
+    if (dup) warnings.push(coll.label + "：其中 " + dup + " 行与已有记录完全相同，疑似重复导入（仍会追加，请确认）");
+  }
+  return { errors, warnings, changes, summary };
+}
+
+function impPlanMap(mod, data, state) {
+  const errors = [], warnings = [], changes = [];
+  const summary = { add: 0, upd: 0, same: 0 };
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { errors: ["data 必须是对象：{ \"YYYY-MM\": { \"班组|姓名\": 天数 } }"], warnings, changes, summary };
+  for (const [month, persons] of Object.entries(data)) {
+    if (!/^\d{4}-\d{2}$/.test(month) || Number(month.slice(5)) < 1 || Number(month.slice(5)) > 12) { errors.push("月份「" + month + "」格式应为 YYYY-MM（月份 01~12）"); continue; }
+    if (!persons || typeof persons !== "object" || Array.isArray(persons)) { errors.push(month + "：必须是 { \"班组|姓名\": 天数 } 这样的对象"); continue; }
+    for (const [person, v] of Object.entries(persons)) {
+      const where = month + " 「" + person + "」";
+      const parts = person.split("|");
+      if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) { errors.push(where + "：应写成「班组|姓名」，与考勤统计里的班组和姓名完全一致"); continue; }
+      const n = impNormNum(v);
+      if (n === "" || n === null || n < 0) { errors.push(where + "：天数应为不小于 0 的数字，收到 " + JSON.stringify(v)); continue; }
+      const cur = (state.doc[month] && typeof state.doc[month] === "object") ? state.doc[month] : {};
+      const before = cur[person];
+      const val = Math.round(n * 10) / 10;
+      if (impValEq(before, val)) { summary.same++; continue; }
+      const isAdd = before === undefined;
+      changes.push({ op: isAdd ? "add" : "upd", mk: month + "\u0001" + person, before: isAdd ? null : before, after: val, label: month + " " + person,
+        diff: [{ f: "days", label: "在岗天数", from: impShow(before), to: val }] });
+      if (isAdd) summary.add++; else summary.upd++;
+    }
+  }
+  return { errors, warnings, changes, summary };
+}
+
+function impDecodeLs(raw) {
+  const s = String(raw || "");
+  return s.trim().startsWith("{") ? s : Buffer.from(s, "base64").toString("utf8");
+}
+
+function impPlanReplace(mod, data, state) {
+  const errors = [], warnings = [], changes = [];
+  const summary = { add: 0, upd: 0, same: 0 };
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { errors: ["data 必须是出勤名单 JSON 对象（含 detail 明细数组）"], warnings, changes, summary };
+  if (!Array.isArray(data.detail) || !data.detail.length) errors.push("data.detail 必须是非空数组，每行 7 列：[日期, 星期, 班次, 工序, 机台, 岗位, 姓名]");
+  else data.detail.forEach((r, i) => {
+    if (!Array.isArray(r) || r.length < 7) { errors.push("detail 第 " + (i + 1) + " 行：需要 7 列 [日期, 星期, 班次, 工序, 机台, 岗位, 姓名]"); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(r[0]))) errors.push("detail 第 " + (i + 1) + " 行：日期应为 YYYY-MM-DD，收到 " + JSON.stringify(r[0]));
+    if (!String(r[2] || "").trim() || !String(r[3] || "").trim() || !String(r[6] || "").trim()) errors.push("detail 第 " + (i + 1) + " 行：班次 / 工序 / 姓名不能为空");
+  });
+  if (errors.length) return { errors, warnings, changes, summary };
+  const after = Buffer.from(JSON.stringify(data), "utf8").toString("base64");
+  const before = state.raw || null;
+  let oldCount = 0, same = false;
+  if (before) {
+    try {
+      const old = JSON.parse(impDecodeLs(before));
+      oldCount = (old.detail || []).length;
+      same = impCanonical(old) === impCanonical(data);
+    } catch (e) {}
+  }
+  if (same) { summary.same = 1; return { errors, warnings, changes, summary }; }
+  changes.push({ op: "replace", before, after, label: mod.label,
+    diff: [{ f: "detail", label: "明细行数", from: before ? oldCount : "", to: data.detail.length }] });
+  if (before) summary.upd++; else summary.add++;
+  return { errors, warnings, changes, summary };
+}
+
+/* ---------- 考勤月表：文件里出现的班组整组替换（与页面导入 Excel 同口径；那边的写入逻辑在 /api/kaoqin/import 里，两处需保持一致） ---------- */
+function impKaoqinGrpRows(month, grp) {
+  return {
+    people: db.prepare("SELECT name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? AND grp = ? ORDER BY name").all(month, grp),
+    days: db.prepare("SELECT name, d, code FROM kaoqin_days WHERE month = ? AND grp = ? ORDER BY name, d").all(month, grp),
+  };
+}
+
+function impKaoqinClear(month, grp) {
+  db.prepare("DELETE FROM kaoqin_days WHERE month = ? AND grp = ?").run(month, grp);
+  db.prepare("DELETE FROM kaoqin_people WHERE month = ? AND grp = ?").run(month, grp);
+}
+
+/* 原样写入一组人员与考勤格。撤销时也走这里，所以值不做任何加工：库里有 NULL 就写回 NULL，不做 NULL ↔ "" 的转换 */
+function impKaoqinWrite(month, grp, people, days) {
+  const insP = db.prepare("INSERT INTO kaoqin_people (month, grp, name, bh, banzu, gongcheng, gangwei) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const insD = db.prepare("INSERT INTO kaoqin_days (month, grp, name, d, code) VALUES (?, ?, ?, ?, ?)");
+  for (const p of people) insP.run(month, grp, p.name, p.bh, p.banzu, p.gongcheng, p.gangwei);
+  for (const r of days) insD.run(month, grp, r.name, Number(r.d), r.code);
+}
+
+/* 该月的指纹：人数 / 考勤格数 / 两个表的最大 rowid。只用来发现「预览之后又有增删」；格内修改由提交结果与预览的汇总比对兜底 */
+function impKaoqinBase(month) {
+  try {
+    const p = db.prepare("SELECT count(*) AS n, coalesce(max(rowid), 0) AS r FROM kaoqin_people WHERE month = ?").get(month);
+    const d = db.prepare("SELECT count(*) AS n, coalesce(max(rowid), 0) AS r FROM kaoqin_days WHERE month = ?").get(month);
+    return `p${p.n}d${d.n}:${p.r}:${d.r}`;
+  } catch (e) {
+    const n = db.prepare("SELECT (SELECT count(*) FROM kaoqin_people WHERE month = ?) AS p, (SELECT count(*) FROM kaoqin_days WHERE month = ?) AS d").get(month, month);
+    return `p${n.p}d${n.d}`;
+  }
+}
+
+function impTrimDiff(diff, max) {
+  if (diff.length <= max) return diff;
+  return diff.slice(0, max).concat([{ f: "…", label: "另有 " + (diff.length - max) + " 处", from: "", to: "" }]);
+}
+
+function impPlanKaoqin(data) {
+  const errors = [], warnings = [], changes = [];
+  const summary = { addPeople: 0, removePeople: 0, infoUpd: 0, addCells: 0, updCells: 0, removeCells: 0, sameCells: 0 };
+  const month = String((data && data.month) || "").trim();
+  if (!/^\d{4}-\d{2}$/.test(month)) return { errors: ["month 必须是 YYYY-MM"], warnings, changes, summary };
+  if (!Array.isArray(data.teams) || !data.teams.length) return { errors: ["teams 必须是非空数组"], warnings, changes, summary };
+  const nd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+  const teams = [];
+  data.teams.forEach((t, ti) => {
+    const grp = String((t && typeof t === "object" && t.grp) || "").trim();
+    if (!grp || grp.length > 40) { errors.push("第 " + (ti + 1) + " 个班组：班组名 grp 不能为空且不超过 40 字"); return; }
+    if (!Array.isArray(t.people)) { errors.push(grp + "：people 必须是数组"); return; }
+    const seen = new Set();
+    const people = [];
+    t.people.forEach((p, pi) => {
+      const pw = grp + " 第 " + (pi + 1) + " 人";
+      const name = String((p && typeof p === "object" && p.name) || "").trim();
+      if (!name || name.length > 20) { errors.push(pw + "：姓名不能为空且不超过 20 字"); return; }
+      if (seen.has(name)) { errors.push(pw + "：同一班组里姓名重复"); return; }
+      seen.add(name);
+      const days = {};
+      const src = (p && p.days && typeof p.days === "object" && !Array.isArray(p.days)) ? p.days : {};
+      for (const [dk, code] of Object.entries(src)) {
+        const c = String(code == null ? "" : code).trim();
+        if (c === "") continue;
+        const d = Number(dk);
+        if (!Number.isInteger(d) || d < 1 || d > nd) { errors.push(pw + "：" + dk + " 不在 1~" + nd + " 内"); continue; }
+        if (c.length > 8) { errors.push(pw + "：" + d + " 日的代码过长"); continue; }
+        if (!KAOQIN_KNOWN_CODES.has(c)) warnings.push(pw + "：" + d + " 日的代码「" + c + "」不在常见考勤代码里，请核对");
+        days[d] = c;
+      }
+      people.push({ name, bh: String((p && p.bh) || "").trim(), banzu: String((p && p.banzu) || "").trim(), gongcheng: String((p && p.gongcheng) || "").trim(), gangwei: String((p && p.gangwei) || "").trim(), days });
+    });
+    teams.push({ grp, people });
+  });
+  if (teams.reduce((a, t) => a + t.people.length, 0) > IMP_MAX_ROWS) errors.push("一次最多导入 " + IMP_MAX_ROWS + " 人，请分批");
+  if (errors.length) return { errors, warnings, changes, summary };
+  const cur = new Map();
+  for (const p of db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY grp, name").all(month)) {
+    if (!cur.has(p.grp)) cur.set(p.grp, new Map());
+    cur.get(p.grp).set(p.name, { info: p, days: new Map() });
+  }
+  for (const r of db.prepare("SELECT grp, name, d, code FROM kaoqin_days WHERE month = ?").all(month)) {
+    const g = cur.get(r.grp);
+    if (g && g.has(r.name)) g.get(r.name).days.set(Number(r.d), r.code);
+  }
+  for (const grp of cur.keys()) if (!teams.some((t) => t.grp === grp)) warnings.push(grp + "：不在本次文件里，保持原样（只替换文件里出现的班组）");
+  for (const t of teams) {
+    const g = cur.get(t.grp) || new Map();
+    for (const [name, rec] of g) {
+      if (t.people.some((p) => p.name === name)) continue;
+      summary.removePeople++;
+      summary.removeCells += rec.days.size;
+      changes.push({ op: "remove", label: t.grp + " " + name, diff: [{ f: "person", label: "人员", from: "在册（" + rec.days.size + " 天记录）", to: "移除" }] });
+    }
+    for (const p of t.people) {
+      const rec = g.get(p.name);
+      const n = Object.keys(p.days).length;
+      if (!rec) {
+        summary.addPeople++;
+        summary.addCells += n;
+        changes.push({ op: "add", label: t.grp + " " + p.name, diff: [{ f: "person", label: "人员", from: "", to: "新增（" + n + " 天）" }] });
+        continue;
+      }
+      const diff = [];
+      for (const f of Object.keys(KAOQIN_INFO_LABEL)) {
+        if (String(rec.info[f] || "") !== p[f]) diff.push({ f, label: KAOQIN_INFO_LABEL[f], from: rec.info[f] || "", to: p[f] });
+      }
+      summary.infoUpd += diff.length;
+      for (const [d, c] of Object.entries(p.days)) {
+        const old = rec.days.get(Number(d));
+        if (old === undefined) { summary.addCells++; diff.push({ f: d + "日", label: d + " 日", from: "", to: c }); }
+        else if (old !== c) { summary.updCells++; diff.push({ f: d + "日", label: d + " 日", from: old, to: c }); }
+        else summary.sameCells++;
+      }
+      for (const [d, c] of rec.days) {
+        if (!(String(d) in p.days)) { summary.removeCells++; diff.push({ f: d + "日", label: d + " 日", from: c, to: "(清空)" }); }
+      }
+      if (diff.length) changes.push({ op: "upd", label: t.grp + " " + p.name, diff: impTrimDiff(diff, 12) });
+    }
+  }
+  return { errors, warnings, changes, summary, month, teams };
+}
+
+/* ---------- 读 / 写当前数据。提交时整个「读 → 合并 → 写 → 记批次」在一个同步事务里完成，中间不会插进别的请求 ---------- */
+function impErr(status, message, extra) {
+  const e = new Error(message);
+  e.status = status;
+  e.expose = true;
+  return Object.assign(e, extra || {});
+}
+
+function impTransaction(fn) {
+  db.exec("BEGIN IMMEDIATE");
+  let out;
+  try { out = fn(); db.exec("COMMIT"); }
+  catch (e) { try { db.exec("ROLLBACK"); } catch (e2) {} throw e; }
+  return out;
+}
+
+function impLoadState(mod) {
+  if (mod.kind === "kaoqin") return {};
+  const r = db.prepare("SELECT value, updated_at FROM ls_store WHERE key = ?").get(mod.key);
+  const raw = (r && r.value != null) ? String(r.value) : "";
+  const state = { raw, ts: r ? (Number(r.updated_at) || 0) : 0, doc: null };
+  if (mod.kind === "blob" || mod.kind === "map") {
+    if (!raw) state.doc = {};
+    else {
+      try { state.doc = JSON.parse(raw); } catch (e) { state.doc = null; }
+      if (!state.doc || typeof state.doc !== "object" || Array.isArray(state.doc)) throw impErr(500, "云端这份数据不是合法的整包 JSON，已中止，未做任何修改");
+    }
+  }
+  return state;
+}
+
+function impUpsertLs(key, value, ts) {
+  db.prepare("INSERT INTO ls_store (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at").run(key, value, ts);
+}
+
+function impApply(mod, plan, state) {
+  if (mod.kind === "kaoqin") {
+    plan.snap = {};
+    let nPeople = 0, nDays = 0;
+    for (const t of plan.teams) {
+      const before = impKaoqinGrpRows(plan.month, t.grp);
+      impKaoqinClear(plan.month, t.grp);
+      const days = [];
+      for (const p of t.people) for (const [d, c] of Object.entries(p.days)) days.push({ name: p.name, d: Number(d), code: c });
+      impKaoqinWrite(plan.month, t.grp, t.people, days);
+      nPeople += t.people.length;
+      nDays += days.length;
+      plan.snap[t.grp] = { before, after: impKaoqinGrpRows(plan.month, t.grp) };
+    }
+    // 注意：这里是直接走 SQLite，没有 exec() 里那层 now() 改写，时间用参数传
+    db.prepare("INSERT INTO synclog (sync_time, direction, local_count, cloud_count, pushed_add, pushed_update, pulled_to_local) VALUES (?, ?, ?, ?, 1, 0, 0)")
+      .run(Math.floor(Date.now() / 1000), "ai-kaoqin-import:" + plan.month, nPeople, nDays);
+    return;
+  }
+  if (mod.kind === "replace") {
+    for (const ch of plan.changes) state.raw = ch.after;
+    return;
+  }
+  const arrs = new Map();
+  for (const ch of plan.changes) {
+    if (ch.mk) {
+      const [month, person] = ch.mk.split("\u0001");
+      if (!state.doc[month] || typeof state.doc[month] !== "object") state.doc[month] = {};
+      state.doc[month][person] = ch.after;
+      continue;
+    }
+    const coll = mod.collections[ch.c];
+    const a = coll.array;
+    if (!arrs.has(a)) arrs.set(a, Array.isArray(state.doc[a]) ? state.doc[a] : (state.doc[a] = []));
+    const i = impLocate(arrs.get(a), coll, ch);
+    if (i < 0) arrs.get(a).push(ch.after);
+    else if (ch.op !== "add") arrs.get(a)[i] = ch.after;
+  }
+}
+
+/* 在数组里找到某条变更对应的那一行：按键（keyed）的用业务键定位，其余用行标识 */
+function impLocate(arr, coll, ch) {
+  if (ch.nk) return arr.findIndex((r) => r && impNkOf(coll, r) === ch.nk);
+  return impFindRow(arr, coll, ch.id);
+}
+
+/* 返回写完之后的指纹，供下一次「预览 → 提交」做基线 */
+function impSaveState(mod, state, plan) {
+  const now = Date.now();
+  if (mod.kind === "kaoqin") return impKaoqinBase(plan.month);
+  if (mod.kind === "blob" || mod.kind === "map") state.raw = JSON.stringify(state.doc);
+  impUpsertLs(mod.key, state.raw, now);
+  return String(now);
+}
+
+/* 撤销一个批次。只恢复「现在仍是导入当时写进去的那一行」；导入之后又在页面上改过的行保留不动并计为冲突。 */
+function impUndo(mod, stored) {
+  let undone = 0, conflicts = 0;
+  if (mod.kind === "kaoqin") {
+    for (const [grp, s] of Object.entries(stored.groups || {})) {
+      if (impCanonical(impKaoqinGrpRows(stored.month, grp)) !== impCanonical(s.after)) { conflicts++; continue; }
+      impKaoqinClear(stored.month, grp);
+      impKaoqinWrite(stored.month, grp, s.before.people, s.before.days);
+      undone++;
+    }
+    return { undone, conflicts };
+  }
+  const state = impLoadState(mod);
+  if (mod.kind === "replace") {
+    for (const ch of stored) {
+      if (state.raw !== ch.after) { conflicts++; continue; }
+      if (ch.before == null) db.prepare("DELETE FROM ls_store WHERE key = ?").run(mod.key);
+      else impUpsertLs(mod.key, ch.before, Date.now());
+      undone++;
+    }
+    return { undone, conflicts };
+  }
+  for (const ch of stored.slice().reverse()) {
+    if (ch.mk) {
+      const [month, person] = ch.mk.split("\u0001");
+      const bucket = state.doc[month];
+      const curVal = bucket ? bucket[person] : undefined;
+      if (impValEq(curVal, ch.before)) continue;
+      if (!impValEq(curVal, ch.after)) { conflicts++; continue; }
+      if (ch.before === null || ch.before === undefined) {
+        delete bucket[person];
+        if (!Object.keys(bucket).length) delete state.doc[month];   // 这个月撤空了就整个去掉，不留空壳
+      }
+      else bucket[person] = ch.before;
+      undone++;
+      continue;
+    }
+    const coll = mod.collections[ch.c];
+    const arr = Array.isArray(state.doc[coll.array]) ? state.doc[coll.array] : [];
+    const i = impLocate(arr, coll, ch);
+    if (ch.op === "add") {
+      if (i < 0) continue;
+      if (!impSameRow(arr[i], ch.after)) { conflicts++; continue; }
+      arr.splice(i, 1);
+      undone++;
+    } else {
+      if (i < 0) { conflicts++; continue; }
+      if (impSameRow(arr[i], ch.before)) continue;
+      if (!impSameRow(arr[i], ch.after)) { conflicts++; continue; }
+      arr[i] = ch.before;
+      undone++;
+    }
+  }
+  if (undone) impUpsertLs(mod.key, JSON.stringify(state.doc), Date.now());
+  return { undone, conflicts };
+}
+
+function impSummaryText(mod, s) {
+  if (mod.kind === "kaoqin") return `新增 ${s.addPeople} 人 / 移除 ${s.removePeople} 人 / 人员信息 ${s.infoUpd} 处 / 考勤格 +${s.addCells} ~${s.updCells} -${s.removeCells}`;
+  return `新增 ${s.add || 0} / 修改 ${s.upd || 0}` + (s.same ? ` / 无变化 ${s.same}` : "");
+}
+
+function impChangeView(mod, ch) {
+  return { coll: ch.c, collLabel: (mod.collections && mod.collections[ch.c] ? mod.collections[ch.c].label : ""), op: ch.op, label: ch.label, diff: ch.diff, calc: ch.calc };
+}
+
+function impCountRows(mod, data) {
+  if (mod.kind === "kaoqin") return (Array.isArray(data.teams) ? data.teams : []).reduce((a, t) => a + (t && Array.isArray(t.people) ? t.people.length : 0), 0);
+  if (mod.collections) return Object.values(data || {}).reduce((a, v) => a + (Array.isArray(v) ? v.length : 0), 0);
+  return 1;
+}
+
+/* 预览（commit = false）或提交（commit = true；调用方已开启事务）。两种情况都基于「此刻」的数据重新算一遍。 */
+function impRun(modKey, body, commit, user, ip) {
+  const mod = IMPORT_MODULES[modKey];
+  const data = body.data;
+  if (data === undefined || data === null) throw impErr(400, "缺少 data", { errors: ["缺少 data"] });
+  const nRows = impCountRows(mod, data);
+  if (nRows > IMP_MAX_ROWS) throw impErr(400, "一次最多导入 " + IMP_MAX_ROWS + " 行（本次 " + nRows + " 行），请分批", { errors: ["行数超过上限 " + IMP_MAX_ROWS] });
+  const state = impLoadState(mod);
+  const plan = impPlan(mod, data, state);
+  if (plan.errors.length) throw impErr(400, "数据校验未通过（" + plan.errors.length + " 处），未做任何修改", { errors: plan.errors.slice(0, 100) });
+  const base = mod.kind === "kaoqin" ? impKaoqinBase(plan.month) : String(state.ts);
+  if (!commit) {
+    const LIMIT = 300;
+    return { ok: true, dryRun: true, module: modKey, moduleLabel: mod.label, base, summary: plan.summary, warnings: plan.warnings,
+      changes: plan.changes.slice(0, LIMIT).map((ch) => impChangeView(mod, ch)), total: plan.changes.length, truncated: plan.changes.length > LIMIT };
+  }
+  const note = String(body.note || "").trim().slice(0, IMP_MAX_NOTE);
+  if (body.expectBase !== undefined && body.expectBase !== null && String(body.expectBase) !== base) {
+    throw impErr(409, "预览之后数据发生了变化，请重新预览再提交", { code: "stale" });
+  }
+  if (!plan.changes.length) return { ok: true, dryRun: false, module: modKey, moduleLabel: mod.label, changed: false, base, summary: plan.summary, warnings: plan.warnings };
+  impApply(mod, plan, state);
+  const baseAfter = impSaveState(mod, state, plan);
+  const stored = mod.kind === "kaoqin" ? { month: plan.month, groups: plan.snap, diff: plan.changes } : plan.changes;
+  const batchKey = String(body.batchKey || "").trim() || null;
+  const createdAt = Date.now();
+  const info = db.prepare("INSERT INTO import_batches (module, note, batch_key, created_at, by_user, by_token_id, summary, changes, base_after, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(modKey, note, batchKey, createdAt, user.username, user.token ? user.tokenId : null, JSON.stringify(plan.summary), JSON.stringify(stored), baseAfter, String(ip || ""));
+  const id = Number(info.lastInsertRowid);
+  writeAudit(user, "import_commit", `${mod.label} ${impSummaryText(mod, plan.summary)} · 批次 #${id}${note ? " · " + note : ""}`, ip);
+  return { ok: true, dryRun: false, module: modKey, moduleLabel: mod.label, changed: true, base: baseAfter, summary: plan.summary, warnings: plan.warnings,
+    batch: { id, module: modKey, moduleLabel: mod.label, note, created_at: createdAt, summary: plan.summary } };
+}
+
+function impSchema() {
+  const modules = {};
+  for (const [key, mod] of Object.entries(IMPORT_MODULES)) {
+    const m = { label: mod.label, kind: mod.kind };
+    if (mod.desc) m.desc = mod.desc;
+    if (mod.collections) {
+      m.collections = {};
+      for (const [n, c] of Object.entries(mod.collections)) {
+        m.collections[n] = {
+          label: c.label, kind: c.kind,
+          nk: (c.nk || []).map((f) => ({ f, label: c.fields[f].label })),
+          fields: c.fields,
+          example: c.example,
+        };
+        if (c.autoIndex) m.collections[n].autoIndex = c.autoIndex;
+      }
+    } else m.example = mod.example;
+    modules[key] = m;
+  }
+  return { ok: true, maxRows: IMP_MAX_ROWS, modules };
+}
+
+const IMP_BATCH_COLS = "id, module, note, batch_key, created_at, by_user, by_token_id, summary, undone_at, undone_by";
+
+function impBatchView(b) {
+  let summary = b.summary;
+  try { summary = JSON.parse(b.summary); } catch (e) {}
+  return { id: b.id, module: b.module, moduleLabel: (IMPORT_MODULES[b.module] || {}).label || b.module, note: b.note || "", batchKey: b.batch_key || "",
+    createdAt: b.created_at, by: b.by_user, summary: summary || {}, undoneAt: b.undone_at || null, undoneBy: b.undone_by || "" };
+}
+
+/* 镜像表是派生数据：导入写完整包后，按归属把它对应的那几张表刷新一下（失败只记日志，不影响已提交的数据） */
+function impRemirror(key) {
+  setImmediate(async () => {
+    try {
+      const r = db.prepare("SELECT value FROM ls_store WHERE key = ?").get(key);
+      if (r && r.value != null) await mirrorKey(key, String(r.value));
+    } catch (e) { console.error("[镜像失败]", key, e.message); }
+  });
+}
+
+/* /api/import/* 的全部路由。调用方已做完登录态校验；令牌只能到这里（见上面的白名单）。 */
+async function handleImportApi(req, res, url, pathname, user, ip) {
+  if (req.method !== "GET" && user.role === "viewer") return json(res, 403, { ok: false, error: "当前账号为只读权限（viewer），无权导入数据" });
+
+  if (req.method === "GET" && pathname === "/api/import/schema") return json(res, 200, impSchema());
+
+  if (req.method === "GET" && pathname === "/api/import/batches") {
+    const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 300);
+    const m = String(url.searchParams.get("module") || "");
+    const rows = IMPORT_MODULES[m]
+      ? db.prepare(`SELECT ${IMP_BATCH_COLS} FROM import_batches WHERE module = ? ORDER BY id DESC LIMIT ?`).all(m, limit)
+      : db.prepare(`SELECT ${IMP_BATCH_COLS} FROM import_batches ORDER BY id DESC LIMIT ?`).all(limit);
+    return json(res, 200, { ok: true, batches: rows.map(impBatchView) });
+  }
+
+  const mdet = /^\/api\/import\/batches\/(\d+)$/.exec(pathname);
+  if (mdet && req.method === "GET") {
+    const b = db.prepare("SELECT * FROM import_batches WHERE id = ?").get(Number(mdet[1]));
+    if (!b) return json(res, 404, { ok: false, error: "批次不存在" });
+    let changes = [];
+    try { changes = JSON.parse(b.changes || "[]"); } catch (e) {}
+    const list = Array.isArray(changes) ? changes : (changes && Array.isArray(changes.diff) ? changes.diff : []);
+    const colls = (IMPORT_MODULES[b.module] || {}).collections || {};
+    return json(res, 200, { ok: true, batch: impBatchView(b), changes: list.slice(0, 2000).map((ch) => ({ coll: ch.c, collLabel: ch.c ? (colls[ch.c] || {}).label : "", op: ch.op, label: ch.label, diff: ch.diff })), total: list.length });
+  }
+
+  const mud = /^\/api\/import\/batches\/(\d+)\/undo$/.exec(pathname);
+  if (mud && req.method === "POST") {
+    const b = db.prepare("SELECT * FROM import_batches WHERE id = ?").get(Number(mud[1]));
+    if (!b) return json(res, 404, { ok: false, error: "批次不存在" });
+    // 令牌只能撤销自己导入的批次；账号须是管理员
+    if (user.token ? b.by_token_id !== user.tokenId : user.role !== "admin") {
+      return json(res, 403, { ok: false, error: user.token ? "导入令牌只能撤销自己导入的批次" : "仅管理员可撤销导入批次" });
+    }
+    if (b.undone_at) return json(res, 409, { ok: false, error: "该批次已经撤销过了" });
+    const mod = IMPORT_MODULES[b.module];
+    if (!mod) return json(res, 400, { ok: false, error: "该批次对应的模块已不存在，无法自动撤销" });
+    let stored = [];
+    try { stored = JSON.parse(b.changes || "[]"); } catch (e) {}
+    let out;
+    impTransaction(() => {
+      out = impUndo(mod, stored);
+      if (!out.undone && out.conflicts) throw impErr(409, `撤销未执行：这批数据在导入之后又被改过（${out.conflicts} 处冲突）`);
+      const who = user.username + (out.conflicts ? `（${out.conflicts} 处因后来改过而未撤销）` : "");
+      db.prepare("UPDATE import_batches SET undone_at = ?, undone_by = ? WHERE id = ?").run(Date.now(), who, b.id);
+      writeAudit(user, "import_undo", `撤销批次 #${b.id} ${mod.label}${b.note ? " · " + b.note : ""}：恢复 ${out.undone} 处${out.conflicts ? "，" + out.conflicts + " 处因后来改过而保留" : ""}`, ip);
+    });
+    if (M[mod.key] && mod.kind !== "kaoqin") impRemirror(mod.key);
+    return json(res, 200, { ok: true, undone: out.undone, conflicts: out.conflicts });
+  }
+
+  const pmod = /^\/api\/import\/([a-z][a-z0-9_-]{0,31})$/.exec(pathname);
+  if (pmod && req.method === "POST") {
+    const key = pmod[1];
+    const mod = IMPORT_MODULES[key];
+    if (!mod) return json(res, 404, { ok: false, error: "未知的导入模块：" + key });
+    if (user.token && !user.scopes.includes(key)) return json(res, 403, { ok: false, error: "该导入令牌没有「" + mod.label + "」的权限" });
+    const body = await readBody(req, 20e6);
+    const dryRun = body.dryRun !== false;               // 不明确写 false 一律只预览
+    const batchKey = String(body.batchKey || "").trim();
+    if (batchKey && !/^[A-Za-z0-9._-]{1,80}$/.test(batchKey)) return json(res, 400, { ok: false, error: "batchKey 只能含字母、数字、._-，且不超过 80 位" });
+    // 幂等：同一个 batchKey 的批次还在（没被撤销）→ 直接返回那次的结果，不再写一遍
+    if (!dryRun && batchKey) {
+      const prev = db.prepare(`SELECT ${IMP_BATCH_COLS} FROM import_batches WHERE module = ? AND batch_key = ? AND undone_at IS NULL ORDER BY id DESC LIMIT 1`).get(key, batchKey);
+      if (prev) return json(res, 200, { ok: true, duplicate: true, batch: impBatchView(prev) });
+    }
+    let out;
+    impTransaction(() => { out = impRun(key, body, !dryRun, user, ip); });
+    if (!dryRun && out.changed && M[mod.key]) impRemirror(mod.key);
+    return json(res, 200, out);
+  }
+
+  return json(res, 404, { ok: false, error: "not found" });
+}
+
 /* ================= HTTP 服务器 ================= */
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
@@ -1017,13 +1988,22 @@ const server = http.createServer(async (req, res) => {
     }
 
     /* ---------- 2. 登录态校验 ---------- */
-    const currentUser = getAuthUser(req);
+    const currentUser = getAuthUser(req) || getTokenPrincipal(req);
     if (!currentUser) {
       if (pathname.startsWith("/api/")) {
+        // 带了令牌却没通过：单独说明，方便导入工具一眼看出是令牌的问题
+        if (req.headers.authorization) return json(res, 401, { ok: false, error: "导入令牌无效、已过期或已被吊销" });
         return json(res, 401, { ok: false, error: "未登录或登录已过期，请重新登录" });
       }
       const next = encodeURIComponent(req.url || "/");
       res.writeHead(302, { Location: `/login?next=${next}` });
+      res.end();
+      return;
+    }
+    // 导入令牌只开放导入接口：不能浏览页面、不能进管理后台、不能改密码
+    if (currentUser.token && !(pathname.startsWith("/api/import/") || pathname === "/api/auth/me")) {
+      if (pathname.startsWith("/api/")) return json(res, 403, { ok: false, error: "导入令牌只能调用 /api/import/* 接口" });
+      res.writeHead(302, { Location: "/login" });
       res.end();
       return;
     }
@@ -1145,6 +2125,42 @@ const server = http.createServer(async (req, res) => {
         const limit = Math.min(Number(url.searchParams.get("limit")) || 120, 500);
         const logs = db.prepare("SELECT id, ts, username, role, action, detail, ip FROM audit_logs ORDER BY id DESC LIMIT ?").all(limit);
         json(res, 200, { ok: true, logs });
+        return;
+      }
+
+      /* ----- 导入令牌（给 AI 导入工具用的凭据；见「导入令牌」一节） ----- */
+      if (req.method === "GET" && pathname === "/api/admin/tokens") {
+        const tokens = db.prepare("SELECT id, name, prefix, scopes, created_by, created_at, expires_at, last_used_at, revoked_at FROM api_tokens ORDER BY id DESC").all();
+        json(res, 200, { ok: true, tokens });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/admin/tokens") {
+        const { name, scopes, expiresInDays } = await readBody(req, 64 * 1024);
+        const nm = String(name || "").trim();
+        if (!nm || nm.length > 30) return json(res, 400, { ok: false, error: "令牌名称不能为空，且不超过 30 字" });
+        const sc = [...new Set((Array.isArray(scopes) ? scopes : []).map((s) => String(s)))].filter((s) => IMPORT_MODULES[s]);
+        if (!sc.length) return json(res, 400, { ok: false, error: "请至少勾选一个可导入的模块" });
+        const days = expiresInDays === 0 || expiresInDays === "0" ? 0 : Number(expiresInDays);
+        if (days !== 0 && !(Number.isInteger(days) && days >= 1 && days <= 3650)) return json(res, 400, { ok: false, error: "有效期无效（0 = 永不过期，否则为 1~3650 天）" });
+        const token = TOKEN_PREFIX + crypto.randomBytes(24).toString("base64url");
+        const now = Date.now();
+        const expiresAt = days ? now + days * 86400000 : null;
+        const info = db.prepare("INSERT INTO api_tokens (name, token_hash, prefix, scopes, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .run(nm, sha256hex(token), token.slice(0, 10) + "…", JSON.stringify(sc), currentUser.username, now, expiresAt);
+        writeAudit(currentUser, "token_create", `生成导入令牌「${nm}」 模块: ${sc.join(" / ")} · ${days ? days + " 天" : "长期有效"}`, ip);
+        // 明文只在这一刻返回一次，库里只有哈希
+        json(res, 200, { ok: true, token, tokenInfo: { id: Number(info.lastInsertRowid), name: nm, scopes: sc, expires_at: expiresAt } });
+        return;
+      }
+
+      if (req.method === "POST" && pathname === "/api/admin/tokens/revoke") {
+        const { id } = await readBody(req, 64 * 1024);
+        const t = db.prepare("SELECT id, name, revoked_at FROM api_tokens WHERE id = ?").get(Number(id));
+        if (!t) return json(res, 404, { ok: false, error: "令牌不存在" });
+        if (!t.revoked_at) db.prepare("UPDATE api_tokens SET revoked_at = ? WHERE id = ?").run(Date.now(), t.id);
+        writeAudit(currentUser, "token_revoke", `吊销导入令牌「${t.name}」`, ip);
+        json(res, 200, { ok: true });
         return;
       }
 
@@ -1839,6 +2855,19 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    /* ---------- 11. AI 数据导入（令牌或登录态均可；见「AI 数据导入」一节） ---------- */
+    if (pathname === "/api/import" || pathname.startsWith("/api/import/")) {
+      try {
+        return await handleImportApi(req, res, url, pathname, currentUser, ip);
+      } catch (e) {
+        // 校验失败 / 版本冲突等「预期内」的错误原样告诉调用方，其余交给外层记 500
+        if (e && e.expose && e.status) {
+          return json(res, e.status, Object.assign({ ok: false, error: e.message }, e.errors ? { errors: e.errors } : {}, e.code ? { code: e.code } : {}));
+        }
+        throw e;
+      }
+    }
+
     json(res, 404, { ok: false, error: "not found" });
   } catch (e) {
     sendErr(res, e);
@@ -1863,3 +2892,20 @@ process.on("SIGINT", () => gracefulShutdown("SIGINT"));
 server.listen(PORT, HOST, () => {
   console.log(`车间台账工作台(云端版)已启动: http://${HOST}:${PORT} | version=${VERSION_INFO.commit} | db=${DB_PATH}`);
 });
+
+/* 启动后按归属把镜像表重建一遍：两个整包键以前是全量互相镜像的，线上镜像表里现在是「谁最后推送谁说了算」的旧状态；
+   页面不读镜像表，所以不用抢时间——延迟一下再跑，失败（比如蓝绿切换时旧进程正占着写锁）就隔会儿再试，最多三次。 */
+async function remirrorOwnedKeys(attempt) {
+  for (const key of Object.keys(M)) {
+    if (!M[key].owns) continue;
+    try {
+      const r = db.prepare("SELECT value FROM ls_store WHERE key = ?").get(key);
+      if (r && r.value != null) await mirrorKey(key, String(r.value));
+    } catch (e) {
+      console.error("[镜像重建失败]", key, e.message);
+      if (attempt < 3) setTimeout(() => remirrorOwnedKeys(attempt + 1), 15000).unref();
+      return;
+    }
+  }
+}
+setTimeout(() => remirrorOwnedKeys(1), 3000).unref();
