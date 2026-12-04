@@ -1,7 +1,7 @@
 /**
  * 车间台账工作台 · 云端版服务器（Node 22 原生 SQLite，零外部 npm 依赖）
  * - 多账号分级权限（admin / editor / viewer）+ HttpOnly 签名会话 Cookie
- * - AI 数据导入：导入令牌 + 按行合并（先预览再写入、按批次撤销），命令行工具见 tools/ledger-import.js
+ * - AI 数据导入：导入令牌 + 按行合并（先预览再写入、按批次撤销），命令行工具见 tools/ledger-import.js，接口文档见 /api-docs（免登录）
  * - 代码与数据彻底分离：页面仅读磁盘文件（停用旧 PAGE_SYNC 覆写），数据存独立 DB_PATH
  * - 支持蓝绿双端口无感在线更新（通过 GitHub 拉取）+ SQLite 热备 + 操作审计
  */
@@ -1107,7 +1107,8 @@ const IMPORT_MODULES = {
         nk: ["m", "s", "d", "k", "sh", "c", "doc", "party"],
         example: [{ s: "JL-001", d: "2026-12-03", k: "stock", qty: 3.2 }, { s: "J140", d: "2026-12-03", k: "in", doc: "1990", sh: "白班", qty: 1.972 }],
         fields: {
-          m: IMP_F("enum", "物料类别", { options: ["compound", "steel", "bead", "outmat", "mat"], default: "compound" }),
+          m: IMP_F("enum", "物料类别", { options: ["compound", "steel", "bead", "outmat", "mat"], default: "compound",
+            note: "compound 胶料 / steel 钢丝 / bead 钢丝圈 / outmat 外供物料 / mat 原材料。不填时按这个规格在名册里归属的类别自动补，补不上按胶料" }),
           s: IMP_F("spec", "规格（编号如 JL-001，或规格名册里的完整名称）", { required: true, short: "规格" }),
           d: IMP_F("date", "日期", { required: true }),
           k: IMP_F("enum", "类型（stock 盘存 / plan 计划 / in 收进 / use 发出 / open 期初）", { options: WMS_KINDS.map((x) => x[0]), required: true, short: "类型" }),
@@ -1144,6 +1145,21 @@ const IMPORT_MODULES = {
     example: { month: "2026-12", teams: [{ grp: "坛丰劳务", people: [{ name: "徐甫寿", bh: "", banzu: "", gongcheng: "", gangwei: "", days: { "1": "Y1", "2": "休" } }] }] },
   },
 };
+
+/* 令牌的「可导入范围」按操控台左侧栏的板块划分，名称与 console.html 的 GROUPS 一致（勾选时一眼能对上）。
+   一个板块可含几个导入模块（「考勤统计 · 岗效报表」= 考勤统计月表 + 在岗天数）；每个模块必须归属且只归属一个板块。 */
+const IMPORT_GROUPS = [
+  { key: "weigh", label: "原料称重管理系统", modules: ["weigh"] },
+  { key: "wms", label: "物料收发存系统", modules: ["wms"] },
+  { key: "kaoqin", label: "考勤统计 · 岗效报表", modules: ["kaoqin", "xldays"] },
+  { key: "kaoqinwarn", label: "工时核对 · 加班管控", modules: ["kaoqinwarn"] },
+];
+const IMPORT_GROUP_OF = new Map(IMPORT_GROUPS.flatMap((g) => g.modules.map((m) => [m, g.key])));
+for (const k of Object.keys(IMPORT_MODULES)) {
+  if (!IMPORT_GROUP_OF.has(k)) throw new Error("导入模块「" + k + "」没有归入任何板块：请在 IMPORT_GROUPS 里登记");
+}
+const impGroupOf = (modKey) => IMPORT_GROUPS.find((g) => g.key === IMPORT_GROUP_OF.get(modKey));
+const IMP_KIND_TEXT = { keyed: "按业务键新增或修改", append: "整批追加", map: "按月份合并", replace: "整份替换", kaoqin: "按班组整组替换" };
 
 /* 与页面 sjCalc 同口径（仅用于预览展示，不参与入库）：有差异总和按差异总和算，否则按手填的平均值 */
 function sjCalcPreview(e) {
@@ -1799,7 +1815,8 @@ function impRun(modKey, body, commit, user, ip) {
 function impSchema() {
   const modules = {};
   for (const [key, mod] of Object.entries(IMPORT_MODULES)) {
-    const m = { label: mod.label, kind: mod.kind };
+    const g = impGroupOf(key);
+    const m = { label: mod.label, kind: mod.kind, group: g.key, groupLabel: g.label };
     if (mod.desc) m.desc = mod.desc;
     if (mod.collections) {
       m.collections = {};
@@ -1815,7 +1832,12 @@ function impSchema() {
     } else m.example = mod.example;
     modules[key] = m;
   }
-  return { ok: true, maxRows: IMP_MAX_ROWS, modules };
+  // sets：这个板块下能导入的数据（管理后台勾选项后面的小字用）
+  const groups = IMPORT_GROUPS.map((g) => ({
+    key: g.key, label: g.label, modules: g.modules.slice(),
+    sets: g.modules.flatMap((mk) => { const mod = IMPORT_MODULES[mk]; return mod.collections ? Object.values(mod.collections).map((c) => c.label) : [mod.label]; }),
+  }));
+  return { ok: true, maxRows: IMP_MAX_ROWS, groups, modules };
 }
 
 const IMP_BATCH_COLS = "id, module, note, batch_key, created_at, by_user, by_token_id, summary, undone_at, undone_by";
@@ -1823,7 +1845,8 @@ const IMP_BATCH_COLS = "id, module, note, batch_key, created_at, by_user, by_tok
 function impBatchView(b) {
   let summary = b.summary;
   try { summary = JSON.parse(b.summary); } catch (e) {}
-  return { id: b.id, module: b.module, moduleLabel: (IMPORT_MODULES[b.module] || {}).label || b.module, note: b.note || "", batchKey: b.batch_key || "",
+  const g = impGroupOf(b.module);
+  return { id: b.id, module: b.module, moduleLabel: (IMPORT_MODULES[b.module] || {}).label || b.module, groupLabel: g ? g.label : "", note: b.note || "", batchKey: b.batch_key || "",
     createdAt: b.created_at, by: b.by_user, summary: summary || {}, undoneAt: b.undone_at || null, undoneBy: b.undone_by || "" };
 }
 
@@ -1835,6 +1858,71 @@ function impRemirror(key) {
       if (r && r.value != null) await mirrorKey(key, String(r.value));
     } catch (e) { console.error("[镜像失败]", key, e.message); }
   });
+}
+
+/* ================= 接口文档页 /api-docs（免登录只读） =================
+   正文是手写的 api-docs.html（规则、示例、注意事项）；字段表、板块对照、行示例这些「必须与代码一致」的部分
+   由上面的登记表生成，填进 html 里的占位块 <!-- gen:名字 --><!-- /gen -->。新增数据集后文档自动带上，不会漏。 */
+function docEsc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+}
+
+function docFieldType(s) {
+  if (s.type === "date") return "日期";
+  if (s.type === "slashdate") return "日期（存为 YYYY/MM/DD）";
+  if (s.type === "enum") return "枚举：" + s.options.map((o) => o || "（不填）").join(" / ");
+  if (s.type === "spec") return "规格（名册里的编号或完整名称）";
+  if (s.type === "str") return "文本，最多 " + (s.maxLen || 60) + " 字";
+  return "数字" + (s.int ? "，整数" : "") + (s.min !== undefined ? "，不小于 " + s.min : "") + (s.round !== undefined ? "，保留 " + s.round + " 位小数" : "");
+}
+
+function docFieldTable(coll) {
+  const nk = new Set(coll.nk || []);
+  const rows = Object.entries(coll.fields).map(([f, s]) => {
+    // 业务键里没有默认值的字段（如日期）不能为空，等同必填
+    const must = s.required || (nk.has(f) && s.default === undefined);
+    const req = must ? '<td><b>必填</b></td>' : `<td>选填${s.default !== undefined ? "，默认" + (s.default === "" ? "空" : "「" + docEsc(s.default) + "」") : ""}</td>`;
+    return `<tr><td class="nw"><code>${docEsc(f)}</code>${nk.has(f) ? ' <span class="chip">业务键</span>' : ""}</td><td>${docEsc(s.note || s.label)}</td><td>${docEsc(docFieldType(s))}</td>${req}</tr>`;
+  });
+  return `<table class="ftable"><thead><tr><th>字段</th><th>含义与说明</th><th>格式</th><th>必填</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
+}
+
+/* 行示例直接取登记表里的 example，包成一份可直接提交的导入文件 */
+function docExample(modKey, collName) {
+  const mod = IMPORT_MODULES[modKey];
+  const ex = collName ? mod.collections[collName].example : mod.example;
+  const data = collName ? { [collName]: Array.isArray(ex) ? ex : [ex] } : ex;
+  return '<pre class="ex"><code>' + docEsc(JSON.stringify({ module: modKey, data }, null, 2)) + "</code></pre>";
+}
+
+function docGroupTable() {
+  let html = '<table class="ftable"><thead><tr><th>左侧栏板块（令牌里勾选的名字）</th><th>模块 <code>module</code></th><th>可导入的数据</th><th>写入方式</th></tr></thead><tbody>';
+  for (const g of IMPORT_GROUPS) {
+    const cells = [];
+    for (const mk of g.modules) {
+      const mod = IMPORT_MODULES[mk];
+      if (mod.collections) for (const [n, c] of Object.entries(mod.collections)) cells.push({ mk, label: c.label, name: n, kind: c.kind });
+      else cells.push({ mk, label: mod.label, name: "", kind: mod.kind });
+    }
+    html += cells.map((c, i) => "<tr>" + (i ? "" : `<td rowspan="${cells.length}"><b>${docEsc(g.label)}</b></td>`)
+      + `<td><code>${c.mk}</code></td><td>${docEsc(c.label)}${c.name ? ` <code>${docEsc(c.name)}</code>` : ""}</td><td>${IMP_KIND_TEXT[c.kind] || docEsc(c.kind)}</td></tr>`).join("");
+  }
+  return html + "</tbody></table>";
+}
+
+function docGen(name) {
+  if (name === "version") return docEsc(VERSION_LABEL);
+  if (name === "groups") return docGroupTable();
+  const mf = /^fields:([a-z]+)\.([A-Za-z]+)$/.exec(name);
+  if (mf) return docFieldTable(IMPORT_MODULES[mf[1]].collections[mf[2]]);
+  const me = /^example:([a-z]+)(?:\.([A-Za-z]+))?$/.exec(name);
+  if (me) return docExample(me[1], me[2]);
+  throw new Error("api-docs.html 里有未知的占位块：" + name);
+}
+
+function apiDocsHtml() {
+  const html = fs.readFileSync(path.join(__dirname, "api-docs.html"), "utf8");
+  return html.replace(/<!-- gen:([\w.:-]+) -->[\s\S]*?<!-- \/gen -->/g, (m, name) => "<!-- gen:" + name + " -->" + docGen(name) + "<!-- /gen -->");
 }
 
 /* /api/import/* 的全部路由。调用方已做完登录态校验；令牌只能到这里（见上面的白名单）。 */
@@ -1893,7 +1981,7 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
     const key = pmod[1];
     const mod = IMPORT_MODULES[key];
     if (!mod) return json(res, 404, { ok: false, error: "未知的导入模块：" + key });
-    if (user.token && !user.scopes.includes(key)) return json(res, 403, { ok: false, error: "该导入令牌没有「" + mod.label + "」的权限" });
+    if (user.token && !user.scopes.includes(IMPORT_GROUP_OF.get(key))) return json(res, 403, { ok: false, error: "该导入令牌没有「" + impGroupOf(key).label + "」的导入权限" });
     const body = await readBody(req, 20e6);
     const dryRun = body.dryRun !== false;               // 不明确写 false 一律只预览
     const batchKey = String(body.batchKey || "").trim();
@@ -1947,6 +2035,13 @@ const server = http.createServer(async (req, res) => {
         deployedAt: VERSION_INFO.deployedAt,
         uptimeSec: Math.floor((Date.now() - START_TS) / 1000),
       });
+      return;
+    }
+
+    // AI 数据导入接口文档：免登录只读（纯说明文字与字段定义，不含任何业务数据或凭据）
+    if (req.method === "GET" && pathname === "/api-docs") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+      res.end(apiDocsHtml());
       return;
     }
 
@@ -2139,8 +2234,9 @@ const server = http.createServer(async (req, res) => {
         const { name, scopes, expiresInDays } = await readBody(req, 64 * 1024);
         const nm = String(name || "").trim();
         if (!nm || nm.length > 30) return json(res, 400, { ok: false, error: "令牌名称不能为空，且不超过 30 字" });
-        const sc = [...new Set((Array.isArray(scopes) ? scopes : []).map((s) => String(s)))].filter((s) => IMPORT_MODULES[s]);
-        if (!sc.length) return json(res, 400, { ok: false, error: "请至少勾选一个可导入的模块" });
+        // 范围按板块（IMPORT_GROUPS）勾选，存的是板块名
+        const sc = [...new Set((Array.isArray(scopes) ? scopes : []).map((s) => String(s)))].filter((s) => IMPORT_GROUPS.some((g) => g.key === s));
+        if (!sc.length) return json(res, 400, { ok: false, error: "请至少勾选一个可导入的板块" });
         const days = expiresInDays === 0 || expiresInDays === "0" ? 0 : Number(expiresInDays);
         if (days !== 0 && !(Number.isInteger(days) && days >= 1 && days <= 3650)) return json(res, 400, { ok: false, error: "有效期无效（0 = 永不过期，否则为 1~3650 天）" });
         const token = TOKEN_PREFIX + crypto.randomBytes(24).toString("base64url");
@@ -2148,7 +2244,8 @@ const server = http.createServer(async (req, res) => {
         const expiresAt = days ? now + days * 86400000 : null;
         const info = db.prepare("INSERT INTO api_tokens (name, token_hash, prefix, scopes, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
           .run(nm, sha256hex(token), token.slice(0, 10) + "…", JSON.stringify(sc), currentUser.username, now, expiresAt);
-        writeAudit(currentUser, "token_create", `生成导入令牌「${nm}」 模块: ${sc.join(" / ")} · ${days ? days + " 天" : "长期有效"}`, ip);
+        const scNames = sc.map((k) => IMPORT_GROUPS.find((g) => g.key === k).label);
+        writeAudit(currentUser, "token_create", `生成导入令牌「${nm}」 可导入板块: ${scNames.join(" / ")} · ${days ? days + " 天" : "长期有效"}`, ip);
         // 明文只在这一刻返回一次，库里只有哈希
         json(res, 200, { ok: true, token, tokenInfo: { id: Number(info.lastInsertRowid), name: nm, scopes: sc, expires_at: expiresAt } });
         return;

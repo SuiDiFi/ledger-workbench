@@ -139,11 +139,13 @@
   .st-off { color:var(--ink-3); }
   .st-exp { color:var(--danger); font-weight:600; }
 
-  /* AI 导入令牌 / 导入批次 */
   /* AI 导入令牌 / 导入批次（勾选框要盖掉上面 .form-row input 的通用输入框样式，否则会被撑到 150px 宽） */
-  .chk-group { display:flex; gap:4px 18px; flex-wrap:wrap; padding:8px 0; max-width:560px; }
-  .chk-group label { display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:400; color:var(--ink); cursor:pointer; white-space:nowrap; }
-  .chk-group input { width:15px; height:15px; min-width:0; margin:0; padding:0; border:0; border-radius:0; accent-color:var(--brand); cursor:pointer; }
+  /* 可导入的板块一行一个，名字就是操控台左侧栏的板块名；排到表单第二行独占一整行 */
+  .chk-group { display:flex; flex-direction:column; gap:6px; padding:7px 0; }
+  .chk-group label { display:flex; align-items:baseline; gap:8px; font-size:13px; font-weight:400; color:var(--ink); cursor:pointer; }
+  .chk-group input { width:15px; height:15px; min-width:15px; margin:0; padding:0; border:0; border-radius:0; accent-color:var(--brand); cursor:pointer; transform:translateY(2px); }
+  .chk-group .sub { font-size:12px; color:var(--ink-3); }
+  .fg-scopes { order:10; flex-basis:100%; }
   .modal.wide { max-width:660px; }
   .tm-warn { font-size:13px; color:#92400e; background:var(--warn-soft); border:1px solid var(--warn-line); border-radius:8px; padding:9px 12px; margin-bottom:12px; line-height:1.6; }
   .tm-cmd { background:#fff; color:var(--ink); border:1px solid var(--line); }
@@ -276,13 +278,13 @@
       <div class="card-h">
         <div>
           <div class="card-t">AI 导入令牌</div>
-          <div class="card-d">给 AI 助手 / 脚本用的导入凭据：只能调用导入接口（先预览、确认后写入、可按批次撤销），不能登录页面、不能进管理后台。明文只在生成时显示一次，可随时吊销</div>
+          <div class="card-d">给 AI 助手 / 脚本用的导入凭据：只能调用导入接口（先预览、确认后写入、可按批次撤销），不能登录页面、不能进管理后台。明文只在生成时显示一次，可随时吊销。接口写法见<a href="/api-docs" target="_blank" rel="noopener">接口文档</a>（免登录）</div>
         </div>
-        <div class="ops"><button class="btn ghost sm" onclick="loadTokens()">刷新</button></div>
+        <div class="ops"><button class="btn ghost sm" onclick="window.open('/api-docs', '_blank')">接口文档</button><button class="btn ghost sm" onclick="loadTokens()">刷新</button></div>
       </div>
       <div class="form-row">
         <div class="fg"><label>名称（这台令牌给谁用）</label><input id="tk_name" placeholder="如：我的电脑上的 AI 助手" maxlength="30" style="min-width:230px"></div>
-        <div class="fg"><label>可导入的模块</label><div class="chk-group" id="tk_scopes">读取中…</div></div>
+        <div class="fg fg-scopes"><label>可导入的板块（名称与左侧栏一致）</label><div class="chk-group" id="tk_scopes">读取中…</div></div>
         <div class="fg"><label>有效期</label>
           <select id="tk_days">
             <option value="90">90 天</option>
@@ -295,7 +297,7 @@
       </div>
       <div class="tbl-wrap">
         <table>
-          <thead><tr><th>名称</th><th>令牌</th><th>可导入模块</th><th>最近使用</th><th>有效期至</th><th>状态</th><th>操作</th></tr>
+          <thead><tr><th>名称</th><th>令牌</th><th>可导入板块</th><th>最近使用</th><th>有效期至</th><th>状态</th><th>操作</th></tr>
           <tbody id="tokenTbody"><tr><td colspan="7" class="empty">读取中…</td></tr></tbody>
         </table>
       </div>
@@ -407,6 +409,8 @@
     <pre class="logbox" id="tm_token" style="max-height:none;user-select:all"></pre>
     <div class="dim" style="margin:12px 0 6px;font-size:12.5px;line-height:1.6">在运行 AI 助手的那台电脑上执行一次下面的命令保存令牌（<code>ledger-import.js</code> 在仓库的 <code>tools/</code> 目录），之后就能预览、写入和撤销导入：</div>
     <pre class="logbox tm-cmd" id="tm_cmd" style="max-height:none;user-select:all"></pre>
+    <div class="dim" style="margin:12px 0 6px;font-size:12.5px;line-height:1.6">接口文档的地址也一并告诉 AI 助手（免登录即可阅读：各板块的写入规则、字段格式、示例都在里面）：</div>
+    <pre class="logbox tm-cmd" id="tm_doc" style="max-height:none;user-select:all"></pre>
     <div class="acts">
       <button class="btn ghost" onclick="copyToken()">复制令牌</button>
       <button class="btn" onclick="closeTokenModal()">我已保存</button>
@@ -572,15 +576,18 @@ async function delUser(id, name) {
 /* ===================== AI 导入令牌 ===================== */
 let tokenModules = [], cachedTokens = [], newTokenValue = "";
 
-/* 可导入的模块以服务端的模块表为准（导入接口、本地工具 tools/ledger-import.js 看到的是同一份） */
+/* 可导入的板块以服务端为准（导入接口、本地工具 tools/ledger-import.js 看到的是同一份）：
+   勾选项的名字就是操控台左侧栏的板块名，一个板块可含几个导入模块（小字说明里列出） */
 async function loadTokenModules() {
   if (tokenModules.length) return;
   try {
     const d = await api("/api/import/schema");
-    tokenModules = Object.entries(d.modules || {}).map(([k, m]) => ({ key: k, label: m.label }));
-    document.getElementById("tk_scopes").innerHTML = tokenModules.map((m) => `<label><input type="checkbox" value="${esc(m.key)}" checked> ${esc(m.label)}</label>`).join("");
+    const labelOf = (k) => (d.modules[k] || {}).label || k;
+    tokenModules = (d.groups || []).map((g) => ({ key: g.key, label: g.label, mods: g.sets || (g.modules || []).map(labelOf) }));
+    document.getElementById("tk_scopes").innerHTML = tokenModules.map((g) =>
+      `<label><input type="checkbox" value="${esc(g.key)}" checked> <span><b>${esc(g.label)}</b> <span class="sub">含：${esc(g.mods.join(" / "))}</span></span></label>`).join("");
   } catch (e) {
-    document.getElementById("tk_scopes").textContent = "模块列表读取失败：" + e.message;
+    document.getElementById("tk_scopes").textContent = "板块列表读取失败：" + e.message;
   }
 }
 
@@ -614,7 +621,7 @@ async function createToken() {
   const name = document.getElementById("tk_name").value.trim();
   if (!name) return toast("请先填写令牌名称");
   const scopes = Array.from(document.querySelectorAll("#tk_scopes input:checked")).map((x) => x.value);
-  if (!scopes.length) return toast("请至少勾选一个可导入的模块");
+  if (!scopes.length) return toast("请至少勾选一个可导入的板块");
   try {
     const d = await api("/api/admin/tokens", {
       method: "POST",
@@ -626,6 +633,7 @@ async function createToken() {
     document.getElementById("tm_name").textContent = d.tokenInfo.name;
     document.getElementById("tm_token").textContent = d.token;
     document.getElementById("tm_cmd").textContent = `node tools/ledger-import.js setup --url ${location.origin} --token ${d.token}`;
+    document.getElementById("tm_doc").textContent = `${location.origin}/api-docs`;
     document.getElementById("tokenModal").classList.add("show");
     loadTokens();
   } catch (e) { toast(e.message); }
@@ -679,7 +687,7 @@ async function loadBatches() {
     document.getElementById("batchTbody").innerHTML = list.length ? list.map(b => `
       <tr>
         <td class="nowrap">${fmtTs(b.createdAt)}</td>
-        <td>${esc(b.moduleLabel)}</td>
+        <td>${b.groupLabel ? `<span class="dim">${esc(b.groupLabel)}</span><br>` : ""}${esc(b.moduleLabel)}</td>
         <td class="ellip" title="${esc(b.note)}">${esc(b.note) || '<span class="dim">—</span>'}</td>
         <td>${esc(b.by)}</td>
         <td class="nowrap">${batchResultText(b.summary)}</td>
@@ -698,7 +706,7 @@ async function showBatch(id) {
     const d = await api("/api/import/batches/" + id);
     const b = d.batch;
     const OP = { add: "新增", upd: "修改", remove: "移除" };
-    const lines = [`批次 #${b.id} · ${b.moduleLabel} · ${fmtTs(b.createdAt)} · ${b.by}${b.note ? " · " + b.note : ""}`];
+    const lines = [`批次 #${b.id} · ${b.groupLabel ? b.groupLabel + " · " : ""}${b.moduleLabel} · ${fmtTs(b.createdAt)} · ${b.by}${b.note ? " · " + b.note : ""}`];
     for (const c of d.changes || []) {
       const parts = (c.diff || []).map((x) => (c.op === "upd" ? `${x.label} ${x.from} → ${x.to}` : `${x.label}=${x.to}`)).join("；");
       lines.push(`${OP[c.op] || c.op} ${c.label}${c.collLabel ? "【" + c.collLabel + "】" : ""}：${parts}`);

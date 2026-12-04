@@ -14,15 +14,16 @@
  *
  * 用法：
  *   node tools/ledger-import.js setup --url https://tz.moncloud.cn --token ldg_xxx   保存服务器地址和导入令牌
- *   node tools/ledger-import.js whoami                                               检查令牌、能导入哪些模块
+ *   node tools/ledger-import.js whoami                                               检查令牌、能导入哪些板块
  *   node tools/ledger-import.js schema [模块]                                        字段、业务键、示例
  *   node tools/ledger-import.js preview <文件.json> [--module 模块]                  只预览，不写入
  *   node tools/ledger-import.js commit  <文件.json> --yes [--note 说明]             写入（会先自动预览）
  *   node tools/ledger-import.js batches [--module 模块] [--limit 20]                最近的导入批次
  *   node tools/ledger-import.js undo <批次号> --yes                                  撤销一个批次
  *
- * 令牌：管理后台「账号与角色 → AI 导入令牌」生成。默认保存在 ~/.ledger/import.json（不要放进仓库）；
- *       也可用环境变量 LEDGER_URL / LEDGER_TOKEN 或 --url / --token 临时指定。
+ * 令牌：管理后台「账号与角色 → AI 导入令牌」生成，可导入的范围按左侧栏的板块勾选。默认保存在 ~/.ledger/import.json
+ *       （不要放进仓库）；也可用环境变量 LEDGER_URL / LEDGER_TOKEN 或 --url / --token 临时指定。
+ * 接口文档：<服务器地址>/api-docs（免登录；各板块的写入规则、字段格式、示例都在里面，整理数据前先读它）。
  * 退出码：0 成功 · 1 数据校验或接口出错 · 2 用法 / 配置问题 · 3 只预览未写入（缺 --yes） · 4 预览后数据有变化，需重新预览
  */
 const fs = require("fs");
@@ -32,13 +33,14 @@ const crypto = require("crypto");
 
 const USAGE = `用法：
   node tools/ledger-import.js setup --url <地址> --token <ldg_…>   保存服务器地址和导入令牌
-  node tools/ledger-import.js whoami                               检查令牌、能导入哪些模块
+  node tools/ledger-import.js whoami                               检查令牌、能导入哪些板块
   node tools/ledger-import.js schema [模块]                        字段、业务键、示例
   node tools/ledger-import.js preview <文件.json> [--module 模块]  只预览，不写入
   node tools/ledger-import.js commit <文件.json> --yes [--note 说明]
   node tools/ledger-import.js batches [--module 模块] [--limit 20]
   node tools/ledger-import.js undo <批次号> --yes
 
+接口文档：<服务器地址>/api-docs（免登录，各板块的写入规则、字段格式、示例）
 其他参数：--url / --token 临时指定服务器和令牌；-h --help 显示本说明。`;
 
 function fail(msg, code) {
@@ -141,11 +143,11 @@ async function request(cfg, method, p, body) {
   return { status: r.status, j };
 }
 
-function printErrors(j) {
+function printErrors(cfg, j) {
   if (j.errors && j.errors.length) {
     console.error("数据校验未通过，未做任何修改。共 " + j.errors.length + " 处：");
     for (const e of j.errors) console.error("  · " + e);
-    console.error("\n可用字段和写法请执行：node tools/ledger-import.js schema <模块>");
+    console.error("\n可用字段和写法请执行：node tools/ledger-import.js schema <模块>，或阅读接口文档 " + cfg.url + "/api-docs");
   } else {
     console.error("失败：" + (j.error || "接口返回错误"));
   }
@@ -234,9 +236,16 @@ async function cmdWhoami(cfg) {
   if (status === 401) fail("令牌无效、已过期或已被吊销（服务器：" + cfg.url + "）", 1);
   if (!j.ok) fail("失败：" + (j.error || status), 1);
   const u = j.user;
+  // 令牌的范围按板块存，名字与左侧栏一致：从 schema 取板块名来显示（取不到就显示标识）
+  let scopes = u.scopes || [];
+  try {
+    const s = await request(cfg, "GET", "/api/import/schema");
+    if (s.j && s.j.ok) scopes = scopes.map((k) => ((s.j.groups || []).find((g) => g.key === k) || {}).label || k);
+  } catch (e) {}
   console.log(`服务器 ${cfg.url}`);
-  console.log(`令牌 ${u.display_name || u.username} · 可导入模块：${(u.scopes || []).join(" / ") || "（无）"}`);
+  console.log(`令牌 ${u.display_name || u.username} · 可导入板块：${scopes.join(" / ") || "（无）"}`);
   if (j.version && j.version.label) console.log(`线上版本 ${j.version.label}`);
+  console.log(`接口文档 ${cfg.url}/api-docs`);
 }
 
 async function cmdSchema(cfg, args) {
@@ -246,7 +255,7 @@ async function cmdSchema(cfg, args) {
   if (only && !j.modules[only]) fail("没有模块「" + only + "」。可用模块：" + Object.keys(j.modules).join(" / "), 2);
   for (const [key, m] of Object.entries(j.modules)) {
     if (only && key !== only) continue;
-    console.log(`\n◆ ${key} · ${m.label}（${KIND_TEXT[m.kind] || m.kind}）`);
+    console.log(`\n◆ 板块「${m.groupLabel || "-"}」 · 模块 ${key} · ${m.label}（${KIND_TEXT[m.kind] || m.kind}）`);
     if (m.desc) console.log("  " + m.desc);
     if (m.collections) {
       for (const [n, c] of Object.entries(m.collections)) {
@@ -261,12 +270,13 @@ async function cmdSchema(cfg, args) {
     }
   }
   console.log(`\n一次最多 ${j.maxRows} 行。通用规则：日期可写 2026-12-03 / 2026/12/3；数字可写 "161"；不写的字段保持原值，写 null 清空。`);
+  console.log(`各板块完整的写入规则与示例见接口文档：${cfg.url}/api-docs`);
 }
 
 async function cmdPreview(cfg, args) {
   const payload = loadPayload(args);
   const { status, j } = await preview(cfg, payload);
-  if (status !== 200 || !j.ok) { printErrors(j || {}); return 1; }
+  if (status !== 200 || !j.ok) { printErrors(cfg, j || {}); return 1; }
   printPreview(j);
   if (!j.total) console.log("\n没有需要写入的变化（这些数据已经在云端了）。");
   else console.log(`\n确认无误后写入：node tools/ledger-import.js commit ${args._[0]} --yes`);
@@ -276,7 +286,7 @@ async function cmdPreview(cfg, args) {
 async function cmdCommit(cfg, args) {
   const payload = loadPayload(args);
   const pv = await preview(cfg, payload);
-  if (pv.status !== 200 || !pv.j.ok) { printErrors(pv.j || {}); return 1; }
+  if (pv.status !== 200 || !pv.j.ok) { printErrors(cfg, pv.j || {}); return 1; }
   printPreview(pv.j);
   if (!pv.j.total) { console.log("\n没有需要写入的变化，未提交。"); return 0; }
   if (!args.yes) {
@@ -293,7 +303,7 @@ async function cmdCommit(cfg, args) {
     console.error("\n没有写入：预览之后云端数据发生了变化（可能有人在页面上改过）。请重新执行 commit，它会重新预览。");
     return 4;
   }
-  if (ct.status !== 200 || !ct.j.ok) { printErrors(ct.j || {}); return 1; }
+  if (ct.status !== 200 || !ct.j.ok) { printErrors(cfg, ct.j || {}); return 1; }
   if (ct.j.duplicate) {
     console.log(`\n这份文件之前已经提交过（批次 #${ct.j.batch.id}，${fmtTime(ct.j.batch.createdAt)}），本次没有重复写入。`);
     return 0;
@@ -333,7 +343,7 @@ async function cmdUndo(cfg, args) {
     return 3;
   }
   const { status, j } = await request(cfg, "POST", "/api/import/batches/" + id + "/undo", {});
-  if (status !== 200 || !j.ok) { printErrors(j || {}); return 1; }
+  if (status !== 200 || !j.ok) { printErrors(cfg, j || {}); return 1; }
   console.log(`批次 #${id} 已撤销：恢复 ${j.undone} 处` + (j.conflicts ? `，另有 ${j.conflicts} 处因导入之后被改过而保留未动` : "") + "。页面会在 30 秒内自动刷新。");
   return 0;
 }

@@ -2,7 +2,8 @@
 /**
  * 冒烟测试 —— 提交 PR 前与 CI 中都会运行：node ci/smoke.js
  * 用临时数据库启动 server.js，登录后逐个打开所有页面路由并核对内容与源文件一致，
- * 再走一遍 AI 数据导入（令牌 → 预览 → 提交 → 回读 → 撤销，含命令行工具 tools/ledger-import.js）；
+ * 再走一遍 AI 数据导入（令牌 → 预览 → 提交 → 回读 → 撤销，含命令行工具 tools/ledger-import.js），
+ * 并核对免登录的接口文档页 /api-docs（正文与源文件一致、字段表等由登记表生成）；
  * 结束后关闭服务、删除临时数据。约 5~8 秒，不触碰任何真实数据。
  */
 const fs = require("fs");
@@ -67,6 +68,22 @@ async function waitForServer(child) {
     r = await fetch(BASE + "/admin", { redirect: "manual" });
     if (r.status === 302) ok("GET /admin（未登录时跳转登录）"); else fail("GET /admin 未登录", "status " + r.status);
 
+    // AI 数据导入接口文档：免登录可读。正文与 api-docs.html 逐字一致，字段表等占位块（<!-- gen:名字 -->）由导入登记表生成后填入
+    r = await fetch(BASE + "/api-docs", { redirect: "manual" });
+    const docBody = r.status === 200 ? await r.text() : "";
+    const docDisk = fs.readFileSync(path.join(ROOT, "api-docs.html"), "utf8");
+    const GEN_RE = /<!-- gen:([\w.:-]+) -->[\s\S]*?<!-- \/gen -->/g;
+    const docStripped = docBody.replace(GEN_RE, (m, n) => "<!-- gen:" + n + " --><!-- /gen -->");
+    const genNames = [...docDisk.matchAll(/<!-- gen:([\w.:-]+) -->/g)].map((m) => m[1]);
+    const genEmpty = genNames.filter((n) => { const mm = new RegExp("<!-- gen:" + n.replace(/\./g, "\\.") + " -->([\\s\\S]*?)<!-- /gen -->").exec(docBody); return !(mm && mm[1].trim()); });
+    if (r.status === 200 && /text\/html/.test(r.headers.get("content-type") || "") && docStripped === docDisk)
+      ok("GET /api-docs（免登录；正文与 api-docs.html 一致）");
+    else fail("GET /api-docs", "status " + r.status + " 一致=" + (docStripped === docDisk) + " 占位块数=" + genNames.length);
+    if (genNames.length >= 10 && !genEmpty.length && ["原料称重管理系统", "物料收发存系统", "考勤统计 · 岗效报表", "工时核对 · 加班管控", "通用写入规则", '<span class="chip">业务键</span>', "rowspan=\"4\""].every((s) => docBody.includes(s)))
+      ok("接口文档的字段表 / 板块对照 / 行示例由登记表生成（" + genNames.length + " 处，无空块；板块名与左侧栏一致）");
+    else fail("接口文档生成块", "空块=" + genEmpty.join(","));
+    if (!/ldg_[A-Za-z0-9_-]{24,}/.test(docBody)) ok("接口文档不含真实令牌"); else fail("接口文档泄露令牌", "");
+
     r = await fetch(BASE + "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: USER, password: PASS }) });
     if (r.status !== 200) throw new Error("登录失败 status " + r.status + " " + (await r.text()).slice(0, 200));
     const cookie = (r.headers.get("set-cookie") || "").split(";")[0];
@@ -119,7 +136,8 @@ async function waitForServer(child) {
     const jpost = async (p, body, headers) => (await fetch(BASE + p, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, headers || hdr), body: JSON.stringify(body) })).json();
     const jget = async (p, headers) => (await fetch(BASE + p, { headers: headers || hdr })).json();
     const lsVal = async (k) => { const d = await jget("/api/ls/get?keys=" + k); return d.data && d.data[k] ? d.data[k].v : null; };
-    const tk = await jpost("/api/admin/tokens", { name: "ci", scopes: ["weigh", "xldays", "kaoqinwarn", "kaoqin"], expiresInDays: 0 });
+    // 范围按板块勾选（名字与左侧栏一致）：这里不给「物料收发存系统」
+    const tk = await jpost("/api/admin/tokens", { name: "ci", scopes: ["weigh", "kaoqin", "kaoqinwarn"], expiresInDays: 0 });
     if (tk.ok && /^ldg_[A-Za-z0-9_-]{30,}$/.test(tk.token)) ok("POST /api/admin/tokens（生成导入令牌，明文只返回一次）");
     else fail("POST /api/admin/tokens", JSON.stringify(tk).slice(0, 200));
     const tok = { Authorization: "Bearer " + (tk.token || "") };
@@ -129,6 +147,15 @@ async function waitForServer(child) {
     const sch = await (await tokGet("/api/import/schema")).json();
     if (sch.ok && ["weigh", "wms", "xldays", "kaoqinwarn", "kaoqin"].every((k) => sch.modules[k])) ok("GET /api/import/schema（令牌可读模块与字段）");
     else fail("GET /api/import/schema", JSON.stringify(sch).slice(0, 200));
+    const GROUP_NAMES = "原料称重管理系统|物料收发存系统|考勤统计 · 岗效报表|工时核对 · 加班管控";
+    if ((sch.groups || []).map((g) => g.label).join("|") === GROUP_NAMES && sch.modules.xldays.group === "kaoqin" && sch.modules.kaoqin.groupLabel === "考勤统计 · 岗效报表")
+      ok("可导入范围按左侧栏的板块划分（在岗天数归在「考勤统计 · 岗效报表」下）");
+    else fail("import groups", JSON.stringify(sch.groups).slice(0, 300));
+    const noScope = await jpost("/api/admin/tokens", { name: "ci-none", scopes: ["nosuch", "xldays"], expiresInDays: 0 });
+    const denied = await tokPost("/api/import/wms", { dryRun: true, data: { records: [{ s: "JL-001", d: "2099-01-02", k: "stock", qty: 1 }] } });
+    if (noScope.ok === false && /板块/.test(noScope.error || "") && denied.ok === false && /物料收发存系统/.test(denied.error || ""))
+      ok("令牌范围按板块生效（没勾选的板块 403；一个板块都不勾选不能生成）");
+    else fail("import scope by group", JSON.stringify({ noScope, denied }).slice(0, 300));
     if ((await tokGet("/api/admin/system")).status === 403 && (await tokGet("/weigh")).status === 302) ok("导入令牌只能调用导入接口（管理接口 403、页面 302）");
     else fail("导入令牌权限边界", "admin=" + (await tokGet("/api/admin/system")).status + " page=" + (await tokGet("/weigh")).status);
 
@@ -184,7 +211,7 @@ async function waitForServer(child) {
     if (u1.ok && u1.undone === 5 && u1.conflicts === 1 && W4.shoujinEntries.length === 0 && W4.weighEntries.length === 0 && W4.registryRows.length === 0 && W4.huisiEntries.length === 1 && W4.huisiEntries[0].kg === 999)
       ok("撤销第一批（导入后被页面改过的行保留，其余恢复）"); else fail("import undo with conflict", JSON.stringify({ u1, W4 }).slice(0, 400));
     const bl = await (await tokGet("/api/import/batches?limit=10")).json();
-    if (bl.ok && bl.batches.length === 2 && bl.batches.every((b) => b.undoneAt)) ok("GET /api/import/batches（批次列表与撤销状态）"); else fail("GET /api/import/batches", JSON.stringify(bl).slice(0, 300));
+    if (bl.ok && bl.batches.length === 2 && bl.batches.every((b) => b.undoneAt) && bl.batches.every((b) => b.groupLabel === "原料称重管理系统")) ok("GET /api/import/batches（批次列表、所属板块与撤销状态）"); else fail("GET /api/import/batches", JSON.stringify(bl).slice(0, 300));
 
     // 其余模块：整份替换 / 月表 / 两级对象，提交后都能精确撤销
     const kw = { dates: ["2099-01-02"], detail: [["2099-01-02", "周五", "白班", "压出", "", "供料", "张三"]] };
@@ -238,6 +265,12 @@ async function waitForServer(child) {
     if (c.code === 0 && /已撤销/.test(c.out) && (await cliBlob()).sj === 1 && (await cliBlob()).we === 0) ok("tools/ledger-import.js undo"); else fail("tools/ledger-import.js undo", "exit " + c.code + " " + c.out.slice(0, 300));
     c = cli(["schema", "nosuch"]);
     if (c.code === 2) ok("tools/ledger-import.js 用法错误退出码 2"); else fail("tools/ledger-import.js usage exit", "exit " + c.code);
+    c = cli(["whoami"]);
+    if (c.code === 0 && /可导入板块：原料称重管理系统 \/ 考勤统计 · 岗效报表 \/ 工时核对 · 加班管控/.test(c.out) && /接口文档 .*\/api-docs/.test(c.out)) ok("tools/ledger-import.js whoami（显示板块名与接口文档地址）");
+    else fail("tools/ledger-import.js whoami", "exit " + c.code + " " + c.out.slice(0, 300));
+    c = cli(["schema", "xldays"]);
+    if (c.code === 0 && /板块「考勤统计 · 岗效报表」 · 模块 xldays · 考勤在岗天数/.test(c.out) && /\/api-docs/.test(c.out)) ok("tools/ledger-import.js schema（标明所属板块与接口文档地址）");
+    else fail("tools/ledger-import.js schema", "exit " + c.code + " " + c.out.slice(0, 300));
 
     // 权限边界：录入员不能撤销批次；只读账号不能导入；吊销后令牌立刻失效
     await jpost("/api/admin/users", { username: "ci_editor", display_name: "ci", role: "editor", password: "ci-editor-pass" });
@@ -250,7 +283,9 @@ async function waitForServer(child) {
     await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
     if ((await tokGet("/api/import/schema")).status === 401) ok("吊销令牌后立刻失效（401）"); else fail("token revoke", "status " + (await tokGet("/api/import/schema")).status);
     const audit = await jget("/api/admin/audit?limit=300");
-    if (["token_create", "import_commit", "import_undo", "token_revoke"].every((a) => audit.logs.some((l) => l.action === a))) ok("审计日志记录了令牌与导入操作"); else fail("audit log", JSON.stringify(audit).slice(0, 200));
+    if (["token_create", "import_commit", "import_undo", "token_revoke"].every((a) => audit.logs.some((l) => l.action === a))
+      && audit.logs.some((l) => l.action === "token_create" && /可导入板块: 原料称重管理系统 \/ 考勤统计 · 岗效报表 \/ 工时核对 · 加班管控/.test(l.detail || "")))
+      ok("审计日志记录了令牌与导入操作（令牌按板块名记录）"); else fail("audit log", JSON.stringify(audit).slice(0, 200));
   } catch (e) {
     failed++;
     console.log("FAIL " + e.message);
