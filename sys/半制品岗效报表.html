@@ -95,9 +95,9 @@ td.miss{color:#b45309;background:#fff8e8}
     </div>
     <div id="tbl"></div>
     <div class="muted" style="margin-top:10px">
-      说明：数据源＝报废·脱节系统云台账（每日产量/报废/脱节记录与奖惩参数）＋考勤统计系统；全页约 30 秒自动刷新（含周视图），也可手动「刷新数据」。岗位标准岗效 / 考核奖罚（元）/ 实得岗效为人工填写，填写后自动保存并同步；报废奖罚 / 脱节奖罚 / 奖罚合计（元·自动）按报废·脱节系统「个人查询」口径自动提取（主手全额、副手连带比例），随台账更新实时重算，无需填写；在岗天数取考勤表出勤代码（含半天 0.5），休息天数＝考勤已录入区间内未出勤天数；
+      说明：数据源＝报废·脱节系统云台账（每日产量/报废/脱节记录与奖惩参数）＋考勤统计系统；全页约 30 秒自动刷新（含周视图），也可手动「刷新数据」。岗位标准岗效 / 考核奖罚（元）/ 实得岗效为人工填写，填写后自动保存并同步；报废奖罚 / 脱节奖罚 / 奖罚合计（元·自动）按报废·脱节系统「个人查询」口径自动提取（主手全额、副手连带比例），随台账更新实时重算，无需填写；在岗天数取考勤表出勤代码按班次格实算（12h/8h 班 = 1 天，H/2 也算 1 天，改完考勤格子即更新），休息天数＝考勤已录入区间内未出勤天数；
       日均＝总量÷在岗天数（考勤未匹配人员按有产量记录天数计算，标黄，可在「姓名对照表」里映射到考勤表姓名）。机台产量只归主手，副手不承担产量、仅连带承担报废/脱节奖罚；组长/值班长产量为其所辖机台合计，报废/脱节优先取汇总行手填值，未填则按机台合计。
-      周维度：下方「周汇总 + 周考勤明细」卡片按自然周（周一起始）切分本月；点击周按钮或周汇总行，上方主表联动只统计该周（产量/报废/脱节/奖罚按周重算，在岗/休息按周考勤实算）；Excel 确认在岗天数为月度口径，仅「全月」视图生效，周视图按考勤代码实算。
+      周维度：下方「周汇总 + 周考勤明细」卡片按自然周（周一起始）切分本月；点击周按钮或周汇总行，上方主表联动只统计该周（产量/报废/脱节/奖罚按周重算，在岗/休息按周考勤实算）；全月与周视图的在岗/休息都按考勤班次格实算，在考勤统计页改完格子约 30 秒内自动更新；Excel 确认在岗天数只给没有班次格的人兜底。
     </div>
   </div>
   <div class="card" id="weekCard"></div>
@@ -420,7 +420,7 @@ function rxMonthDays(ym){const n=rxDaysInMonth(ym);const a=[];for(let i=1;i<=n;i
 return {pmap:rxRangeCalc((dates&&dates.length)?dates:rxMonthDays(DB.month)).pmap};
 };
 /* ==== /奖惩计算 ==== */
-const WORK={'Y1':1,'Y':1,'Y11':1,'Y3':1,'3':1,'Y3Y':1,'3Y':1,'Y2':1,'1':1,'H/2':.5};
+const WORK={'Y1':1,'Y':1,'Y11':1,'Y3':1,'3':1,'Y3Y':1,'3Y':1,'Y2':1,'1':1,'H/2':1}; // H/2 按 12h 班算 1 天（与考勤统计页一致）
 const EFF_KEY='gangxiao_eff_v1';
 const ALIAS_KEY='gangxiao_alias_v1';
 const XL_KEY='kaoqin_xldays_v1'; // Excel 表确认的「在岗天数」（用户核对过，优先于代码实算）
@@ -696,7 +696,9 @@ function personStat(p,maxDay,wk){
     for(let d=w.s;d<=w.e;d++){const c=days[d];if(c==null||d>maxDay)continue;rec++;if(WORK[c])on+=WORK[c];}
     return {on,off:Math.max(0,rec-on),maxHas};
   }
-  /* Excel 表确认的「在岗天数」优先（用户已核对），按 队伍|姓名 匹配；匹配不到才用代码实算 */
+  /* 出勤按班次格实算（用户 2026-12-05 定：人工纠错在考勤统计页，改完格子这里跟着变）；
+     Excel 确认的「在岗天数」只给没有班次格的人兜底，按 队伍|姓名 匹配 */
+  if(on>0) return {on,off:Math.max(0,maxDay-on),maxHas};
   const mm=XLDAYS[MON]||{};
   const g=p._grp||'';
   let xl=mm[g+'|'+clean(p.name)];
@@ -881,7 +883,7 @@ function renderWeekly(kw){
   ph+='</tbody></table>';
   const missN=rows0.filter(a=>a.miss).length;
   box.innerHTML=`<div class="tools" id="wkTools">${tools}</div>
-    <div class="muted" style="margin-bottom:8px">数据来源：产量/报废/脱节取自报废·脱节系统云台账（按记录日期归周），奖罚与主表同口径按周重算；每周出勤天数取自考勤模块出勤代码折算（含半天 0.5）。Excel 确认在岗天数为月度口径，仅「全月」视图生效。全页约 30 秒自动刷新，周视图同步更新。<b>点击周按钮或周汇总行，上方主表即联动切换到该周。</b>${missN?`<span class="warn">考勤未匹配 ${missN} 人（标黄）</span>`:''}</div>
+    <div class="muted" style="margin-bottom:8px">数据来源：产量/报废/脱节取自报废·脱节系统云台账（按记录日期归周），奖罚与主表同口径按周重算；每周出勤天数取自考勤模块出勤代码折算（12h/8h 班 = 1 天，H/2 也算 1 天）。全月与周视图都按考勤班次格实算；Excel 确认在岗天数只给没有班次格的人兜底。全页约 30 秒自动刷新，周视图同步更新。<b>点击周按钮或周汇总行，上方主表即联动切换到该周。</b>${missN?`<span class="warn">考勤未匹配 ${missN} 人（标黄）</span>`:''}</div>
     <h3 style="font-size:13.5px;color:#1d3a5c;margin:6px 0 8px">周汇总（${MON}）</h3>${wh}
     <h3 style="font-size:13.5px;color:#1d3a5c;margin:12px 0 8px">周考勤明细（每人每周出勤天数）</h3>${ph}`;
   box.querySelectorAll('#wkTools button').forEach(b=>b.onclick=()=>setWk(+b.dataset.wk));
