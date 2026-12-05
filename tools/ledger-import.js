@@ -168,14 +168,14 @@ function fmtTime(ms) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-const KIND_TEXT = { keyed: "按业务键新增或修改", append: "整批追加", map: "按「月份 → 班组|姓名」合并", replace: "整份替换", kaoqin: "按班组整组替换", blob: "按行合并" };
+const KIND_TEXT = { keyed: "按业务键新增或修改", append: "整批追加", map: "按「月份 → 班组|姓名」合并", replace: "整份替换", kaoqin: "按班组整组替换", badge: "按日期 + 班次 + 机台合并", blob: "按行合并" };
 const OP_TEXT = { add: "新增", upd: "修改", remove: "移除" };
 
 function fieldText(s) {
   const t = [];
   if (s.required) t.push("必填");
   if (s.type === "date" || s.type === "slashdate") t.push("日期，如 2026-12-03");
-  else if (s.type === "enum") t.push(s.options && s.options.length ? "只能是 " + s.options.map((o) => o || "(不填)").join(" / ") : "枚举");
+  else if (s.type === "enum") t.push((s.options && s.options.length ? "只能是 " + s.options.map((o) => o || "(不填)").join(" / ") : "枚举") + (s.alias ? "（也认 " + Object.entries(s.alias).map(([a, b]) => a + " = " + b).join("、") + "）" : ""));
   else if (s.type === "num") t.push("数字" + (s.int ? "（整数）" : "") + (s.min !== undefined ? "，≥ " + s.min : ""));
   else if (s.type === "spec") t.push("规格编号或名称");
   else if (s.type === "str") t.push("文本" + (s.maxLen ? "，≤ " + s.maxLen + " 字" : ""));
@@ -335,7 +335,7 @@ async function cmdSchema(cfg, args) {
     if (m.collections) {
       for (const [n, c] of Object.entries(m.collections)) {
         console.log(`\n  数据集 "${n}" · ${c.label} · ${KIND_TEXT[c.kind] || c.kind}` + (c.nk && c.nk.length ? ` · 业务键：${c.nk.map((x) => x.f).join(" + ")}` : ""));
-        for (const [f, s] of Object.entries(c.fields)) console.log("    " + pad(f, 16) + pad(s.label, 46) + "  " + fieldText(s));
+        for (const [f, s] of Object.entries(c.fields)) console.log("    " + pad(f, 16) + pad(s.label, 46) + "  " + fieldText(s) + (s.note ? "\n         · " + s.note : ""));
         console.log("    行示例：" + JSON.stringify(c.example));
       }
       console.log(`\n  文件写法：{ "module": "${key}", "note": "说明", "data": { "数据集名": [ { 行 }, … ] } }`);
