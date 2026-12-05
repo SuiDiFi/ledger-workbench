@@ -897,6 +897,43 @@ const EDITOR_WRITE_PATHS = new Set([
    服务端只做「清洗 + 每人连续出勤天数 + 管控状态」，工时汇总、筛选和下钻都由页面在同一份模型上计算。 */
 const WORKHOUR_DEFAULTS = { shiftHours: { "白班": 12, "夜班": 12 }, remindDay: 5, restDay: 6, placeholders: ["停机"] };
 
+/* ---------- 出勤名单「类别」机台号归一化 ----------
+   同一台机在不同班组的 Excel 里写法不统一（B201胎面/B201、403内衬/B403、101/101斜裁/C101、
+   三复合201/D201、裸钢圈101/D101、卧贴205/D205、立贴210/D210、包布301/BH1、C105零度/C105），
+   统一成与半制品报废与脱节页相同的字母开头机台号。用真实数据核对过（2026-11-28 ~ 12-02）：
+   同一班次内同一台机的两种写法从不并存，归一化不会引起撞车。
+   base 是纯写法归一（报废导入的机台名匹配也用它）；normKqMachine 在 base 之上再加两条
+   出勤名单特有的业务别名（2026-12-06 与生产确认）：名单里的 B303 指薄通（报废页 B300），
+   C601 指 45度包布（报废页 A1）。这两条不适用于废料称重登记表——那里的 B303 就是垫胶本身。
+   导入写入与模型读取两侧都调用，规则幂等，历史存量数据在读取时被就地纠正。 */
+const KQ_MID_CANON = { "零度": "C105", "C105零度": "C105", "包布1#": "BH1", "包布2#": "BH2", "包布3#": "BH3", "包布4#": "BH4", "包布5#": "BH5", "包布6#": "BH6", "包布7#": "BH7" };
+const KQ_MID_KQ_ONLY = { "B303": "B300", "C601": "A1" };
+function normKqMachineBase(proc, m) {
+  m = String(m == null ? "" : m).trim();
+  if (!m) return m;
+  let x;
+  if ((x = m.match(/^(.+?)斜裁$/))) m = x[1].trim();                 /* 斜裁是工艺后缀，归到本机台 */
+  if (KQ_MID_CANON[m]) return KQ_MID_CANON[m];
+  if ((x = m.match(/^三复合(\d{3})$/))) return "D" + x[1];
+  if ((x = m.match(/^[卧立]贴(\d{3})$/))) return "D" + x[1];
+  if ((x = m.match(/^裸钢圈(\d{3})$/))) return "D" + x[1];
+  if ((x = m.match(/^包布30([1-7])$/))) return "BH" + x[1];
+  if ((x = m.match(/^B\d{3}/))) return x[0];                          /* B201胎面 / B402内衬 → B201 / B402 */
+  if ((x = m.match(/^(\d{3})(?:胎面|胎侧|内衬)$/))) return "B" + x[1]; /* 403内衬 → B403 */
+  if (proc === "带束" && (x = m.match(/^C?(1\d{2})$/))) return "C" + x[1];   /* 101 / C101 → C101 */
+  return m;
+}
+function normKqMachine(proc, m) {
+  const b = normKqMachineBase(proc, m);
+  return KQ_MID_KQ_ONLY[b] || b;
+}
+/* 出勤名单 detail 行（[日期,星期,班次,工序,机台,岗位,姓名]）就地归一化机台列 */
+function normKqDetail(detail) {
+  if (!Array.isArray(detail)) return detail;
+  detail.forEach((r) => { if (Array.isArray(r) && r.length >= 7) r[4] = normKqMachine(String(r[3] || ""), r[4]); });
+  return detail;
+}
+
 async function lsJson(key, fallback) {
   const r = await exec(`SELECT value FROM ls_store WHERE key = ${qs(key)}`);
   if (!r.length || !r[0].value) return fallback;
@@ -978,7 +1015,7 @@ function buildWorkhourModel(src, settings, quotas, actions) {
       const k = name + "\u0001" + d.date + "\u0001" + s;
       if (seen.has(k)) { issues.push({ t: "dup", d: d.date, s, p, n: name }); continue; }
       seen.add(k);
-      records.push({ d: d.date, s, p, m: String(e.machine || ""), r: String(e.role || ""), n: name });
+      records.push({ d: d.date, s, p, m: normKqMachine(p, e.machine), r: String(e.role || ""), n: name });
       const pk = name + "\u0001" + d.date;
       if (!personDay.has(pk)) personDay.set(pk, new Set());
       personDay.get(pk).add(s);
@@ -1240,7 +1277,7 @@ const IMPORT_MODULES = {
           d: IMP_F("date", "日期"),
           sh: BD_SHIFT,
           m: IMP_F("str", "机台", { required: true, maxLen: 24,
-            note: "填机台号（B201、C101、D103、包布1#），也认「帘布C202」这样的名称。组长行填「压出组长」「带束组长」「帘布组长」「钢丝圈组长」，值班长行填「值班长」" }),
+            note: "填机台号（B201、C101、D103、BH1），也认「帘布C202」这样的名称和「包布1#」「零度」「三复合201」这些旧写法。组长行填「压出组长」「带束组长」「帘布组长」「钢丝圈组长」，值班长行填「值班长」" }),
           o: IMP_F("str", "操作工 / 主手姓名", { maxLen: 20, noUncertain: true, note: "副手填在 a1～a3。组长行、值班长行填的是组长、值班长的姓名" }),
           a1: IMP_F("str", "副手1", { maxLen: 20, noUncertain: true }),
           a2: IMP_F("str", "副手2", { maxLen: 20, noUncertain: true }),
@@ -1644,6 +1681,7 @@ function impPlanReplace(mod, data, state) {
     if (!String(r[2] || "").trim() || !String(r[3] || "").trim() || !String(r[6] || "").trim()) errors.push("detail 第 " + (i + 1) + " 行：班次 / 工序 / 姓名不能为空");
   });
   if (errors.length) return { errors, warnings, changes, summary };
+  normKqDetail(data.detail);   /* 入库前把「类别」列的机台号统一成字母开头写法（与读取侧同一套规则，幂等） */
   const after = Buffer.from(JSON.stringify(data), "utf8").toString("base64");
   const before = state.raw || null;
   let oldCount = 0, same = false;
@@ -1924,12 +1962,18 @@ const BD_SH = { 早班: "早", 夜班: "夜" };
 const BD_LEADERS = { 压出组长: "压出", 带束组长: "带束", 帘布组长: "帘布", 钢丝圈组长: "钢丝圈" };
 /* 脱节记录的六类：字段名 → 写到哪些机台（按制品名）。钢丝圈不落机台，只写组长行 */
 const BD_TJ_CATS = [["胎面", "胎面"], ["胎侧", "胎侧"], ["内衬", "内衬"], ["帘布", "帘布"], ["带束", "带束"], ["钢丝圈", ""]];
+/* 不参与班组报脱节分摊的机台：零度（C105）、剥胶虽属带束工序，但车间的填法里带束脱节
+   只落在 C101～C104 四台裁断机上（2026-11 整月台账里这两行从没填过脱节值）。
+   从前光靠 /^[A-Z]\d{3}$/ 正则就能把它们挡在外面（中文名），零度改名 C105 后必须显式排除；
+   「零度」保留是给过渡期——云端模板要等有人打开报废页才会改名 */
+const BD_TJ_SKIP = new Set(["C105", "零度", "剥胶"]);
 /* 每位组长管哪几类脱节：压出组长 = 胎面 + 胎侧 + 内衬，带束组长 = 带束，帘布组长 = 帘布，钢丝圈组长 = 钢丝圈 */
 const BD_TJ_GROUPS = [["压出组长", ["胎面", "胎侧", "内衬"]], ["带束组长", ["带束"]], ["帘布组长", ["帘布"]], ["钢丝圈组长", ["钢丝圈"]]];
-/* 与页面 QTY_MID_MAP 相同：这几台机在产量报表里用的是别的机台号 */
+/* 产量报表用的机台号：页面模板已把 包布1#~7#、零度 改名为 BH1~BH7、C105（与产量报表一致，走 || 兜底直接命中）；
+   旧键保留给过渡期——部署后云端模板要等有人打开报废页才会改名，这期间导入仍要能把旧名换算成产量报表的机台号 */
 const BD_QTY_MID = { "包布1#": "BH1", "包布2#": "BH2", "包布3#": "BH3", "包布4#": "BH4", "包布5#": "BH5", "包布6#": "BH6", "包布7#": "BH7", 零度: "C105", A1: "CB45" };
 /* 废料称重登记表里还在用的旧机台名：页面上已经没有这一行（机台模板升级时并进了组长行） */
-const BD_LEGACY = { 全钢机台: "三复合卧贴 D201～D204", 三复合全机台: "三复合卧贴 D201～D204", 包布机台: "包布1#～包布7#", 包布机全机台: "包布1#～包布7#" };
+const BD_LEGACY = { 全钢机台: "三复合卧贴 D201～D204", 三复合全机台: "三复合卧贴 D201～D204", 包布机台: "包布 BH1～BH7", 包布机全机台: "包布 BH1～BH7" };
 /* 接口字段在记录里的名字（实际脱节在页面里记作 d）和预览里的叫法 */
 const BD_DIFF_LABEL = { o: "操作工", a1: "副手1", a2: "副手2", a3: "副手3", q: "产量", s: "实际报废 kg", r: "报废原因", tj: "实际脱节 分" };
 const bdRecKey = (f) => (f === "tj" ? "d" : f);
@@ -1981,7 +2025,8 @@ function bdLoadState(mod) {
   return state;
 }
 
-/* 机台名的写法：认机台号（B201、包布1#），也认「帘布C202」「钢丝压延B101」这样的「名称 + 机台号」 */
+/* 机台名的写法：认机台号（B201、BH1），也认「帘布C202」「钢丝压延B101」这样的「名称 + 机台号」，
+   还认旧写法和出勤名单的变体写法（包布1#、零度、三复合201、B201胎面…，见 bdResolve 里的统一机台号匹配） */
 function bdNormName(s) {
   return String(s == null ? "" : s).trim().replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/°/g, "度").replace(/\s+/g, "").toUpperCase();
 }
@@ -1999,13 +2044,19 @@ function bdResolve(tpl, sh, input, where, errors) {
   if (s === "组长") { errors.push(where + "：组长有四位，请写明是哪一位：压出组长 / 带束组长 / 帘布组长 / 钢丝圈组长"); return null; }
   const rows = tpl.map((t, i) => ({ t, i })).filter((x) => x.t.sh === sh && x.t.rt === "机台");
   const noHash = (x) => x.replace(/#/g, "");
+  /* 统一机台号：云端模板和输入都可能是旧写法（包布1#、零度、三复合201、B201胎面…），
+     两边都归一化成同一个字母机台号（BH1、C105、D201、B201）再比，新旧写法互相都认得。
+     注意这里用 base 规则：不含出勤名单特有的 B303→B300、C601→A1 别名——废料称重登记表里的 B303 就是垫胶本身 */
+  const s2 = normKqMachineBase("", s);
+  const midOf = (x) => normKqMachineBase("", bdNormName(x.t.mid));
   const hit =
-    rows.find((x) => bdNormName(x.t.mid) === s) ||                                                        // B201、包布1#
+    rows.find((x) => bdNormName(x.t.mid) === s) ||                                                        // B201、BH1
+    rows.find((x) => midOf(x) === s2) ||                                                                  // 旧写法 / 变体写法 → 统一机台号
     rows.find((x) => noHash(bdNormName(x.t.mid)) === noHash(s)) ||                                       // 包布1
     rows.find((x) => bdNormName(x.t.pt) + bdNormName(x.t.mid) === s) ||                                  // 帘布C202、钢丝压延B101
     rows.find((x) => bdNormName(x.t.pj) + bdNormName(x.t.pt) + bdNormName(x.t.mid) === s);               // 压出胎面B201
   if (hit) return { i: hit.i, t: hit.t, leader: "" };
-  // 前面带了没料到的名称时（压出B201），按结尾的机台号认；只写制品名时，只有一台机的制品（薄通、垫胶、零度、剥胶、成型退回、45度包布）可以直接认
+  // 前面带了没料到的名称时（压出B201），按结尾的机台号认；只写制品名时，只有一台机的制品（薄通、垫胶、剥胶、成型退回、45度包布）可以直接认
   const code = /([A-Z]\d{3})$/.exec(s);
   const byCode = code ? rows.filter((x) => bdNormName(x.t.mid) === code[1]) : [];
   if (byCode.length === 1) return { i: byCode[0].i, t: byCode[0].t, leader: "" };
@@ -2180,7 +2231,7 @@ function impPlanBadge(mod, data, state) {
       const min = (h) => bdRound2(h * 60);
       for (const [cat, pt] of BD_TJ_CATS) {
         if (!pt) continue;
-        const rows = w.tpl.map((t, i) => ({ t, i })).filter((x) => x.t.sh === sh && x.t.rt === "机台" && x.t.pt === pt && /^[A-Z]\d{3}$/.test(x.t.mid));
+        const rows = w.tpl.map((t, i) => ({ t, i })).filter((x) => x.t.sh === sh && x.t.rt === "机台" && x.t.pt === pt && /^[A-Z]\d{3}$/.test(x.t.mid) && !BD_TJ_SKIP.has(x.t.mid));
         if (!rows.length) { errors.push(where + "：机台模板的" + n.row.sh + "里没有「" + cat + "」机台，这一项脱节没有地方可写"); continue; }
         rows.forEach((x) => bdPut(w, "tuanjie", date + "|" + x.i, x.t.mid, { tj: min(n.row[cat]) },
           (before) => [{ f: cat, label: cat + "脱节 分", from: impShow(before ? before.d : undefined), to: impShow(min(n.row[cat])) }]));
@@ -3439,7 +3490,13 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST" && pathname === "/api/kaoqin-warn/import") {
       const body = await readBody(req, 20e6);
-      const payload = typeof body === "string" ? body : JSON.stringify(body);
+      let payload = typeof body === "string" ? body : JSON.stringify(body);
+      /* 入库前把「类别」列的机台号统一成字母开头写法（与 /api/workhour/data 读取侧同一套规则） */
+      try {
+        const decoded = payload.trim().startsWith("{") ? payload : Buffer.from(payload, "base64").toString("utf8");
+        const obj = JSON.parse(decoded);
+        if (obj && Array.isArray(obj.detail)) { normKqDetail(obj.detail); payload = JSON.stringify(obj); }
+      } catch (e) {}
       const b64 = Buffer.from(payload, "utf8").toString("base64");
       const ts = Date.now();
       await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('kaoqinwarn_data_v1', ${qs(b64)}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
@@ -3678,6 +3735,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && pathname === "/api/kpi/import") {
       const body = await readBody(req, 20e6);
       if (!body || !Array.isArray(body.days)) return json(res, 400, { ok: false, error: "格式无效，需要包含 days 数组" });
+      /* 入库前把机台号统一成字母开头写法（与 /api/workhour/data 读取侧同一套规则） */
+      body.days.forEach((d) => {
+        if (!d || !Array.isArray(d.entries)) return;
+        d.entries.forEach((e) => { if (e && typeof e === "object") e.machine = normKqMachine(String(d.process || ""), e.machine); });
+      });
       const ts = Date.now();
       await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('kpi_raw_v1', ${qs(JSON.stringify(body))}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
       writeAudit(currentUser, "kpi_import", `${body.days.length} days`, ip);
