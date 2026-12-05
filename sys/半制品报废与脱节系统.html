@@ -2468,26 +2468,27 @@ const KQ_ASSIST_RANK={'供料':0,'卷曲':1,'卷取':1,'副手':2,'学徒':3};
 const KQ_PROC_MID={'钢丝压延':'B101','纤维压延':'B102','剥胶':'剥胶'};
 /* 出勤名单特有的业务别名（2026-12-06 与生产确认）：名单里的 B303 指薄通（本页 B300），C601 指 45度包布（本页 A1）。
    注意：这两条只对出勤名单成立，废料称重登记表里的 B303 就是垫胶本身，报废导入不用这份别名。
-   D506 是 12-04/05 名单里的手误（写它的人只有彭凯＝卧贴主手，台账里他的机台是 D205/D206/D207，
-   全系统不存在 D5xx），归到 D206；服务端 KQ_MID_CANON 有同款条目和完整证据注释 */
+   D506 的真实来源是 12-04/05 名单里的「卧贴506」（彭凯＝卧贴主手，卧贴206 的手误，全系统不存在 D5xx），
+   正则先把它转成 D506，所以别名表在转换后要再查一遍；服务端 KQ_MID_CANON 有同款条目和完整证据注释 */
 const KQ_MID_ALIAS={'B303':'B300','C601':'A1','零度':'C105','C105零度':'C105','D506':'D206',
   '包布1#':'BH1','包布2#':'BH2','包布3#':'BH3','包布4#':'BH4','包布5#':'BH5','包布6#':'BH6','包布7#':'BH7'};
 function kqNormMid(proc,m){
   m=String(m==null?'':m).trim();
-  let x;
+  let x,out;
   if((x=m.match(/^(.*?)斜裁$/))) m=x[1].trim();          /* 斜裁是工艺后缀，归到本机台 */
   if(!m) return KQ_PROC_MID[proc]||'';
-  if(KQ_MID_ALIAS[m]) return KQ_MID_ALIAS[m];
-  if((x=m.match(/^三复合(\d{3})$/))) return 'D'+x[1];
-  if((x=m.match(/^[卧立]贴(\d{3})$/))) return 'D'+x[1];
-  if((x=m.match(/^裸钢圈(\d{3})$/))) return 'D'+x[1];
-  if((x=m.match(/^包布30([1-7])$/))) return 'BH'+x[1];
-  if((x=m.match(/^B\d{3}/))) return x[0];                 /* B201胎面 / B402内衬 → B201 / B402 */
-  if((x=m.match(/^(\d{3})(胎面|胎侧|内衬)$/))) return 'B'+x[1];
-  if(proc==='带束'&&(x=m.match(/^C?(1\d{2})$/))) return 'C'+x[1];   /* 101 / C101 → C101 */
-  if(proc==='帘布'&&(x=m.match(/^(\d{3})$/))) return 'C'+x[1];      /* 帘布名单偶省 C 前缀：203 → C203（2026-12-05 线上实例） */
-  if(proc==='压出'&&(x=m.match(/^(\d{3})$/))) return 'B'+x[1];      /* 压出同理：403 → B403 */
-  return m;                                               /* 其余按原值精确匹配（C201、C401…） */
+  if(KQ_MID_ALIAS[m]) out=KQ_MID_ALIAS[m];
+  else if((x=m.match(/^三复合(\d{3})$/))) out='D'+x[1];
+  else if((x=m.match(/^[卧立]贴(\d{3})$/))) out='D'+x[1];
+  else if((x=m.match(/^裸钢圈(\d{3})$/))) out='D'+x[1];
+  else if((x=m.match(/^包布30([1-7])$/))) out='BH'+x[1];
+  else if((x=m.match(/^B\d{3}/))) out=x[0];                 /* B201胎面 / B402内衬 → B201 / B402 */
+  else if((x=m.match(/^(\d{3})(胎面|胎侧|内衬)$/))) out='B'+x[1];
+  else if(proc==='带束'&&(x=m.match(/^C?(1\d{2})$/))) out='C'+x[1];   /* 101 / C101 → C101 */
+  else if(proc==='帘布'&&(x=m.match(/^(\d{3})$/))) out='C'+x[1];      /* 帘布名单偶省 C 前缀：203 → C203（2026-12-05 线上实例） */
+  else if(proc==='压出'&&(x=m.match(/^(\d{3})$/))) out='B'+x[1];      /* 压出同理：403 → B403 */
+  else out=m;                                               /* 其余按原值精确匹配（C201、C401…） */
+  return KQ_MID_ALIAS[out]||out;   /* 转换结果再过一遍别名表：卧贴506 → D506 → D206（别名值都是不动点，不会循环） */
 }
 
 async function pullKqRoster(){
