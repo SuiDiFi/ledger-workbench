@@ -10,8 +10,8 @@
     --side-hover: #1e293b;
     --side-active: #1d4ed8;
     --side-text: #cbd5e1;
-    --side-muted: #64748b;
     --side-border: rgba(255,255,255,.08);
+    --side-title: #94a3b8;    /* 分组标题：要说清「十二点半前完成」这类分组名，用比原来亮一档的颜色 */
     --side-w: 236px;
     --side-mini: 62px;
     --top-h: 50px;
@@ -75,7 +75,7 @@
   .nav-group { margin-top: 10px; }
   .nav-group:first-child { margin-top: 2px; }
   .nav-gtitle {
-    padding: 6px 10px 4px; font-size: 11px; font-weight: 600; color: var(--side-muted);
+    padding: 6px 10px 4px; font-size: 11px; font-weight: 600; color: var(--side-title);
     letter-spacing: .8px; text-transform: uppercase; white-space: nowrap;
   }
   .shell.collapsed .nav-gtitle { text-align: center; padding: 8px 0 4px; font-size: 0; }
@@ -96,6 +96,9 @@
   .nav-item svg { width: 17px; height: 17px; flex: none; opacity: .88; }
   .nav-item.active svg { opacity: 1; color: #60a5fa; }
   .nav-item .lbl { overflow: hidden; text-overflow: ellipsis; }
+  /* 「十二点半前完成」这一组带序号：照着 1–7 从上往下做；没有序号的板块留一个空位，图标对齐成一列 */
+  .nav-item .step { flex: none; width: 14px; text-align: center; font-family: Consolas, monospace; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--side-title); }
+  .nav-item.active .step { color: #60a5fa; font-weight: 700; }
   .nav-item .open-dot { width: 6px; height: 6px; border-radius: 50%; background: #38bdf8; margin-left: auto; flex: none; display: none; }
   .nav-item.opened .open-dot { display: block; }
   /* 新版本提示：GitHub 上有尚未更新到线上的提交时，在「系统管理与在线更新」入口上标红 */
@@ -106,7 +109,7 @@
   }
   .shell.collapsed .nav-new { display: none; }
   .shell.collapsed .nav-item { justify-content: center; padding: 10px 0; }
-  .shell.collapsed .nav-item .lbl, .shell.collapsed .nav-item .open-dot { display: none; }
+  .shell.collapsed .nav-item .lbl, .shell.collapsed .nav-item .step, .shell.collapsed .nav-item .open-dot { display: none; }
 
   .side-foot {
     flex: none; padding: 10px 12px; border-top: 1px solid var(--side-border);
@@ -331,7 +334,55 @@
   .mod-btn:hover { background: var(--brand-soft); border-color: #93c5fd; }
   .mod-btn .m-top { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; }
   .mod-btn .m-top svg { width: 15px; height: 15px; color: var(--brand); flex: none; }
+  .mod-btn .m-top .m-step { flex: none; min-width: 10px; text-align: center; font-family: Consolas, monospace; font-size: 12px; color: var(--brand); }
   .mod-btn .m-desc { font-size: 11.5px; color: var(--ink-3); line-height: 1.4; }
+
+  /* ===== 今日工作流（总览页第一块）：按每天的固定顺序列出要做的事，打勾记进度，点条目跳到对应页签 ===== */
+  .flow-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px 14px; margin-bottom: 18px; }
+  .flow-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+  .flow-hd-l { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .flow-ico { width: 30px; height: 30px; border-radius: 8px; background: var(--brand-soft); color: var(--brand); display: flex; align-items: center; justify-content: center; flex: none; }
+  .flow-ico svg { width: 17px; height: 17px; }
+  .flow-hd b { font-size: 15px; color: var(--ink); }
+  .flow-date { font-size: 12.5px; color: var(--ink-3); white-space: nowrap; }
+  .flow-hd-r { display: flex; align-items: center; gap: 12px; }
+  .flow-sum { font-size: 12.5px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+  .flow-fold { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 12px; cursor: pointer; }
+  .flow-fold:hover { border-color: #93c5fd; color: var(--brand); }
+  .flow-card.is-folded .flow-body { display: none; }
+  .flow-carry { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 12px; padding: 6px 10px; border: 1px dashed var(--line); border-radius: 8px; }
+  .flow-carry-t { font-size: 12px; color: var(--ink-3); }
+  .flow-carry-item { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); cursor: pointer; }
+  .flow-carry-item input { width: 14px; height: 14px; margin: 0; accent-color: var(--brand); cursor: pointer; }
+  .flow-carry-item.is-done span { color: var(--ink-3); text-decoration: line-through; }
+  .flow-ph { margin-top: 12px; }
+  .flow-ph-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .flow-ph-hd b { font-size: 13px; color: var(--ink); }
+  .flow-cnt { flex: none; padding: 1px 8px; border-radius: 999px; background: #f1f5f9; color: var(--ink-2); font-size: 11.5px; font-weight: 600; }
+  .flow-cnt.is-all { background: #ecfdf5; color: #16a34a; }
+  .flow-hint { font-size: 12px; color: var(--ink-3); }
+  .flow-hint.is-late { color: var(--warn); }
+  .flow-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 2px 12px; }
+  .flow-grid.flow-grid-wide { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  .flow-item { display: flex; align-items: flex-start; gap: 10px; padding: 5px 8px; border-radius: 8px; }
+  .flow-item:hover { background: #f8fafc; }
+  .flow-box { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; cursor: pointer; }
+  .flow-box input { width: 16px; height: 16px; margin: 0; accent-color: var(--brand); cursor: pointer; }
+  .flow-go { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0; border: none; background: transparent; text-align: left; cursor: pointer; font: inherit; }
+  .flow-txt { font-size: 13.5px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+  .flow-to { font-size: 12px; line-height: 1.4; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .flow-go:hover .flow-txt, .flow-go:hover .flow-to { color: var(--brand); }
+  .flow-item.is-offline .flow-txt { color: var(--ink-2); }
+  .flow-item.is-done .flow-txt { color: var(--ink-3); text-decoration: line-through; }
+  .flow-note { display: flex; align-items: flex-start; gap: 10px; margin-top: 6px; padding: 0 8px; }
+  .flow-note label { flex: none; padding-top: 7px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+  .flow-note textarea {
+    flex: 1; min-width: 0; max-width: 640px; min-height: 56px; padding: 6px 10px; resize: vertical;
+    border: 1px solid #cbd5e1; border-radius: 8px; background: var(--surface);
+    font: inherit; font-size: 13px; line-height: 1.5; color: var(--ink);
+  }
+  .flow-note textarea::placeholder { color: var(--ink-3); }
+  .flow-note textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(37,99,235,.15); }
 
   /* ===== Ctrl+K 快速搜索弹窗 ===== */
   .modal-bg {
@@ -377,6 +428,10 @@
     .shell.mobile-open .mobile-mask { display: block; }
     .crumb .grp, .crumb .sep, .u-meta .u-dn { display: none; }
     .dash { padding: 14px; }
+    .flow-card { padding: 12px; }
+    .flow-grid, .flow-grid.flow-grid-wide { grid-template-columns: minmax(0, 1fr); }
+    .flow-note { flex-direction: column; gap: 4px; }
+    .flow-note label { padding-top: 0; }
     .domain-grid { grid-template-columns: 1fr; }
   }
 </style>
@@ -502,6 +557,22 @@
       <section class="pane active" id="pane-home">
         <div class="dash">
           <div class="dash-inner">
+            <!-- 今日工作流：按每天的固定顺序列出要做的事，内容由下面脚本里的 FLOW_STEPS 生成 -->
+            <div class="flow-card" id="flowCard">
+              <div class="flow-hd">
+                <div class="flow-hd-l">
+                  <div class="flow-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h12M9 12h12M9 18h12"/><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg></div>
+                  <b>今日工作流</b>
+                  <span class="flow-date" id="flowDate"></span>
+                </div>
+                <div class="flow-hd-r">
+                  <span class="flow-sum" id="flowSum"></span>
+                  <button type="button" class="flow-fold" id="flowFold" aria-expanded="true" aria-controls="flowBody" onclick="toggleFlowFold()">收起</button>
+                </div>
+              </div>
+              <div class="flow-body" id="flowBody"></div>
+            </div>
+
             <div class="hero">
               <div>
                 <h2 id="heroGreeting">欢迎回到车间台账操控台</h2>
@@ -623,6 +694,7 @@ const ICONS = {
   factory: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></svg>',
   chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>',
   grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
 };
 
@@ -633,29 +705,26 @@ const GROUPS = [
       { id: "home", path: "/", name: "工作台总览", desc: "全局运营指标与模块总控", icon: "home", kw: "home index dashboard 总览 首页" },
     ]
   },
+  // 分组按每天的操作顺序排（与总览页「今日工作流」一致）：上午用到的板块带 step 序号，照着从上往下做。
+  // 导入令牌的「可导入板块」、给 AI 的接入说明是按板块名称（name）对上的，改 name 要同步 server.js 的 IMPORT_GROUPS 与 admin-v2.html。
   {
-    id: "material", title: "物料与胶料", desc: "收发存、原料称重、回丝与隔离膜台账", color: "#059669", bg: "#ecfdf5", icon: "box",
+    id: "daily", title: "十二点半前完成", desc: "每天上午用到的板块，照着序号 1–7 从上往下做", color: "#2563eb", bg: "#eff6ff", icon: "clock",
     items: [
-      { id: "wms", path: "/wms", name: "物料收发存系统", desc: "计划 / 进仓 / 领用 / 结存台账", icon: "box", kw: "wms wuliao 物料 收发存 进仓 领用" },
-      { id: "weigh", path: "/weigh", name: "原料称重管理系统", desc: "原料登记表、称重与收紧记录", icon: "scale", kw: "weigh chengzhong 原料 称重 登记" },
+      { id: "weigh", step: 1, path: "/weigh", name: "原料称重管理系统", desc: "原料登记表、称重与收紧记录", icon: "scale", kw: "weigh chengzhong 原料 称重 登记 称重数据 差异重量" },
+      { id: "huisi-fhj", step: 2, path: "/huisi-fhj", name: "回丝与返回胶汇总", desc: "架数汇总、回丝与返回胶库存", icon: "layers", kw: "huisi fhj 返回胶 库存 汇总" },
+      { id: "wms", step: 3, path: "/wms", name: "物料收发存系统", desc: "计划 / 进仓 / 领用 / 结存台账", icon: "box", kw: "wms wuliao 物料 收发存 进仓 领用 异常胶料 原材料单" },
+      { id: "glm", step: 4, path: "/glm", name: "隔离膜台账看板", desc: "隔离膜消耗与月度指标看板", icon: "film", kw: "glm gelimo 隔离膜 月度" },
+      // 产量统计报表内嵌在本页（原「产量统计系统」独立入口已下线），关键词里保留产量以便搜索
+      { id: "badge", step: 5, path: "/badge", name: "半制品报废与脱节", desc: "报废记录、脱节管理、产量统计与报废日报", icon: "shield", kw: "badge baofei 报废 脱节 日激励 prodembed prod chanliang 产量统计 产量日报 机台产能 组长汇总 核对报废 脱节报表" },
       // 回丝的收进 / 发出自 2026-12-05 起在本页「数据录入」里录（原在物料收发存「每日录入 › 回丝」），关键词里留「每日录入」方便搜
-      { id: "huisi", path: "/huisi", name: "回丝率分析看板", desc: "回丝率趋势分析、当班回丝率与每日回丝收发录入", icon: "trend", kw: "huisi 回丝率 分析 看板 每日录入 回丝录入 收发 当班" },
-      { id: "huisi-fhj", path: "/huisi-fhj", name: "回丝与返回胶汇总", desc: "架数汇总、回丝与返回胶库存", icon: "layers", kw: "huisi fhj 返回胶 库存 汇总" },
-      { id: "glm", path: "/glm", name: "隔离膜台账看板", desc: "隔离膜消耗与月度指标看板", icon: "film", kw: "glm gelimo 隔离膜 月度" },
+      { id: "huisi", step: 6, path: "/huisi", name: "回丝率分析看板", desc: "回丝率趋势分析、当班回丝率与每日回丝收发录入", icon: "trend", kw: "huisi 回丝率 分析 看板 每日录入 回丝录入 收发 当班 更新回丝率 回丝单" },
+      { id: "kaoqin-warn-kpi", step: 7, path: "/kaoqin-warn-kpi", name: "工时核对 · 加班管控", desc: "标准工时核对、超工时明细与在岗人员连班管控", icon: "alert", kw: "gongshi 工时 核对 chaogongshi 超工时 定员 warn jiaban 加班 预警 连班 连续 kpi 工序 班次 排休 休息 kaoqin-warn 当班人员 考勤核对 出勤名单" },
     ]
   },
   {
-    id: "hr", title: "考勤与绩效", desc: "月度考勤录入、工时核对、加班管控与岗效报表", color: "#dc2626", bg: "#fef2f2", icon: "calendar",
+    id: "ondemand", title: "按需查看", desc: "不在每天的流程里，需要时再打开", color: "#475569", bg: "#f1f5f9", icon: "grid",
     items: [
       { id: "kaoqin-gangxiao", path: "/kaoqin-gangxiao", name: "考勤统计 · 岗效报表", desc: "班组考勤录入与岗效工时、人员产出分析（二合一）", icon: "calendar", kw: "kaoqin kq 考勤 统计 班次 gangxiao gx 岗效 报表 二合一" },
-      { id: "kaoqin-warn-kpi", path: "/kaoqin-warn-kpi", name: "工时核对 · 加班管控", desc: "标准工时核对、超工时明细与在岗人员连班管控", icon: "alert", kw: "gongshi 工时 核对 chaogongshi 超工时 定员 warn jiaban 加班 预警 连班 连续 kpi 工序 班次 排休 休息 kaoqin-warn" },
-    ]
-  },
-  {
-    id: "prod", title: "生产与品质", desc: "报废脱节激励、产量统计与跨模块综合看板", color: "#7c3aed", bg: "#f5f3ff", icon: "factory",
-    items: [
-      // 产量统计报表内嵌在本页（原「产量统计系统」独立入口已下线），关键词里保留产量以便搜索
-      { id: "badge", path: "/badge", name: "半制品报废与脱节", desc: "报废记录、脱节管理、产量统计与报废日报", icon: "shield", kw: "badge baofei 报废 脱节 日激励 prodembed prod chanliang 产量统计 产量日报 机台产能 组长汇总" },
       { id: "panel", path: "/panel", name: "综合录入看板", desc: "五模块统一录入、明细查询与趋势", icon: "grid", kw: "panel zonghe 综合 看板 趋势" },
     ]
   },
@@ -724,7 +793,8 @@ function renderSidebar() {
           const isAct = activeId === it.id;
           const isOpen = openTabs.some(t => t.id === it.id && t.id !== "home");
           const isNew = it.id === "admin" && updateAvailable === true;
-        return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}${isNew ? " has-new" : ""}" data-id="${it.id}" title="${esc(it.name)}" onclick="openModule('${it.path}')">
+        return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}${isNew ? " has-new" : ""}" data-id="${it.id}" title="${esc(it.name)}"${it.step ? ` aria-label="第 ${it.step} 步，${esc(it.name)}"` : ""} onclick="openModule('${it.path}')">
+            <span class="step" aria-hidden="true">${it.step || ""}</span>
             ${ICONS[it.icon] || ICONS.grid}
             <span class="lbl">${esc(it.name)}</span>
             ${isNew ? '<span class="nav-new" title="有新版本可更新">新</span>' : ""}
@@ -742,7 +812,7 @@ function renderDomainGrid() {
     .map(g => {
       const mods = g.items.filter(it => !it.adminOnly || isAdmin()).map(it => `
         <button class="mod-btn" onclick="openModule('${it.path}')">
-          <div class="m-top">${ICONS[it.icon] || ICONS.grid}<span>${esc(it.name)}</span></div>
+          <div class="m-top">${it.step ? `<span class="m-step">${it.step}</span>` : ""}${ICONS[it.icon] || ICONS.grid}<span>${esc(it.name)}</span></div>
           <div class="m-desc">${esc(it.desc)}</div>
         </button>
       `).join("");
@@ -1119,9 +1189,210 @@ window.addEventListener("message", e => {
     if (tab) {
       tab.ready = true;
       if (tab.pendingView) { const v = tab.pendingView; tab.pendingView = ""; showModuleView(tab, v); }
+      // 子页自己重载了（例如本机数据比云端旧时，拉完云端数据会自动刷新一次，页签被刷回默认）：
+      // 一分钟内点过的工作流条目再切一次，停在原来要去的页签上
+      if (tab.flowView && Date.now() - tab.flowView.at < 60000) clickInView(tab, tab.flowView.step);
     }
   }
 });
+
+/* ===== 今日工作流（总览页第一块）=====
+   按每天的固定顺序列出要做的事：打勾记「做没做」，点条目跳到对应的页面和页签。
+   记录只存在本机浏览器里、按账号区分，换电脑不同步；过了零点换成新的一天，昨天写的「明天待办」带到今天。 */
+const FLOW_PHASES = [
+  { id: "am", title: "十二点半前完成", deadline: 12 * 60 + 30 },
+  { id: "pm", title: "后续事项", wide: true },
+  { id: "off", title: "下班核查" }
+];
+// path：点条目打开的模块；clicks：打开后在页面里依次点的按钮（就是它自己的页签）；scrollTo：最后滚到哪。没有 path 的是线下事项。
+const FLOW_STEPS = [
+  { id: "f1", ph: "am", text: "上传称重数据 差异重量发炼胶-核算", path: "/weigh", to: "原料称重 › 胶料称重 · 当班录入", clicks: ['.vtab[data-view="weigh"]'] },
+  { id: "f2", ph: "am", text: "返回胶汇总", path: "/huisi-fhj", to: "回丝与返回胶汇总" },
+  { id: "f3", ph: "am", text: "异常胶料处理", path: "/wms", to: "物料收发存 › 每日录入", clicks: ['.vtab[data-view="daily"]'] },
+  { id: "f4", ph: "am", text: "开原材料单子", path: "/wms", to: "物料收发存 › 原材料", clicks: ['.vtab[data-view="mat"]'] },
+  { id: "f5", ph: "am", text: "隔离膜台账", path: "/glm", to: "隔离膜台账看板" },
+  { id: "f6", ph: "am", text: "核对报废", path: "/badge", to: "半制品报废与脱节 › 今日填报", clicks: ['#nav button[data-v="entry"]'] },
+  { id: "f7", ph: "am", text: "更新回丝率", path: "/huisi", to: "回丝率看板 › 数据录入", clicks: ["#tabBtnEntry"] },
+  { id: "f8", ph: "am", text: "开回丝单", path: "/huisi", to: "回丝率看板 › 数据录入 · 每日录入回丝", clicks: ["#tabBtnEntry"], scrollTo: "#hsDailyTitle" },
+  { id: "f9", ph: "am", text: "当班人员考勤核对", path: "/kaoqin-warn-kpi", to: "工时核对 · 加班管控 › 超工时明细 › 每日出勤名单", clicks: ['#nav button[data-v="detail"]', '[data-act="dmode"][data-v="day"]'] },
+  { id: "f10", ph: "pm", text: "成本会" },
+  { id: "f11", ph: "pm", text: "再次核对报废", path: "/badge", to: "半制品报废与脱节 › 今日填报", clicks: ['#nav button[data-v="entry"]'] },
+  { id: "f12", ph: "pm", text: "脱节报表", path: "/badge", to: "半制品报废与脱节 › 脱节汇报", clicks: ['#nav button[data-v="dqrep"]'] },
+  { id: "f13", ph: "pm", text: "签单" },
+  { id: "f14", ph: "off", text: "全部复查", to: "按第 1–7 步的顺序再过一遍" },
+  { id: "f15", ph: "off", text: "登记明天待办", to: "写在下面的框里，明天带过来" }
+];
+let flowState = null;
+
+function flowKey() { return "ledger_workflow_v1:" + ((currentUser && currentUser.username) || "-"); }
+function flowFoldKey() { return "ledger_workflow_folded:" + ((currentUser && currentUser.username) || "-"); }
+function flowToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function flowDateText() {
+  const d = new Date();
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 · 周${"日一二三四五六"[d.getDay()]}`;
+}
+
+function loadFlowState() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(flowKey()) || "null"); } catch (e) {}
+  if (s && s.day === flowToday() && s.done && typeof s.done === "object") { flowState = s; return; }
+  // 新的一天（或第一次打开）：勾选清零，昨天写下的「明天待办」变成今天要办的事；马上存一次，免得后天又带一遍
+  const carry = s && typeof s.tomorrow === "string"
+    ? s.tomorrow.split("\n").map(x => x.trim()).filter(Boolean).slice(0, 12).map(t => ({ t, done: false }))
+    : [];
+  flowState = { day: flowToday(), done: {}, tomorrow: "", carry: carry };
+  saveFlowState();
+}
+function saveFlowState() { try { localStorage.setItem(flowKey(), JSON.stringify(flowState)); } catch (e) {} }
+
+function flowItemHtml(s, isDone) {
+  const main = s.path
+    ? `<button type="button" class="flow-go" onclick="openFlowStep('${s.id}')">
+        <span class="flow-txt">${esc(s.text)}</span>
+        <span class="flow-to">${esc(s.to)} →</span>
+      </button>`
+    : `<div class="flow-go">
+        <span class="flow-txt">${esc(s.text)}</span>
+        <span class="flow-to">${esc(s.to || "线下事项，不在系统里")}</span>
+      </div>`;
+  return `<div class="flow-item${isDone ? " is-done" : ""}${s.path ? "" : " is-offline"}">
+    <label class="flow-box" title="${isDone ? "点一下取消勾选" : "做完点一下打勾"}"><input type="checkbox" data-fk="${s.id}" aria-label="已完成：${esc(s.text)}"${isDone ? " checked" : ""}></label>
+    ${main}
+  </div>`;
+}
+
+function renderFlow() {
+  const body = document.getElementById("flowBody");
+  if (!body || !flowState) return;
+  const done = flowState.done || (flowState.done = {});
+  const carry = flowState.carry || (flowState.carry = []);
+  const nDone = FLOW_STEPS.filter(s => done[s.id]).length;
+  document.getElementById("flowDate").textContent = flowDateText();
+  document.getElementById("flowSum").textContent = `已完成 ${nDone} / ${FLOW_STEPS.length}`;
+  const carryHtml = carry.length ? `
+    <div class="flow-carry"><span class="flow-carry-t">昨天登记的待办</span>${carry.map((c, i) => `
+      <label class="flow-carry-item${c.done ? " is-done" : ""}"><input type="checkbox" data-fk="c${i}" aria-label="已完成：${esc(c.t)}"${c.done ? " checked" : ""}><span>${esc(c.t)}</span></label>`).join("")}
+    </div>` : "";
+  body.innerHTML = carryHtml + FLOW_PHASES.map(ph => {
+    const items = FLOW_STEPS.filter(s => s.ph === ph.id);
+    const d = items.filter(s => done[s.id]).length;
+    return `<section class="flow-ph">
+      <div class="flow-ph-hd"><b>${esc(ph.title)}</b><span class="flow-cnt${d === items.length ? " is-all" : ""}">${d} / ${items.length}</span>${ph.deadline ? '<span class="flow-hint" id="flowHintAm"></span>' : ""}</div>
+      <div class="flow-grid${ph.wide ? " flow-grid-wide" : ""}">${items.map(s => flowItemHtml(s, !!done[s.id])).join("")}</div>
+      ${ph.id === "off" ? `<div class="flow-note">
+        <label for="flowTomorrow">明天待办</label>
+        <textarea id="flowTomorrow" rows="2" placeholder="写上明天要办的事，每行一条；明天的「今日工作流」会把它列在最上面"></textarea>
+      </div>` : ""}
+    </section>`;
+  }).join("");
+  document.getElementById("flowTomorrow").value = flowState.tomorrow || "";
+  updateFlowHint();
+}
+
+// 「十二点半前完成」还剩几项、离十二点半还有多久（每半分钟更新一次）
+function updateFlowHint() {
+  const el = document.getElementById("flowHintAm");
+  if (!el || !flowState) return;
+  const items = FLOW_STEPS.filter(s => s.ph === "am");
+  const left = items.filter(s => !flowState.done[s.id]).length;
+  if (!left) { el.textContent = "上午的事都做完了"; el.classList.remove("is-late"); return; }
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes() - FLOW_PHASES[0].deadline;
+  if (mins < 0) { el.textContent = `还剩 ${left} 项，距十二点半还有 ${Math.floor(-mins / 60)} 小时 ${-mins % 60} 分`; el.classList.remove("is-late"); }
+  else { el.textContent = `还剩 ${left} 项，已过十二点半`; el.classList.add("is-late"); }
+}
+function flowTick() {
+  if (!flowState) return;
+  if (flowState.day !== flowToday()) { loadFlowState(); renderFlow(); }   // 跨过零点：换成新的一天
+  else updateFlowHint();
+}
+
+function applyFlowFold() {
+  let folded = false;
+  try { folded = localStorage.getItem(flowFoldKey()) === "1"; } catch (e) {}
+  document.getElementById("flowCard").classList.toggle("is-folded", folded);
+  const b = document.getElementById("flowFold");
+  b.setAttribute("aria-expanded", folded ? "false" : "true");
+  b.textContent = folded ? "展开" : "收起";
+}
+function toggleFlowFold() {
+  const folded = document.getElementById("flowCard").classList.toggle("is-folded");
+  try { localStorage.setItem(flowFoldKey(), folded ? "1" : "0"); } catch (e) {}
+  applyFlowFold();
+}
+
+// 点条目：打开（或切到）对应模块，再切到这件事所在的页签
+function openFlowStep(id) {
+  const step = FLOW_STEPS.find(s => s.id === id);
+  if (!step || !step.path) return;
+  openModule(step.path);
+  const tab = openTabs.find(t => t.path === step.path);
+  if (!tab || !(step.clicks || step.scrollTo)) return;
+  tab.flowView = { step: step, at: Date.now() };   // 子页自己重载时（见 ledger:ready）按它再切一次
+  clickInView(tab, step);
+}
+// 这些页面没有接入二级视图条、收不到「切视图」的消息，所以直接在子页文档里点它的页签按钮 —— 等价于用户自己点，页面不用重载。
+// 子页可能还在加载、按钮可能要等数据到了才画出来，所以每个按钮最多等 10 秒。
+function clickInView(tab, step) {
+  const token = (tab.viewToken = (tab.viewToken || 0) + 1);   // 期间又点了别的条目，旧的等待作废
+  const queue = (step.clicks || []).map(sel => ({ sel: sel, click: true }));
+  if (step.scrollTo) queue.push({ sel: step.scrollTo });
+  let i = 0, tries = 0;
+  (function attempt() {
+    if (tab.viewToken !== token || !openTabs.includes(tab)) return;   // 标签已经关了
+    const iframe = document.querySelector(`#pane-${tab.id} iframe`);
+    const cur = queue[i];
+    let el = null;
+    try { el = cur && iframe && iframe.contentDocument ? iframe.contentDocument.querySelector(cur.sel) : null; } catch (e) {}
+    if (el) {
+      if (cur.click) { if (!el.classList.contains("on") && !el.classList.contains("active")) el.click(); }
+      else el.scrollIntoView({ block: "start" });
+      i++;
+      tries = 0;
+      if (i >= queue.length) return;
+    } else if (++tries > 50) {
+      return;
+    }
+    setTimeout(attempt, 200);
+  })();
+}
+
+function initFlow() {
+  loadFlowState();
+  renderFlow();
+  applyFlowFold();
+  const body = document.getElementById("flowBody");
+  body.addEventListener("change", (e) => {
+    const fk = e.target.getAttribute("data-fk");
+    if (!fk || !flowState) return;
+    if (fk[0] === "c") {
+      const c = (flowState.carry || [])[Number(fk.slice(1))];
+      if (!c) return;
+      c.done = e.target.checked;
+    } else {
+      flowState.done[fk] = e.target.checked ? 1 : 0;
+    }
+    saveFlowState();
+    renderFlow();
+    // 重新生成后焦点会丢，补回去，键盘操作才能接着往下走
+    const again = body.querySelector(`[data-fk="${fk}"]`);
+    if (again) again.focus();
+  });
+  body.addEventListener("input", (e) => {
+    if (e.target.id !== "flowTomorrow") return;
+    flowState.tomorrow = e.target.value;
+    saveFlowState();
+  });
+  // 同一浏览器里另一个操控台标签页改了勾选或待办，这边跟着变
+  window.addEventListener("storage", (e) => {
+    if (e.key === flowKey()) { loadFlowState(); renderFlow(); }
+    else if (e.key === flowFoldKey()) applyFlowFold();
+  });
+  setInterval(flowTick, 30 * 1000);
+}
 
 /* ===== 实时指标加载（月份自动取最新已录入数据，避免跨月后指标失真） ===== */
 function ym(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
@@ -1224,6 +1495,7 @@ function applyVersionDisplay(vinfo) {
     return;
   }
 
+  initFlow();
   renderSidebar();
   renderTabs();
   renderDomainGrid();
