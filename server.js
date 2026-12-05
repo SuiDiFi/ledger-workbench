@@ -11,6 +11,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const os = require("os");
+const zlib = require("zlib");
 const { execFile, spawn } = require("child_process");
 const { DatabaseSync } = require("node:sqlite");
 
@@ -114,12 +115,44 @@ function exec(sql) {
   });
 }
 
-function json(res, code, obj, extraHeaders) {
+/* 大 JSON 响应压缩：浏览器声明支持 gzip 且正文够大时，压缩后再发。
+ * Nginx 只对 text/html 开了 gzip，反代过来的 JSON 是原样透传的；/api/ls/get 一个称重包就有 1.6MB，
+ * 而服务器出口带宽只有 3Mbps（还和同机的其它站点共用），不压缩时页面同步层拉一次要 7~16 秒。
+ * cacheKey（可选）：同一份内容按「键 + 云端更新时间」记住压缩结果，各页面每 30 秒的轮询不必每次重新压。 */
+const GZIP_MIN_BYTES = 4096;
+const gzipCache = new Map();
+function gzipIfAccepted(res, body, cacheKey) {
+  try {
+    if (body.length < GZIP_MIN_BYTES) return null;
+    if (!/\bgzip\b/.test(String((res.req && res.req.headers["accept-encoding"]) || ""))) return null;
+    if (cacheKey && gzipCache.has(cacheKey)) return gzipCache.get(cacheKey);
+    const gz = zlib.gzipSync(Buffer.from(body, "utf8"), { level: 6 });
+    if (cacheKey) {
+      if (gzipCache.size >= 32) gzipCache.clear();
+      gzipCache.set(cacheKey, gz);
+    }
+    return gz;
+  } catch (e) {
+    return null;
+  }
+}
+
+function json(res, code, obj, extraHeaders, cacheKey) {
   const body = JSON.stringify(obj);
-  res.writeHead(code, Object.assign({
+  const headers = Object.assign({
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-  }, extraHeaders || {}));
+  }, extraHeaders || {});
+  const gz = gzipIfAccepted(res, body, cacheKey);
+  if (gz) {
+    headers["Content-Encoding"] = "gzip";
+    headers.Vary = "Accept-Encoding";
+    headers["Content-Length"] = gz.length;
+    res.writeHead(code, headers);
+    res.end(gz);
+    return;
+  }
+  res.writeHead(code, headers);
   res.end(body);
 }
 
@@ -3327,7 +3360,7 @@ const server = http.createServer(async (req, res) => {
         const r = await exec(`SELECT value, updated_at FROM ls_store WHERE key = ${qs(k)}`);
         data[k] = r.length ? { v: r[0].value, ts: Number(r[0].updated_at) || 0 } : null;
       }
-      json(res, 200, { ok: true, data });
+      json(res, 200, { ok: true, data }, null, keys.map((k) => `${k}=${data[k] ? data[k].ts : "-"}`).join("&"));
       return;
     }
 

@@ -12546,41 +12546,102 @@ window.addEventListener('resize', function(){
 (function(){
   'use strict';
   if(location.protocol==='file:') return;
-  function heal(manual){
-    try{
-      var K='weigh_sys_v1';
-      var x=new XMLHttpRequest();
-      x.open('GET','/api/ls/get?keys='+encodeURIComponent(K),false);
-      x.setRequestHeader('Content-Type','application/json');
-      x.send(null);
-      var j=JSON.parse(x.responseText);
-      var d=j&&j.data&&j.data[K];
-      if(!d||d.v==null) return false;
-      var cv=JSON.parse(d.v);
-      /* 安全铁律：云端库必须完整才允许覆盖，防止精简库冲掉历史 */
-      if(!cv||!Array.isArray(cv.weighEntries)||!Array.isArray(cv.records)||
-         !Array.isArray(cv.shoujinEntries)||cv.weighEntries.length<1500) return false;
-      var cn=cv.weighEntries.length;
-      var lv=null; try{ lv=JSON.parse(localStorage.getItem(K)||'null'); }catch(_){}
-      var ln=lv&&Array.isArray(lv.weighEntries)?lv.weighEntries.length:0;
-      if(cn<=ln && !manual) return false;      /* 本地不比云端少 → 交给原同步层，不动 */
-      localStorage.setItem(K,d.v);             /* 云端更全：只拉不推 */
+  var K='weigh_sys_v1';
+  /* 等待罩：拉云端包期间挡住操作（等数据校准完再让用户动）。
+     这一段和下面的 PGSync 启动拉取原来是「同步 XHR」——请求回来之前整个页面冻住。线上这一个包 1.4MB、
+     服务器出口带宽只有 3Mbps，一次要等 7~16 秒，页面就假死这么久。现在改成异步请求：
+     界面先画出来，上面盖一层半透明等待罩，校准完成再放开；「校准完之前用户改不了数据」这条不变。 */
+  var veilOn=false;
+  var VEIL_EV=['pointerdown','mousedown','touchstart','click','keydown','keypress','paste','cut','drop','contextmenu'];
+  /* 只拦真实用户操作（鼠标 / 键盘 / 粘贴）；页面自己或工作台外壳用脚本触发的点击不拦 */
+  var veilBlock=function(e){ if(!e.isTrusted) return; e.preventDefault(); e.stopImmediatePropagation(); };
+  var veil=window.__pgBootVeil={
+    on:function(){
+      if(veilOn) return; veilOn=true;
       try{
-        var st=JSON.parse(localStorage.getItem('pgsync_v1_state')||'{}')||{};
-        st[K]=d.ts||Date.now();
-        localStorage.setItem('pgsync_v1_state',JSON.stringify(st));
-        var dr=JSON.parse(localStorage.getItem('pgsync_v1_dirty')||'{}')||{};
-        dr[K]=false;                            /* 清脏标记，避免把旧库推上云端 */
-        localStorage.setItem('pgsync_v1_dirty',JSON.stringify(dr));
+        if(!document.getElementById('__pg_boot_veil')){
+          var v=document.createElement('div'); v.id='__pg_boot_veil';
+          v.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;z-index:2147483100;background:rgba(248,250,252,.55)';
+          v.innerHTML='<div id="__pg_boot_veil_txt" style="position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);white-space:nowrap;'
+            +'font:600 13px/1.5 \'Microsoft YaHei\',sans-serif;color:#1e40af;background:#fff;border:1px solid #bfdbfe;border-radius:999px;'
+            +'padding:8px 18px;box-shadow:0 6px 20px rgba(15,23,52,.12)">☁ 正在校准云端数据…</div>';
+          (document.body||document.documentElement).appendChild(v);
+        }
+        document.getElementById('__pg_boot_veil').style.display='block';
+        VEIL_EV.forEach(function(t){ window.addEventListener(t, veilBlock, true); });
       }catch(_){}
-      var sig=String(d.ts||cn);
-      if(sessionStorage.getItem('pg_heal_sig')!==sig||manual){
-        sessionStorage.setItem('pg_heal_sig',sig);
-        location.reload();
-        return true;
-      }
-      return false;
-    }catch(_){ return false; }
+    },
+    text:function(t){ var x=document.getElementById('__pg_boot_veil_txt'); if(x&&t) x.textContent=t; },
+    off:function(){
+      if(!veilOn) return; veilOn=false;
+      try{
+        VEIL_EV.forEach(function(t){ window.removeEventListener(t, veilBlock, true); });
+        var v=document.getElementById('__pg_boot_veil'); if(v) v.style.display='none';
+      }catch(_){}
+    }
+  };
+  /* 取云端包。启动时这里和下面 PGSync 的启动拉取共用同一个请求（原来各发一次，同一个 1.4MB 的包要下两遍）；
+     手动「从云端刷新」必须重新取。 */
+  function cloud(fresh){
+    if(!fresh && window.__pgCloudOnce) return window.__pgCloudOnce;
+    var p=new Promise(function(res,rej){
+      var x=new XMLHttpRequest();
+      x.open('GET','/api/ls/get?keys='+encodeURIComponent(K),true);
+      x.setRequestHeader('Content-Type','application/json');
+      x.timeout=30000;                 /* 网络卡死也不能让等待罩一直挂着 */
+      x.onload=function(){
+        try{
+          var j=JSON.parse(x.responseText);
+          if(!j||!j.ok||!j.data) throw new Error((j&&j.error)||'接口错误');
+          res(j);
+        }catch(e){ rej(e); }
+      };
+      x.onerror=function(){ rej(new Error('网络错误')); };
+      x.ontimeout=function(){ rej(new Error('请求超时')); };
+      x.send(null);
+    });
+    p.catch(function(){});             /* 调用方都会接住；这里兜个底，避免未处理的 rejection */
+    if(!fresh) window.__pgCloudOnce=p;
+    return p;
+  }
+  function healApply(j, manual){
+    var d=j&&j.data&&j.data[K];
+    if(!d||d.v==null) return false;
+    var cv=JSON.parse(d.v);
+    /* 安全铁律：云端库必须完整才允许覆盖，防止精简库冲掉历史 */
+    if(!cv||!Array.isArray(cv.weighEntries)||!Array.isArray(cv.records)||
+       !Array.isArray(cv.shoujinEntries)||cv.weighEntries.length<1500) return false;
+    var cn=cv.weighEntries.length;
+    var lv=null; try{ lv=JSON.parse(localStorage.getItem(K)||'null'); }catch(_){}
+    var ln=lv&&Array.isArray(lv.weighEntries)?lv.weighEntries.length:0;
+    if(cn<=ln && !manual) return false;      /* 本地不比云端少 → 交给原同步层，不动 */
+    localStorage.setItem(K,d.v);             /* 云端更全：只拉不推 */
+    try{
+      var st=JSON.parse(localStorage.getItem('pgsync_v1_state')||'{}')||{};
+      st[K]=d.ts||Date.now();
+      localStorage.setItem('pgsync_v1_state',JSON.stringify(st));
+      var dr=JSON.parse(localStorage.getItem('pgsync_v1_dirty')||'{}')||{};
+      dr[K]=false;                            /* 清脏标记，避免把旧库推上云端 */
+      localStorage.setItem('pgsync_v1_dirty',JSON.stringify(dr));
+    }catch(_){}
+    var sig=String(d.ts||cn);
+    if(sessionStorage.getItem('pg_heal_sig')!==sig||manual){
+      sessionStorage.setItem('pg_heal_sig',sig);
+      location.reload();
+      return true;                            /* 已安排刷新 */
+    }
+    return false;
+  }
+  function heal(manual){
+    var p;
+    try{ p=cloud(!!manual); }catch(_){ return false; }
+    if(manual){ veil.on(); veil.text('☁ 正在从云端刷新…'); }   /* 手动刷新等包期间同样不让改数据 */
+    p.then(function(j){
+      var again=false;
+      try{ again=healApply(j, manual); }catch(_){ again=false; }
+      if(manual && !again) veil.off();       /* 云端不比本机多、没触发刷新 → 放开 */
+    }, function(){ if(manual) veil.off(); });
+    return true;
   }
   heal(false);
   /* 顶栏浮动按钮：随时一键以云端为准刷新（只覆盖本机缓存） */
@@ -12731,15 +12792,33 @@ window.PG_SYNC_CFG = {
     return j;
   }
 
-  /* —— 启动：同步拉取（在用户可操作前完成本地缓存校准） —— */
+  /* —— 启动：拉取云端，校准本地缓存 ——
+     原来这里是同步 XHR（「在用户可操作前完成本地缓存校准」）：请求回来之前整个页面冻住。线上这一个包
+     要下 7~16 秒，页面假死这么久。改成异步请求 + 等待罩：界面先画出来但不让操作，校准完成再放开，
+     「校准完之前用户改不了数据」这条不变。校准完成前也不跑轮询和本地变化检测。 */
+  var booted = false;
+  var bootVeil = window.__pgBootVeil || { on: function () {}, off: function () {} };
   function bootPull() {
-    var j;
-    try { j = xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, true); }
-    catch (e) {
+    /* 自愈脚本刚为同一个地址发过请求：共用它的，不再下第二遍 */
+    var p = (KEYS.length === 1 && KEYS[0] === 'weigh_sys_v1' && window.__pgCloudOnce)
+      ? window.__pgCloudOnce
+      : Promise.race([
+          xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false),
+          new Promise(function (_, rej) { setTimeout(function () { rej(new Error('启动拉取超时')); }, 45000); })
+        ]);
+    bootVeil.on();
+    setBadge(C.label + ' · 正在校准云端数据…', '#eef2f8', '#5a6474');
+    p.then(function (j) {
+      try { bootApply(j); }
+      finally { booted = true; bootVeil.off(); }
+    }, function () {
       offline = true;
+      booted = true;
+      bootVeil.off();
       setBadge('服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
-      return;
-    }
+    });
+  }
+  function bootApply(j) {
     offline = false;
     var changed = false, rescued = 0;
     for (var i = 0; i < KEYS.length; i++) {
@@ -12807,13 +12886,24 @@ window.PG_SYNC_CFG = {
     return 0;
   }
   /* —— 推送一个键 —— */
+  var pushing = {};   /* 这个键是否已有一轮推送在跑：改异步后可能叠在一起，同一键一次只跑一轮，发出去的永远是最新本机数据 */
   function push(k) {
-    var data = LS.getItem(k);
-    if (data == null) return Promise.resolve();
+    if (pushing[k]) return Promise.resolve();
+    if (LS.getItem(k) == null) return Promise.resolve();
+    pushing[k] = true;
+    var end = function () {
+      pushing[k] = false;
+      /* 等云端包 / 上传的这段时间里本机又改过（lastSeen 还是发出去的那份）→ 立刻再排一次推送 */
+      var v = LS.getItem(k);
+      if (v != null && v !== lastSeen[k]) schedulePush(k);
+    };
     /* 防护：推送前先看云端。若云端明显更全（例如脚本刚补录了一批数据），
-       就不要拿本机旧库去覆盖，改为载入云端后刷新。 */
-    try {
-      var jj = xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(k), null, true);
+       就不要拿本机旧库去覆盖，改为载入云端后刷新。
+       这里原来是同步 XHR：线上这一个包要下 7~16 秒，期间整页冻住 —— 改完数据 2 秒后正好触发推送，
+       撞上用户切页签就是「切页签卡死好几秒」。改成异步：等包期间界面照常响应，上传前再取一次最新的本机数据。 */
+    return xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(k), null, false).catch(function () { return null; }).then(function (jj) {
+      var data = LS.getItem(k);
+      if (data == null) return null;
       var dc = jj && jj.data && jj.data[k];
       if (dc && dc.v != null && rowsOf(dc.v) - rowsOf(data) > 20) {
         LS.setItem(k, dc.v);
@@ -12823,24 +12913,24 @@ window.PG_SYNC_CFG = {
         saveSt();
         setBadge('云端数据更全，正在载入…', '#fff1e6', '#c2410c');
         setTimeout(function () { location.reload(); }, 600);
-        return Promise.resolve();
+        return null;
       }
-    } catch (e) {}
-    return xhr('POST', '/api/ls/put', { k: k, v: data }, false).then(function (r) {
-      if ((r.ts || 0) > (st[k] || 0)) st[k] = r.ts;
-      lastSeen[k] = data;
-      dirty[k] = false; delete rescue[k];   /* 上传成功，清除本地脏标记 */
-      delete dirtyAt[k];
-      offline = false;
-      saveSt();
-      if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), '#e9f7ef', '#0f7a4a');
+      return xhr('POST', '/api/ls/put', { k: k, v: data }, false).then(function (r) {
+        if ((r.ts || 0) > (st[k] || 0)) st[k] = r.ts;
+        lastSeen[k] = data;
+        dirty[k] = false; delete rescue[k];   /* 上传成功，清除本地脏标记 */
+        delete dirtyAt[k];
+        offline = false;
+        saveSt();
+        if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), '#e9f7ef', '#0f7a4a');
+      });
     }).catch(function (e) {
       dirty[k] = true;           /* 上传失败：标记为本地未推送，禁止被云端覆盖 */
       offline = true;
       saveSt();
       setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面（8秒后重试）', '#fbeaea', '#a33');
       setTimeout(function () { push(k); }, 8000);
-    });
+    }).then(end, end);
   }
 
   var pushT = {}, pending = {};
@@ -12852,7 +12942,7 @@ window.PG_SYNC_CFG = {
 
   /* —— 轮询（30 秒 / 聚焦） —— */
   function pullPoll() {
-    if (busy) return;
+    if (busy || !booted) return;   /* 启动校准完成前不轮询 */
     busy = true;
     /* 本地有未推送数据：仍重试推送；但拉取改由下方逐键仲裁，避免旧缓存盖掉云端新数据 */
     if (hasLocalPending()) {
@@ -12892,7 +12982,7 @@ window.PG_SYNC_CFG = {
 
   /* —— 本地变化检测（应用照常写 localStorage，这里轮询差异） —— */
   setInterval(function () {
-    if (!userActed) return;
+    if (!userActed || !booted) return;   /* 启动校准完成前不做本地变化检测（lastSeen 还没按云端校准） */
     for (var i = 0; i < KEYS.length; i++) {
       var k = KEYS[i], v = LS.getItem(k);
       if (v == null) continue;
