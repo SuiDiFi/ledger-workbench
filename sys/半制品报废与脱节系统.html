@@ -1286,6 +1286,7 @@ function renderEntry(){
     </div>
     <button class="btn sm" data-act="goMove" title="白班填到夜班（或反过来）时，按机台把整班数据搬到正确班次">班次填错？整班搬移</button>
     <button class="btn sm" data-act="copy">沿用上一班人员</button>
+    <button class="btn sm" data-act="pullKq" title="按机台从「工时核对 · 加班管控」的每日出勤名单调取 操作工 / 副手 / 组长（只填姓名格，不动任何数字）">从出勤名单调取</button>
     <button class="btn sm dan" data-act="clear">清空本班</button>
     <button class="btn sm pri" data-act="goBB">看当日公布 →</button>
   </div></div>
@@ -2426,6 +2427,228 @@ function copyPrevShift(date, sh){
   syncProdShift(date, sh);
   return n;
 }
+
+/* ============================================================
+   从「每日出勤名单」调取人员（工时核对 · 加班管控 /api/workhour/data）
+   规则（2026-12-06 与生产确认）：
+   - 操作工 ← 该机台岗位「主手」；组长行 ← 同工序岗位「组长」（压出/带束/帘布/钢丝圈）
+   - 副手1/2/3 ← 按 供料 → 卷曲/卷取 → 副手 → 学徒 的顺序取前 3 人
+   - 班次对应：白班→早班、夜班→夜班
+   - 机台号先归一化再匹配（两边 Excel 写法不统一）：
+     B201胎面→B201、403内衬→B403、101/101斜裁→C101（带束）、C105零度→零度、
+     三复合201→D201、卧贴205→D205、立贴210→D210、裸钢圈101→D101、包布301→包布1#；
+     压延/剥胶工序名单里不写机台号，按工序名对应到 B101/B102/剥胶 行
+   - 只写 操作工/副手1-3 姓名格，产量/报废/脱节数字一概不动；
+     默认只填空格，勾选后才覆盖已填姓名；确认前全部改动在预览里列出
+   ============================================================ */
+const KQ_ASSIST_RANK={'供料':0,'卷曲':1,'卷取':1,'副手':2,'学徒':3};
+const KQ_PROC_MID={'钢丝压延':'B101','纤维压延':'B102','剥胶':'剥胶'};
+function kqNormMid(proc,m){
+  m=String(m==null?'':m).trim();
+  let x;
+  if((x=m.match(/^(.*?)斜裁$/))) m=x[1].trim();          /* 斜裁是工艺后缀，归到本机台 */
+  if(!m) return KQ_PROC_MID[proc]||'';
+  if(m==='C105零度'||m==='零度') return '零度';
+  if((x=m.match(/^三复合(\d{3})$/))) return 'D'+x[1];
+  if((x=m.match(/^[卧立]贴(\d{3})$/))) return 'D'+x[1];
+  if((x=m.match(/^裸钢圈(\d{3})$/))) return 'D'+x[1];
+  if((x=m.match(/^包布30([1-7])$/))) return '包布'+x[1]+'#';
+  if((x=m.match(/^B\d{3}/))) return x[0];                 /* B201胎面 / B402内衬 → B201 / B402 */
+  if((x=m.match(/^(\d{3})(胎面|胎侧|内衬)$/))) return 'B'+x[1];
+  if(proc==='带束'&&(x=m.match(/^C?(1\d{2})$/))) return 'C'+x[1];   /* 101 / C101 → C101 */
+  return m;                                               /* 其余按原值精确匹配（C201、C401…） */
+}
+
+async function pullKqRoster(){
+  const date=UI.ed, sh=UI.esh, kqShift=sh==='早'?'白班':'夜班';
+  let M=null;
+  try{
+    const r=await fetch('/api/workhour/data',{cache:'no-store'});
+    M=await r.json();
+  }catch(e){ toast('考勤数据拉取失败：'+e.message+'（需登录，且与工时核对页同一服务器）',true); return; }
+  if(!M||!M.ok){ toast('考勤数据不可用：'+((M&&M.error)||'接口无响应'),true); return; }
+  if(!(M.dates||[]).includes(date)){
+    toast(`出勤名单里没有 ${date}（现有 ${M.window?M.window.from+' ~ '+M.window.to:'无数据'}，请先导入当天考勤）`,true);
+    return;
+  }
+  kqShowPlan(date,sh,kqBuildPlan(date,sh,kqShift,M));
+}
+
+function kqBuildPlan(date,sh,kqShift,M){
+  const recs=(M.records||[]).filter(r=>r.d===date&&r.s===kqShift);
+  /* 1) 出勤侧：机台归一化分组；组长（类别为空）按工序收 */
+  const mach=new Map(), leaders={}, noMid=[], skipped=[];
+  for(const r of recs){
+    const role=String(r.r||'').trim(), name=String(r.n||'').trim(), proc=String(r.p||'').trim();
+    if(!name) continue;
+    if(role==='组长'){ (leaders[proc]=leaders[proc]||[]).push(name); continue; }
+    const raw=String(r.m==null?'':r.m).trim();
+    const mid=kqNormMid(proc,raw);
+    if(!mid){ noMid.push({proc,role,name}); continue; }
+    if(role!=='主手'&&!(role in KQ_ASSIST_RANK)){ skipped.push({proc,mid,role,name}); continue; }
+    let g=mach.get(mid);
+    if(!g){ g={mid,raws:new Set(),main:[],assist:[]}; mach.set(mid,g); }
+    g.raws.add(raw||mid);
+    if(role==='主手') g.main.push(name);
+    else g.assist.push({name,rank:KQ_ASSIST_RANK[role]});
+  }
+  for(const g of mach.values()){
+    g.assist.sort((a,b)=>a.rank-b.rank);                  /* 稳定排序：同岗位保持名单原顺序 */
+    g.assistMore=Math.max(0,g.assist.length-3);
+    g.assist=g.assist.slice(0,3).map(x=>x.name);
+  }
+  /* 2) 报废页侧：模板行按机台号 / 组长工序匹配 */
+  const rows=[], openMids=new Set(mach.keys()), leaderProcs=new Set(Object.keys(leaders));
+  DB.tpl.forEach((t,i)=>{
+    if(t.sh!==sh||t.rt==='值班长') return;
+    const cur=DB.recs[date+'|'+i]||{};
+    if(t.rt==='组长'){
+      if(!leaderProcs.has(t.pt)) return;
+      const list=leaders[t.pt];
+      rows.push({i,kind:'leader',label:'组长 · '+t.pt,o:list[0],oExtra:list.slice(1),a:[],raws:[t.pt],
+        cur:{o:cur.o,a1:cur.a1,a2:cur.a2,a3:cur.a3}});
+      return;
+    }
+    if(t.rt!=='机台') return;
+    const g=mach.get(t.mid);
+    if(!g) return;
+    openMids.delete(t.mid);
+    rows.push({i,kind:'machine',label:t.mid,sub:t.pt,o:g.main[0]||'',oExtra:g.main.slice(1),
+      a:g.assist,assistMore:g.assistMore,raws:[...g.raws],
+      cur:{o:cur.o,a1:cur.a1,a2:cur.a2,a3:cur.a3}});
+  });
+  const unmatchedMids=[...openMids].sort();
+  const unmatchedLeaders=[...leaderProcs].filter(p=>!DB.tpl.some(t=>t.sh===sh&&t.rt==='组长'&&t.pt===p));
+  rows.sort((x,y)=>x.i-y.i);
+  return {rows,noMid,skipped,unmatchedMids,unmatchedLeaders,mach,leaders,
+    window:M.window,nPeople:recs.length,date,sh};
+}
+
+/* 预览里的一格：现状 → 将要填入的值 */
+function kqCell(cur,v){
+  cur=String(cur==null?'':cur).trim(); v=String(v==null?'':v).trim();
+  if(!v) return cur?esc(cur):'<span class="muted">—</span>';
+  if(!cur) return '<b style="color:#0e7c66">'+esc(v)+'</b>';
+  if(cur===v) return esc(cur);
+  return '<span class="muted">'+esc(cur)+'</span> → <b style="color:#b26a00">'+esc(v)+'</b>';
+}
+function kqCount(rows,ow){
+  let fill=0,chg=0,keep=0,same=0;
+  rows.forEach(p=>{
+    [['o',p.o],['a1',p.a[0]],['a2',p.a[1]],['a3',p.a[2]]].forEach(c=>{
+      const v=String(c[1]==null?'':c[1]).trim(); if(!v) return;
+      const cur=String(p.cur[c[0]]==null?'':p.cur[c[0]]).trim();
+      if(!cur) fill++; else if(cur===v) same++; else if(ow) chg++; else keep++;
+    });
+  });
+  return {fill,chg,keep,same};
+}
+
+function kqShowPlan(date,sh,plan){
+  const old=document.getElementById('kqMask'); if(old) old.remove();
+  const P=plan, rows=P.rows;
+  const personList=a=>a.map(x=>esc(x.name)+'（'+esc(x.role)+'）').join('、');
+  let body='';
+  /* 概要 */
+  body+=`<div class="note info mini" style="margin-bottom:10px">
+    ${dfmt(date)} ${sh==='早'?'早班（出勤名单里的白班）':'夜班'} · 出勤 ${P.nPeople} 人次 ·
+    名单窗口 ${P.window.from} ~ ${P.window.to} ·
+    匹配到 <b>${rows.filter(r=>r.kind==='machine').length}</b> 台机 + <b>${rows.filter(r=>r.kind==='leader').length}</b> 个组长 ·
+    只填 操作工/副手1-3，数字不动</div>`;
+  /* 对照表 */
+  if(rows.length){
+    body+=`<div class="tblwrap" style="max-height:44vh"><table class="tb"><thead><tr>
+      <th style="width:92px">机台/行</th><th style="width:96px">操作工</th>
+      <th style="width:84px">副手1</th><th style="width:84px">副手2</th><th style="width:84px">副手3</th>
+      <th>出勤类别原文</th></tr></thead><tbody>`;
+    rows.forEach(p=>{
+      const warn=p.oExtra&&p.oExtra.length?` <span title="出勤名单里这台机有多个主手：${esc(p.oExtra.join('、'))}，只取第一个" style="color:#c0392b;cursor:help">⚠</span>`:'';
+      const more=p.assistMore?` <span class="muted mini" title="还有 ${p.assistMore} 人未填入（超过 3 个副手位）">+${p.assistMore}</span>`:'';
+      body+=`<tr${p.kind==='leader'?' style="background:#fff8e6"':''}>
+        <td><b>${esc(p.label)}</b>${p.sub&&p.kind==='machine'?`<span class="muted mini"> ${esc(p.sub)}</span>`:''}${warn}</td>
+        <td>${kqCell(p.cur.o,p.o)}${more}</td>
+        <td>${kqCell(p.cur.a1,p.a[0])}</td><td>${kqCell(p.cur.a2,p.a[1])}</td><td>${kqCell(p.cur.a3,p.a[2])}</td>
+        <td class="muted mini">${esc(p.raws.join('、'))}</td></tr>`;
+    });
+    body+='</tbody></table></div>';
+  }else{
+    body+='<div class="note warn mini">这个日期班次在出勤名单里没有能对应到本页机台/组长的人员。</div>';
+  }
+  /* 未匹配清单 */
+  const secs=[];
+  if(P.unmatchedMids.length){
+    const li=P.unmatchedMids.map(m=>{
+      const g=P.mach.get(m);
+      return `<b>${esc(m)}</b>（${esc(g.main[0]||'')}${g.main[0]?'，':''}${g.assist.join('、')||'无副手岗'}）`;
+    }).join('；');
+    secs.push(`出勤名单里有、本页没有对应行的机台：${li}`);
+  }
+  if(P.unmatchedLeaders.length) secs.push(`没有对应组长行的工序：${P.unmatchedLeaders.map(esc).join('、')}`);
+  if(P.noMid.length) secs.push(`类别为空、无法对到机台的人（${P.noMid.length} 人）：${personList(P.noMid)}`);
+  if(P.skipped.length){
+    const byRole={};
+    P.skipped.forEach(x=>{ (byRole[x.role]=byRole[x.role]||[]).push(x.name); });
+    secs.push(`岗位不取用的 ${P.skipped.length} 人（副手只取 供料/卷曲/卷取/副手/学徒）：`
+      +Object.keys(byRole).map(r=>esc(r)+' '+byRole[r].map(esc).join('、')).join('；'));
+  }
+  if(secs.length) body+=`<div class="note mini" style="margin-top:10px"><b>未填入清单（供核对）</b><br>${secs.map(s=>'· '+s).join('<br>')}</div>`;
+  /* 弹窗 */
+  const mask=document.createElement('div');
+  mask.className='mask'; mask.id='kqMask';
+  mask.innerHTML=`<div class="dlg" style="max-width:920px">
+    <div class="dlg-h"><b>从每日出勤名单调取人员</b><span class="muted mini">${dfmt(date)} ${sh}班</span>
+      <div class="sp"></div><button class="btn sm gho" data-x="1">关闭</button></div>
+    <div class="dlg-b">${body}</div>
+    <div class="dlg-f" style="align-items:center">
+      <label class="muted mini" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+        <input type="checkbox" id="kqOw"> 覆盖已填的姓名（默认只填空格）</label>
+      <div class="sp"></div>
+      <span class="mini" id="kqCnt" style="margin-right:8px"></span>
+      <button class="btn gho" data-x="1">取消</button>
+      <button class="btn pri" id="kqOk">确认填入</button>
+    </div></div>`;
+  document.body.appendChild(mask);
+  const cnt=()=>{
+    const c=kqCount(rows,mask.querySelector('#kqOw').checked);
+    const parts=[`新填 <b style="color:#0e7c66">${c.fill}</b> 处`];
+    if(c.chg) parts.push(`覆盖 <b style="color:#b26a00">${c.chg}</b> 处`);
+    if(c.keep) parts.push(`已填保留 <b>${c.keep}</b> 处${mask.querySelector('#kqOw').checked?'':'（勾选覆盖可替换）'}`);
+    mask.querySelector('#kqCnt').innerHTML=parts.join(' · ');
+    mask.querySelector('#kqOk').disabled=!(c.fill+c.chg);
+  };
+  mask.querySelector('#kqOw').onchange=cnt;
+  cnt();
+  const close=()=>{ mask.remove(); document.removeEventListener('keydown',onKey); };
+  const onKey=e=>{ if(e.key==='Escape') close(); };
+  document.addEventListener('keydown',onKey);
+  mask.addEventListener('click',e=>{
+    if(e.target===mask||e.target.closest('[data-x]')){ close(); return; }
+    if(e.target.closest('#kqOk')){
+      const ow=mask.querySelector('#kqOw').checked;
+      const n=kqApplyPlan(date,sh,rows,ow);
+      close(); renderEntry();
+      toast(n?`已从出勤名单填入 ${n} 处姓名`:'没有可填入的姓名（都已填过）');
+    }
+  });
+}
+
+function kqApplyPlan(date,sh,rows,overwrite){
+  let n=0;
+  rows.forEach(p=>{
+    if(!p.o&&!p.a.length) return;
+    const rec=recOf(date,p.i);
+    const setF=(f,v)=>{
+      v=String(v==null?'':v).trim(); if(!v) return;
+      const cur=String(rec[f]==null?'':rec[f]).trim();
+      if(cur===v||(cur&&!overwrite)) return;
+      rec[f]=v; n++;
+    };
+    setF('o',p.o);
+    setF('a1',p.a[0]); setF('a2',p.a[1]); setF('a3',p.a[2]);
+  });
+  if(n){ save(true); syncProdShift(date,sh); }
+  return n;
+}
 function download(name, text, type){
   const blob=new Blob([text],{type:type||'application/json'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
@@ -3458,6 +3681,7 @@ document.addEventListener('click', e=>{
     const n=copyPrevShift(UI.ed,UI.esh);
     renderEntry(); toast(n?`已带入 ${n} 个操作工`: '上一个班没有可沿用的数据');
   }
+  else if(act==='pullKq'){ pullKqRoster(); }
   else if(act==='clear'){
     if(confirm(`清空 ${dfmt(UI.ed)} ${UI.esh}班的全部填报内容？\n\n只会清空本班，不会影响另一个班。`)){
       clearShift(UI.ed,UI.esh); renderEntry(); toast('已清空本班');
