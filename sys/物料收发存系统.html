@@ -2492,7 +2492,7 @@ const diff = Math.round((act-doc)*1000)/1000;
         <div class="seg gseg" id="goodsSeg" title="按模块分开录：原料 / 返回胶（回丝已迁到回丝率分析看板）">
           ${IN_ENTRY_CATS.map(c=>`<button data-goods="${esc(c)}" class="${gc===c?'on':''}">${esc(c)}</button>`).join('')}
         </div>
-        <a class="hs-moved-link" href="${HS_BOARD_URL}" title="回丝的收进 / 发出已迁到「回丝率分析看板 › 数据录入」，点这里过去录">回丝 ↗ 回丝率看板</a>
+        <a class="hs-moved-link" href="${HS_BOARD_URL}" title="回丝产生量在「回丝率分析看板 › 数据录入」里录，点这里过去">回丝 ↗ 回丝率看板</a>
         <button class="btn sm" data-act="export-in" title="导出当前收进模块（${esc(gc)}）本月的逐笔收进明细：开单量 / 实际收进 / 差异，含每日小计">导出收进</button>
         <button class="btn sm" data-act="move-day" title="把输错日期的盘存 / 计划 / 收进 / 发出整体搬到另一天（比如 3 号输的搬到 4 号）">搬到另一天</button>
 
