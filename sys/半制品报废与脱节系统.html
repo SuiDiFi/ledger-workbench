@@ -2483,6 +2483,8 @@ function kqNormMid(proc,m){
   if((x=m.match(/^B\d{3}/))) return x[0];                 /* B201胎面 / B402内衬 → B201 / B402 */
   if((x=m.match(/^(\d{3})(胎面|胎侧|内衬)$/))) return 'B'+x[1];
   if(proc==='带束'&&(x=m.match(/^C?(1\d{2})$/))) return 'C'+x[1];   /* 101 / C101 → C101 */
+  if(proc==='帘布'&&(x=m.match(/^(\d{3})$/))) return 'C'+x[1];      /* 帘布名单偶省 C 前缀：203 → C203（2026-12-05 线上实例） */
+  if(proc==='压出'&&(x=m.match(/^(\d{3})$/))) return 'B'+x[1];      /* 压出同理：403 → B403 */
   return m;                                               /* 其余按原值精确匹配（C201、C401…） */
 }
 
