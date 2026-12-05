@@ -407,6 +407,9 @@ let UI = {v:'entry', ed:'', esh:'早', bd:'', bsh:'all', mt:'person', pq:'', sho
 /* 录入页列显示开关（记住上次的选择）：奖惩/行计、副手2-3、状态 */
 try{ UI.ecols = Object.assign({bonus:false, helper:false, state:false}, JSON.parse(localStorage.getItem('badge_ecols')||'{}')); }
 catch(e){ UI.ecols = {bonus:false, helper:false, state:false}; }
+/* 「实际脱节按小时录」开关：只记在本机，不放进 badge_ecols（那个会随数据同步给别人的页面）。
+   打开后手填 0.65 → 存 39 分；关闭时仍按分钟填，已有数据两种模式都不动 */
+try{ UI.dHour = localStorage.getItem('badge_d_hour')==='1'; }catch(e){ UI.dHour = false; }
 
 /* ---------- 基础工具 ---------- */
 const $ = s => document.querySelector(s);
@@ -524,7 +527,15 @@ function flushSave(){
   try{ localStorage.setItem(LSKEY, JSON.stringify(DB)); }
   catch(e){ toast('保存失败：浏览器存储空间不足'); }
 }
-window.addEventListener('beforeunload',()=>{ if(saveT) flushSave(); });
+window.addEventListener('beforeunload',()=>{
+  /* 光标还停在「实际脱节」格里（还没失焦）就把小时换算掉，免得这次录入丢掉 */
+  let dChanged=false;
+  try{
+    const el=document.activeElement;
+    if(el && el.tagName==='INPUT' && el.dataset && el.dataset.f==='d' && dHourOn()) dChanged=dHourCommit(el,true);
+  }catch(e){}
+  if(dChanged || saveT) flushSave();
+});
 
 /* ---------- 取记录 ---------- */
 function recOf(date,tid){
@@ -1308,6 +1319,7 @@ function renderEntry(){
     </div>
     <button class="btn sm" data-act="goMove" title="白班填到夜班（或反过来）时，按机台把整班数据搬到正确班次">班次填错？整班搬移</button>
     <button class="btn sm" data-act="copy">沿用上一班人员</button>
+    <button class="btn sm ${dHourOn()?'blu':''}" data-act="dHour" title="打开后：在「实际脱节」里手填小时数（如 0.65），离开格子时自动 ×60 存成 39 分；再点一次关闭，仍按分钟填。已有的脱节数据不会被改动">脱节按小时录${dHourOn()?' ✓':''}</button>
     <button class="btn sm" data-act="pullKq" title="按机台从「工时核对 · 加班管控」的每日出勤名单调取 操作工 / 副手 / 组长（只填姓名格，不动任何数字）">从出勤名单调取</button>
     <button class="btn sm dan" data-act="clear">清空本班</button>
     <button class="btn sm pri" data-act="goBB">看当日公布 →</button>
@@ -1319,7 +1331,7 @@ function renderEntry(){
       <div class="card-t">${sh==='早'?'早班':'夜班'}填报 · ${dmdd(UI.ed)}</div>
       <span class="tag">${sh}班</span>
       <div class="sp"></div>
-      <span class="muted mini">回车＝下一行同一列 · Shift+回车＝上一行 · <b>↑↓ 上下换行 · ←→ 左右换格</b>（到行头行尾自动接上一行/下一行） · Excel 复制一列，点第一格 <b>Ctrl+V</b> 整列填入 · <b style="color:#64748b">灰底指标为固定值，不可修改</b></span>
+      <span class="muted mini">回车＝下一行同一列 · Shift+回车＝上一行 · <b>↑↓ 上下换行 · ←→ 左右换格</b>（到行头行尾自动接上一行/下一行） · Excel 复制一列，点第一格 <b>Ctrl+V</b> 整列填入 · <b style="color:#64748b">灰底指标为固定值，不可修改</b>${dHourOn()?' · <b style="color:#1d4ed8">实际脱节手填按小时（0.65＝39 分）</b>':''}</span>
     </div>
     <div class="tblwrap"><table class="tb${UI.ecols.bonus?' hide-bonus':''}${UI.ecols.helper?' hide-helper':''}${UI.ecols.state?' hide-state':''}" id="eTbl">
       <thead><tr>
@@ -1327,7 +1339,7 @@ function renderEntry(){
         <th style="width:86px">机台</th><th style="width:64px">制品</th><th style="width:50px">组</th>
         <th style="width:92px">操作工</th><th style="width:110px">产量</th><th style="width:62px">报废指标</th><th style="width:74px">实际报废</th>
         <th style="width:96px">报废原因</th><th style="width:70px">报废奖惩</th>
-        <th style="width:62px">脱节指标</th><th style="width:74px">实际脱节</th><th style="width:70px">脱节奖惩</th>
+        <th style="width:62px">脱节指标</th><th style="width:74px">实际脱节${dHourOn()?' <span class="tag" style="font-size:10px;padding:1px 4px;vertical-align:1px" title="手填按小时，离开格子自动 ×60">时</span>':''}</th><th style="width:70px">脱节奖惩</th>
         <th style="width:80px">副手1</th><th style="width:80px">副手2</th><th style="width:80px">副手3</th>
         <th style="width:72px">行计</th><th style="width:54px">状态</th>
       </tr></thead>
@@ -1456,6 +1468,8 @@ function afterEntry(dc,sh){
   });
   tb.addEventListener('change',e=>{
     const el=e.target;
+    /* 实际脱节按小时录：离开格子时换算（回车/上下左右/Tab/点别处都会失焦触发） */
+    if(el.dataset && el.dataset.f==='d' && el.tagName==='INPUT' && dHourOn()){ dHourCommit(el); return; }
     if(el.tagName==='SELECT' && el.dataset.i!=null) onEntryInput(el);
     /* 手输的新报废原因：自动记入常用项，以后别的机台/日期也能直接选 */
     if(el.dataset && el.dataset.f==='r' && el.tagName==='INPUT'){
@@ -1474,6 +1488,8 @@ function afterEntry(dc,sh){
     const isNum = el.type==='number';
     if(e.key==='Enter'){
       e.preventDefault();
+      /* 最后一台按回车时不会失焦，这里先把小时换算掉 */
+      if(el.dataset.f==='d' && el.tagName==='INPUT' && dHourOn()) dHourCommit(el);
       if(!eRowMove(el, e.shiftKey? -1 : 1)) toast(e.shiftKey? '已经是最上面一台':'已经是最后一台了');
       return;
     }
@@ -1512,6 +1528,8 @@ function afterEntry(dc,sh){
     $$('#eTbl td.cc').forEach(x=>x.classList.remove('cc'));
     if(ci>=0) $$('#eTbl tbody tr[data-i]').forEach(r=>{ const c=r.children[ci]; if(c) c.classList.add('cc'); });
     if(el.tagName==='INPUT'){ try{ el.select(); }catch(_){} }
+    /* 记下进格子时显示的分钟数：没改动就离开时，不会被当成小时再乘一次 */
+    if(el.dataset.f==='d' && el.tagName==='INPUT' && dHourOn()) el.dataset.dseat = el.value || '';
   });
   tb.addEventListener('focusout',e=>{
     setTimeout(()=>{
@@ -1598,18 +1616,51 @@ function pasteCol(el, text){
     if(f==='s'||f==='d'){
       const num=Number(String(v).replace(/,/g,''));
       if(isNaN(num)){ k++; return; }               // 表头之类的文字：跳过这行，不影响下面的对齐
-      box.value=num;
+      if(f==='d' && dHourOn()){
+        /* 小时录模式：粘贴的一列也按小时换算，格子里显示换算后的分钟数 */
+        const mins=round2(num*60);
+        box.value=mins;
+        box.dataset.dseat=String(mins);
+        recOf(UI.ed, +box.dataset.i).d=mins;
+      } else {
+        box.value=num;
+        onEntryInput(box, true);                    // true=批量模式，先不逐格重绘
+      }
     } else {
       box.value=v;
+      onEntryInput(box, true);
     }
-    onEntryInput(box, true);                        // true=批量模式，先不逐格重绘
     n++; k++;
   });
   save(); paintEntry();
   return n;
 }
+/* ---------- 实际脱节：手填按小时（开关打开时） ----------
+   0.65 小时 → 39 分。格子里和已存数据仍按分钟；进格子时记住当时显示的值（dseat），
+   没改动过的格子不会被再乘一次 60。 */
+function dHourOn(){ return !!UI.dHour; }
+function dHourCommit(el, quiet){
+  const i=+el.dataset.i;
+  if(!Number.isFinite(i)) return false;
+  const raw=String(el.value==null?'':el.value).trim();
+  if(el.dataset.dseat!==undefined && raw===el.dataset.dseat) return false;   // 只是点进格子又离开：原值不动
+  const r=recOf(UI.ed,i);
+  if(raw===''){
+    r.d=null;
+  }else{
+    const n=Number(raw);
+    if(!Number.isFinite(n)) return false;
+    r.d=round2(n*60);
+  }
+  el.value = r.d==null? '' : r.d;
+  el.dataset.dseat = el.value;
+  if(!quiet){ save(); paintEntry(); }
+  return true;
+}
 function onEntryInput(el, bulk){
   const i=+el.dataset.i, f=el.dataset.f;
+  /* 实际脱节按小时录：等离开格子（回车/上下左右/点别处）再换算，避免把 0.65 先当分钟存进数据 */
+  if(f==='d' && dHourOn() && el.tagName==='INPUT') return;
   /* 指标（报废/脱节）是固定值，已改为只读，不再接受修改 */
   const r=recOf(UI.ed,i);
   if(f==='r'){
@@ -3708,6 +3759,13 @@ document.addEventListener('click', e=>{
     UI.ecols[c]=!UI.ecols[c];
     try{ localStorage.setItem('badge_ecols',JSON.stringify(UI.ecols)); }catch(e){}
     renderEntry();
+  }
+  else if(act==='dHour'){
+    /* 只记在本机：打开后实际脱节手填按小时，×60 后按分钟存；关掉仍按分钟 */
+    UI.dHour=!UI.dHour;
+    try{ localStorage.setItem('badge_d_hour', UI.dHour?'1':'0'); }catch(e){}
+    renderEntry();
+    toast(UI.dHour? '实际脱节：手填按小时，离开格子自动 ×60（0.65 → 39 分）' : '实际脱节：手填按分钟');
   }
   else if(act==='copy'){
     const n=copyPrevShift(UI.ed,UI.esh);
