@@ -19,9 +19,9 @@ background:radial-gradient(ellipse 70% 40% at 50% -6%,rgba(24,86,160,.38),transp
 .header .sub{position:absolute;bottom:10px;font-size:13px;color:var(--sub);letter-spacing:3px}
 .header .sub b{color:var(--gold)}
 .clock{position:absolute;right:40px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--sub)}
-.import-box{position:absolute;right:40px;top:12px;display:flex;align-items:center;gap:10px}
-.import-btn{font-size:12px;padding:7px 14px;border-radius:8px;border:1px solid rgba(0,224,255,.5);background:rgba(0,224,255,.12);color:var(--cyan);cursor:pointer;font-weight:700}
-.import-btn:hover{background:rgba(0,224,255,.24)}
+/* 「导入 Excel 更新数据」在页签行里、「数据录入」右边：虚线框，和页签区分开 */
+.import-btn{font-family:inherit;font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px;border:1px dashed rgba(0,224,255,.5);background:rgba(0,224,255,.08);color:var(--cyan);cursor:pointer;white-space:nowrap;transition:.2s}
+.import-btn:hover{background:rgba(0,224,255,.2);border-color:rgba(0,224,255,.75)}
 .import-tip{font-size:11px;color:var(--dim)}
 
 .cols{display:grid;grid-template-columns:repeat(2,1fr);gap:18px;margin:16px 20px 0;align-items:stretch}
@@ -120,6 +120,7 @@ background:radial-gradient(ellipse 70% 40% at 50% -6%,rgba(24,86,160,.38),transp
 .tab-tip{margin-left:auto;font-size:12px;color:var(--dim)}
 .tabs .tabs-inner{display:flex;align-items:center;gap:10px}
 .tabs.folded .tabs-inner{display:none}
+@media(max-width:640px){.tabs{flex-wrap:wrap}}   /* 窄屏：导入按钮、「隐藏菜单」折到下一行，不横向溢出 */
 .tabfold{margin-left:auto;font-size:12px;padding:6px 14px;border-radius:8px;cursor:pointer;font-family:inherit;
   color:#9dc2e6;background:rgba(10,30,60,.72);border:1px dashed rgba(110,165,220,.45);transition:.2s}
 .tabfold:hover{color:#d6ecff;border-color:rgba(0,224,255,.6);background:rgba(0,224,255,.1)}
@@ -162,6 +163,16 @@ background:radial-gradient(ellipse 70% 40% at 50% -6%,rgba(24,86,160,.38),transp
 .ecard-h h3{font-size:16px;font-weight:700;letter-spacing:.5px;color:var(--txt)}
 .ecard-h .formula{font-size:12.5px;color:var(--sub);padding:2px 10px;border-radius:10px;background:rgba(80,140,200,.1);border:1px solid var(--line);line-height:1.5}
 .ecard-h .meta{margin-left:auto;font-size:12.5px;color:var(--sub);font-variant-numeric:tabular-nums}
+/* 表头的月份选择：‹ 上个月 / [2026年11月] / 下个月 ›，两张表联动；看别的月份时多一个「切到本月」 */
+.emon{display:inline-flex;align-items:center;gap:6px;flex:none}
+.emon .lab{font-size:12.5px;color:var(--sub)}
+.emon input[type=month]{font-family:inherit;font-size:13px;font-weight:700;color:var(--txt);background:rgba(3,12,28,.72);border:1px solid rgba(143,180,217,.55);border-radius:7px;padding:0 6px;outline:none;height:28px;width:128px;color-scheme:dark;font-variant-numeric:tabular-nums}
+.emon input[type=month]:hover{border-color:rgba(143,180,217,.9)}
+.emon input[type=month]:focus{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,224,255,.15)}
+.emon .hs-mini{height:28px;font-size:18px;font-weight:700}
+.emon .emon-now{font-size:12px;padding:4px 10px}
+.emon [hidden]{display:none!important}
+.daysel .cur.ym{color:var(--sub);font-weight:700;font-variant-numeric:tabular-nums}
 .hs-lnk{font-family:inherit;font-size:12px;color:var(--cyan);background:rgba(0,224,255,.1);border:1px solid rgba(0,224,255,.35);border-radius:12px;padding:3px 11px;cursor:pointer}
 .hs-lnk:hover{background:rgba(0,224,255,.2)}
 /* 回丝率录入表：定宽列、格子撑满、没有加减箭头；横向滚动时日期列和表头不动 */
@@ -213,7 +224,7 @@ background:radial-gradient(ellipse 70% 40% at 50% -6%,rgba(24,86,160,.38),transp
 .entry-savebar .ebtn{padding:7px 16px;color:var(--sub)}   /* 不用 --dim：在保存条的底色上只有 4.2 */
 @media(max-width:760px){.entry-savebar{left:12px;right:12px;bottom:56px;max-width:none;transform:translateY(16px)}.entry-savebar.show{transform:none}.entry-savebar .msg{white-space:normal}}
 @media(prefers-reduced-motion:reduce){.entry-savebar,.entry-table tr.flash td{transition:none;animation:none}}
-#tabEntry button:focus-visible,#tabEntry select:focus-visible,#tabEntry input[type=checkbox]:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+#tabEntry button:focus-visible,#tabEntry select:focus-visible,#tabEntry input[type=checkbox]:focus-visible,#tabEntry input[type=month]:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 
 /* ==== 每日录入回丝：胶名 / 单位 / 产生量 ==== */
 #hsDaily{container-type:inline-size}
@@ -327,7 +338,8 @@ body.png-mode .hs-mask{display:none!important}
 .rep-divider{margin:22px 20px 0;border-top:1px dashed rgba(90,150,210,.35);position:relative;text-align:center}
 .rep-divider span{position:relative;top:-11px;background:var(--bg,#081226);padding:0 14px;font-size:12px;color:var(--dim);letter-spacing:1px}
 .rep-page .rep-wrap{margin-top:8px}
-body.png-mode .tabs,body.png-mode .rep-actions,body.png-mode .daysel,body.png-mode .rep-sel{display:none!important}
+body.png-mode .tabs,body.png-mode .rep-actions,body.png-mode .rep-sel{display:none!important}
+body.png-mode .daysel .lab,body.png-mode .daysel select{display:none!important}   /* 长图里不留「查看日期」下拉，只留月份 */
 .rep-head{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--gold);border-radius:12px;padding:16px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .rep-head h2{font-size:24px;letter-spacing:2px}
 .rep-head .sub{font-size:12px;color:var(--dim)}
@@ -387,7 +399,7 @@ body.png-mode .tabs,body.png-mode .rep-actions,body.png-mode .daysel,body.png-mo
 .rep-empty{padding:26px;text-align:center;font-size:13px;color:var(--dim);border:1px dashed var(--line);border-radius:10px}
 @media print{
   html,body,.screen{background:#fff!important;color:#111!important}
-  .header,.tabs,.foot,.import-box,.clock,.rep-actions,.cols,.week-band,.rep-divider,#tabEntry,#paramBox{display:none!important}
+  .header,.tabs,.foot,.clock,.rep-actions,.cols,.week-band,.rep-divider,#tabEntry,#paramBox{display:none!important}
   .rep-head,.rep-sec{background:#fff!important;border-color:#ccc!important;color:#111!important;break-inside:avoid}
   .kpi{background:#f7f9fc!important;border-color:#ccc!important}
   .kpi .kv,.rep-table td,.rep-table td.hl,.rep-sec-head h3{color:#111!important}
@@ -443,10 +455,6 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 <div id="wrap"><div class="screen">
   <div class="header">
     <h1>回 丝 率</h1>
-    <div class="import-box">
-      <input type="file" id="excelFile" accept=".xlsx,.xls" style="display:none" onchange="importExcel(event)">
-      <button class="import-btn" onclick="document.getElementById('excelFile').click()">导入 Excel 更新数据</button>
-    </div>
     <div class="clock" id="clock"></div>
   </div>
   <div class="tabs" id="tabBar">
@@ -454,6 +462,9 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       <button class="tab active" id="tabBtnDash" onclick="switchTab('dash')">数据看板</button>
       <button class="tab" id="tabBtnEntry" onclick="switchTab('entry')">数据录入</button>
     </div>
+    <!-- 导入 Excel：原先在页头右上角，挪到「数据录入」页签旁边；放在 tabs-inner 外面，收起页签时它也还在 -->
+    <input type="file" id="excelFile" accept=".xlsx,.xls" style="display:none" onchange="importExcel(event)">
+    <button class="import-btn" onclick="document.getElementById('excelFile').click()">导入 Excel 更新数据</button>
     <button class="tabfold" id="tabFoldBtn" onclick="toggleTabs()" title="收起 / 展开顶部页签">隐藏菜单 ▲</button>
   </div>
   <div id="tabDash">
@@ -462,7 +473,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     <!-- 左栏：成本 -->
     <div class="col cost">
       <div class="col-head"><div class="g1">1</div><h2>成本回丝率</h2></div>
-      <div class="daysel">查看日期 <select id="costDaySel"></select></div>
+      <div class="daysel"><span class="lab">查看日期</span> <select id="costDaySel"></select><span class="cur ym" id="costYm"></span></div>
       <div class="hero-tot" id="costTot">
         <div class="hero-goal"><span class="gl">目标</span><span class="gv">12%</span></div>
         <div class="hero-cap">当 日 总 回 丝 率</div>
@@ -483,7 +494,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     <!-- 右栏：实际 -->
     <div class="col act">
       <div class="col-head"><div class="g1">2</div><h2>当班回丝率</h2></div>
-      <div class="daysel">查看日期 <select id="actDaySel"></select></div>
+      <div class="daysel"><span class="lab">查看日期</span> <select id="actDaySel"></select><span class="cur ym" id="actYm"></span></div>
       <div class="hero-tot" id="actTot">
         <div class="hero-goal"><span class="gl">目标</span><span class="gv">12%</span></div>
         <div class="hero-cap">当 日 总 回 丝 率</div>
@@ -609,12 +620,12 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       </nav>
 
       <section class="ecard cost" id="secCost">
-        <div class="ecard-h"><span class="no" aria-hidden="true">1</span><h3>成本回丝率录入</h3><span class="formula">返回胶 ÷ 胶料</span><span class="meta" id="secCostMeta"></span><button type="button" class="hs-lnk" onclick="entryJump('tabEntry')">回到顶部</button></div>
+        <div class="ecard-h"><span class="no" aria-hidden="true">1</span><h3>成本回丝率录入</h3><span class="formula">返回胶 ÷ 胶料</span><span class="emon"><span class="lab">月份</span><button type="button" class="hs-mini sq" onclick="entryMonthStep(-1)" title="上个月" aria-label="上个月">‹</button><input type="month" data-ym aria-label="台账月份（成本回丝率录入和当班回丝率录入共用）" onchange="entryMonthPick(this.value)"><button type="button" class="hs-mini sq" onclick="entryMonthStep(1)" title="下个月" aria-label="下个月">›</button><button type="button" class="hs-lnk emon-now" data-ym-now onclick="entryMonthGoCurrent()" hidden>切到本月</button></span><span class="meta" id="secCostMeta"></span><button type="button" class="hs-lnk" onclick="entryJump('tabEntry')">回到顶部</button></div>
         <div id="costEntryTable"></div>
       </section>
 
       <section class="ecard act" id="secAct">
-        <div class="ecard-h"><span class="no" aria-hidden="true">2</span><h3>当班回丝率录入</h3><span class="formula">回丝 ÷ 用料 · 6 个工序</span><span class="meta" id="secActMeta"></span><button type="button" class="hs-lnk" onclick="entryJump('tabEntry')">回到顶部</button></div>
+        <div class="ecard-h"><span class="no" aria-hidden="true">2</span><h3>当班回丝率录入</h3><span class="formula">回丝 ÷ 用料 · 6 个工序</span><span class="emon"><span class="lab">月份</span><button type="button" class="hs-mini sq" onclick="entryMonthStep(-1)" title="上个月" aria-label="上个月">‹</button><input type="month" data-ym aria-label="台账月份（成本回丝率录入和当班回丝率录入共用）" onchange="entryMonthPick(this.value)"><button type="button" class="hs-mini sq" onclick="entryMonthStep(1)" title="下个月" aria-label="下个月">›</button><button type="button" class="hs-lnk emon-now" data-ym-now onclick="entryMonthGoCurrent()" hidden>切到本月</button></span><span class="meta" id="secActMeta"></span><button type="button" class="hs-lnk" onclick="entryJump('tabEntry')">回到顶部</button></div>
         <div id="actEntryTable"></div>
         <div class="note-sub" id="secNote">当班机台情况说明 <span>按工序写；保存后同步到看板的「当班机台情况说明」</span></div>
         <div class="note-grid" id="actEntryNote"></div>
@@ -642,7 +653,26 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 
 <script>
 const COST={"days": [], "weeks": []}, ACT={"days": [], "weeks": [], "rank": []}, CMP={"costHalf": 13.95, "costAll": 18.19, "costTot": 15.77, "actHalf": 15.3, "actAll": 15.49, "actTot": 15.4, "days": [], "weeks": []}, T=12;
-const DATA_MONTH=11;   // 本看板数据月份（按当前月份维护，不再写死8月）
+/* ================== 台账当前显示的月份 ==================
+   两张回丝率表（成本 / 当班）是同一个月的台账，整页（看板、周报月报、「填入」）都按这个月份显示和录入。
+   以前是写死的常量，换月要改代码；现在在录入页两张表的标题里选（entryMonthSet），两个选择器联动。
+   页面打开时显示哪个月：本机上次选的月份 → 存档（huangsi_ledger_v1）所在的月份 → 今天所在的月份。
+   每个保存过的月份都在月度归档（huangsi_monthly_v1）里有一份：存档只是「最近在录的那个月」的工作副本。 */
+const ENTRY_KEY='huangsi_ledger_v1';
+const YM_VIEW_KEY='huisi_ym_view_v1';      /* 本机选的台账月份：只存本机、不同步 */
+const YM_RE=/^\d{4}-(0[1-9]|1[0-2])$/;
+const ymValid=s=>typeof s==='string'&&YM_RE.test(s);
+function ledgerRead(){try{return JSON.parse(localStorage.getItem(ENTRY_KEY)||'null')}catch(e){return null}}
+function ymBoot(){
+  let v=null;try{v=localStorage.getItem(YM_VIEW_KEY)}catch(e){}
+  if(ymValid(v))return v;
+  const d=ledgerRead();return ymValid(d&&d.ym)?d.ym:hsToday().slice(0,7);
+}
+let YM_CUR=ymBoot();                                   /* 'YYYY-MM'：当前显示的月份 */
+let DATA_YEAR=+YM_CUR.slice(0,4),DATA_MONTH=+YM_CUR.slice(5,7);
+function ymApply(ym){YM_CUR=ym;DATA_YEAR=+ym.slice(0,4);DATA_MONTH=+ym.slice(5,7)}
+function ymText(ym){return +ym.slice(0,4)+'年'+(+ym.slice(5,7))+'月'}
+function ymShift(ym,n){const d=new Date(+ym.slice(0,4),+ym.slice(5,7)-1+n,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}
 const NS='http://www.w3.org/2000/svg';
 function el(t,a){let e=document.createElementNS(NS,t);for(let k in a)e.setAttribute(k,a[k]);return e}
 function tx(x,y,s,a){let t=el('text',Object.assign({x,y,fill:'#8fb4d9','font-size':11},a||{}));t.textContent=s;return t}
@@ -882,6 +912,14 @@ function refillSelect(sel,days,isCost){
   sel.innerHTML='';days.forEach((x,i)=>{const o=document.createElement('option');o.value=i;o.textContent=isCost?(x.d+'日'):(DATA_MONTH+'/'+x.d);sel.appendChild(o)});
   sel.value=days.length?days.length-1:0;
 }
+/* 导出文件第一行标题「…录入（2026年11月）」里的月份（以前标题里的月份是写死的，也有）；很早以前导出的文件标题里没有月份 → null */
+function sheetMonth(ws){
+  try{
+    const t=XLSX.utils.sheet_to_json(ws,{header:1,defval:null,raw:true})[0]||[];
+    const m=String(t[0]||'').match(/(\d{4})年(\d{1,2})月/);
+    return m?m[1]+'-'+String(+m[2]).padStart(2,'0'):null;
+  }catch(e){return null}
+}
 function importExcel(ev){
   const file=ev.target.files[0];if(!file)return;
   const reader=new FileReader();
@@ -891,13 +929,20 @@ function importExcel(ev){
       const find=name=>wb.SheetNames.find(n=>n.replace(/\s/g,'')===name);
       const cName=find('成本回丝率录入'),aName=(find('当班回丝率录入')||find('实际回丝率录入'));
       if(!cName||!aName)throw new Error('未找到"成本回丝率录入"/"当班回丝率录入"两个工作表');
+      /* 导出的 Excel 标题里带着月份：和页面上显示的月份不一样时，先切到那个月份再导入（免得把上个月的数导进这个月） */
+      const ymIn=sheetMonth(wb.Sheets[cName]);
+      if(ymIn&&ymIn!==YM_CUR){
+        if(!confirm('这份 Excel 是 '+ymText(ymIn)+' 的数据，页面上现在显示的是 '+ymText(YM_CUR)+'。\n\n点「确定」：切到 '+ymText(ymIn)+' 再导入。\n点「取消」：不导入。')){ev.target.value='';return}
+        if(!entryMonthSet(ymIn)){ev.target.value='';return}
+      }
       const c=readSheetToDays(wb.Sheets[cName],true),a=readSheetToDays(wb.Sheets[aName],false);
       if(!c.days.length&&!a.days.length)throw new Error('两个录入表都还没有填入数据（请填用料和回丝）');
       COST.days=c.days;COST.weeks=buildWeeks(c.days,true);
       ACT.days=a.days;ACT.weeks=buildWeeks(a.days,false);
       refillSelect(costSel,COST.days,true);refillSelect(actSel,ACT.days,false);
-      // 单文件台账：Excel 导入结果同步回填页面录入表并持久化
+      // 单文件台账：Excel 导入结果同步回填页面录入表并持久化（导入的是当前显示的这个月；存档里若是别的月份，先确认它已在归档里）
       try{
+        preserveLedger();
         fillSheet('c',daysToRows(c.days,true));fillSheet('a',daysToRows(a.days,false));
         const cn=noteTextToObj(c.note),an=noteTextToObj(a.note);
         fillNotes('c',cn);fillNotes('a',an);
@@ -939,7 +984,7 @@ renderAll();
 addEventListener('resize',function(){renderAll();syncEntryHeaderOffset();});
 
 // ============ 单文件台账：页面内录入（离线 localStorage）============
-const ENTRY_KEY='huangsi_ledger_v1';
+/* 存档键 ENTRY_KEY 和当前月份 YM_CUR / DATA_YEAR / DATA_MONTH 定义在文件前面的「台账当前显示的月份」一段 */
 const P2PN=[3,4,1,2,0,5];   // 看板 pn 顺序(半面/半侧/全面/全侧/内衬) → 页面/Excel 列顺序(内衬/全面/全侧/半面/半侧)
 const ENC  =[4,2,3,0,1,5];  // 页面列顺序 → 看板 pn 顺序
 const PROC_NAMES=['半钢胎面','半钢胎侧','全钢胎面','全钢胎侧','全钢内衬','半钢内衬'];
@@ -1165,38 +1210,37 @@ function applyNotesToDashboard(){
 }
 function setEntryStatus(msg){const e=document.getElementById('entryStatus');e.textContent=msg;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2600)}
 function saveEntry(){
+  preserveLedger();   /* 存档里现在是别的月份的话，先确认它已经在归档里（马上要被这个月顶掉） */
   const data={ym:YM_CUR,cost:collectSheet('c'),act:collectSheet('a'),costNotes:collectNotes('c'),actNotes:collectNotes('a')};
   localStorage.setItem(ENTRY_KEY,JSON.stringify(data));
   applyToDashboard();applyNotesToDashboard();archiveMonth();
   entryReset();entryDirtySync();entryMeta();
-  setEntryStatus('✓ 已保存并更新看板');
+  ymViewTrim();
+  setEntryStatus('✓ 已保存并更新看板（'+ymText(YM_CUR)+'）');
 }
-function loadEntry(){
-  let raw=null;try{raw=localStorage.getItem(ENTRY_KEY)}catch(e){}
-  if(!raw)return false;
-  try{
-    const data=JSON.parse(raw);
-    E_LOADED_YM=data.ym||null;   // 刚载入的是哪个月的数据：entryInit 据此决定能不能恢复上个月的未保存修改
-    /* 跨月保护：本机存档属于上个月 → 先归档进月报库，再清空录入区，避免新月份顶掉上月数字 */
-    if(data.ym&&data.ym!==YM_CUR){
-      const st=readMonthly();st[data.ym]={cost:data.cost||[],act:data.act||[],ts:Date.now()};writeMonthly(st);
-      try{localStorage.removeItem(ENTRY_KEY)}catch(e){}
-      ['c','a'].forEach(p=>{
-        const cols=p==='c'?[0,1,3,4]:[0,1,3,4,6,7,9,10,12,13,15,16];
-        for(let d=1;d<=31;d++){cols.forEach(c=>{const e=document.getElementById(p+'i'+d+'_'+c);if(e)e.value=''});recalcRow(p,d)}
-        fillNotes(p,{});
-      });
-      applyToDashboard();setEntryStatus('已归档 '+data.ym+'，新月份从空白开始');return false;
-    }
+/* 按当前显示的月份把数据填进两张表（两张表要先是空白的）：
+   存档就是这个月 → 用存档；存档是别的月份 → 那个月确认已在归档里，这个月从归档里取；都没有就是空白。
+   返回 'ledger' / 'archive' / 'empty'。这里只读不写：打开页面不改任何数据 */
+function entryFillMonth(){
+  const ym=YM_CUR,data=ledgerRead();let src='empty';
+  const mine=!!data&&(data.ym===ym||!ymValid(data.ym));   /* 很老的存档没有 ym：当作就是这个月的数据 */
+  if(mine){
     fillSheet('c',migrateCostRows(data.cost||[]));fillSheet('a',data.act||[]);
     fillNotes('c',data.costNotes);fillNotes('a',data.actNotes);
-    applyToDashboard();archiveMonth();setEntryStatus('✓ 已载入本机数据');return true;
-  }catch(e){return false}
+    src='ledger';
+  }else{
+    preserveLedger();
+    const m=readMonthly()[ym];
+    if(m){fillSheet('c',migrateCostRows(m.cost||[]));fillSheet('a',m.act||[]);fillNotes('c',m.costNotes);fillNotes('a',m.actNotes);src='archive'}
+  }
+  applyToDashboard();
+  return src;
 }
 function exportExcel(){
   const mkSheet=(rows,notes,isCost)=>{
     const aoa=[];
-    aoa.push([isCost?'半制品压出回丝率 · 成本回丝率录入（2026年11月）':'半制品压出回丝率 · 当班回丝率录入（2026年11月）']);
+    const ttl='（'+ymText(YM_CUR)+'）';   /* 导出的是当前显示的这个月 */
+    aoa.push([isCost?'半制品压出回丝率 · 成本回丝率录入'+ttl:'半制品压出回丝率 · 当班回丝率录入'+ttl]);
     if(isCost){
       /* 成本精简版：半钢 / 全钢 / 总回丝率 */
       aoa.push(['日期','半钢','','','全钢','','','总回丝率']);
@@ -1228,12 +1272,14 @@ function exportExcel(){
   XLSX.utils.book_append_sheet(wb,mkSheet(collectSheet('c'),collectNotes('c'),true),'成本回丝率录入');
   XLSX.utils.book_append_sheet(wb,mkSheet(collectSheet('a'),collectNotes('a'),false),'当班回丝率录入');
   const d=new Date(),stamp=d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
-  XLSX.writeFile(wb,'回丝率台账_'+stamp+'.xlsx');
+  XLSX.writeFile(wb,'回丝率台账_'+YM_CUR+'_'+stamp+'.xlsx');
   setEntryStatus('✓ Excel 备份已下载');
 }
 function clearEntry(){
-  if(!confirm('确定清空本机保存的全部录入数据吗？该操作不可恢复（建议先导出 Excel 备份）。'))return;
-  try{localStorage.removeItem(ENTRY_KEY)}catch(e){}
+  if(!confirm('确定清空 '+ymText(YM_CUR)+' 这个月的录入数据吗？该操作不可恢复（建议先导出 Excel 备份）。'))return;
+  /* 只清当前显示的这个月：存档里放的是别的月份时，存档不动（归档里这个月的条目下面随 archiveMonth 清掉） */
+  const data=ledgerRead();
+  if(!data||data.ym===YM_CUR||!ymValid(data.ym))try{localStorage.removeItem(ENTRY_KEY)}catch(e){}
   ['c','a'].forEach(prefix=>{
     const cols=prefix==='c'?[0,1,3,4]:[0,1,3,4,6,7,9,10,12,13,15,16];
     for(let d=1;d<=31;d++){
@@ -1242,7 +1288,7 @@ function clearEntry(){
     }
     fillNotes(prefix,{});
   });
-  applyToDashboard();archiveMonth();entryReset();entryDirtySync();entryMeta();setEntryStatus('已清空，可重新录入');
+  applyToDashboard();archiveMonth();entryReset();entryDirtySync();entryMeta();setEntryStatus('已清空 '+ymText(YM_CUR)+'，可重新录入');
 }
 
 /* ================== 没保存的修改：提醒 + 暂存 ==================
@@ -1256,7 +1302,6 @@ const ENOTE_ID_RE=/^anote_(.+)$/;
 let E_SAVED={};                 /* 各格子上次保存 / 载入时的值：和它一样就不算改动 */
 let E_DRAFT={ym:'',cells:{}};   /* 暂存的改动：{ 格子 id: 值 } */
 let E_READY=false;               /* 启动时先恢复暂存，再开始记 */
-let E_LOADED_YM=null;           /* 这一次载入的存档属于哪个月（null = 还没有存档） */
 function edraftLoad(){try{const d=JSON.parse(sessionStorage.getItem(EDRAFT_KEY)||'null');if(d&&d.ym===YM_CUR&&d.cells&&typeof d.cells==='object')return d}catch(e){}return {ym:YM_CUR,cells:{}}}
 function edraftSave(){try{if(Object.keys(E_DRAFT.cells).length)sessionStorage.setItem(EDRAFT_KEY,JSON.stringify(E_DRAFT));else sessionStorage.removeItem(EDRAFT_KEY)}catch(e){}}
 function entryCells(){return Array.prototype.slice.call(document.querySelectorAll('#tabEntry input')).filter(function(e){return ENTRY_ID_RE.test(e.id)||ENOTE_ID_RE.test(e.id)})}
@@ -1273,21 +1318,17 @@ function entryReset(){
   E_DRAFT={ym:YM_CUR,cells:{}};edraftSave();
   E_SAVED={};entryCells().forEach(function(e){E_SAVED[e.id]=e.value});
 }
-/* 启动：记下已保存的样子 → 把上次没保存的修改放回格子 → 开始未保存提醒 */
+/* 启动 / 切换月份之后：记下已保存的样子 → 把上次没保存的修改放回格子 → 开始未保存提醒。
+   暂存记着它是哪个月的（edraftLoad 只认和现在显示的同一个月的）：别的月份的未保存修改不会落到这个月的表上 */
 function entryInit(){
   E_SAVED={};entryCells().forEach(function(e){E_SAVED[e.id]=e.value});
-  const d=edraftLoad(),keys=Object.keys(d.cells);
-  /* 载入的就是本月的数据（没发生跨月归档）才恢复：上个月没保存的修改不能落到新月份的空表上 */
-  const ok=(E_LOADED_YM===null||E_LOADED_YM===YM_CUR);let n=0;
-  if(ok){
-    const rows={};
-    keys.forEach(function(id){
-      const el=document.getElementById(id);if(!el||E_SAVED[id]===undefined||el.value===d.cells[id])return;
-      el.value=d.cells[id];n++;
-      const m=ENTRY_ID_RE.exec(id);if(m)rows[m[1]+m[2]]=1;
-    });
-    Object.keys(rows).forEach(function(k){recalcRow(k.charAt(0),+k.slice(1))});
-  }else if(keys.length)setEntryStatus('上个月的未保存修改已随换月清掉');
+  const d=edraftLoad(),keys=Object.keys(d.cells),rows={};let n=0;
+  keys.forEach(function(id){
+    const el=document.getElementById(id);if(!el||E_SAVED[id]===undefined||el.value===d.cells[id])return;
+    el.value=d.cells[id];n++;
+    const m=ENTRY_ID_RE.exec(id);if(m)rows[m[1]+m[2]]=1;
+  });
+  Object.keys(rows).forEach(function(k){recalcRow(k.charAt(0),+k.slice(1))});
   E_DRAFT={ym:YM_CUR,cells:{}};edraftSave();
   E_READY=true;
   const left=entryScan();entryDirtySync();entryMeta();
@@ -1325,6 +1366,36 @@ function entryJump(id){
   if(id==='tabEntry'){window.scrollTo({top:0,behavior:smooth});return}
   const e=document.getElementById(id);if(e&&e.scrollIntoView)e.scrollIntoView({block:'start',behavior:smooth});
 }
+/* ---- 月份选择：两张表标题里各有一个（input[data-ym]），联动；看板「查看日期」右边标着当前月份 ---- */
+function entryMonthSync(){
+  document.querySelectorAll('input[data-ym]').forEach(function(i){i.value=YM_CUR});
+  ['costYm','actYm'].forEach(function(id){const e=document.getElementById(id);if(e)e.textContent=ymText(YM_CUR)});
+  const now=hsToday().slice(0,7);
+  document.querySelectorAll('[data-ym-now]').forEach(function(b){b.hidden=(YM_CUR===now);b.title='切到本月（'+ymText(now)+'）'});
+}
+/* 本机记住选的月份（别的电脑各选各的，互不影响）；和存档的月份一样就不用记，跟着存档走 */
+function ymViewSave(){try{localStorage.setItem(YM_VIEW_KEY,YM_CUR)}catch(e){}}
+function ymViewTrim(){const d=ledgerRead();if(d&&ymValid(d.ym)&&d.ym===YM_CUR){try{localStorage.removeItem(YM_VIEW_KEY)}catch(e){}}}
+/* 切换台账月份：两张表和看板都按新月份重画；当前月的没保存修改不带过去（有的话先问） */
+function entryMonthSet(ym){
+  ym=String(ym==null?'':ym).trim();
+  if(!ymValid(ym)||ym===YM_CUR){entryMonthSync();return false}
+  const n=E_READY?entryScan():0;
+  if(n&&!confirm('两张回丝率表还有 '+n+' 处没保存的修改，切换月份会丢。\n先点「保存并更新看板」更稳妥。\n\n仍要切换吗？')){entryMonthSync();return false}
+  preserveLedger();               /* 存档里是别的月份的话，先确认它已经在归档里 */
+  ymApply(ym);ymViewSave();
+  E_READY=false;E_DRAFT={ym:ym,cells:{}};edraftSave();
+  buildEntryTable('costEntryTable','c');buildEntryTable('actEntryTable','a');   /* 日期列按新月份重画（周末 / 今天标记） */
+  const src=entryFillMonth();
+  syncEntryHeaderOffset();
+  entryInit();hsSyncMarks();hsLive();
+  entryMonthSync();
+  setEntryStatus('已切到 '+ymText(ym)+(src==='empty'?'：这个月还没有录过，从空白开始':''));
+  return true;
+}
+function entryMonthPick(v){return entryMonthSet(v)}
+function entryMonthStep(n){return entryMonthSet(ymShift(YM_CUR,n))}
+function entryMonthGoCurrent(){return entryMonthSet(hsToday().slice(0,7))}
 /* 放弃本页所有没保存的修改：两张表和说明按已保存的数据重画，回丝产生量按已保存的记录重画 */
 function entryReload(){
   /* 先全部清空再按存档填：存档里没有的日子（从没保存过的）也要回到空白 */
@@ -1333,9 +1404,7 @@ function entryReload(){
     for(let d=1;d<=31;d++){cols.forEach(function(c){const e=document.getElementById(prefix+'i'+d+'_'+c);if(e)e.value=''});recalcRow(prefix,d)}
     fillNotes(prefix,{});
   });
-  let raw=null;try{raw=localStorage.getItem(ENTRY_KEY)}catch(e){}
-  if(raw)loadEntry();
-  applyToDashboard();            /* 没有存档时把看板也清掉（有存档时 loadEntry 自己会刷） */
+  entryFillMonth();              /* 存档就是这个月 → 用存档；否则从归档取；都没有 → 看板也清掉 */
 }
 function discardEdits(){
   if(!confirm('放弃本页所有没保存的修改，恢复成上次保存的样子？'))return;
@@ -1375,22 +1444,34 @@ function switchTab(which){
 }
 
 /* ================== 周报 / 月报 汇报页 ================== */
-const DATA_YEAR=2026;                    /* 台账年份（跨年改这里） */
-const MONTHLY_KEY='huangsi_monthly_v1';  /* 历史月份归档：每月自动滚存，月报环比靠它 */
-const YM_CUR=DATA_YEAR+'-'+String(DATA_MONTH).padStart(2,'0');
+const MONTHLY_KEY='huangsi_monthly_v1';  /* 历史月份归档：每月自动滚存，月报环比靠它。条目 = { cost, act, costNotes, actNotes, ts } */
 function ymM(ym){return +String(ym).split('-')[1]}
 function ymLabel(ym){return ymM(ym)+'月'}
 function readMonthly(){try{return JSON.parse(localStorage.getItem(MONTHLY_KEY)||'{}')||{}}catch(e){return{}}}
 function writeMonthly(o){try{localStorage.setItem(MONTHLY_KEY,JSON.stringify(o))}catch(e){}}
 function pctOf(a,b){return (a!=null&&b!=null&&b>0)?a/b*100:null}
-/* 当月录入表存档：每次保存 / 载入都刷一遍，月底自然留下历史，下个月才有环比 */
+/* 往归档里放一个月的数据。内容没变就不写：否则每次载入都会刷新 ts，云同步会把本页当成有新修改而反复上传、各设备互相触发刷新 */
+function archivePut(st,ym,cost,act,cn,an){
+  const old=st[ym];
+  if(old&&JSON.stringify(old.cost)===JSON.stringify(cost)&&JSON.stringify(old.act)===JSON.stringify(act)
+    &&JSON.stringify(old.costNotes||null)===JSON.stringify(cn||null)&&JSON.stringify(old.actNotes||null)===JSON.stringify(an||null))return false;
+  st[ym]={cost:cost,act:act,costNotes:cn,actNotes:an,ts:Date.now()};
+  return true;
+}
+/* 当前显示的这个月：每次保存 / 载入都刷一遍归档。切到别的月份、到了下个月，这个月的数据都还在 */
 function archiveMonth(){
   const st=readMonthly();
-  const cost=collectSheet('c'),act=collectSheet('a'),old=st[YM_CUR];
-  /* 内容没变就不重写：否则每次载入都会刷新 ts，云同步会把本页当成有新修改而反复上传、各设备互相触发刷新 */
-  if(old&&JSON.stringify(old.cost)===JSON.stringify(cost)&&JSON.stringify(old.act)===JSON.stringify(act))return;
-  st[YM_CUR]={cost:cost,act:act,ts:Date.now()};
-  writeMonthly(st);
+  if(archivePut(st,YM_CUR,collectSheet('c'),collectSheet('a'),collectNotes('c'),collectNotes('a')))writeMonthly(st);
+}
+/* 存档里放的是别的月份、而且马上要被顶掉（切月份 / 保存别的月份 / 导入）之前：
+   先确认那个月在归档里有一份一样的内容，它的数字才不会丢。没动归档返回 false */
+function preserveLedger(){
+  const data=ledgerRead();
+  if(!data||!ymValid(data.ym)||data.ym===YM_CUR)return false;
+  if(!(data.cost||[]).length&&!(data.act||[]).length)return false;
+  const st=readMonthly();
+  if(archivePut(st,data.ym,data.cost||[],data.act||[],data.costNotes||null,data.actNotes||null)){writeMonthly(st);return true}
+  return false;
 }
 /* 成本行：新精简版 u=[半钢用料,全钢用料]；旧 5 工序版按 半面+半侧=半钢、其余=全钢 聚合 */
 function costSplit(r){
@@ -2298,9 +2379,11 @@ window.addEventListener('storage',function(e){
 hsLoad();hsDraftLoad();hsInitSpecs();hsRender();
 buildEntryTable('costEntryTable','c');buildEntryTable('actEntryTable','a');
 buildNoteGrid('actEntryNote','a');
-loadEntry();
+entryFillMonth();
+ymViewTrim();          /* 本机记的月份和存档一样 → 不用记了，跟着存档走 */
 entryInit();          /* 记下「已保存的样子」→ 恢复没保存的修改 → 开始未保存提醒 */
 hsSyncMarks();
+entryMonthSync();     /* 两个月份选择器和看板上的月份标成当前月份 */
 /* 支持 ?tab=report / ?tab=entry 直达（收藏、发群里直接用） */
 
 /* ===== 导出整页长图（看板 + 周趋势 + 周报月报） ===== */
