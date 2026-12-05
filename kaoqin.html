@@ -138,7 +138,7 @@
 <main>
   <div class="legend">
     <span><b class="c-Y1">Y1</b>白班12h</span><span><b class="c-Y3">Y3</b>夜班12h</span><span><b class="c-Y2">Y2</b>中班12h</span>
-    <span><b class="c-1">1</b>白班8h</span><span><b class="c-H">H/2</b>4小时</span>
+    <span><b class="c-1">1</b>白班8h</span><span><b class="c-H">H/2</b>4小时·计1天</span>
     <span><b class="c-E">E</b>事假</span><span><b class="c-B">+</b>病假</span><span><b class="c-M">M</b>年休</span><span><b class="c-休">休</b>休息</span>
     <span><b class="c-K">0</b>旷工</span><span><b class="c-Q">？</b>待确认</span><span><b class="c-X">离职/调岗</b>标记</span>
   </div>
@@ -191,7 +191,7 @@ const CODES = {
   "Y3":{cls:"c-Y3",day:1,h:12}, "3":{cls:"c-Y3",day:1,h:12}, "Y3Y":{cls:"c-Y3",day:1,h:12}, "3Y":{cls:"c-Y3",day:1,h:12},
   "Y2":{cls:"c-Y2",day:1,h:12},
   "1":{cls:"c-1",day:1,h:8},
-  "H/2":{cls:"c-H",day:.5,h:4},
+  "H/2":{cls:"c-H",day:1,h:12}, // 用户 2026-12-05 定：H/2 虽是 4 小时，出勤按 12h 班算 1 天
   "E":{cls:"c-E",day:0,h:0}, "+":{cls:"c-B",day:0,h:0}, "M":{cls:"c-M",day:0,h:0},
   "0":{cls:"c-K",day:0,h:0},
   "？":{cls:"c-Q",day:0,h:0}, "?":{cls:"c-Q",day:0,h:0},
@@ -218,17 +218,20 @@ function calc(p) {
   for (const c of Object.values(p.days)) {
     const cd = CODES[c]; if (!cd) continue;
     r.days += cd.day; r.hours += cd.h;
-    if (!LEAVE.has(c)) r.onduty += cd.day > 0 ? cd.day : 1; // 除假外都算在岗：旷工/待确认也计 1 天，H/2 计 0.5 天
+    if (!LEAVE.has(c)) r.onduty += cd.day > 0 ? cd.day : 1; // 除假外都算在岗：旷工/待确认也计 1 天
     const k = COUNT[c]; if (r[k] !== undefined) r[k]++;
   }
   r.rest = Math.max(0, NDAY - r.onduty); // 休息天数 = 当月天数 − 在岗天数（留空=休息）
-  // Excel 表确认的「在岗/出勤天数」优先（用户已核对）：按 队伍|姓名 匹配，回退仅姓名
-  const mm = XLDAYS[MON] || {};
-  let xl = mm[(p.grp || "") + "|" + p.name];
-  if (xl == null) xl = mm[p.name];
-  if (xl != null && !isNaN(Number(xl))) {
-    r.days = Number(xl); r.onduty = Number(xl);
-    r.rest = Math.max(0, NDAY - r.onduty);
+  // 出勤按格子里的班次代码实算（用户 2026-12-05 定）：人工纠错就在本页，改完格子数要跟着变。
+  // Excel 表的「在岗天数」只给没有班次格的人兜底
+  if (r.days === 0 && r.onduty === 0) {
+    const mm = XLDAYS[MON] || {};
+    let xl = mm[(p.grp || "") + "|" + p.name];
+    if (xl == null) xl = mm[p.name];
+    if (xl != null && !isNaN(Number(xl))) {
+      r.days = Number(xl); r.onduty = Number(xl);
+      r.rest = Math.max(0, NDAY - r.onduty);
+    }
   }
   return r;
 }
@@ -449,7 +452,7 @@ function renderSum(ps) {
   for (const [g, arr] of Object.entries(byGrp)) body += arr.map(row).join("") + sub(esc(g), sum(arr));
   const t = sum(ps);
   body += `<tr class="total"><td colspan="4">总计（${ps.length} 人）</td><td>${fmt2(t.days)}</td><td>${fmt2(t.rest)}</td>${cols.map((k) => `<td>${t[k] || ""}</td>`).join("")}</tr>`;
-  el.innerHTML = `<table class="tbl">${head}${body}</table><p class="muted" style="margin-top:8px">出勤天数：12h/8h 班 = 1 天，H/2 = 0.5 天；休息天数 = 当月天数 − 在岗天数（在岗 = 除事假 E / 病假 + / 年休 M / 休息外都算上班，旷工、待确认也计入，H/2 算半天）。</p>`;
+  el.innerHTML = `<table class="tbl">${head}${body}</table><p class="muted" style="margin-top:8px">出勤天数：12h/8h 班 = 1 天，H/2 也按 1 天算；休息天数 = 当月天数 − 在岗天数（在岗 = 除事假 E / 病假 + / 年休 M / 休息外都算上班，旷工、待确认也计入）。出勤按班次格自动算，改完格子即更新。</p>`;
 }
 
 const fmt = (v) => (v % 1 ? v.toFixed(1) : v);
@@ -1573,7 +1576,7 @@ function expSumSheet(ps){
   const ncol=6+cols.length, last=expCol(ncol), now=new Date(), pad=(n)=>String(n).padStart(2,"0");
   const rows=[];
   rows.push({ht:30,cells:[X(`${MON.replace("-","年")}月 出勤汇总表`,"title")]});
-  rows.push({ht:18,cells:[X(`导出时间 ${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())} ｜ 共 ${ps.length} 人 ｜ 出勤天数：12h/8h班=1天，H/2=0.5天；E/+ /M/0 不计出勤`,"note")]});
+  rows.push({ht:18,cells:[X(`导出时间 ${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())} ｜ 共 ${ps.length} 人 ｜ 出勤天数：12h/8h班=1天，H/2也按1天；E/+ /M/0 不计出勤`,"note")]});
   rows.push({ht:24,cells:[X("队伍","head"),X("姓名","head"),X("班组","head"),X("工程","head"),X("出勤天数","head"),X("工时h","head")].concat(cols.map(c=>X(names[c],"head")))});
   const zsum=(a)=>a.reduce((o,p)=>{ const c=calc(p); cols.forEach(k=>o[k]+=c[k]); o.days+=c.days; o.hours+=c.hours; return o; },{days:0,hours:0,...Object.fromEntries(cols.map(k=>[k,0]))});
   const byGrp={}; ps.forEach(p=>(byGrp[p.grp]=byGrp[p.grp]||[]).push(p));

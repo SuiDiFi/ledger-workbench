@@ -1020,7 +1020,7 @@ const KAOQIN_KNOWN_CODES = new Set(["Y1", "Y2", "Y3", "1", "H/2", "E", "+", "M",
 /* 考勤代码的常见错写（大小写、全角 / 半角的差别在 kqNormCode 里统一，这里只列统一之后仍然对不上的） */
 const KAOQIN_CODE_ALIAS = { YI: "Y1", "Y1Y": "Y1", "Y.3": "Y3", "Y3.": "Y3" };
 /* 各代码折合的出勤天数，与 kaoqin.html 里 CODES 的 day 一致；只用来核对 Excel 自带的「在岗天数」列 */
-const KAOQIN_CODE_DAY = { Y1: 1, Y: 1, Y11: 1, Y2: 1, Y3: 1, "3": 1, Y3Y: 1, "3Y": 1, "1": 1, "H/2": 0.5 };
+const KAOQIN_CODE_DAY = { Y1: 1, Y: 1, Y11: 1, Y2: 1, Y3: 1, "3": 1, Y3Y: 1, "3Y": 1, "1": 1, "H/2": 1 };
 const IMP_MAX_ROWS = 5000;
 const IMP_MAX_NOTE = 200;
 

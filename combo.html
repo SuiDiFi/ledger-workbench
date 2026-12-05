@@ -64,7 +64,6 @@ combo.views.forEach(function (v) {
   b.onclick = function () { show(v.id); };
   nav.appendChild(b);
   const f = document.createElement("iframe");
-  f.src = v.src;
   f.title = v.name;
   f.dataset.v = v.id;
   f.setAttribute("allowfullscreen", "true");
@@ -74,6 +73,12 @@ combo.views.forEach(function (v) {
   });
   stage.appendChild(f);
 });
+/* 子页按需加载：先只装当前视图，另一个等第一次切过去再装——打开「考勤统计」时不再把岗效报表也一起跑起来
+   （报表要拉整月报废·脱节记录并每 30 秒重算，是打开卡顿的主要来源）。装过之后两个都保持加载，切换即时、不丢已填内容 */
+function mount(v) {
+  const f = stage.querySelector("iframe[data-v='" + v.id + "']");
+  if (f && !f.src) f.src = v.src;
+}
 
 function syncLoading() {
   const cur = stage.querySelector("iframe[data-v='" + active + "']");
@@ -83,6 +88,7 @@ function syncLoading() {
 function show(id, skipUrl) {
   if (!combo.views.some(function (v) { return v.id === id; })) return;
   active = id;
+  mount(combo.views.find(function (v) { return v.id === id; }));
   nav.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === id); });
   stage.querySelectorAll("iframe").forEach(function (f) { f.classList.toggle("on", f.dataset.v === id); });
   syncLoading();
