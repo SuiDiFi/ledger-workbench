@@ -906,27 +906,31 @@ const WORKHOUR_DEFAULTS = { shiftHours: { "白班": 12, "夜班": 12 }, remindDa
    出勤名单特有的业务别名（2026-12-06 与生产确认）：名单里的 B303 指薄通（报废页 B300），
    C601 指 45度包布（报废页 A1）。这两条不适用于废料称重登记表——那里的 B303 就是垫胶本身。
    导入写入与模型读取两侧都调用，规则幂等，历史存量数据在读取时被就地纠正。 */
-/* D506 是 2026-12-04/05 出勤名单里的手误（数字键盘 2 在 5 正上方）：全系统不存在 D5xx 机台，
-   写它的人只有彭凯——考勤月表岗位「卧贴主手」、11 月台账 23 天全在 D205/D206/D207（D206 占 16 天）、
-   12-02 出勤写的就是卧贴206，且那两天 D206 再无别的主手，故 D506→D206。若领导另有说法改这一行即可。 */
+/* D506 的真实来源：2026-12-04/05 出勤 Excel 里彭凯（卧贴主手）的类别写的是「卧贴506」——
+   卧贴206 的手误（数字键盘 2 在 5 正上方），经正则转换后变成不存在的 D506。
+   证据：全系统不存在 D5xx 机台；彭凯 11 月台账 23 天全在 D205/D206/D207（D206 占 16 天）、
+   12-02 出勤写的就是卧贴206，且那两天 D206 再无别的主手，故 D506→D206。
+   注意：别名表在正则转换之后还要再查一遍（本函数末尾），否则「卧贴506」这类转换后才出现的
+   别名键会漏掉。若领导另有说法，改 KQ_MID_CANON 里的这一条即可。 */
 const KQ_MID_CANON = { "零度": "C105", "C105零度": "C105", "D506": "D206", "包布1#": "BH1", "包布2#": "BH2", "包布3#": "BH3", "包布4#": "BH4", "包布5#": "BH5", "包布6#": "BH6", "包布7#": "BH7" };
 const KQ_MID_KQ_ONLY = { "B303": "B300", "C601": "A1" };
 function normKqMachineBase(proc, m) {
   m = String(m == null ? "" : m).trim();
   if (!m) return m;
-  let x;
+  let x, out;
   if ((x = m.match(/^(.+?)斜裁$/))) m = x[1].trim();                 /* 斜裁是工艺后缀，归到本机台 */
-  if (KQ_MID_CANON[m]) return KQ_MID_CANON[m];
-  if ((x = m.match(/^三复合(\d{3})$/))) return "D" + x[1];
-  if ((x = m.match(/^[卧立]贴(\d{3})$/))) return "D" + x[1];
-  if ((x = m.match(/^裸钢圈(\d{3})$/))) return "D" + x[1];
-  if ((x = m.match(/^包布30([1-7])$/))) return "BH" + x[1];
-  if ((x = m.match(/^B\d{3}/))) return x[0];                          /* B201胎面 / B402内衬 → B201 / B402 */
-  if ((x = m.match(/^(\d{3})(?:胎面|胎侧|内衬)$/))) return "B" + x[1]; /* 403内衬 → B403 */
-  if (proc === "带束" && (x = m.match(/^C?(1\d{2})$/))) return "C" + x[1];   /* 101 / C101 → C101 */
-  if (proc === "帘布" && (x = m.match(/^(\d{3})$/))) return "C" + x[1];      /* 帘布名单偶省 C 前缀：203 → C203（2026-12-05 线上实例） */
-  if (proc === "压出" && (x = m.match(/^(\d{3})$/))) return "B" + x[1];      /* 压出同理：403 → B403 */
-  return m;
+  if (KQ_MID_CANON[m]) out = KQ_MID_CANON[m];
+  else if ((x = m.match(/^三复合(\d{3})$/))) out = "D" + x[1];
+  else if ((x = m.match(/^[卧立]贴(\d{3})$/))) out = "D" + x[1];
+  else if ((x = m.match(/^裸钢圈(\d{3})$/))) out = "D" + x[1];
+  else if ((x = m.match(/^包布30([1-7])$/))) out = "BH" + x[1];
+  else if ((x = m.match(/^B\d{3}/))) out = x[0];                          /* B201胎面 / B402内衬 → B201 / B402 */
+  else if ((x = m.match(/^(\d{3})(?:胎面|胎侧|内衬)$/))) out = "B" + x[1]; /* 403内衬 → B403 */
+  else if (proc === "带束" && (x = m.match(/^C?(1\d{2})$/))) out = "C" + x[1];   /* 101 / C101 → C101 */
+  else if (proc === "帘布" && (x = m.match(/^(\d{3})$/))) out = "C" + x[1];      /* 帘布名单偶省 C 前缀：203 → C203（2026-12-05 线上实例） */
+  else if (proc === "压出" && (x = m.match(/^(\d{3})$/))) out = "B" + x[1];      /* 压出同理：403 → B403 */
+  else out = m;
+  return KQ_MID_CANON[out] || out;   /* 转换结果再过一遍别名表：卧贴506 → D506 → D206（别名值都是不动点，不会循环） */
 }
 function normKqMachine(proc, m) {
   const b = normKqMachineBase(proc, m);
