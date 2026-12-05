@@ -149,6 +149,8 @@
     <button id="v-sum" onclick="setView('sum')">出勤汇总</button>
     <button onclick="addPerson()">＋ 添加人员</button>
     <button onclick="openDelPanel()" style="color:#c62828;border-color:#efb9b9">－ 删除人员（离职清理）</button>
+    <button id="clearMonBtn" onclick="clearMonthShifts()" style="color:#c62828;border-color:#efb9b9" title="清空当前页签（全部 / 某个队伍）所有人本月的班次格和 Excel 确认的出勤天数，人员名单保留。清空前先在云端留一份备份，7 天内可以撤销">清空本月考勤</button>
+    <button id="undoClearBtn" onclick="undoClearMonth()" style="display:none;color:#1b5e20;border-color:#a5d6a7;background:#f1f8f3"></button>
     <input class="search" id="kw" placeholder="搜索姓名/班组…" oninput="filterRowsOnly()">
   </div>
   <div id="anom-bar" class="anom-bar" style="display:none">
@@ -237,12 +239,14 @@ async function load() {
   MON = document.getElementById("mon").value || MON;
   NDAY = ndaysOf(MON);
   document.getElementById("hint").textContent = "加载中…";
+  const ck = clearMetaKey(MON);
   const [r, xr] = await Promise.all([
     fetch(`/api/kaoqin/data?m=${MON}`).then((x) => x.json()),
-    fetch(`/api/ls/get?keys=${XL_KEY}`).then((x) => x.json()).catch(() => null)
+    fetch(`/api/ls/get?keys=${XL_KEY},${ck}`).then((x) => x.json()).catch(() => null)
   ]);
   DATA = r.ok ? r : null;
   try { const xv = xr && xr.data && xr.data[XL_KEY]; XLDAYS = xv && xv.v ? JSON.parse(xv.v) : {}; } catch (e) { XLDAYS = {}; }
+  readClearUndo(xr && xr.data && xr.data[ck]); // 这个月还有没有可撤销的「清空本月考勤」
   renderTabs();
   render();
   document.getElementById("hint").textContent = DATA ? `${DATA.teams.length} 个队伍 · ${allPeople().length} 人` : "暂无数据，请先导入 Excel 考勤表";
@@ -346,7 +350,7 @@ function renderIn(ps) {
     const s = sum(arr);
     body += `<tr class="sub" data-sub="${esc(g)}"><td colspan="5">${esc(g)} 小计（${arr.length}人）</td><td>${fmt2(s.days)}</td><td>${fmt2(s.rest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">白12:${s.w12} 夜12:${s.n12} 中12:${s.m12} 8h:${s.h8} 4h:${s.h4}</td></tr>`;
   }
-  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次清理多名离职/异动人员。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
+  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次清理多名离职/异动人员。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
   restoreRange();
   paintReadMode();
 }
@@ -705,7 +709,11 @@ function updateToolbar() {
   if (!el) return;
   if (!SEL) { el.textContent = "未选中格子"; return; }
   el.textContent = RNG ? `已选 ${rangeCells().length} 格（活动格 ${SEL.n} ${SEL.d}日）` : `${SEL.n} · ${SEL.d} 日`;
-  const ub = document.getElementById("kqUndo"); if (ub) ub.disabled = !UNDO;
+  syncUndoBtn();
+}
+/* 工具条「撤销」：有普通批量操作可撤销，或者最近有一次「清空本月考勤」可撤销时可用 */
+function syncUndoBtn() {
+  const ub = document.getElementById("kqUndo"); if (ub) ub.disabled = !((UNDO && UNDO.length) || CLEAR_UNDO);
 }
 function setMsg(s) {
   const el = document.getElementById("kqMsg");
@@ -880,10 +888,170 @@ function fillFromTop() {                                   // Ctrl+D：没填输
   applyBatch(rangeCells().map((c) => ({ g: c.g, n: c.n, d: c.d, code: v })), "填充 " + v);
 }
 function undoBatch() {
-  if (!UNDO || !UNDO.length) { setMsg("没有可撤销的批量操作"); return; }
+  if (!UNDO || !UNDO.length) {
+    if (CLEAR_UNDO) return undoClearMonth();         // 没有别的批量操作可撤销时，撤销最近一次「清空本月考勤」
+    setMsg("没有可撤销的批量操作"); return;
+  }
   const back = UNDO;
   UNDO = null;
   applyBatch(back, "撤销", true);
+}
+/* ============ 清空本月考勤（可撤销） ============
+   清的是当前页签（全部 / 某个队伍）所有人本月的班次格，连同这些人「Excel 确认的出勤天数」（不清它的话
+   「出勤 / 休息天数」两列还留着旧数字）；人员名单保留。
+   清空前先把要清的内容存到云端（ls_store：kaoqin_clear_undo_<月份> 是清单，kaoqin_clear_undo_<月份>_<id> 存内容），
+   所以刷新页面、换台电脑也能撤销；每个月保留最近 5 次、7 天内有效。
+   撤销只把当时清掉的内容填回现在还空着的格子——清空之后新填的内容不会被覆盖 */
+const CLEAR_KEEP = 7 * 24 * 3600 * 1000, CLEAR_MAX = 5;
+let CLEAR_LIST = [];      // 当前月份还能撤销的清空，新的在前 [{ id, scope, at, n, xl }]
+let CLEAR_UNDO = null;    // CLEAR_LIST[0]；工具条的「撤销」在没有别的批量操作可撤销时撤的就是它
+let CLEAR_BUSY = false;   // 正在备份 / 清空 / 撤销，防止重复点击
+function clearMetaKey(m) { return "kaoqin_clear_undo_" + m; }
+function clearDataKey(m, id) { return "kaoqin_clear_undo_" + m + "_" + id; }
+function lsPut(k, v) {
+  return fetch("/api/ls/put", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ k, v }) })
+    .then((x) => x.json()).then((r) => { if (!r.ok) throw new Error(r.error || "ls put failed"); });
+}
+function clearAt(t) { const d = new Date(t), p = (n) => String(n).padStart(2, "0"); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; }
+function clearWho(scope) { return scope === "__all" ? "全部人员" : `「${scope}」`; }
+/* 当前页签这些人在 XLDAYS[MON] 里的条目 [[队伍|姓名, 天数]]：全部 = 整月；某队伍 = 「队伍|」开头的条目 */
+function xlOf(scope) {
+  const mm = XLDAYS[MON] || {}, out = [];
+  for (const [k, v] of Object.entries(mm)) if (scope === "__all" || k.startsWith(scope + "|")) out.push([k, v]);
+  return out;
+}
+function readClearUndo(ent) {
+  let list = [];
+  try { list = (ent && ent.v && JSON.parse(ent.v).list) || []; } catch (e) { list = []; }
+  const keep = list.filter((x) => x && x.id && x.at > Date.now() - CLEAR_KEEP);   // 过期的不再显示
+  if (keep.length !== list.length) lsPut(clearMetaKey(MON), JSON.stringify({ list: keep })).catch(() => {});
+  CLEAR_LIST = keep;
+  renderClearUndoBtn();
+}
+function renderClearUndoBtn() {
+  CLEAR_UNDO = CLEAR_LIST.length ? CLEAR_LIST[0] : null;
+  const b = document.getElementById("undoClearBtn");
+  if (b) {
+    b.style.display = CLEAR_UNDO ? "" : "none";
+    if (CLEAR_UNDO) {
+      const u = CLEAR_UNDO;
+      b.textContent = `↩ 撤销清空（${clearAt(u.at)}）`;
+      b.title = `撤销 ${clearAt(u.at)} 清空的${clearWho(u.scope)}考勤（${u.n} 格班次${u.xl ? "、" + u.xl + " 人的出勤天数" : ""}）：只填回现在还空着的格子，不会覆盖之后新填的内容`;
+    }
+  }
+  syncUndoBtn();
+}
+async function clearMonthShifts() {
+  flushEdit();
+  if (CLEAR_BUSY) return;
+  if (!DATA || !DATA.teams || !DATA.teams.length) { setMsg(`${MON} 没有人员名单，没有可清空的考勤`); return; }
+  const scope = TEAM;
+  const ps = scope === "__all" ? allPeople() : allPeople().filter((p) => p.grp === scope);
+  const cells = [];                                   // [队伍, 姓名, 日, 代码]
+  ps.forEach((p) => { for (const [d, c] of Object.entries(p.days)) if (c) cells.push([p.grp, p.name, Number(d), c]); });
+  const xl = xlOf(scope);
+  if (!cells.length && !xl.length) { setMsg(`${MON} ${clearWho(scope)}本来就是空的，没有可清空的考勤`); return; }
+  const who = scope === "__all" ? `全部 ${ps.length} 人` : `「${scope}」${ps.length} 人`;
+  const lines = [
+    `清空 ${MON} ${who}的考勤（${cells.length} 格班次${xl.length ? `、${xl.length} 人的出勤天数` : ""}）？`, "",
+    "· 只清班次格和 Excel 确认的出勤天数，人员名单保留",
+    "· 清空前先在云端留一份备份，7 天内可以撤销",
+    "· 撤销只填回还空着的格子，不会覆盖之后新填的内容",
+  ];
+  if (document.getElementById("kw").value.trim()) lines.push(`· 搜索框正在筛选，但清空的是${who}，不只是搜出来的几行`);
+  if (!confirm(lines.join("\n"))) return;
+  CLEAR_BUSY = true;
+  const hint = document.getElementById("hint"), oldHint = hint.textContent;
+  const at = Date.now(), id = at.toString(36) + Math.random().toString(36).slice(2, 6);
+  const rec = { id, scope, at, n: cells.length, xl: xl.length };
+  hint.textContent = "正在往云端备份…";
+  try {
+    await lsPut(clearDataKey(MON, id), JSON.stringify({ cells, xl }));
+    CLEAR_LIST = [rec, ...CLEAR_LIST].slice(0, CLEAR_MAX);
+    await lsPut(clearMetaKey(MON), JSON.stringify({ list: CLEAR_LIST }));
+  } catch (e) {
+    CLEAR_LIST = CLEAR_LIST.filter((x) => x.id !== id);
+    CLEAR_BUSY = false; hint.textContent = oldHint;
+    alert("备份没能存到云端，为了安全没有清空。请检查网络，或确认当前账号有编辑权限，然后重试。");
+    return;
+  }
+  try {
+    UNDO = null;                                      // 这一次的撤销走「撤销清空」，不进普通批量撤销
+    xlDrop(xl);
+    if (cells.length) applyBatch(cells.map(([g, n, d]) => ({ g, n, d, code:"" })), `清空 ${who}的班次`, true);
+    else render();
+    if (xl.length) await lsPut(XL_KEY, JSON.stringify(XLDAYS));
+    renderClearUndoBtn();
+    SAVEQ.then(() => setMsg(`已清空 ${who}的 ${cells.length} 格班次${xl.length ? "和出勤天数" : ""}，备份已存云端（7 天内可撤销）：点「撤销清空」恢复`));
+  } catch (e) {
+    setMsg("⚠ 班次已清空，但出勤天数没存上；可点「撤销清空」恢复后重试");
+  } finally { CLEAR_BUSY = false; hint.textContent = oldHint; }
+}
+function xlDrop(taken) {
+  if (!taken.length) return;
+  const mm = XLDAYS[MON] || {};
+  taken.forEach(([k]) => { delete mm[k]; });
+  if (!Object.keys(mm).length) delete XLDAYS[MON];
+}
+async function undoClearMonth() {
+  if (CLEAR_BUSY) return;
+  const u = CLEAR_UNDO;
+  if (!u) { setMsg("没有可撤销的清空"); return; }
+  flushEdit();
+  CLEAR_BUSY = true;
+  const dk = clearDataKey(MON, u.id);
+  let snap = null;
+  try { const j = await fetch("/api/ls/get?keys=" + dk).then((x) => x.json()); snap = j.data && j.data[dk] && j.data[dk].v ? JSON.parse(j.data[dk].v) : null; } catch (e) { snap = null; }
+  // 先把这次记录从清单里去掉，避免同一份备份被恢复两次
+  CLEAR_LIST = CLEAR_LIST.filter((x) => x.id !== u.id);
+  lsPut(dk, "").catch(() => {});
+  lsPut(clearMetaKey(MON), JSON.stringify({ list: CLEAR_LIST })).catch(() => {});
+  if (!snap) {
+    renderClearUndoBtn(); CLEAR_BUSY = false;
+    setMsg("⚠ 撤销失败：云端已经找不到这次清空的备份");
+    return;
+  }
+  // 班次：只填回现在还空着的格子
+  const pmap = new Map(); allPeople().forEach((p) => pmap.set(p.grp + "\u0001" + p.name, p));
+  const changes = [];
+  let kept = 0, gone = 0;
+  for (const [g, n, d, code] of snap.cells || []) {
+    const p = pmap.get(g + "\u0001" + n);
+    if (!p) { gone++; continue; }                     // 这个人已经不在名单里
+    if (p.days[String(d)]) { kept++; continue; }      // 清空之后新填过，保留
+    changes.push({ g, n, d, code });
+  }
+  // 出勤天数：只补回现在没有的
+  let xlBack = 0;
+  if ((snap.xl || []).length) {
+    XLDAYS[MON] = XLDAYS[MON] || {};
+    for (const [k, v] of snap.xl) if (XLDAYS[MON][k] == null) { XLDAYS[MON][k] = v; xlBack++; }
+    lsPut(XL_KEY, JSON.stringify(XLDAYS)).catch(() => {});
+  }
+  if (u.scope !== "__all" && TEAM !== u.scope) { TEAM = u.scope; renderTabs(); }   // 切回当时的页签，让人看到恢复出来的数据
+  if (changes.length) applyBatch(changes, "撤销清空");
+  else render();
+  renderClearUndoBtn();
+  CLEAR_BUSY = false;
+  let msg;
+  if (changes.length || xlBack) {
+    msg = "已恢复" + (changes.length ? ` ${changes.length} 格班次` : "") + (xlBack ? `${changes.length ? "、" : " "}${xlBack} 人的出勤天数` : "");
+    if (kept) msg += `，另有 ${kept} 格已有新内容、没有覆盖`;
+    if (gone) msg += `，${gone} 格的人员已不在名单里`;
+    msg += changes.length ? "（点「撤销」可再清掉）" : "";
+  } else {
+    msg = `这次清空的 ${u.n} 格现在都已经有内容了，没有需要恢复的`;
+  }
+  if (changes.length) SAVEQ.then(() => setMsg(msg)); else setMsg(msg);
+}
+/* 页面导入 Excel 成功后调用：文件里的班组被整组替换，之前的清空备份已经对不上，清掉这个月的撤销记录 */
+async function dropClearUndo(mon) {
+  const mk = clearMetaKey(mon);
+  let list = [];
+  try { const j = await fetch("/api/ls/get?keys=" + mk).then((x) => x.json()); list = (j.data && j.data[mk] && JSON.parse(j.data[mk].v).list) || []; } catch (e) { list = []; }
+  for (const x of list) lsPut(clearDataKey(mon, x.id), "").catch(() => {});
+  await lsPut(mk, JSON.stringify({ list: [] })).catch(() => {});
+  if (mon === MON) { CLEAR_LIST = []; renderClearUndoBtn(); }
 }
 /* ---------- 批量应用 + 保存 ---------- */
 function applyBatch(changes, label, noUndo) {
@@ -993,6 +1161,7 @@ document.getElementById("imp").addEventListener("change", async (e) => {
   if (!r.ok) { box.innerHTML = `<h3>导入失败</h3><p class="warn-item">${esc(r.error)}</p><p style="margin-top:12px;text-align:right"><button onclick="closeModal()">关闭</button></p>`; }
   else {
     const warns = r.warnings || [];
+    dropClearUndo(mon).catch(() => {});   // 导入会整组替换班组，之前的「清空」备份已对不上，作废
     box.innerHTML = `<h3>导入完成</h3>
       <div class="ok-item">${r.teams.map((t) => `${esc(t.grp)} ${t.people} 人`).join(" ｜ ")}　合计 ${r.nPeople} 人 / ${r.nDays} 条班次记录</div>
       ${warns.length ? `<p style="margin:10px 0 6px"><b>${warns.length} 条提醒</b>（系统不认识的代码已原样保存，请核对其含义；同名的人已自动区分；Excel 自带的在岗天数与按代码实算的不一致的已列出）：</p>` + warns.map((w) => `<div class="warn-item">${esc(w)}</div>`).join("") : "<p class='muted' style='margin-top:10px'>无异常提醒。</p>"}
