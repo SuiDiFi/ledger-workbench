@@ -368,12 +368,14 @@
   .flow-item:hover { background: #f8fafc; }
   .flow-box { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; cursor: pointer; }
   .flow-box input { width: 16px; height: 16px; margin: 0; accent-color: var(--brand); cursor: pointer; }
-  .flow-go { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0; border: none; background: transparent; text-align: left; cursor: pointer; font: inherit; }
+  .flow-go { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0; border: none; background: transparent; text-align: left; font: inherit; }
+  button.flow-go { cursor: pointer; }
   .flow-txt { font-size: 13.5px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
   .flow-to { font-size: 12px; line-height: 1.4; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .flow-go:hover .flow-txt, .flow-go:hover .flow-to { color: var(--brand); }
+  /* 线下事项（成本会、签单…）不是按钮，鼠标移上去不做「可以点」的样子 */
+  button.flow-go:hover .flow-txt, button.flow-go:hover .flow-to { color: var(--brand); }
   .flow-item.is-offline .flow-txt { color: var(--ink-2); }
-  .flow-item.is-done .flow-txt { color: var(--ink-3); text-decoration: line-through; }
+  .flow-item.is-done .flow-go .flow-txt { color: var(--ink-3); text-decoration: line-through; }
   .flow-note { display: flex; align-items: flex-start; gap: 10px; margin-top: 6px; padding: 0 8px; }
   .flow-note label { flex: none; padding-top: 7px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
   .flow-note textarea {
