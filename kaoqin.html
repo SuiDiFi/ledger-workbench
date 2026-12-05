@@ -94,6 +94,26 @@
   #kqTbl.rm-on td.cell.rm-col { box-shadow: inset 2px 0 0 rgba(26,96,192,.55), inset -2px 0 0 rgba(26,96,192,.55); }
   #kqTbl.rm-on td.cell.rm-cross { box-shadow: inset 0 0 0 2px #e65100; }
   #kqTbl.rm-on th.rm-col { background:#d7e6f5 !important; color:#1c2b3a; }
+  /* 全屏表格（#fsBtn）：整页铺满屏幕——表头/页签/工具条留在上方，表格卡片占满剩余高度；
+     解除 main 的 1500px 宽度上限和卡片的 75vh 高度上限，宽屏下整月表格一屏看全、不用左右拉 */
+  html.kq-fs, html.kq-fs body { height:100%; }
+  html.kq-fs body { display:flex; flex-direction:column; overflow:hidden; }
+  html.kq-fs header { flex:none; padding:8px 14px; }
+  html.kq-fs main { flex:1; min-height:0; max-width:none; margin:0; padding:8px 14px 10px; display:flex; flex-direction:column; }
+  html.kq-fs main > * { flex:none; }
+  html.kq-fs .legend, html.kq-fs .tabs, html.kq-fs .kq-tools, html.kq-fs .anom-bar, html.kq-fs .anom-cnt { margin-bottom:8px; }
+  html.kq-fs .card { flex:1; min-height:0; max-height:none; margin-bottom:0; }
+  html.kq-fs #fsBtn { background:#1c2b3a; color:#fff; border-color:#1c2b3a; }
+  html.kq-fs #fsBtn:hover { background:#2e3f52; }
+  #fsBtn svg { width:12px; height:12px; vertical-align:-1px; margin-right:3px; }
+  /* 屏幕偏窄（≤1619px：1366/1440/1536 的笔记本，或开了 125% 缩放的 1080p）时收紧留白，让 31 天的月份也一屏放完。
+     实测（31 天）：不收紧要视口 ≥1605px 才不出现横向滚动条，收紧后 ≥1335px 即可（日期格 28px 刚好放下「离职」两个字的代码） */
+  @media (max-width:1619px) {
+    html.kq-fs main { padding:6px 8px 8px; }
+    html.kq-fs .card { padding:6px; }
+    html.kq-fs .tbl th, html.kq-fs .tbl td { padding:2px 4px; }
+    html.kq-fs .tbl td.cell { min-width:28px; padding-left:1px; padding-right:1px; }
+  }
   button.dangerbtn { background:#c62828; color:#fff; border:none; padding:6px 14px; border-radius:6px; cursor:pointer; font-size:13px; }
   button.dangerbtn:hover { filter:brightness(1.1); }
   .dp-item { display:flex; gap:8px; align-items:center; padding:4px 6px; border-bottom:1px solid #f0f3f7; font-size:13px; cursor:pointer; }
@@ -154,6 +174,7 @@
     <button onclick="selectAllCells()">全选 Ctrl+A</button>
     <button id="kqUndo" onclick="undoBatch()" disabled>撤销 Ctrl+Z</button>
     <button id="rmBtn" onclick="toggleReadMode()" title="像 WPS「阅读模式」：选中格子时用细线标出所在行和列，防止输错行列（默认关）">阅读模式：关</button>
+    <button id="fsBtn" onclick="toggleFullTable()" title="一键铺满整个屏幕看表：不再受浏览器窗口宽度限制，宽屏下整月表格一屏看全、不用左右拉（Esc 或再点一次退出）">全屏表格</button>
     <span class="msg" id="kqMsg"></span>
   </div>
   <div class="card" id="content"></div>
@@ -325,7 +346,7 @@ function renderIn(ps) {
     const s = sum(arr);
     body += `<tr class="sub" data-sub="${esc(g)}"><td colspan="5">${esc(g)} 小计（${arr.length}人）</td><td>${fmt2(s.days)}</td><td>${fmt2(s.rest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">白12:${s.w12} 夜12:${s.n12} 中12:${s.m12} 8h:${s.h8} 4h:${s.h4}</td></tr>`;
   }
-  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次清理多名离职/异动人员。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
+  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次清理多名离职/异动人员。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
   restoreRange();
   paintReadMode();
 }
@@ -625,6 +646,43 @@ function paintReadMode() {
   const hrow = tbl.querySelector("tr");
   if (hrow) { const th = hrow.children[6 + SEL.d]; if (th) th.classList.add("rm-col"); }
 }
+/* ============ 全屏表格：整页铺满屏幕看表，Esc 或再点一次退出 ============
+   本页在操控台里是第三层 iframe（操控台 → 二合一页 → 考勤页），两层父页面都带 allowfullscreen，
+   所以直接对 <html> 调浏览器全屏：全屏的是整页（弹窗、下拉都照常可用），表格占满扣掉表头/页签/工具条后的全部高度和宽度。
+   浏览器不让全屏时（FS_FALLBACK）退化为「页内铺满」：样式相同，只是占的是当前 iframe 的区域 */
+const FS_ICON_IN  = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 1H1v3.5M7.5 1H11v3.5M11 7.5V11H7.5M1 7.5V11h3.5"/></svg>';
+const FS_ICON_OUT = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 4.5h3.5V1M11 4.5H7.5V1M7.5 11V7.5H11M4.5 11V7.5H1"/></svg>';
+let FS_FALLBACK = false;
+function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+function toggleFullTable() {
+  if (fsElement()) {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (exit) { try { Promise.resolve(exit.call(document)).catch(() => {}); } catch (e) {} }
+    return;
+  }
+  if (FS_FALLBACK) { FS_FALLBACK = false; syncFullTable(); return; }
+  const root = document.documentElement, req = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled) || !req) { FS_FALLBACK = true; syncFullTable(); return; }
+  try { Promise.resolve(req.call(root)).catch(() => { FS_FALLBACK = true; syncFullTable(); }); }
+  catch (e) { FS_FALLBACK = true; syncFullTable(); }
+}
+function syncFullTable() {
+  if (fsElement()) FS_FALLBACK = false; // 真全屏生效后清掉退化标记，两种状态不并存
+  const on = !!fsElement() || FS_FALLBACK;
+  document.documentElement.classList.toggle("kq-fs", on);
+  const b = document.getElementById("fsBtn");
+  if (b) b.innerHTML = on ? FS_ICON_OUT + " 退出全屏（Esc）" : FS_ICON_IN + " 全屏表格";
+}
+document.addEventListener("fullscreenchange", syncFullTable);
+document.addEventListener("webkitfullscreenchange", syncFullTable);
+/* 退化模式下浏览器不接管 Esc，自己监听；焦点在输入框/格子里时不拦（那里 Esc 是「撤销本次输入」） */
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !FS_FALLBACK) return;
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
+  FS_FALLBACK = false; syncFullTable();
+});
+syncFullTable();
 function paintRange() {
   document.querySelectorAll("#kqTbl td.cell.rng").forEach((x) => x.classList.remove("rng"));
   document.querySelectorAll("#kqTbl td.cell.sel").forEach((x) => x.classList.remove("sel"));
