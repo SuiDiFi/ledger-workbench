@@ -935,6 +935,7 @@ document.getElementById('aliasSave').onclick=saveAlias;
 document.getElementById('exp').onclick=()=>{
   const {list}=aggregate(WK);const kw=document.getElementById('kw').value.trim();
   const rows=list.filter(a=>inGrp(a)&&(!kw||a.name.includes(kw)||a.post.includes(kw)||a.grp.includes(kw)));
+  rows.sort((a,b)=>GORDER.indexOf(a.grp)-GORDER.indexOf(b.grp)||roleOrder(a.post)-roleOrder(b.post)||b.q-a.q);
   const head=['工序','岗位','姓名','岗位标准岗效','考核奖罚（元）','实得岗效','在岗天数','休息天数','总产量','日均产量(米)','报废奖罚(元·自动)','脱节奖罚(元·自动)','奖罚合计(元·自动)','总报废(kg)','日均报废(kg)','总脱节(分钟)','日均脱节(分钟)'];
   const body=rows.map(a=>[a.grp,a.post,a.name,a.e.s,a.e.a,a.e.r,a.on,a.off,a.post.indexOf('副手')>=0?'':Math.round(a.q),a.post.indexOf('副手')>=0?'':Math.round(a.avgQ),a.rwS==null?'':a.rwS,a.rwD==null?'':a.rwD,a.rw==null?'':a.rw,a.s.toFixed(1),a.avgS.toFixed(1),a.x.toFixed(1),a.avgX.toFixed(1)].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));
   const blob=new Blob(['\ufeff'+head.join(',')+'\n'+body.join('\n')],{type:'text/csv;charset=utf-8'});
