@@ -937,8 +937,26 @@ document.getElementById('exp').onclick=()=>{
   const rows=list.filter(a=>inGrp(a)&&(!kw||a.name.includes(kw)||a.post.includes(kw)||a.grp.includes(kw)));
   rows.sort((a,b)=>GORDER.indexOf(a.grp)-GORDER.indexOf(b.grp)||roleOrder(a.post)-roleOrder(b.post)||b.q-a.q);
   const head=['工序','岗位','姓名','岗位标准岗效','考核奖罚（元）','实得岗效','在岗天数','休息天数','总产量','日均产量(米)','报废奖罚(元·自动)','脱节奖罚(元·自动)','奖罚合计(元·自动)','总报废(kg)','日均报废(kg)','总脱节(分钟)','日均脱节(分钟)'];
-  const body=rows.map(a=>[a.grp,a.post,a.name,a.e.s,a.e.a,a.e.r,a.on,a.off,a.post.indexOf('副手')>=0?'':Math.round(a.q),a.post.indexOf('副手')>=0?'':Math.round(a.avgQ),a.rwS==null?'':a.rwS,a.rwD==null?'':a.rwD,a.rw==null?'':a.rw,a.s.toFixed(1),a.avgS.toFixed(1),a.x.toFixed(1),a.avgX.toFixed(1)].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));
-  const blob=new Blob(['\ufeff'+head.join(',')+'\n'+body.join('\n')],{type:'text/csv;charset=utf-8'});
+  const cq=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const money=v=>Math.round(v*100)/100;
+  /* 小计/合计行：列位置与页面一致（第 9 列总产量、11-13 奖罚、14 总报废、16 总脱节，其余留空） */
+  const sumRow=(label,t)=>[label,'','','','','','','',Math.round(t.q),'',money(t.sw),money(t.dw),money(t.w),t.s.toFixed(1),'',t.x.toFixed(1),''].map(cq).join(',');
+  const out=[head.map(cq).join(',')];
+  let lastG=null,lastK=null,sub=null;
+  const flushSub=()=>out.push(sumRow('小计（'+lastK+' · '+sub.n+' 人）',sub));
+  rows.forEach(a=>{
+    const rk=roleKind(a.post);
+    if(a.grp!==lastG||rk!==lastK){
+      if(lastG!==null)flushSub();
+      if(a.grp!==lastG){out.push([a.grp,'','','','','','','','','','','','','','','',''].map(cq).join(','));lastG=a.grp;}
+      lastK=rk;sub={q:0,s:0,x:0,w:0,sw:0,dw:0,n:0};
+    }
+    sub.q+=a.q;sub.s+=a.s;sub.x+=a.x;sub.w+=a.rw||0;sub.sw+=a.rwS||0;sub.dw+=a.rwD||0;sub.n++;
+    out.push([a.grp,a.post,a.name,a.e.s,a.e.a,a.e.r,a.on,a.off,a.post.indexOf('副手')>=0?'':Math.round(a.q),a.post.indexOf('副手')>=0?'':Math.round(a.avgQ),a.rwS==null?'':a.rwS,a.rwD==null?'':a.rwD,a.rw==null?'':a.rw,a.s.toFixed(1),a.avgS.toFixed(1),a.x.toFixed(1),a.avgX.toFixed(1)].map(cq).join(','));
+  });
+  if(lastG!==null)flushSub();
+  if(rows.length)out.push(sumRow('合计（'+rows.length+' 人）',{q:rows.reduce((s,a)=>s+a.q,0),s:rows.reduce((s,a)=>s+a.s,0),x:rows.reduce((s,a)=>s+a.x,0),sw:rows.reduce((s,a)=>s+(a.rwS||0),0),dw:rows.reduce((s,a)=>s+(a.rwD||0),0),w:rows.reduce((s,a)=>s+(a.rw||0),0)}));
+  const blob=new Blob(['\ufeff'+out.join('\n')+'\n'],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='半制品岗效报表_'+MON+(WK?'_'+weekName(WK).replace(/[()]/g,'').replace('~','-'):'')+'.csv';a.click();
 };
 boot();
