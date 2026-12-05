@@ -270,21 +270,34 @@ background:radial-gradient(ellipse 70% 40% at 50% -6%,rgba(24,86,160,.38),transp
 .hs-note{font-size:12.5px;color:var(--sub);line-height:1.6;padding:8px 10px;border-radius:8px;background:rgba(6,20,44,.5);border:1px solid var(--line)}
 .hs-note.warn{color:var(--gold);border-color:rgba(255,194,71,.35)}
 .hs-tbl-wrap{overflow:auto;overscroll-behavior:contain;border:1px solid rgba(70,130,200,.22);border-radius:8px;background:rgba(6,20,44,.5);max-height:min(64vh,620px)}
-table.hs-table{width:100%;border-collapse:collapse;font-size:13px}
+table.hs-table{width:100%;min-width:560px;border-collapse:collapse;font-size:13px}
 .hs-table th,.hs-table td{padding:0 10px;height:36px;border-bottom:1px solid rgba(70,130,200,.14);text-align:left;white-space:nowrap}
 .hs-table thead th{position:sticky;top:0;z-index:5;background:#0b2a4c;color:#cfe8ff;font-weight:700;box-shadow:inset 0 -1px 0 rgba(70,130,200,.35)}
-.hs-table th.u,.hs-table td.u{width:76px;color:var(--sub)}
-.hs-table th.q,.hs-table td.q{width:250px}
+.hs-table th.u,.hs-table td.u{width:52px;color:var(--sub)}
+.hs-table th.c,.hs-table td.c{width:132px}   /* 类别 */
+.hs-table th.q,.hs-table td.q{width:240px}
 .hs-table tbody tr:nth-child(even) td{background:rgba(255,255,255,.022)}
 .hs-table tbody tr:hover td{background:rgba(0,224,255,.05)}
 .hs-table td.l b{font-weight:700;color:var(--txt)}
 .hs-table .orph{font-size:12px;color:var(--gold);margin-left:8px}
-.hs-table input{width:100%;height:28px;background:rgba(3,12,28,.72);border:1px solid rgba(143,180,217,.55);border-radius:6px;color:var(--txt);padding:0 10px;text-align:right;font-size:14px;font-variant-numeric:tabular-nums;outline:none;font-family:inherit;transition:border-color .12s,background .12s}
-.hs-table input::placeholder{color:var(--sub);opacity:.7}
-.hs-table input:focus{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,224,255,.15);background:rgba(3,12,28,.95)}
-.hs-table input.filled{border-color:rgba(255,194,71,.6)}
-.hs-table input.bad{border-color:var(--danger);box-shadow:0 0 0 2px rgba(255,91,107,.18)}
-.hs-table input[readonly]{color:var(--gold);background:rgba(255,194,71,.07);cursor:default}
+/* 胶名格：像一行字、宽度贴着文字，下面一条虚线表示可以改，聚焦时亮起来。类别格：下拉框，平时只看到文字和一个小箭头。
+   注意优先级：下面的产生量样式写成 td.q input，只管产生量那一格（写成「.hs-table input」会把胶名框也套进去） */
+.hs-nm-w{display:inline-flex;align-items:center;gap:6px;max-width:100%;vertical-align:middle}
+.hs-table .hs-nm{flex:0 1 auto;width:auto;min-width:64px;max-width:100%;height:28px;padding:0 2px;background:transparent;border:0;border-bottom:1px dashed rgba(143,180,217,.55);border-radius:0;color:var(--txt);font-family:inherit;font-size:13px;font-weight:700;font-variant-numeric:normal;text-align:left;outline:none;box-shadow:none;transition:border-color .12s,background .12s;field-sizing:content}
+@supports not (field-sizing:content){.hs-table .hs-nm{width:9.5em}}   /* 老浏览器没有「宽度贴着文字」：给个固定宽度 */
+.hs-table .hs-nm:hover{border-bottom-style:solid;border-bottom-color:rgba(143,180,217,.9)}
+.hs-table .hs-nm:focus{border-bottom-style:solid;border-bottom-color:var(--cyan);background:rgba(3,12,28,.6);box-shadow:none}
+.hs-cat{height:28px;max-width:100%;padding:0 20px 0 4px;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5l3 3 3-3' fill='none' stroke='%238fb4d9' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 6px center;border:1px solid transparent;border-radius:6px;color:var(--sub);font-family:inherit;font-size:12.5px;cursor:pointer;outline:none;appearance:none;-webkit-appearance:none;color-scheme:dark;transition:border-color .12s}
+.hs-cat:hover{border-color:rgba(143,180,217,.55)}
+.hs-cat:focus-visible{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,224,255,.15)}
+.hs-ro{color:var(--dim)}
+.hs-chg{font-style:normal;flex:none;font-size:12px;line-height:1;color:var(--gold);background:rgba(255,194,71,.14);border-radius:4px;padding:3px 5px;white-space:nowrap}
+.hs-table td.q input{width:100%;height:28px;background:rgba(3,12,28,.72);border:1px solid rgba(143,180,217,.55);border-radius:6px;color:var(--txt);padding:0 10px;text-align:right;font-size:14px;font-variant-numeric:tabular-nums;outline:none;font-family:inherit;transition:border-color .12s,background .12s}
+.hs-table td.q input::placeholder{color:var(--sub);opacity:.7}
+.hs-table td.q input:focus{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(0,224,255,.15);background:rgba(3,12,28,.95)}
+.hs-table td.q input.filled{border-color:rgba(255,194,71,.6)}
+.hs-table td.q input.bad{border-color:var(--danger);box-shadow:0 0 0 2px rgba(255,91,107,.18)}
+.hs-table td.q input[readonly]{color:var(--gold);background:rgba(255,194,71,.07);cursor:default}
 .hs-sh{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
 .hs-sh button,.hs-sh span{font-family:inherit;font-size:12px;line-height:1;padding:6px 9px;border-radius:999px;border:1px solid var(--line);background:rgba(80,140,200,.12);color:var(--sub);cursor:pointer}
 .hs-sh span{cursor:default}
@@ -608,7 +621,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       </section>
 
       <section class="ecard hs" id="secHs">
-        <div class="ecard-h" id="hsDailyTitle"><span class="no" aria-hidden="true">4</span><h3>每日录入回丝</h3><span class="formula">按胶名填当天的回丝产生量：填数记一笔，清空删一笔，回车跳到下一行</span><button type="button" class="hs-lnk" onclick="entryJump('tabEntry')">回到顶部</button></div>
+        <div class="ecard-h" id="hsDailyTitle"><span class="no" aria-hidden="true">4</span><h3>每日录入回丝</h3><span class="formula">按胶名填当天的回丝产生量（kg）：填数记一笔，清空删一笔，回车跳到下一行；胶名、类别可以在表里直接改</span><button type="button" class="hs-lnk" onclick="entryJump('tabEntry')">回到顶部</button></div>
         <div id="hsDaily">
           <div id="hsBar" class="hs-bar"><span class="hs-load">回丝录入加载中…</span></div>
           <div class="hs-status" id="hsStatus" role="status" aria-live="polite"></div>
@@ -1750,23 +1763,33 @@ function exportReportExcel(){
   setEntryStatus('✓ 周报月报已导出');
 }
 
-/* ================== 每日录入回丝：按胶名 · 单位 · 产生量 ================== */
-/* 记录与物料收发存的收发流水同一结构（k:'in' 收进，c:'回丝'，单位吨），单独存 HS_KEY、只由本页写入；
+/* ================== 每日录入回丝：胶名 · 类别 · 单位 · 产生量 ================== */
+/* 记录与物料收发存的收发流水同一结构（k:'in' 收进，c:'回丝'，数量 qty 按吨存），单独存 HS_KEY、只由本页写入；
    物料收发存只读这个键并进它的报表，两边看到的回丝永远是同一份。
+   页面按 kg 录、按 kg 显示（存的时候换算回吨：物料收发存的报表按吨读同一个 qty）。
+   胶名、类别默认取物料收发存的胶名清单，在表里可以直接改：改过的存在同一个键的 meta 里（names / cats，编码 → 改后的值），
+   只影响这个板块的显示和工序归属——记录仍对应清单里的同一个胶料，物料收发存那边的名字不变。
    表里只有一格「产生量」：填数 = 记一笔，清空 = 删这一笔；白班、夜班分开录、互不覆盖。
    全天视图看的是各班的合计：两个班都录过的胶名那一格只读，点格子下面的班次切过去改。 */
 const HS_KEY='huangsi_huisi_daily_v1';
 const HS_UI_KEY='huangsi_huisi_daily_ui_v1';     /* 上次看的日期 / 班次：只存本机、不同步 */
-const HS_DRAFT_KEY='huisi_hs_draft_v1';          /* 没保存的产生量：只存本标签页，页面被刷新后原样回来 */
+const HS_DRAFT_KEY='huisi_hs_draft_v2';          /* 没保存的产生量：只存本标签页，页面被刷新后原样回来。
+                                                  v2 = 按 kg 存；v1 是按吨存的，换单位后不能再用 */
 const HS_WMS_KEY='wms_inout_v3';                   /* 物料收发存的数据包：只读它的胶名清单（名称 / 类别 / 单位） */
 const HS_CAT='回丝';
 const HS_SHIFTS=['白班','夜班'];
-const HS={date:'',shift:'',q:'',cat:'',only:false,specs:[],byCode:{},alias:{},recs:[],sums:null,rows:[],msg:'',warn:false,fetched:false,fetchedAt:0,net:0,legacy:[],dirtyN:0};
+const HS={date:'',shift:'',q:'',cat:'',only:false,specs:[],byCode:{},alias:{},recs:[],meta:{names:{},cats:{}},view:{},sums:null,rows:[],msg:'',warn:false,fetched:false,fetchedAt:0,net:0,legacy:[],dirtyN:0};
 const hsEsc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hsPad=n=>String(n).padStart(2,'0');
 function hsToday(){const d=new Date();return d.getFullYear()+'-'+hsPad(d.getMonth()+1)+'-'+hsPad(d.getDate())}
 function hsShiftDate(s,n){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return d.getFullYear()+'-'+hsPad(d.getMonth()+1)+'-'+hsPad(d.getDate())}
-const hsR3=v=>Math.round(v*1000)/1000;            /* 吨保留到 kg */
+const hsR3=v=>Math.round(v*1000)/1000;            /* 吨保留到 kg；页面上的 kg 数也用它保留 3 位小数 */
+const hsR6=v=>Math.round(v*1000000)/1000000;       /* 吨保留到 g：kg 填到小数 3 位也原样存得下 */
+/* 清单里的单位是吨（现在 103 个胶料都是），所以页面按 kg 录、按 kg 显示，存库换算回吨；
+   万一清单里有单位是 kg 的胶料，物料收发存的 qty 就是按 kg 记的，这里跟着不换算 */
+const hsKgPer=code=>{const u=(HS.byCode[code]||{}).unit||'';return /^\s*(kg|kgs|公斤|千克)\s*$/i.test(u)?1:1000};
+const hsToKg=(t,code)=>hsR3((Number(t)||0)*hsKgPer(code));   /* 吨 → 页面上的 kg */
+const hsToT=(kg,code)=>hsR6((Number(kg)||0)/hsKgPer(code));   /* 页面上的 kg → 存库的吨 */
 function hsFmt(v,n){if(v==null||isNaN(v))return'—';const a=Math.pow(10,n);return String(Math.round(v*a)/a)}
 function hsParse(v){const n=parseFloat(String(v==null?'':v).replace(/,/g,''));return isNaN(n)?null:n}
 const hsNum0=v=>{const n=hsParse(v);return n==null?0:n};
@@ -1776,14 +1799,22 @@ function hsUid(){return 'h'+Date.now().toString(36)+Math.random().toString(36).s
 
 /* ---- 读写：启动只读不写（否则每次加载都算「本地有改动」，各设备会互相刷新） ---- */
 function hsLoad(){
-  let recs=[];
-  try{const j=JSON.parse(localStorage.getItem(HS_KEY)||'null');if(j&&Array.isArray(j.recs))recs=j.recs}catch(e){}
+  let recs=[],meta={};
+  try{const j=JSON.parse(localStorage.getItem(HS_KEY)||'null');if(j&&Array.isArray(j.recs))recs=j.recs;if(j&&j.meta&&typeof j.meta==='object')meta=j.meta}catch(e){}
   HS.recs=recs.filter(r=>r&&typeof r==='object'&&r.id&&(r.k==='in'||r.k==='use')&&r.d&&r.s);
+  /* 在表里改过的胶名 / 类别：编码 → 改后的值（只收字符串） */
+  HS.meta={names:{},cats:{}};
+  ['names','cats'].forEach(function(k){const o=meta[k];if(o&&typeof o==='object')Object.keys(o).forEach(function(c){if(typeof o[c]==='string'&&o[c])HS.meta[k][c]=o[c]})});
   try{const u=JSON.parse(localStorage.getItem(HS_UI_KEY)||'null');if(u&&/^\d{4}-\d{2}-\d{2}$/.test(u.date||''))HS.date=u.date;if(u&&HS_SHIFTS.indexOf(u.shift)>=0)HS.shift=u.shift}catch(e){}
   if(!HS.date)HS.date=hsToday();
 }
 function hsStore(){
-  localStorage.setItem(HS_KEY,JSON.stringify({v:1,recs:HS.recs}));
+  /* 没改过胶名 / 类别就不带 meta：存下来的字符串和以前一模一样 */
+  const m={},o={v:1,recs:HS.recs};
+  if(Object.keys(HS.meta.names).length)m.names=HS.meta.names;
+  if(Object.keys(HS.meta.cats).length)m.cats=HS.meta.cats;
+  if(Object.keys(m).length)o.meta=m;
+  localStorage.setItem(HS_KEY,JSON.stringify(o));
   HS.sums=null;
   try{localStorage.setItem(HS_UI_KEY,JSON.stringify({date:HS.date,shift:HS.shift}))}catch(e){}
 }
@@ -1804,7 +1835,7 @@ function hsDraftSync(){
   document.querySelectorAll('#hsDaily input[data-i]').forEach(i=>{
     if(i.readOnly)return;
     const s=HS.rows[+i.dataset.i];if(!s)return;
-    if(hsBad(i.value)||Math.abs(hsNum0(i.value)-hsVal(s.code).v)>1e-9)HSD.rows[s.code]=i.value;   /* 不是数字的也留着：刷新后原样回来、照样标红 */
+    if(hsBad(i.value)||Math.abs(hsNum0(i.value)-hsToKg(hsVal(s.code).v,s.code))>1e-9)HSD.rows[s.code]=i.value;   /* 不是数字的也留着：刷新后原样回来、照样标红 */
   });
   try{if(Object.keys(HSD.rows).length)sessionStorage.setItem(HS_DRAFT_KEY,JSON.stringify(HSD));else sessionStorage.removeItem(HS_DRAFT_KEY)}catch(e){}
 }
@@ -1815,32 +1846,37 @@ function hsReindex(){
   const byName={};
   HS.specs.forEach(s=>{HS.byCode[s.code]=s;if(s.name&&!byName[s.name])byName[s.name]=s});
   HS.recs.forEach(r=>{if(HS.byCode[r.s]||HS.alias[r.s])return;const sp=r.nm&&byName[r.nm];if(sp)HS.alias[r.s]=sp.code});
+  /* 每个编码在表里显示的胶名 / 类别：默认是物料收发存清单里的，在这里改过的以改过的为准 */
+  HS.view={};
+  HS.specs.forEach(s=>{HS.view[s.code]={name:HS.meta.names[s.code]||(s.name||s.code),cat:HS.meta.cats[s.code]||(s.cat||''),orig:s.name||s.code}});
+  HS.recs.forEach(r=>{const c=hsCodeOf(r);if(HS.view[c])return;HS.view[c]={name:HS.meta.names[c]||r.nm||c,cat:'',orig:r.nm||c}});
 }
+const hsView=code=>HS.view[code]||{name:code,cat:'',orig:code};
 const hsCodeOf=r=>HS.alias[r.s]||r.s;
 /* 某胶名某天某类（本班次）的单据 */
 const hsLines=(code,date,kind,shift)=>HS.recs.filter(r=>hsCodeOf(r)===code&&r.d===date&&r.k===kind&&(!shift||(r.sh||'')===shift));
-/* 某胶名在当前视图（日期 × 班次；全天 = 不分班）里已保存的产生量、单据数、各班的数 */
+/* 某胶名在当前视图（日期 × 班次；全天 = 不分班）里已保存的产生量（吨）、单据数、各班的数 */
 function hsVal(code){
   const ex=hsLines(code,HS.date,'in',HS.shift),by={};let v=0,kinds=0;
   ex.forEach(r=>{const q=hsPosIn(r);v+=q;const sh=r.sh||'';if(by[sh]===undefined)kinds++;by[sh]=(by[sh]||0)+q});
   return {v:v,n:ex.length,by:by,multiShift:kinds>1};
 }
 function hsRowList(){
-  const list=HS.specs.map(s=>({code:s.code,name:s.name||s.code,cat:s.cat||'',unit:s.unit||'吨'}));
+  const list=HS.specs.map(s=>({code:s.code,name:hsView(s.code).name,cat:hsView(s.code).cat,unit:s.unit||'吨'}));
   /* 胶名清单里已经没有、但回丝记录还在的胶名：接在末尾，保证这些数据看得见、删得掉 */
   const seen={};HS.specs.forEach(s=>{seen[s.code]=1});
-  HS.recs.forEach(r=>{const c=hsCodeOf(r);if(seen[c])return;seen[c]=1;list.push({code:c,name:r.nm||c,cat:'',unit:'吨',orphan:true})});
+  HS.recs.forEach(r=>{const c=hsCodeOf(r);if(seen[c])return;seen[c]=1;list.push({code:c,name:hsView(c).name,cat:'',unit:'吨',orphan:true})});
   return list;
 }
-/* 某天各工序的回丝合计（kg，全天不分班，以前录的单据按实际收进口径）：这就是「当班回丝率录入」里回丝列的来源 */
+/* 某天各类别的回丝合计（kg，全天不分班，以前录的单据按实际收进口径）：这就是「当班回丝率录入」里回丝列的来源 */
 function hsDaySums(date){
   if(!HS.sums)HS.sums={};
   if(HS.sums[date])return HS.sums[date];
   const o={};
   HS.recs.forEach(r=>{
     if(r.d!==date||r.k!=='in')return;
-    const sp=HS.byCode[hsCodeOf(r)],c=(sp&&sp.cat)||'未分类',x=o[c]=o[c]||{kg:0,n:0};
-    x.kg+=hsPosIn(r)*1000;x.n++;
+    const c=hsCodeOf(r),cat=hsView(c).cat||'未分类',x=o[cat]=o[cat]||{kg:0,n:0};
+    x.kg+=hsToKg(hsPosIn(r),c);x.n++;
   });
   Object.keys(o).forEach(c=>{o[c].kg=hsR3(o[c].kg)});
   HS.sums[date]=o;return o;
@@ -1854,7 +1890,7 @@ function hsTip(){
   const old=HS.legacy.filter(r=>!HS.recs.some(x=>x.id===r.id)).length;
   const useN=HS.recs.filter(r=>r.k!=='in').length;
   const src=HS.specs.length
-    ? '胶名、类别、单位取自物料收发存（'+HS.specs.length+' 个胶料'+(HS.fetched?'':'，正在取最新一份…')+'），回丝记录两边共用'
+    ? '胶名、类别默认取自物料收发存（'+HS.specs.length+' 个胶料'+(HS.fetched?'':'，正在取最新一份…')+'），在表里可以直接改、只影响这里；产生量按 kg 录，回丝记录两边共用'
     : (HS.fetched?'胶名清单没取到（物料收发存还没有数据或网络不通）':'胶名清单还没取到');
   return '<span>'+src+' <button type="button" class="hs-lnk" onclick="hsEnsureSpecs(1)">刷新胶名清单</button></span>'
     +(old?'　<span class="warn">物料收发存里还有 '+old+' 条以前手录的回丝记录</span> <button type="button" class="hs-lnk" onclick="hsImportLegacy()">迁入到这里</button>':'')
@@ -1872,11 +1908,11 @@ function hsLiveSums(){
   HS.recs.forEach(r=>{
     if(r.d!==HS.date||r.k!=='in')return;
     if(!HS.shift||(r.sh||'')===HS.shift)return;      /* 当前视图里的记录：下面按格子里的数算 */
-    const sp=HS.byCode[hsCodeOf(r)];add((sp&&sp.cat)||'未分类',hsPosIn(r)*1000);
+    const c=hsCodeOf(r);add(hsView(c).cat||'未分类',hsToKg(hsPosIn(r),c));
   });
   document.querySelectorAll('#hsDaily input[data-i]').forEach(i=>{
     const s=HS.rows[+i.dataset.i],q=hsNum0(i.value);if(!s||q<=0)return;
-    add((s.cat&&!s.orphan)?s.cat:'未分类',q*1000);
+    add((s.cat&&!s.orphan)?s.cat:'未分类',q);        /* 格子里填的就是 kg */
   });
   Object.keys(o).forEach(c=>{o[c].kg=hsR3(o[c].kg)});
   return o;
@@ -1885,7 +1921,7 @@ function hsLiveSums(){
 function hsPanel(){
   const s=hsLiveSums(),can=hsCanApply(HS.date);
   let n=0,kg=0;
-  document.querySelectorAll('#hsDaily input[data-i]').forEach(i=>{const q=hsNum0(i.value);if(q>0){n++;kg+=q}});
+  document.querySelectorAll('#hsDaily input[data-i]').forEach(i=>{const q=hsNum0(i.value);if(q>0){n++;kg+=q}});   /* 格子里填的就是 kg */
   const chips=PROC_NAMES.map((p,i)=>{
     const on=!!(s[p]&&s[p].kg>0);
     return '<div class="hs-proc'+(on?'':' off')+'"><span class="n">'+p+'</span>'
@@ -1899,7 +1935,7 @@ function hsPanel(){
     : (has
       ? '<button type="button" class="hs-apply" onclick="hsApplyAll()" title="把 6 个工序的合计一次填进上方「当班回丝率录入」这一天的回丝格">一键带入当班回丝率</button>'
       : '<div class="hs-note">这里只管记录。上方「当班回丝率录入」的回丝格不会自动改：填完保存后点工序卡上的「填入」或「一键带入」才写过去。</div>');
-  return '<div class="hs-day"><span class="lab">'+(HS.shift||'全天')+'合计</span><span class="big">'+hsFmt(hsR3(kg*1000),1)+'</span><span class="u">kg</span><span class="sub">'+n+' 个胶名 · '+hsFmt(hsR3(kg),3)+' 吨</span></div>'
+  return '<div class="hs-day"><span class="lab">'+(HS.shift||'全天')+'合计</span><span class="big">'+hsFmt(hsR3(kg),1)+'</span><span class="u">kg</span><span class="sub">'+n+' 个胶名</span></div>'
     +'<div class="hs-pl">当日回丝 · 按工序（kg）</div><div class="hs-procs">'+chips+'</div>'
     +(other?'<div class="hs-other">其他类别（不在当班回丝率的 6 个工序里，只统计、不带入）：'+hsEsc(other)+'</div>':'')
     +'<div class="hs-tail">'+tail+'</div>';
@@ -1926,22 +1962,37 @@ function hsRender(){
   HS.rows=hsRowList();
   if(HS.cat&&hsCats().indexOf(HS.cat)<0)HS.cat='';
   const all=HS.shift==='',dv=(HSD.date===HS.date&&HSD.shift===HS.shift)?HSD.rows:null;
+  const cats=hsCats();
   const rows=HS.rows.map((s,i)=>{
-    const a=hsVal(s.code),ro=all&&a.multiShift;
-    const raw=(dv&&dv[s.code]!=null)?String(dv[s.code]):(a.v?String(hsR3(a.v)):'');
-    const inp='<input type="text" inputmode="decimal" data-i="'+i+'" value="'+hsEsc(raw)+'" placeholder="0" class="'+(hsNum0(raw)>0?'filled':'')+(hsBad(raw)?' bad':'')+'" aria-label="'+hsEsc(s.name)+' 产生量，单位'+hsEsc(s.unit)+'"'+(ro?' readonly title="白班、夜班都录了这一个胶名：切到对应班次再改"':'')+'>';
+    const a=hsVal(s.code),ro=all&&a.multiShift,savedKg=hsToKg(a.v,s.code);
+    const raw=(dv&&dv[s.code]!=null)?String(dv[s.code]):(a.v?hsFmt(savedKg,3):'');        /* 格子里显示的是 kg */
+    const inp='<input type="text" inputmode="decimal" data-i="'+i+'" value="'+hsEsc(raw)+'" placeholder="0" class="'+(hsNum0(raw)>0?'filled':'')+(hsBad(raw)?' bad':'')+'" aria-label="'+hsEsc(s.name)+' 产生量，单位 kg"'+(ro?' readonly title="白班、夜班都录了这一个胶名：切到对应班次再改"':'')+'>';
     const chips=ro
-      ? HS_SHIFTS.filter(sh=>a.by[sh]!==undefined).map(sh=>'<button type="button" onclick="hsSetShift(\''+sh+'\')" title="切到'+sh+'视图修改">'+sh+' '+hsFmt(hsR3(a.by[sh]),3)+'</button>').join('')
-        +(a.by['']!==undefined?'<span>未分班 '+hsFmt(hsR3(a.by['']),3)+'</span>':'')
+      ? HS_SHIFTS.filter(sh=>a.by[sh]!==undefined).map(sh=>'<button type="button" onclick="hsSetShift(\''+sh+'\')" title="切到'+sh+'视图修改">'+sh+' '+hsFmt(hsToKg(a.by[sh],s.code),3)+'</button>').join('')
+        +(a.by['']!==undefined?'<span>未分班 '+hsFmt(hsToKg(a.by[''],s.code),3)+'</span>':'')
       : '';
+    /* 胶名 / 类别：清单里的胶料可以直接在格子里改（改过的带「已改」标记）；清单里已经没有的胶名只读 */
+    const vw=hsView(s.code),sp=HS.byCode[s.code],nmChg=!s.orphan&&vw.name!==vw.orig,ctChg=!s.orphan&&!!sp&&vw.cat!==(sp.cat||'');
+    const name=s.orphan
+      ? '<b>'+hsEsc(s.name)+'</b><span class="orph">已不在胶名清单</span>'
+      : '<span class="hs-nm-w"><input type="text" class="hs-nm" data-nm="'+i+'" value="'+hsEsc(s.name)+'" aria-label="胶名 '+hsEsc(s.name)+'（编码 '+hsEsc(s.code)+'，清单里的原名 '+hsEsc(vw.orig)+'）" spellcheck="false" autocomplete="off" onchange="hsRename('+i+',this.value)">'
+        +'<i class="hs-chg" data-chg="nm'+i+'"'+(nmChg?'':' hidden')+' title="在这里改过；物料收发存里的胶名是「'+hsEsc(vw.orig)+'」">已改</i></span>';
+    /* 类别下拉：清单里有的类别都能选；这个胶料在清单里本来没有类别时多一个「未分类」 */
+    const extra=(cats.indexOf(s.cat)<0)?[s.cat]:[];
+    const cat=s.orphan
+      ? '<span class="hs-ro">—</span>'
+      : '<span class="hs-nm-w"><select class="hs-cat" data-cat="'+i+'" aria-label="'+hsEsc(s.name)+' 的类别（决定回丝算到哪个工序）" onchange="hsRecat('+i+',this.value)">'
+        +cats.concat(extra).map(c=>'<option value="'+hsEsc(c)+'"'+(s.cat===c?' selected':'')+'>'+hsEsc(c||'（未分类）')+'</option>').join('')+'</select>'
+        +'<i class="hs-chg" data-chg="ct'+i+'"'+(ctChg?'':' hidden')+' title="在这里改过；物料收发存里的类别是「'+hsEsc(sp?(sp.cat||'（空）'):'')+'」">已改</i></span>';
     return '<tr data-i="'+i+'"'+(hsNum0(raw)>0?' class="filled"':'')+' title="'+hsEsc(s.code)+(s.cat&&!s.orphan?' · '+hsEsc(s.cat):'')+'"'+(s.orphan?' data-orphan="1"':'')+'>'
-      +'<td class="l"><b>'+hsEsc(s.name)+'</b>'+(s.orphan?'<span class="orph">已不在胶名清单</span>':'')+'</td>'
-      +'<td class="u">'+hsEsc(s.unit)+'</td>'
+      +'<td class="l">'+name+'</td>'
+      +'<td class="c">'+cat+'</td>'
+      +'<td class="u">kg</td>'
       +'<td class="q">'+inp+(chips?'<span class="hs-sh">'+chips+'</span>':'')+'</td></tr>';
   }).join('');
   const table=HS.rows.length
-    ? '<table class="hs-table"><thead><tr><th class="l">胶名</th><th class="u">单位</th><th class="q">产生量</th></tr></thead><tbody>'+rows
-      +'<tr class="sum"><td class="l">'+(all?'全天合计':HS.shift+'合计')+'</td><td class="u">吨</td><td class="q"><b id="hsTIn">0</b></td></tr></tbody></table>'
+    ? '<table class="hs-table"><thead><tr><th class="l">胶名</th><th class="c">类别</th><th class="u">单位</th><th class="q">产生量</th></tr></thead><tbody>'+rows
+      +'<tr class="sum"><td class="l">'+(all?'全天合计':HS.shift+'合计')+'</td><td class="c"></td><td class="u">kg</td><td class="q"><b id="hsTIn">0</b></td></tr></tbody></table>'
     : '<div class="hs-empty">'+(HS.specs.length?'没有符合条件的胶名':'胶名清单还没取到：点下方「刷新胶名清单」重试')+'</div>';
   bar.innerHTML=hsBarHtml();
   body.innerHTML='<div class="hs-main"><div class="hs-side" id="hsSide">'+hsPanel()+'</div><div class="hs-tbl-wrap">'+table+'</div></div>'
@@ -1953,7 +2004,7 @@ function hsApplyFilter(){
   const q=HS.q.trim().toLowerCase(),cat=HS.cat;
   document.querySelectorAll('#hsDaily tr[data-i]').forEach(tr=>{
     const s=HS.rows[+tr.dataset.i];if(!s)return;
-    const i=tr.querySelector('input');
+    const i=tr.querySelector('input[data-i]');          /* 行里还有胶名输入框：只认产生量这一格 */
     const filled=hsVal(s.code).v>0||(i&&hsNum0(i.value)>0);
     const hide=(cat&&!s.orphan&&s.cat!==cat)||(q&&s.name.toLowerCase().indexOf(q)<0&&s.code.toLowerCase().indexOf(q)<0)||(HS.only&&!filled);
     tr.style.display=hide?'none':'';
@@ -1965,12 +2016,12 @@ function hsLive(){
   document.querySelectorAll('#hsDaily input[data-i]').forEach(i=>{
     const raw=i.value.trim(),q=hsNum0(raw),b=hsBad(raw);
     t.in+=q;i.classList.toggle('filled',q>0);i.classList.toggle('bad',b);if(b)bad++;
-    if(!i.readOnly){const s=HS.rows[+i.dataset.i];if(s&&Math.abs(q-hsVal(s.code).v)>1e-9)dn++}
+    if(!i.readOnly){const s=HS.rows[+i.dataset.i];if(s&&Math.abs(q-hsToKg(hsVal(s.code).v,s.code))>1e-9)dn++}
   });
   HS.dirtyN=dn;HS.bad=bad;
   const e=document.getElementById('hsTIn');if(e)e.textContent=hsFmt(hsR3(t.in),3);
   const b=document.getElementById('hsSaveBtn');
-  if(b){b.classList.toggle('dirty',dn>0);b.title=dn?'有 '+dn+' 格产生量还没保存':'把表里的产生量保存到 '+HS.date+(HS.shift?' '+HS.shift:' 全天')}
+  if(b){b.classList.toggle('dirty',dn>0);b.title=dn?'有 '+dn+' 格产生量还没保存':'把表里的产生量（kg）保存到 '+HS.date+(HS.shift?' '+HS.shift:' 全天')}
   const side=document.getElementById('hsSide');if(side)side.innerHTML=hsPanel();
   hsDraftSync();entryDirtySync();
 }
@@ -1991,16 +2042,18 @@ function hsLatest(){
 }
 
 /* ---- 保存：一格对一笔。填数 = 记一笔（同一格原来有多张单据时并成这一笔），清空 = 删这一笔；
-        不是数字 / 负数的格子不动并标红；只动当前视图（班次）里的记录 ---- */
+        不是数字 / 负数的格子不动并标红；只动当前视图（班次）里的记录。
+        格子里填的是 kg，记录里存的是吨 ---- */
 function hsSaveDaily(silent){
   const date=HS.date,shift=HS.shift,badVals=[];let touched=0;
   document.querySelectorAll('#hsDaily input[data-i]').forEach(i=>{
     const s=HS.rows[+i.dataset.i];if(!s||i.readOnly)return;
     const raw=i.value.trim(),n=hsParse(raw);
     if(raw!==''&&(n==null||n<0)){badVals.push([i.dataset.i,i.value]);return}   /* 不是数字 / 负数：不保存，重画后原样留着（标红） */
-    const q=hsR3(n||0),ex=hsLines(s.code,date,'in',shift);
-    if(Math.abs(q-hsVal(s.code).v)<=1e-9)return;                 /* 没改 */
-    if(q>0){
+    const kg=hsR3(n||0),ex=hsLines(s.code,date,'in',shift);
+    if(Math.abs(kg-hsToKg(hsVal(s.code).v,s.code))<=1e-9)return;   /* 没改 */
+    const q=hsToT(kg,s.code);
+    if(kg>0){
       if(ex.length){
         const r=ex[0];r.qty=q;r.act=null;if(shift)r.sh=shift;touched++;
         if(ex.length>1){const rest=ex.slice(1);HS.recs=HS.recs.filter(x=>rest.indexOf(x)<0)}
@@ -2019,6 +2072,42 @@ function hsSaveDaily(silent){
     hsStatus((touched?('✓ 已保存 '+when+'，'+touched+' 处变动'):(when+' 没有需要保存的变动'))+(bad?('；'+bad+' 格不是数字，没有保存（已标红）'):''),!touched&&bad>0);
   }
   return touched;
+}
+
+/* ---- 在表里改胶名 / 类别：存进同一个键的 meta，只影响这个板块 ----
+   记录里存的仍是清单里的编码和原名（nm），所以物料收发存照样按编码把回丝并到同一个胶料上，那边的报表显示原名；
+   改回清单里的原名 / 原类别 = 删掉这条修改 */
+function hsChgMark(i,kind,on,title){const el=document.querySelector('#hsDaily [data-chg="'+kind+i+'"]');if(el){el.hidden=!on;el.title=title}}
+function hsRename(i,v){
+  const s=HS.rows[i];if(!s||s.orphan)return false;
+  const el=document.querySelector('#hsDaily input[data-nm="'+i+'"]'),vw=hsView(s.code);
+  v=String(v==null?'':v).trim();
+  if(!v){if(el)el.value=vw.name;hsStatus('胶名不能为空；要改回原来的名字就填「'+vw.orig+'」',true);return false}
+  if(v===vw.name)return false;
+  const dup=HS.specs.some(x=>x.code!==s.code&&hsView(x.code).name===v);
+  if(dup){if(el)el.value=vw.name;hsStatus('已经有一个叫「'+v+'」的胶名了，换一个名字（要改回原来的名字就填「'+vw.orig+'」）',true);return false}
+  const back=v===vw.orig;
+  if(back)delete HS.meta.names[s.code];else HS.meta.names[s.code]=v;
+  vw.name=v;s.name=v;
+  if(el)el.setAttribute('aria-label','胶名 '+v+'（编码 '+s.code+'，清单里的原名 '+vw.orig+'）');
+  const sel=document.querySelector('#hsDaily select[data-cat="'+i+'"]');if(sel)sel.setAttribute('aria-label',v+' 的类别（决定回丝算到哪个工序）');
+  hsStore();
+  hsChgMark(i,'nm',!back,'在这里改过；物料收发存里的胶名是「'+vw.orig+'」');
+  hsStatus('✓ 胶名已改为「'+v+'」'+(back?'（清单里的原名）':'（只在这个板块里显示；物料收发存里仍是「'+vw.orig+'」）'));
+  return true;
+}
+function hsRecat(i,v){
+  const s=HS.rows[i];if(!s||s.orphan)return false;
+  const vw=hsView(s.code),orig=(HS.byCode[s.code]||{}).cat||'';
+  if(v===vw.cat)return false;
+  const back=v===orig;
+  if(back)delete HS.meta.cats[s.code];else HS.meta.cats[s.code]=v;
+  vw.cat=v;s.cat=v;
+  const tr=document.querySelector('#hsDaily tr[data-i="'+i+'"]');if(tr)tr.title=s.code+(v?' · '+v:'');
+  hsStore();hsLive();hsSyncMarks();      /* 合计、工序卡、当班表上的提示点都按新类别重算 */
+  hsChgMark(i,'ct',!back,'在这里改过；物料收发存里的类别是「'+(orig||'（空）')+'」');
+  hsStatus('✓ '+vw.name+' 的类别'+(back?'改回清单里的「'+(orig||'（空）')+'」':'改为「'+v+'」')+'：它的回丝合计从现在起算到这个类别里');
+  return true;
 }
 
 /* ---- 搬到另一天（比如日期选错了）：只改日期 ---- */
@@ -2040,7 +2129,7 @@ function hsDoMoveDay(){
   hsStatus('✓ 已把 '+from+' 的 '+n+' 笔回丝搬到 '+to);
 }
 
-/* ---- 导出：本月每天的回丝产生量明细（胶名 / 单位 / 产生量），按天小计 ---- */
+/* ---- 导出：本月每天的回丝产生量明细（胶名 / 类别 / 产生量 kg），按天小计 ---- */
 const hsCsvCell=v=>{const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
 function hsDownload(name,text){
   const a=document.createElement('a');
@@ -2052,20 +2141,22 @@ function hsExport(){
   const y=+HS.date.slice(0,4),m=+HS.date.slice(5,7);
   const from=y+'-'+hsPad(m)+'-01',to=y+'-'+hsPad(m)+'-'+hsPad(new Date(y,m,0).getDate());
   const r3=v=>Math.round((Number(v)||0)*1000)/1000;
-  const info=r=>{const sp=HS.byCode[hsCodeOf(r)];return {nm:sp?sp.name:(r.nm||r.s),ct:sp?(sp.cat||'未分类'):'未分类',u:sp?(sp.unit||'吨'):'吨',i:sp?HS.specs.indexOf(sp):HS.specs.length}};
+  const code=r=>{const c=hsCodeOf(r),sp=HS.byCode[c];return {c:c,i:sp?HS.specs.indexOf(sp):HS.specs.length}};
+  const info=r=>{const c=code(r),vw=hsView(c.c);return {nm:vw.name,ct:vw.cat||'未分类',i:c.i}};
+  const kgOf=r=>hsToKg(hsPosIn(r),code(r).c);        /* 记录里是吨，导出按 kg */
   /* 按日期、再按胶名清单里的顺序（和表里一样） */
   const rows=HS.recs.filter(r=>r.k==='in'&&r.d>=from&&r.d<=to).sort((a,b)=>a.d===b.d?info(a).i-info(b).i:a.d.localeCompare(b.d));
-  const L=[['回丝产生量明细（按胶名）'],['统计区间',from+' 至 '+to],['导出时间',new Date().toLocaleString('zh-CN')],[],['日期','班次','胶名','类别','单位','产生量(吨)']];
+  const L=[['回丝产生量明细（按胶名）'],['统计区间',from+' 至 '+to],['导出时间',new Date().toLocaleString('zh-CN')],[],['日期','班次','胶名','类别','单位','产生量(kg)']];
   let day='',dq=0,dc=0,tN=0,tQ=0;
   rows.forEach(r=>{
     if(r.d!==day){if(day)L.push([day,'','小计','','',r3(dq)]);day=r.d;dq=0;dc=0}
-    const f=info(r),q=hsPosIn(r);dq+=q;dc++;tN++;tQ+=q;
-    L.push([r.d,r.sh||'全天',f.nm,f.ct,f.u,r3(q)]);
+    const f=info(r),q=kgOf(r);dq+=q;dc++;tN++;tQ+=q;
+    L.push([r.d,r.sh||'全天',f.nm,f.ct,'kg',q]);
   });
   if(!rows.length)L.push(['该区间没有回丝产生量记录']);
   else{L.push([day,'','小计','','',r3(dq)]);L.push([]);L.push(['合计',tN+' 笔','','','',r3(tQ)])}
   hsDownload('回丝产生量明细_'+from+'_'+to+'.csv',L.map(row=>row.map(hsCsvCell).join(',')).join('\r\n'));
-  hsStatus('✓ 已导出 '+from+' 至 '+to+' 的回丝产生量明细（'+tN+' 笔，合计 '+r3(tQ)+' 吨）');
+  hsStatus('✓ 已导出 '+from+' 至 '+to+' 的回丝产生量明细（'+tN+' 笔，合计 '+r3(tQ)+' kg）');
 }
 
 /* ---- 弹窗外壳 ---- */
@@ -2173,20 +2264,32 @@ window.addEventListener('storage',function(e){
   hsLoad();hsReindex();hsRender();hsSyncMarks();
 });
 
-/* ---- 表里的键盘操作：回车 / ↓ 下一行、↑ 上一行（跳过只读行）；聚焦时全选，直接输新数 ---- */
+/* ---- 表里的键盘操作：产生量格 回车 / ↓ 下一行、↑ 上一行（跳过只读行），聚焦时全选、直接输新数；
+        胶名格 回车 = 改好并跳到同一行的产生量，Esc = 放弃这次修改 ---- */
 (function(){
   const host=document.getElementById('hsDaily');if(!host)return;
   const isNum=el=>!!el&&el.tagName==='INPUT'&&el.dataset.i!=null;
+  const isName=el=>!!el&&el.tagName==='INPUT'&&el.dataset.nm!=null;
   host.addEventListener('input',function(e){if(isNum(e.target))hsLive()});
   host.addEventListener('focusin',function(e){const el=e.target;if(isNum(el)&&!el.readOnly)setTimeout(function(){try{el.select()}catch(_){}},0)});
   host.addEventListener('keydown',function(e){
-    const el=e.target;if(!isNum(el))return;
+    const el=e.target;
+    if(isName(el)){
+      if(e.key==='Escape'){e.preventDefault();el.value=hsView(HS.rows[+el.dataset.nm].code).name;el.blur()}
+      else if(e.key==='Enter'){
+        e.preventDefault();hsRename(+el.dataset.nm,el.value);
+        const tr=el.closest('tr'),q=tr&&tr.querySelector('input[data-i]');
+        if(q&&!q.readOnly)q.focus();else el.blur();
+      }
+      return;
+    }
+    if(!isNum(el))return;
     if(e.key!=='ArrowDown'&&e.key!=='ArrowUp'&&e.key!=='Enter')return;
     const vis=Array.prototype.slice.call(host.querySelectorAll('tr[data-i]')).filter(function(tr){return tr.style.display!=='none'});
     const step=(e.key==='ArrowUp')?-1:1;
     let k=vis.indexOf(el.closest('tr'));
     for(k+=step;k>=0&&k<vis.length;k+=step){
-      const nx=vis[k].querySelector('input');
+      const nx=vis[k].querySelector('input[data-i]');       /* 行里还有胶名输入框：只认产生量这一格 */
       if(nx&&!nx.readOnly){e.preventDefault();nx.focus();return}
     }
   });
