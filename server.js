@@ -1748,7 +1748,7 @@ function impPlanKaoqin(data) {
   }
   if (errors.length) return { errors, warnings, changes, summary };
   const cur = new Map();
-  for (const p of db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY grp, name").all(month)) {
+  for (const p of db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY grp, rowid").all(month)) {
     if (!cur.has(p.grp)) cur.set(p.grp, new Map());
     cur.get(p.grp).set(p.name, { info: p, days: new Map() });
   }
@@ -2922,7 +2922,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && pathname === "/api/kaoqin/data") {
       const m = url.searchParams.get("m");
       if (!/^\d{4}-\d{2}$/.test(m)) return json(res, 400, { ok: false, error: "bad month" });
-      const people = await exec(`SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ${qs(m)} ORDER BY grp, name`);
+      const people = await exec(`SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ${qs(m)} ORDER BY grp, rowid`);
       const days = await exec(`SELECT grp, name, d, code FROM kaoqin_days WHERE month = ${qs(m)} ORDER BY grp, name, d`);
       const byKey = {};
       for (const p of people) {
