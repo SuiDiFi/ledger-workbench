@@ -83,8 +83,9 @@
   <a href="#wms">6 · 物料收发存系统</a>
   <a href="#kaoqin">7 · 考勤统计 · 岗效报表</a>
   <a href="#kaoqinwarn">8 · 工时核对 · 加班管控</a>
-  <a href="#api">9 · 接口一览</a>
-  <a href="#faq">10 · 常见问题</a>
+  <a href="#badge">9 · 半制品报废与脱节</a>
+  <a href="#api">10 · 接口一览</a>
+  <a href="#faq">11 · 常见问题</a>
 </nav>
 <main>
 
@@ -98,13 +99,13 @@
 <h2>1 · 先看这里：数据属于哪个板块</h2>
 <p>能导入的只有下表列出的数据。板块名与工作台左侧栏一致，也和生成令牌时勾选的名字一致。</p>
 <div class="tw"><!-- gen:groups --><!-- /gen --></div>
-<div class="note"><b>暂不支持导入、只能在页面上录入的数据：</b>回丝率分析看板、回丝与返回胶汇总、隔离膜台账看板、半制品报废与脱节（报废 / 脱节记录、产量统计）、综合录入看板；物料收发存系统里的领料台账和胶料日汇总。表里的「回丝」指在原料称重管理系统里录入的回丝台账（胶名 / 单价 / 重量）。</div>
+<div class="note"><b>暂不支持导入、只能在页面上录入的数据：</b>回丝率分析看板、回丝与返回胶汇总、隔离膜台账看板、综合录入看板；半制品报废与脱节里的「报废数据」页签（内损表口径的日汇总）；物料收发存系统里的领料台账和胶料日汇总。表里的「回丝」指在原料称重管理系统里录入的回丝台账（胶名 / 单价 / 重量）。<b>已有令牌不会自动带上新增的板块</b>：要导入半制品报废与脱节，需要生成一个勾选了它的令牌。</div>
 </section>
 
 <section class="card" id="token">
 <h2>2 · 准备：导入令牌</h2>
 <ul>
-  <li>令牌由管理员在 <b>系统管理与在线更新 → 账号与角色 → AI 导入令牌</b> 里生成，生成时勾选这个令牌允许导入的板块。</li>
+  <li>令牌由管理员在 <b>系统管理与在线更新 → 账号与角色 → AI 导入令牌</b> 里生成，生成时勾选这个令牌允许导入的板块。勾选范围在生成后不能修改：要让一个令牌多导入一个板块，需要重新生成一个令牌，旧的吊销。</li>
   <li>调用时放在请求头里：<code>Authorization: Bearer ldg_xxxxxxxx</code></li>
   <li>令牌只能调用第 9 节列出的导入接口：不能打开工作台页面，不能进管理后台，不能改账号。</li>
   <li>令牌有有效期，可随时吊销；吊销后用它配置的工具立刻失效，已经导入的数据不受影响。</li>
@@ -136,7 +137,7 @@ node ledger-import.js commit  导入文件.json --yes --note "12月3日夜班称
 node ledger-import.js batches [--module 模块] [--limit 20]                         # 最近的导入批次
 node ledger-import.js undo 12 --yes                                                # 撤销批次 #12</code></pre>
 <p>工具会在命令的结尾提醒两件事：还没读过文档、或文档随线上版本更新过时，提示运行 <code>guide</code>；手里的工具文件和线上不是同一份时，提示重新下载。</p>
-<p>导入文件是一个 JSON：<code>{ "module": "模块", "note": "备注", "data": { … } }</code>。<code>data</code> 的写法见第 5～8 节，每个数据集都给了可以直接提交的示例。退出码：<code>0</code> 成功 · <code>1</code> 数据校验或接口出错 · <code>2</code> 用法或配置问题 · <code>3</code> 只预览未写入（缺 <code>--yes</code>）· <code>4</code> 预览后数据有变化，需要重新预览。</p>
+<p>导入文件是一个 JSON：<code>{ "module": "模块", "note": "备注", "data": { … } }</code>。<code>data</code> 的写法见第 5～9 节，每个数据集都给了可以直接提交的示例。退出码：<code>0</code> 成功 · <code>1</code> 数据校验或接口出错 · <code>2</code> 用法或配置问题 · <code>3</code> 只预览未写入（缺 <code>--yes</code>）· <code>4</code> 预览后数据有变化，需要重新预览。</p>
 <h3>3.2 直接调用 HTTP 接口</h3>
 <pre class="ex"><code>POST https://tz.moncloud.cn/api/import/weigh
 Authorization: Bearer ldg_xxxxxxxx
@@ -147,11 +148,11 @@ Content-Type: application/json
   "note": "12月3日夜班称重",
   "data": { "shoujin": [ { "d": "2026-12-03", "sh": "夜班", "jin": 161, "cz": 68, "dsum": -599 } ] }
 }</code></pre>
-<p>模块名放在路径里（<code>weigh</code> / <code>wms</code> / <code>kaoqin</code> / <code>xldays</code> / <code>kaoqinwarn</code>）。同样的请求体把 <code>dryRun</code> 改成 <code>false</code> 并带上 <code>expectBase</code> 就是写入，详见第 4、9 节。</p>
+<p>模块名放在路径里（<code>weigh</code> / <code>wms</code> / <code>kaoqin</code> / <code>xldays</code> / <code>kaoqinwarn</code> / <code>badge</code>）。同样的请求体把 <code>dryRun</code> 改成 <code>false</code> 并带上 <code>expectBase</code> 就是写入，详见第 4、10 节。</p>
 <h3>3.3 AI 助手的固定工作方式</h3>
 <ol>
   <li><b>接入（只做一次）</b>：读完本文档 → 按第 3.1 节下载工具 → <code>setup</code> 保存令牌 → <code>guide</code> 把纯文本规则读一遍。做完向用户报告「已就绪」，并说明这个令牌能导入哪些板块。</li>
-  <li><b>每次导入</b>：先确认数据属于哪个板块、哪个数据集 → 按第 5～8 节的字段表整理成导入文件，<code>note</code> 写清数据来源 → <code>preview</code> → 把逐行改动和提醒<b>原样</b>给用户看 → <b>等用户明确说可以</b> → <code>commit --yes</code> → 把批次号和撤销方法告诉用户。</li>
+  <li><b>每次导入</b>：先确认数据属于哪个板块、哪个数据集 → 按第 5～9 节的字段表整理成导入文件，<code>note</code> 写清数据来源 → <code>preview</code> → 把逐行改动和提醒<b>原样</b>给用户看 → <b>等用户明确说可以</b> → <code>commit --yes</code> → 把批次号和撤销方法告诉用户。</li>
   <li><b>纪律</b>：用户没有明确确认就不写入；预览报错就改文件重新预览，不要想办法绕过校验；只调用本文档列出的接口；不在对话里重复令牌；拿不准的字段先问用户，不要猜；导入成功后提醒用户 30 秒内不要在旧页面里编辑。</li>
   <li><b>撤销</b>：用户要撤销某个批次时，先说明会恢复哪些、哪些会因后来改过而保留，确认后再执行 <code>undo</code>。</li>
 </ol>
@@ -162,7 +163,7 @@ Content-Type: application/json
 <h3>4.1 请求体</h3>
 <div class="tw"><table>
 <thead><tr><th>字段</th><th>必填</th><th>说明</th></tr></thead><tbody>
-<tr><td class="nw"><code>data</code></td><td>必填</td><td>要导入的数据，结构见第 5～8 节</td></tr>
+<tr><td class="nw"><code>data</code></td><td>必填</td><td>要导入的数据，结构见第 5～9 节</td></tr>
 <tr><td class="nw"><code>dryRun</code></td><td>选填</td><td>不写或 <code>true</code> = 只预览；必须明确写 <code>false</code> 才会写入</td></tr>
 <tr><td class="nw"><code>note</code></td><td>选填</td><td>备注，最多 200 字，显示在「AI 导入批次」列表里。建议写清数据来源，如「12月3日夜班称重单」</td></tr>
 <tr><td class="nw"><code>expectBase</code></td><td>写入时建议带</td><td>预览结果里的 <code>base</code>。带上它，预览之后数据若被别人改过，写入会被拒绝（409），不会盖掉对方的修改</td></tr>
@@ -187,12 +188,13 @@ Content-Type: application/json
 <ul>
   <li><b>没写的字段</b>：修改已有行时保持原值不动；新增行时取默认值或留空。</li>
   <li><b>写错的字段名</b>（表里没有的）会报错，不会被悄悄忽略，防止拼错字段把数据丢掉。</li>
-  <li>同一份文件里<b>业务键相同的两行</b>会报错，请先合并成一行。（考勤统计里同名的人不算，照原表填即可，见 7.1。）</li>
+  <li>同一份文件里<b>业务键相同的两行</b>会报错，请先合并成一行。（两个例外，都是为了照原表整理：考勤统计里同名的人不算，照原表填即可，见 7.1；半制品的填报记录里同一台机的产量行、报废行可以分开写，系统会合并，见 9.1。）</li>
 </ul>
-<h3>4.4 五种写入方式</h3>
+<h3>4.4 六种写入方式</h3>
 <div class="tw"><table>
 <thead><tr><th>写入方式</th><th>规则</th><th>用于</th></tr></thead><tbody>
-<tr><td class="nw">按业务键新增或修改</td><td>业务键相同就是同一条记录：本次传的字段覆盖原值，没传的保持不变；业务键不同就新增一条。<b>不能用来删除记录。</b></td><td>胶料收进、回丝、收发存流水</td></tr>
+<tr><td class="nw">按业务键新增或修改</td><td>业务键相同就是同一条记录：本次传的字段覆盖原值，没传的保持不变；业务键不同就新增一条。<b>不能用来删除记录。</b></td><td>胶料收进、回丝、收发存流水、半制品填报记录</td></tr>
+<tr><td class="nw">换算后写到多台机</td><td>业务键是「日期 + 班次」，一行里的每个数按固定规则换算（小时 × 60 = 分钟）后写到对应类别的每一台机和组长、值班长的汇总行</td><td>半制品脱节记录（班组报）</td></tr>
 <tr><td class="nw">整批追加</td><td>不判断有没有，每次提交都新增行；与已有记录完全相同的行会提示「疑似重复」</td><td>称重明细、原料登记表</td></tr>
 <tr><td class="nw">按月份合并</td><td>只改文件里出现的「月份 + 人员」，其余不动</td><td>在岗天数</td></tr>
 <tr><td class="nw">按班组整组替换</td><td>文件里出现的班组，名单和考勤格都以文件为准；不在文件里的班组不动</td><td>考勤统计</td></tr>
@@ -207,6 +209,7 @@ Content-Type: application/json
 <ul>
   <li>每次写入记成一个批次。<code>POST /api/import/batches/&lt;批次号&gt;/undo</code> 把这一批恢复成导入前的样子。</li>
   <li>只恢复「现在仍是导入时写入的样子」的行；导入之后又在页面上改过的行保留不动，返回里用 <code>conflicts</code> 计数。全部都是冲突时不撤销，返回 409。</li>
+  <li>半制品的批次撤销时，随产量同步到产量报表的行也一起恢复；导入后被人在页面上改过的机台行会保留，它对应的那一行产量也不动。</li>
   <li>令牌只能撤销自己导入的批次；管理员在「备份与审计 → AI 导入批次」里可以撤销任何批次。</li>
 </ul>
 <h3>4.7 限制</h3>
@@ -262,7 +265,7 @@ Content-Type: application/json
 
 <section class="card" id="kaoqin">
 <h2>7 · 考勤统计 · 岗效报表</h2>
-<p>这个板块有两个模块：<code>kaoqin</code> 考勤统计月表、<code>xldays</code> 在岗天数，两份文件分开提交。岗效报表用到的报废 / 脱节记录暂不支持导入。</p>
+<p>这个板块有两个模块：<code>kaoqin</code> 考勤统计月表、<code>xldays</code> 在岗天数，两份文件分开提交。岗效报表用到的报废 / 脱节记录在「半制品报废与脱节」板块里导入（见第 9 节），和考勤是两个板块，令牌里要分别勾选。</p>
 <h3>7.1 考勤统计 <code>kaoqin</code> · 按班组整组替换</h3>
 <p>一次提交一个月里的若干个班组。它与页面上的「导入 Excel 考勤表」在服务端走的是同一段处理，同一份表从哪里导入，结果都一样：</p>
 <ul>
@@ -325,19 +328,56 @@ Content-Type: application/json
 <!-- gen:example:kaoqinwarn --><!-- /gen -->
 </section>
 
+<section class="card" id="badge">
+<h2>9 · 半制品报废与脱节</h2>
+<p>模块 <code>badge</code>，对应工作台里的「半制品报废与脱节」页面。页面「今日填报」的每一行是<b>某天、某班、一台机</b>，一行里填操作工、副手、产量、实际报废、报废原因、实际脱节；每位组长、值班长另有一行汇总。导入就是把整理好的数据合并进这张表，页面的今日填报、每日公布、月度汇总、个人查询、脱节汇报、产量统计各报表，以及岗效报表，用的都是这份数据。一条请求里可以同时带下面两个数据集，也可以只带其中一个。</p>
+<h3>9.0 机台表</h3>
+<p>填报记录的 <code>m</code> 填下表里的机台号。也认「名称 + 机台号」的写法，如 <code>帘布C202</code>、<code>钢丝压延B101</code>。</p>
+<div class="tw"><!-- gen:badge-machines --><!-- /gen --></div>
+<div class="note"><b>机台表里没有的名称：</b>废料称重登记表里的「包布机全机台」「三复合全机台」「全钢机台」是几台机的合计数，页面上没有对应的行。遇到时先问用户这份合计怎么处理（按机台分开填，还是并入组长行的实际报废），不要自己决定。「胎面」「内衬」这样的制品名对应好几台机，要写具体机台号。</div>
+<h3>9.1 填报记录 <code>recs</code> · 按业务键新增或修改</h3>
+<p>报废、产量、人员按机台逐行填写。数据来源通常是交接班日记（产量、主手、副手）、废料称重登记表（各机台的报废 kg）和岗位名单。</p>
+<div class="tw"><!-- gen:fields:badge.recs --><!-- /gen --></div>
+<ul>
+  <li>业务键是<b>日期 + 班次 + 机台</b>。同一天、同一班、同一台机再次导入就是修改这条记录；没写的字段保持原值不动，写 <code>null</code> 清空。把一台机的各个字段都清空后，这一行记录会被删除。</li>
+  <li><b>同一台机可以分成几行写</b>（其它模块不允许，这里是例外）：产量写一行、报废写另一行，系统会合并到同一台机的记录里。只有同一格填了两个不同的值才报错。</li>
+  <li><b>班次</b>写「早班」「夜班」，写「白班」「晚班」也认。晚班是 20 时到次日 8 时，日期写 20 时所在的那一天。日期不能是将来的日子。</li>
+  <li><b>产量</b>填交接班日记的「生产米数」；原表只有「完成数 / 桶数」的机台照原表填完成数。产量写入后，产量统计各报表用的数据会自动同步，不需要另外导入；预览的提醒里会写出同步了多少行。</li>
+  <li><b>实际报废</b>的单位是 kg，只填数字。手写看不清的数（如 <code>848?</code>）先向用户确认，不要带着问号填。</li>
+  <li><b>姓名</b>（操作工、副手）里不能有 <code>?</code>：手写识别没把握的姓名，先向用户确认；确认不了就把这一格留空或不写，把候选姓名写在给用户的说明里。姓名会用于按人统计奖惩，写错会多出一个不存在的人。</li>
+  <li><b>报废原因</b>不填时，用这台机的默认原因。</li>
+  <li><b>组长行、值班长行</b>：<code>m</code> 填「压出组长」「带束组长」「帘布组长」「钢丝圈组长」或「值班长」。汇总行只能填操作工 <code>o</code>（组长、值班长的姓名）、实际报废 <code>s</code>、实际脱节 <code>tj</code>，不能填产量、副手、报废原因。汇总行的实际报废、实际脱节留空时，页面按本组机台自动汇总；填了就以填的数为准。</li>
+  <li><b>实际脱节</b> <code>tj</code> 按<b>小时</b>填原始数，写入时自动 ×60 换算成页面记的分钟（0.65 → 39），不需要自己先乘 60。来源是钉钉班组报的整道工序合计时，请用 9.2 的「脱节记录」数据集，它会换算后写到这一类的各机台。</li>
+</ul>
+<!-- gen:example:badge.recs --><!-- /gen -->
+<h3>9.2 脱节记录（班组报）<code>tuanjie</code> · 小时自动换算，写到各机台</h3>
+<p>钉钉群「成型&amp;硫化实绩班组报」里的脱节时间：每个班次一条，六类脱节各填一个小时数。</p>
+<div class="tw"><!-- gen:fields:badge.tuanjie --><!-- /gen --></div>
+<ul>
+  <li>业务键是<b>日期 + 班次</b>。六类都必填：班组报里没有写的类别填 <code>0</code>，不要留空、不要省略。</li>
+  <li>页面按<b>分钟</b>记录脱节，导入时自动乘 60（1.99 小时 → 119.4 分）。</li>
+  <li>写入的位置与页面上的填法一致：胎面、胎侧、内衬、帘布、带束各写到本类别的每一台主机台（胎面写到 B201、B202、B203 三行），同时写入组长行的本组合计（压出组长 = 胎面 + 胎侧 + 内衬）和值班长行的本班合计。所以预览里一条脱节记录会列出 20 多处改动，这是正常的。</li>
+  <li><b>钢丝圈（胎圈）</b>：页面上钢丝圈没有考核脱节的机台，这个数写到「钢丝圈组长」行。班组报里的「钢包脱节」不是胎圈，不要填进这一格。</li>
+  <li>「冠带脱节」「胎胚脱节」不在统计范围内，不要导入。</li>
+  <li>如果 9.1 的填报记录里也写了同一台机的实际脱节，以脱节记录为准，预览的提醒里会说明。</li>
+</ul>
+<!-- gen:example:badge.tuanjie --><!-- /gen -->
+<div class="note"><b>这个板块里还不能导入的：</b>「报废数据」页签（内损表口径的日汇总：胶料 / 纤维帘布 / 带束帘布 / 钢丝圈），仍在页面上录入。页面的「参数设置」（奖惩标准、抽查机台）和各机台的指标是固定配置，需要修改时请联系系统维护人员。</div>
+</section>
+
 <section class="card" id="api">
-<h2>9 · 接口一览</h2>
+<h2>10 · 接口一览</h2>
 <p>所有接口都要带令牌（<code>Authorization: Bearer ldg_…</code>），返回都是 JSON。地址是工作台的域名，线上为 <code>https://tz.moncloud.cn</code>，本地调试时换成对应地址。</p>
 <div class="tw"><table>
 <thead><tr><th>方法</th><th>路径</th><th>说明</th></tr></thead><tbody>
-<tr><td class="nw"><code>POST</code></td><td class="nw"><code>/api/import/&lt;模块&gt;</code></td><td>预览或写入。<code>&lt;模块&gt;</code> 是 <code>weigh</code> / <code>wms</code> / <code>kaoqin</code> / <code>xldays</code> / <code>kaoqinwarn</code></td></tr>
+<tr><td class="nw"><code>POST</code></td><td class="nw"><code>/api/import/&lt;模块&gt;</code></td><td>预览或写入。<code>&lt;模块&gt;</code> 是 <code>weigh</code> / <code>wms</code> / <code>badge</code> / <code>kaoqin</code> / <code>xldays</code> / <code>kaoqinwarn</code></td></tr>
 <tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/import/schema</code></td><td>机器可读的字段定义：板块、模块、数据集、字段、业务键、行示例（与本文档的字段表同源）</td></tr>
 <tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/import/batches?module=模块&amp;limit=50</code></td><td>导入批次列表，新的在前。<code>limit</code> 默认 50，最多 300；不传 <code>module</code> 就是全部板块</td></tr>
 <tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/import/batches/&lt;批次号&gt;</code></td><td>某个批次改了什么（逐行差异）</td></tr>
 <tr><td class="nw"><code>POST</code></td><td class="nw"><code>/api/import/batches/&lt;批次号&gt;/undo</code></td><td>撤销该批次，返回 <code>{ ok, undone, conflicts }</code></td></tr>
 <tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/auth/me</code></td><td>检查令牌：返回令牌名称、可导入的板块（<code>user.scopes</code>）、线上版本</td></tr>
 </tbody></table></div>
-<h3>9.1 预览 / 写入的返回</h3>
+<h3>10.1 预览 / 写入的返回</h3>
 <p>预览成功（下面是第 3.2 节那个请求的结果）：</p>
 <pre class="ex"><code>{
   "ok": true, "dryRun": true, "module": "weigh", "moduleLabel": "原料称重",
@@ -397,7 +437,7 @@ Content-Type: application/json
 
 // 403 令牌没有勾选这个板块
 { "ok": false, "error": "该导入令牌没有「物料收发存系统」的导入权限" }</code></pre>
-<h3>9.2 批次列表、明细、撤销</h3>
+<h3>10.2 批次列表、明细、撤销</h3>
 <pre class="ex"><code>// GET /api/import/batches
 { "ok": true, "batches": [
   {
@@ -418,7 +458,7 @@ Content-Type: application/json
 </section>
 
 <section class="card" id="faq">
-<h2>10 · 常见问题</h2>
+<h2>11 · 常见问题</h2>
 <dl>
   <dt>报「规格不存在」</dt><dd>规格名册里没有这个规格。先到物料收发存系统的规格设置里加好，或者改用名册里已有的编号 / 名称。</dd>
   <dt>报「字段「xxx」不可导入」</dt><dd>字段名写错了，或者传了系统自动生成的字段（编号、时间、金额、平均差异等）。对照字段表，只传列出的字段。</dd>
@@ -426,11 +466,17 @@ Content-Type: application/json
   <dt>导入成功了，页面上没变化</dt><dd>页面每 30 秒自动刷新一次，稍等片刻；还没有就手动刷新页面。</dd>
   <dt>提示「还没有阅读过接口文档」或「接口文档更新了」</dt><dd>这是工具的提醒：运行 <code>guide</code> 把最新的规则读一遍再整理数据。</dd>
   <dt>提示「本工具文件与线上版本不是同一份」</dt><dd>手里的 <code>ledger-import.js</code> 不是线上这一份（过期了，或被本地改过）。按第 3.1 节重新下载覆盖；在仓库里运行的，更新仓库即可。</dd>
-  <dt>怎么删除一条记录？</dt><dd>「按业务键新增或修改」的数据集不能删除记录，只能改字段，或者把非必填字段清空；要删除请在页面上操作。考勤统计可以通过整组替换移除人员，每日出勤名单是整份替换。</dd>
+  <dt>怎么删除一条记录？</dt><dd>「按业务键新增或修改」的数据集不能删除记录，只能改字段，或者把非必填字段清空；要删除请在页面上操作。半制品的填报记录在一台机的各个字段都清空后，这一行会删除。考勤统计可以通过整组替换移除人员，每日出勤名单是整份替换。</dd>
   <dt>能不能一次导入好几天的数据？</dt><dd>可以，数组里放多行即可，一次最多 5000 行。</dd>
   <dt>考勤统计里一个班组有两个同名的「方晨」，要改名吗？</dt><dd>不用。照原表填两个人，系统按「姓名(班组)」分开存，见 7.1；他们的在岗天数用 7.2 的列表写法。</dd>
   <dt>提醒「代码[A]系统不认识，已原样保存」</dt><dd>表里出现了代码表里没有的考勤代码。数据已照原样保存，不会被改写，也不计入出勤天数。把提醒告诉用户、确认它的含义；确属新的代码，由系统维护人员加进代码表。</dd>
   <dt>在岗天数报「当月考勤统计里没有这个人」或「两条是同一个人」</dt><dd>用的是列表写法：先导入这个月的考勤统计再导在岗天数；同名的两个人要分别带上 <code>banzu</code> 班组或 <code>bh</code> 编号。</dd>
+  <dt>半制品报「这个班次的机台里没有「xxx」」</dt><dd>机台要按第 9 节的机台表填机台号。「包布机全机台」「三复合全机台」是几台机的合计数，页面上没有这一行，先问用户怎么处理；「胎面」这类制品名对应好几台机，要写具体机台号。</dd>
+  <dt>半制品报「里有「?」或乱码字符」或「不是有效的数字」</dt><dd>手写内容没看清。先向用户确认；确认不了的姓名留空，候选姓名写在给用户的说明里。不要把带问号的内容直接填进去。</dd>
+  <dt>脱节记录报「缺少钢丝圈（胎圈）脱节 小时」</dt><dd>六类脱节都要填，班组报里没有的类别填 <code>0</code>。</dd>
+  <dt>半制品报「是汇总行，只能填操作工、实际报废、实际脱节」</dt><dd>「压出组长」「值班长」这类汇总行不记产量、副手和报废原因，这些只填在机台行上。</dd>
+  <dt>半制品导入时报 403「没有「半制品报废与脱节」的导入权限」</dt><dd>生成这个令牌时还没有这个板块。请管理员在「AI 导入令牌」里重新生成一个勾选了「半制品报废与脱节」的令牌，再按第 3.3 节重新接入。</dd>
+  <dt>导入的产量在「产量统计」报表里没看到</dt><dd>产量是随填报记录自动同步到产量报表的，不需要另外导入。页面每 30 秒刷新一次，稍等或手动刷新。</dd>
 </dl>
 </section>
 

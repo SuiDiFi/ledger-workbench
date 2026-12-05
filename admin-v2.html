@@ -2219,9 +2219,10 @@ const Demo = (() => {
     if (K === "GET /api/import/schema") return { ok: true, groups: [
       { key: "weigh", label: "原料称重管理系统", modules: ["weigh"], sets: ["胶料收进", "回丝", "称重明细", "原料登记表"] },
       { key: "wms", label: "物料收发存系统", modules: ["wms"], sets: ["收发存流水"] },
+      { key: "badge", label: "半制品报废与脱节", modules: ["badge"], sets: ["填报记录", "脱节记录（班组报）"] },
       { key: "kaoqin", label: "考勤统计 · 岗效报表", modules: ["kaoqin", "xldays"], sets: ["考勤统计月表", "考勤在岗天数"] },
       { key: "kaoqinwarn", label: "工时核对 · 加班管控", modules: ["kaoqinwarn"], sets: ["每日出勤名单"] },
-    ], modules: { weigh: { label: "原料称重" }, wms: { label: "收发存流水" }, kaoqin: { label: "考勤统计月表" }, xldays: { label: "考勤在岗天数" }, kaoqinwarn: { label: "每日出勤名单" } } };
+    ], modules: { weigh: { label: "原料称重" }, wms: { label: "收发存流水" }, badge: { label: "半制品报废与脱节" }, kaoqin: { label: "考勤统计月表" }, xldays: { label: "考勤在岗天数" }, kaoqinwarn: { label: "每日出勤名单" } } };
     if (K === "GET /api/import/batches") { const m = q.get("module"); return { ok: true, batches: S.batches.filter((b) => !m || b.module === m).slice(0, Number(q.get("limit")) || 50).map(batchView) }; }
     let m = /^\/api\/import\/batches\/(\d+)$/.exec(p);
     if (m && method === "GET") {

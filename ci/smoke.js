@@ -118,7 +118,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (r.status === 200 && /text\/html/.test(r.headers.get("content-type") || "") && docStripped === docDisk)
       ok("GET /api-docs（免登录；正文与 api-docs.html 一致）");
     else fail("GET /api-docs", "status " + r.status + " 一致=" + (docStripped === docDisk) + " 占位块数=" + genNames.length);
-    if (genNames.length >= 10 && !genEmpty.length && ["原料称重管理系统", "物料收发存系统", "考勤统计 · 岗效报表", "工时核对 · 加班管控", "通用写入规则", '<span class="chip">业务键</span>', "rowspan=\"4\""].every((s) => docBody.includes(s)))
+    if (genNames.length >= 10 && !genEmpty.length && ["原料称重管理系统", "物料收发存系统", "半制品报废与脱节", "考勤统计 · 岗效报表", "工时核对 · 加班管控", "通用写入规则", '<span class="chip">业务键</span>', "rowspan=\"4\""].every((s) => docBody.includes(s)))
       ok("接口文档的字段表 / 板块对照 / 行示例由登记表生成（" + genNames.length + " 处，无空块；板块名与左侧栏一致）");
     else fail("接口文档生成块", "空块=" + genEmpty.join(","));
     if (!/ldg_[A-Za-z0-9_-]{24,}/.test(docBody)) ok("接口文档不含真实令牌"); else fail("接口文档泄露令牌", "");
@@ -131,7 +131,7 @@ function checkComposed(name, viewFile, engineFile, body) {
       && !/<\/?(div|span|table|thead|tbody|tr|td|th|ul|ol|li|p|h[123]|pre|code|section|header|footer|b|a|dl|dt|dd)\b[^>]*>/i.test(md) && !md.includes("\u0000")
       && (md.match(/^```/gm) || []).length === 2 * mdPre && mdPre >= 10;
     if (mdClean) ok("GET /api-docs.md（免登录；文档纯文本版，无残留标签，" + mdPre + " 个代码块齐全）"); else fail("GET /api-docs.md", "status " + r.status + " 代码块围栏=" + (md.match(/^```/gm) || []).length + "/" + 2 * mdPre);
-    const mdNeed = ["# 车间台账工作台 · AI 数据导入接口文档", "## 5 · 原料称重管理系统", "### 3.3 AI 助手的固定工作方式", "1. **接入（只做一次）**",
+    const mdNeed = ["# 车间台账工作台 · AI 数据导入接口文档", "## 5 · 原料称重管理系统", "## 9 · 半制品报废与脱节", "### 3.3 AI 助手的固定工作方式", "1. **接入（只做一次）**",
       "| **原料称重管理系统** | `weigh` | 胶料收进 `shoujin` | 按业务键新增或修改 |", "| `d` （业务键） | 日期 | 日期 | **必填** |", "| **考勤统计 · 岗效报表** | `kaoqin` | 考勤统计 |", '`{ "YYYY-MM": { "班组|姓名": 天数 } }`', "- 同一份文件里**业务键相同的两行**会报错"];
     const mdMiss = mdNeed.filter((s) => !md.includes(s));
     if (mdClean && !mdMiss.length && (md.match(/\*\*原料称重管理系统\*\* \| `weigh`/g) || []).length === 4)
@@ -228,11 +228,11 @@ function checkComposed(name, viewFile, engineFile, body) {
     const tokPost = async (p, body) => (await fetch(BASE + p, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, tok), body: JSON.stringify(body) })).json();
 
     const sch = await (await tokGet("/api/import/schema")).json();
-    if (sch.ok && ["weigh", "wms", "xldays", "kaoqinwarn", "kaoqin"].every((k) => sch.modules[k])) ok("GET /api/import/schema（令牌可读模块与字段）");
+    if (sch.ok && ["weigh", "wms", "xldays", "kaoqinwarn", "kaoqin", "badge"].every((k) => sch.modules[k])) ok("GET /api/import/schema（令牌可读模块与字段）");
     else fail("GET /api/import/schema", JSON.stringify(sch).slice(0, 200));
-    const GROUP_NAMES = "原料称重管理系统|物料收发存系统|考勤统计 · 岗效报表|工时核对 · 加班管控";
-    if ((sch.groups || []).map((g) => g.label).join("|") === GROUP_NAMES && sch.modules.xldays.group === "kaoqin" && sch.modules.kaoqin.groupLabel === "考勤统计 · 岗效报表")
-      ok("可导入范围按左侧栏的板块划分（在岗天数归在「考勤统计 · 岗效报表」下）");
+    const GROUP_NAMES = "原料称重管理系统|物料收发存系统|半制品报废与脱节|考勤统计 · 岗效报表|工时核对 · 加班管控";
+    if ((sch.groups || []).map((g) => g.label).join("|") === GROUP_NAMES && sch.modules.xldays.group === "kaoqin" && sch.modules.kaoqin.groupLabel === "考勤统计 · 岗效报表" && sch.modules.badge.group === "badge")
+      ok("可导入范围按左侧栏的板块划分（在岗天数归在「考勤统计 · 岗效报表」下；半制品报废与脱节自成一个板块）");
     else fail("import groups", JSON.stringify(sch.groups).slice(0, 300));
     const noScope = await jpost("/api/admin/tokens", { name: "ci-none", scopes: ["nosuch", "xldays"], expiresInDays: 0 });
     const denied = await tokPost("/api/import/wms", { dryRun: true, data: { records: [{ s: "JL-001", d: "2099-01-02", k: "stock", qty: 1 }] } });
@@ -342,6 +342,36 @@ function checkComposed(name, viewFile, engineFile, body) {
         xl2.ok === false && /同一个人/.test((xl2.errors || [])[0] || "") && xl3.ok && xl3.warnings.length === 1 && /ci同名\|方dd/.test(xl3.warnings[0]))
       ok("导入在岗天数：列表写法认得出同名的人；对象写法里找不到的人给提醒"); else fail("import xldays same name", JSON.stringify({ xl1, xl2, xl3 }).slice(0, 500));
     for (const b of [d1.batch, kc2.batch]) if (b && b.id) await tokPost("/api/import/batches/" + b.id + "/undo", {});
+
+    // 半制品报废与脱节：按「日期 + 班次 + 机台」合并进页面的填报表；云端还没有这份数据时用页面内置的机台模板建第一份；
+    // 填报记录的实际脱节按小时导入、写入时 ×60（0.65 → 39 分）；班组报的脱节小时数换算成分写到各机台和组长行；产量同步到产量报表，撤销时一起恢复
+    const BD = "2026-10-05";
+    const bdNoScope = await tokPost("/api/import/badge", { dryRun: true, data: { recs: [{ d: BD, sh: "早班", m: "B201", s: 1 }] } });
+    const bdTk = await jpost("/api/admin/tokens", { name: "ci-badge", scopes: ["badge"], expiresInDays: 0 });
+    const bdTok = { Authorization: "Bearer " + bdTk.token, "Content-Type": "application/json" };
+    const bdPost = async (p, body) => (await fetch(BASE + p, { method: "POST", headers: bdTok, body: JSON.stringify(body) })).json();
+    const bdFile = { recs: [{ d: BD, sh: "白班", m: "帘布C202", o: "张三", q: 11360, s: 12 }, { d: BD, sh: "夜班", m: "B201", q: 100, tj: 0.65 }, { d: BD, sh: "夜班", m: "压出组长", o: "李四", tj: 1.99 }],
+      tuanjie: [{ d: BD, sh: "早班", "胎面": 0.5, "胎侧": 0, "内衬": 1.99, "帘布": 0.36, "带束": 0.44, "钢丝圈": 0.15 }] };
+    const bdPv = await bdPost("/api/import/badge", { dryRun: true, data: bdFile });
+    const bd = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge", note: "ci", data: bdFile });
+    const B1 = JSON.parse((await lsVal("badge_v3")) || "null"), P1 = JSON.parse((await lsVal("prod_stat_v1")) || "null");
+    const r1 = B1 ? B1.recs : {};
+    const bdBad = await bdPost("/api/import/badge", { dryRun: true, data: { recs: [{ d: BD, sh: "早班", m: "包布机全机台", s: 45 }, { d: BD, sh: "早班", m: "C101", o: "张三?" }] } });
+    const bu = await bdPost("/api/import/batches/" + ((bd.batch || {}).id) + "/undo", {});
+    const B2 = JSON.parse((await lsVal("badge_v3")) || "null"), P2 = JSON.parse((await lsVal("prod_stat_v1")) || "null");
+    const bdLeadRow = B1 ? B1.tpl.findIndex((t) => t.sh === "夜" && t.rt === "组长" && t.pt === "压出") : -1;
+    if (bdNoScope.ok === false && bdPv.ok && bdPv.dryRun && bd.ok && bd.changed && bd.summary.add === 24 && bd.summary.upd === 1
+      && (await lsVal("badge_v3")) !== null && B1 && B1.tpl.length > 100 && B1.month
+      && JSON.stringify(r1[BD + "|19"]) === JSON.stringify({ o: "张三", q: 11360, s: 12, d: 21.6 }) && r1[BD + "|0"].d === 30 && r1[BD + "|10"].d === 149.4
+      && r1[BD + "|49"].d === 9 && r1[BD + "|52"].d === 206.4 && r1[BD + "|53"].q === 100 && r1[BD + "|53"].d === 39
+      && JSON.stringify(r1[BD + "|" + bdLeadRow]) === JSON.stringify({ o: "李四", d: 119.4 })
+      && P1.recs.length === 2 && P1.recs.every((x) => x.note === "badge") && P1.recs.some((x) => x.m === "C202" && x.sh === "白班" && x.p === "张三" && x.q === 11360))
+      ok("导入半制品填报记录（按机台合并；实际脱节按小时导入自动 ×60 换成分；班组报脱节写到机台和组长行；产量同步到产量报表；没有勾选这个板块的令牌被拒）");
+    else fail("import badge", JSON.stringify({ bdNoScope, bdPv: bdPv && bdPv.errors, bd: bd && { ok: bd.ok, summary: bd.summary, errors: bd.errors }, r19: r1[BD + "|19"], r10: r1[BD + "|10"], prod: P1 && P1.recs.length }).slice(0, 600));
+    if (bdBad.ok === false && /合计数/.test((bdBad.errors || []).join("|")) && /没看清/.test((bdBad.errors || []).join("|")))
+      ok("导入半制品：几台机的合计数、带问号的姓名都被拦下并说明原因"); else fail("import badge validation", JSON.stringify(bdBad).slice(0, 300));
+    if (bu.ok && bu.conflicts === 0 && Object.keys(B2.recs).length === 0 && P2.recs.length === 0)
+      ok("撤销半制品批次（填报记录和产量报表同步的行一起恢复）"); else fail("import badge undo", JSON.stringify({ bu, recs: Object.keys(B2.recs).length, prod: P2.recs.length }).slice(0, 300));
 
     // 镜像表归属：物料收发存推送不再清掉原料称重的胶料收进 / 回丝 / 称重明细
     await jpost("/api/ls/put", { k: "weigh_sys_v1", v: JSON.stringify({ records: [{ id: "a1", m: "compound", s: "JL-001", d: "2099-01-01", k: "plan", qty: 1 }], shoujinEntries: [{ id: "s1", t: "shoujin", d: "2099-01-01", sh: "早班", jin: 1, cz: 1 }], huisiEntries: [{ id: "h1", d: "2099-01-01", sh: "早班", name: "A", price: 1, kg: 1 }] }) });

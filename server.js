@@ -1087,13 +1087,16 @@ const IMP_MAX_NOTE = 200;
 
 const IMP_F = (type, label, extra) => Object.assign({ type, label }, extra || {});
 /* short：给人看的短名（预览 / 批次明细用）；label 是给导入方看的完整说明 */
+/* 半制品填报的班次：页面里记作 早 / 夜，产量报表里叫 白班 / 夜班；接口统一写成 早班 / 夜班，其它叫法自动归过去 */
+const BD_SHIFT = IMP_F("enum", "班次", { options: ["早班", "夜班"], alias: { 早: "早班", 白: "早班", 白班: "早班", 晚: "夜班", 晚班: "夜班", 夜: "夜班" } });
 
 /* 可导入的模块。新增一类数据 = 在这里加一条（字段 + 业务键），接口、预览、撤销、schema、本地工具自动跟上。
    kind: keyed  按 nk（业务键）判断是新增还是修改；修改时「文件里没写的字段保持原值，写 null 清空」
          append 整批追加（同一条记录可以有好多行，如一架一行的称重明细）；靠工具自动带的 batchKey 防止同一文件重复提交
          map    「月份 → {班组|姓名: 天数}」这样的两级对象
          replace 整份替换（只有导入接口会写的键）
-         kaoqin 考勤月表（kaoqin_people / kaoqin_days），按班组整组替换 */
+         kaoqin 考勤月表（kaoqin_people / kaoqin_days），按班组整组替换
+         badge  半制品填报记录（存在整包的一个「日期|行号」映射里，按「日期 + 班次 + 机台」定位），产量同时同步产量报表 */
 const IMPORT_MODULES = {
   weigh: {
     label: "原料称重", key: "weigh_sys_v1", kind: "blob",
@@ -1221,6 +1224,50 @@ const IMPORT_MODULES = {
       { name: "方晨", bh: "41", banzu: "B", gongcheng: "压出", gangwei: "胎侧卷取", days: { "1": "Y3", "2": "休" } },
     ] }] },
   },
+  /* 半制品报废与脱节：按「日期 + 班次 + 机台」合并进页面的填报表，产量另外同步一份给产量报表（见下方「半制品报废与脱节」一节） */
+  badge: {
+    label: "半制品报废与脱节", key: "badge_v3", kind: "badge",
+    desc: "半制品报废与脱节页面的「今日填报」：报废、产量、操作手按机台逐行填写；实际脱节按小时填，写入时自动 ×60 换算成页面记的分钟；班组报的整道工序合计也用小时导入，换算后写到各机台。",
+    collections: {
+      recs: {
+        label: "填报记录", kind: "keyed", nk: ["d", "sh", "m"],
+        example: [
+          { d: "2026-12-01", sh: "早班", m: "B201", o: "马德磊", q: 12840, s: 1, r: "机头料", tj: 0.65 },
+          { d: "2026-12-01", sh: "早班", m: "帘布C202", o: "谢尹", a1: "姚杨", q: 11360, s: 848 },
+          { d: "2026-12-01", sh: "夜班", m: "压出组长", o: "张校军", s: 6.5 },
+        ],
+        fields: {
+          d: IMP_F("date", "日期"),
+          sh: BD_SHIFT,
+          m: IMP_F("str", "机台", { required: true, maxLen: 24,
+            note: "填机台号（B201、C101、D103、包布1#），也认「帘布C202」这样的名称。组长行填「压出组长」「带束组长」「帘布组长」「钢丝圈组长」，值班长行填「值班长」" }),
+          o: IMP_F("str", "操作工 / 主手姓名", { maxLen: 20, noUncertain: true, note: "副手填在 a1～a3。组长行、值班长行填的是组长、值班长的姓名" }),
+          a1: IMP_F("str", "副手1", { maxLen: 20, noUncertain: true }),
+          a2: IMP_F("str", "副手2", { maxLen: 20, noUncertain: true }),
+          a3: IMP_F("str", "副手3", { maxLen: 20, noUncertain: true }),
+          q: IMP_F("num", "产量", { min: 0, round: 2, note: "生产米数" }),
+          s: IMP_F("num", "实际报废 kg", { min: 0, round: 2, note: "手写看不清的数字先向用户确认，只填数字" }),
+          r: IMP_F("str", "报废原因", { maxLen: 20, note: "不填 = 用这台机的默认原因" }),
+          tj: IMP_F("num", "实际脱节 小时", { min: 0, round: 2, note: "按小时填原始数，写入时自动 ×60 换算成页面记的分钟：0.65 → 39，不需要自己先乘 60。来源是钉钉班组报的整道工序合计时，用「脱节记录」数据集，它会写到这一类的各机台" }),
+        },
+      },
+      tuanjie: {
+        label: "脱节记录（班组报）", kind: "keyed", nk: ["d", "sh"],
+        example: { d: "2026-12-01", sh: "早班", "胎面": 0.53, "胎侧": 0, "内衬": 1.99, "帘布": 0.36, "带束": 0.44, "钢丝圈": 0 },
+        fields: {
+          d: IMP_F("date", "日期", { note: "晚班 20 时到次日 8 时的班组报，日期写 20 时所在的那一天" }),
+          sh: BD_SHIFT,
+          "胎面": IMP_F("num", "胎面脱节 小时", { required: true, min: 0, round: 2, note: "没有就填 0，不留空" }),
+          "胎侧": IMP_F("num", "胎侧脱节 小时", { required: true, min: 0, round: 2, note: "没有就填 0，不留空" }),
+          "内衬": IMP_F("num", "内衬脱节 小时", { required: true, min: 0, round: 2, note: "没有就填 0，不留空" }),
+          "帘布": IMP_F("num", "帘布脱节 小时", { required: true, min: 0, round: 2, note: "没有就填 0，不留空" }),
+          "带束": IMP_F("num", "带束脱节 小时", { required: true, min: 0, round: 2, note: "没有就填 0，不留空" }),
+          "钢丝圈": IMP_F("num", "钢丝圈（胎圈）脱节 小时", { required: true, min: 0, round: 2,
+            note: "班组报里的「钢包脱节」不是胎圈，不要填进来；班组报没写胎圈就填 0" }),
+        },
+      },
+    },
+  },
 };
 
 /* 令牌的「可导入范围」按操控台左侧栏的板块划分，名称与 console.html 的 GROUPS 一致（勾选时一眼能对上）。
@@ -1228,6 +1275,7 @@ const IMPORT_MODULES = {
 const IMPORT_GROUPS = [
   { key: "weigh", label: "原料称重管理系统", modules: ["weigh"] },
   { key: "wms", label: "物料收发存系统", modules: ["wms"] },
+  { key: "badge", label: "半制品报废与脱节", modules: ["badge"] },
   { key: "kaoqin", label: "考勤统计 · 岗效报表", modules: ["kaoqin", "xldays"] },
   { key: "kaoqinwarn", label: "工时核对 · 加班管控", modules: ["kaoqinwarn"] },
 ];
@@ -1236,7 +1284,7 @@ for (const k of Object.keys(IMPORT_MODULES)) {
   if (!IMPORT_GROUP_OF.has(k)) throw new Error("导入模块「" + k + "」没有归入任何板块：请在 IMPORT_GROUPS 里登记");
 }
 const impGroupOf = (modKey) => IMPORT_GROUPS.find((g) => g.key === IMPORT_GROUP_OF.get(modKey));
-const IMP_KIND_TEXT = { keyed: "按业务键新增或修改", append: "整批追加", map: "按月份合并", replace: "整份替换", kaoqin: "按班组整组替换" };
+const IMP_KIND_TEXT = { keyed: "按业务键新增或修改", append: "整批追加", map: "按月份合并", replace: "整份替换", kaoqin: "按班组整组替换", badge: "按日期 + 班次 + 机台合并" };
 
 /* 与页面 sjCalc 同口径（仅用于预览展示，不参与入库）：有差异总和按差异总和算，否则按手填的平均值 */
 function sjCalcPreview(e) {
@@ -1292,12 +1340,16 @@ function impNormValue(spec, v, ctx) {
     return s ? { value: s } : { error: "日期无法识别（应形如 2026-12-03），收到 " + JSON.stringify(v) };
   }
   if (spec.type === "enum") {
-    const s = String(v).trim();
+    const raw = String(v).trim();
+    // alias：同一个值的别的叫法（白班 = 早班），存成 options 里的正字
+    const s = (spec.alias && spec.alias[raw]) || raw;
     return spec.options.includes(s) ? { value: s } : { error: "只能是 " + spec.options.filter(Boolean).join(" / ") + (spec.options.includes("") ? " / 不填" : "") + "，收到 " + JSON.stringify(v) };
   }
   if (spec.type === "str" || spec.type === "spec") {
     const s = String(v).trim();
     if (s.length > (spec.maxLen || 60)) return { error: "过长（最多 " + (spec.maxLen || 60) + " 个字）" };
+    // noUncertain：姓名这类字段——手写识别出的「张三?」不是确定的姓名，写进去会在按人统计里多出一个假人
+    if (spec.noUncertain && /[?？\uFFFD]/.test(s)) return { error: "里有「?」或乱码字符，说明这个字没看清：请先向用户确认；确认不了就留空，不要带着问号填，收到 " + JSON.stringify(v) };
     if (spec.type === "spec") {
       const hit = ctx.specIndex.get(impStockKey(s));
       return hit ? { value: hit.code } : { error: "规格不存在（" + s + "）：请填规格名册里的编号或完整名称" };
@@ -1431,6 +1483,7 @@ function impContext(mod, doc) {
 /* ---------- 计划：只读当前数据，算出「将要发生什么」，不改任何东西 ---------- */
 function impPlan(mod, data, state) {
   if (mod.kind === "kaoqin") return impPlanKaoqin(data);
+  if (mod.kind === "badge") return impPlanBadge(mod, data, state);
   if (mod.kind === "replace") return impPlanReplace(mod, data, state);
   if (mod.kind === "map") return impPlanMap(mod, data, state);
   return impPlanCollections(mod, data, state);
@@ -1855,6 +1908,377 @@ function impPlanKaoqin(data) {
   return { errors, warnings, changes, summary, month, teams };
 }
 
+/* ================= 半制品报废与脱节（badge）=================
+   页面「今日填报」的一行 = 某天某班的一台机（或组长 / 值班长这样的汇总行）：操作工、副手、产量、实际报废、报废原因、实际脱节
+   都存在 badge_v3.recs 里，键是「日期|模板行号」。导入按「日期 + 班次 + 机台」找到模板行再合并字段，调用方不用知道行号。
+     recs     填报记录：报废、产量、人员按机台逐行写；实际脱节按小时填，写入时 ×60 换算成页面记的分钟
+     tuanjie  脱节记录（钉钉班组报）：每一类是整道工序一个班次的合计小时数。页面的填法是换算成分后写在这一类的每台机上
+              （胎面 B201 / B202 / B203 三行是同一个数），组长行、值班长行再写本组合计——页面计算时组长行的手填合计
+              优先于按抽查机台自动汇总，所以只改机台不改组长行的话，页面上看到的还是旧合计
+   产量另有一份：页面填完产量会把这个班次的记录同步给产量报表用的 prod_stat_v1（页面函数 syncProdShift），导入在服务端
+   按同一口径补做这一步，并随批次一起撤销。 */
+const BD_PROD_KEY = "prod_stat_v1";
+/* 接口里的班次 → 页面里的班次 */
+const BD_SH = { 早班: "早", 夜班: "夜" };
+/* 组长行的写法 → 模板里组长行的制品名 */
+const BD_LEADERS = { 压出组长: "压出", 带束组长: "带束", 帘布组长: "帘布", 钢丝圈组长: "钢丝圈" };
+/* 脱节记录的六类：字段名 → 写到哪些机台（按制品名）。钢丝圈不落机台，只写组长行 */
+const BD_TJ_CATS = [["胎面", "胎面"], ["胎侧", "胎侧"], ["内衬", "内衬"], ["帘布", "帘布"], ["带束", "带束"], ["钢丝圈", ""]];
+/* 每位组长管哪几类脱节：压出组长 = 胎面 + 胎侧 + 内衬，带束组长 = 带束，帘布组长 = 帘布，钢丝圈组长 = 钢丝圈 */
+const BD_TJ_GROUPS = [["压出组长", ["胎面", "胎侧", "内衬"]], ["带束组长", ["带束"]], ["帘布组长", ["帘布"]], ["钢丝圈组长", ["钢丝圈"]]];
+/* 与页面 QTY_MID_MAP 相同：这几台机在产量报表里用的是别的机台号 */
+const BD_QTY_MID = { "包布1#": "BH1", "包布2#": "BH2", "包布3#": "BH3", "包布4#": "BH4", "包布5#": "BH5", "包布6#": "BH6", "包布7#": "BH7", 零度: "C105", A1: "CB45" };
+/* 废料称重登记表里还在用的旧机台名：页面上已经没有这一行（机台模板升级时并进了组长行） */
+const BD_LEGACY = { 全钢机台: "三复合卧贴 D201～D204", 三复合全机台: "三复合卧贴 D201～D204", 包布机台: "包布1#～包布7#", 包布机全机台: "包布1#～包布7#" };
+/* 接口字段在记录里的名字（实际脱节在页面里记作 d）和预览里的叫法 */
+const BD_DIFF_LABEL = { o: "操作工", a1: "副手1", a2: "副手2", a3: "副手3", q: "产量", s: "实际报废 kg", r: "报废原因", tj: "实际脱节 分" };
+const bdRecKey = (f) => (f === "tj" ? "d" : f);
+const bdEmpty = (v) => v === undefined || v === null || v === "";
+const bdRound2 = (v) => Math.round(v * 100) / 100;
+const bdNum = (v) => { if (v === null || v === undefined || v === "") return null; const n = Number(v); return isNaN(n) ? null : n; };   // 与页面 num() 相同
+const bdToday = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+/* 「日期|班次」的先后：按日期，同一天早班在夜班前面（与机台模板的顺序一致） */
+const bdTouchedOrder = (dk) => dk.slice(0, 10) + (dk.endsWith("|夜") ? "1" : "0");
+
+/* 机台模板以页面文件里内置的台账为准（页面每次打开都用它把指标对齐回去），所以行号跟页面一致。
+   云端还没有这份数据时（新部署、还没人打开过页面），就从页面文件里取出内置台账来建第一份 */
+let bdSnapCache = { mtime: 0, snap: null };
+function bdPageSnapshot() {
+  const file = path.join(__dirname, PAGE["/badge"][0]);
+  const mtime = fs.statSync(file).mtimeMs;
+  if (bdSnapCache.snap && bdSnapCache.mtime === mtime) return bdSnapCache.snap;
+  const m = /^const SNAPSHOT = (\{.*\});[ \t\r]*$/m.exec(fs.readFileSync(file, "utf8"));
+  let snap = null;
+  try { snap = m ? JSON.parse(m[1]) : null; } catch (e) { snap = null; }
+  if (!snap || !Array.isArray(snap.tpl) || !snap.tpl.length) throw impErr(500, "无法从页面文件里读取机台模板，已中止，未做任何修改");
+  bdSnapCache = { mtime, snap };
+  return snap;
+}
+
+/* 云端还没有这份数据时建的第一份：机台、参数、人员、原因取页面内置台账，记录从空开始。
+   seedMerged / __fix1104 是页面的两个一次性迁移标记：新数据不需要补 11 月的内置台账，也不需要做 11 月 4 日那次日期修复 */
+function bdSeedDoc() {
+  const snap = bdPageSnapshot();
+  return { v: 1, month: bdToday().slice(0, 7), params: snap.params, people: snap.people || [], reasons: snap.reasons || [], tpl: snap.tpl, recs: {}, seedMerged: 1, __fix1104: 1 };
+}
+
+function bdLoadState(mod) {
+  const read = (key) => {
+    const r = db.prepare("SELECT value, updated_at FROM ls_store WHERE key = ?").get(key);
+    return { raw: r && r.value != null ? String(r.value) : "", ts: r ? (Number(r.updated_at) || 0) : 0 };
+  };
+  const b = read(mod.key), p = read(BD_PROD_KEY);
+  // 基线由两份数据的更新时间合成：预览之后任何一份变过，写入都会被拒绝
+  const state = { raw: b.raw, ts: b.ts + ":" + p.ts, doc: null, prod: null };
+  if (b.raw) {
+    try { state.doc = JSON.parse(b.raw); } catch (e) { state.doc = null; }
+    if (!state.doc || typeof state.doc !== "object" || Array.isArray(state.doc)) throw impErr(500, "云端这份数据不是合法的整包 JSON，已中止，未做任何修改");
+  }
+  if (p.raw) {
+    try { state.prod = JSON.parse(p.raw); } catch (e) { state.prod = null; }
+    if (!state.prod || typeof state.prod !== "object" || Array.isArray(state.prod)) throw impErr(500, "产量报表的数据不是合法的整包 JSON，已中止，未做任何修改");
+  }
+  return state;
+}
+
+/* 机台名的写法：认机台号（B201、包布1#），也认「帘布C202」「钢丝压延B101」这样的「名称 + 机台号」 */
+function bdNormName(s) {
+  return String(s == null ? "" : s).trim().replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/°/g, "度").replace(/\s+/g, "").toUpperCase();
+}
+
+/* 在某个班次的机台模板里找到这一行，返回 { i, t, leader }（leader 是「压出组长」这样的写法，机台行为空串）。
+   找不到时把原因记进 errors 并返回 null */
+function bdResolve(tpl, sh, input, where, errors) {
+  const s = bdNormName(input), shown = String(input == null ? "" : input).trim();
+  if (BD_LEADERS[s] || s === "值班长") {
+    const pt = BD_LEADERS[s];
+    const i = tpl.findIndex((t) => t.sh === sh && t.rt === (pt ? "组长" : "值班长") && (!pt || t.pt === pt));
+    if (i < 0) { errors.push(where + "：机台模板的" + (sh === "夜" ? "夜班" : "早班") + "里没有「" + s + "」这一行"); return null; }
+    return { i, t: tpl[i], leader: s };
+  }
+  if (s === "组长") { errors.push(where + "：组长有四位，请写明是哪一位：压出组长 / 带束组长 / 帘布组长 / 钢丝圈组长"); return null; }
+  const rows = tpl.map((t, i) => ({ t, i })).filter((x) => x.t.sh === sh && x.t.rt === "机台");
+  const noHash = (x) => x.replace(/#/g, "");
+  const hit =
+    rows.find((x) => bdNormName(x.t.mid) === s) ||                                                        // B201、包布1#
+    rows.find((x) => noHash(bdNormName(x.t.mid)) === noHash(s)) ||                                       // 包布1
+    rows.find((x) => bdNormName(x.t.pt) + bdNormName(x.t.mid) === s) ||                                  // 帘布C202、钢丝压延B101
+    rows.find((x) => bdNormName(x.t.pj) + bdNormName(x.t.pt) + bdNormName(x.t.mid) === s);               // 压出胎面B201
+  if (hit) return { i: hit.i, t: hit.t, leader: "" };
+  // 前面带了没料到的名称时（压出B201），按结尾的机台号认；只写制品名时，只有一台机的制品（薄通、垫胶、零度、剥胶、成型退回、45度包布）可以直接认
+  const code = /([A-Z]\d{3})$/.exec(s);
+  const byCode = code ? rows.filter((x) => bdNormName(x.t.mid) === code[1]) : [];
+  if (byCode.length === 1) return { i: byCode[0].i, t: byCode[0].t, leader: "" };
+  const byPt = rows.filter((x) => bdNormName(x.t.pt) === s);
+  if (byPt.length === 1) return { i: byPt[0].i, t: byPt[0].t, leader: "" };
+  if (byPt.length > 1) { errors.push(where + "：「" + shown + "」是 " + byPt.length + " 台机（" + byPt.map((x) => x.t.mid).join("、") + "）的统称，请写具体机台号"); return null; }
+  if (BD_LEGACY[s]) { errors.push(where + "：「" + shown + "」是几台机（" + BD_LEGACY[s] + "）的合计数，页面上没有这一行：请按机台分别填写，或把合计数填到组长行（m 填「钢丝圈组长」）的实际报废里"); return null; }
+  errors.push(where + "：这个班次的机台里没有「" + shown + "」，请按接口文档机台表里的机台号填写");
+  return null;
+}
+
+/* 把这次的字段合并进一行记录（没写的字段保持原样），返回 { before, after, same }。
+   after 为 null 表示合并后这一行空了，应当删掉；清空的数字页面记作 null，清空的文字记作 "" */
+function bdMergeRec(recs, k, set, t) {
+  const before = recs[k] && typeof recs[k] === "object" ? recs[k] : null;
+  const rec = Object.assign({}, before || {});
+  for (const [f, v] of Object.entries(set)) {
+    // 报废原因：与页面一致，等于这台机的默认原因时不落记录（页面按机台默认原因显示）
+    if (f === "r") { if (v === "" || v === (t.r || "")) delete rec.r; else rec.r = v; continue; }
+    rec[bdRecKey(f)] = v === "" ? (f === "q" || f === "s" || f === "tj" ? null : "") : v;
+  }
+  if (!Object.keys(rec).some((x) => !bdEmpty(rec[x]))) return { before, after: null, same: false };
+  return { before, after: rec, same: !!before && impSameRow(before, rec) };
+}
+
+/* 一行记录改动前后的差异。报废原因页面不存等于机台默认值的值，这里按页面的显示效果来比 */
+function bdRecDiff(before, after, t) {
+  const out = [];
+  const rVal = (rec) => (rec ? (bdEmpty(rec.r) ? (t.r || "") : rec.r) : undefined);
+  for (const [f, label] of Object.entries(BD_DIFF_LABEL)) {
+    const k = bdRecKey(f);
+    const from = f === "r" ? rVal(before) : before ? before[k] : undefined;
+    const to = f === "r" ? rVal(after) : after ? after[k] : undefined;
+    if (impValEq(from, to)) continue;
+    out.push({ f, label, from: impShow(from), to: impShow(to) });
+  }
+  return out;
+}
+
+/* 写一格：合并字段，并记下改动前后的样子（撤销按它逐格恢复）。diffOf 给出这一格的差异清单 */
+function bdPut(w, c, k, name, set, diffOf) {
+  const t = w.doc.tpl[Number(k.split("|")[1])];
+  const m = bdMergeRec(w.doc.recs, k, set, t);
+  const diff = m.same ? [] : diffOf(m.before, m.after);
+  if (m.same || (!m.after && !diff.length)) { w.summary.same++; return; }   // 删掉一行本来就空着的记录，页面上看不出变化，不算改动
+  if (m.after) w.doc.recs[k] = m.after; else delete w.doc.recs[k];
+  w.changes.push({ c, op: m.before ? "upd" : "add", k, before: m.before, after: m.after, label: w.label + " " + name, diff });
+  if (m.before) w.summary.upd++; else w.summary.add++;
+  if (t.rt === "机台" || t.rt === "组长") w.touched.add(w.date + "|" + t.sh);
+}
+
+/* 与页面 syncProdShift 同一口径：用填报记录重建「这一天这一班」由报废表产生的产量记录（备注以 badge 开头的那几行）。
+   产量报表里手工录的行不动；手工行的日期 / 班次 / 机台 / 姓名都对得上时，只更新它的产量。每一处增删改都记进 ops */
+function bdProdSync(prodDoc, doc, date, sh, ops) {
+  const psh = sh === "夜" ? "夜班" : "白班";
+  const recs = Array.isArray(prodDoc.recs) ? prodDoc.recs : [];
+  const mine = (r) => r && r.d === date && r.sh === psh && r.note && r.note.indexOf("badge") === 0;
+  const old = recs.filter(mine);
+  const keep = recs.filter((r) => !mine(r));
+  const slotOfMid = new Map();      // 产量报表里的机台号 → 填报记录的格子，撤销时产量行跟着它所属的那一格走
+  const rebuilt = [];
+  doc.tpl.forEach((t, i) => {
+    if (t.sh !== sh || t.rt !== "机台" || !/^(B\d{3}|C\d{3}|D\d{3}|BH\d|CB45)$/.test(t.mid)) return;
+    const src = date + "|" + i;
+    slotOfMid.set(BD_QTY_MID[t.mid] || t.mid, src);
+    const r = doc.recs[src] || {};
+    const q = bdNum(r.q);
+    if (q == null || q <= 0) return;
+    const x = { mid: BD_QTY_MID[t.mid] || t.mid, p: String(r.o || "").trim(), q };
+    const j = keep.findIndex((s) => s && s.d === date && s.sh === psh && s.m === x.mid && s.p === x.p);
+    if (j >= 0) {
+      if (impValEq(keep[j].q, x.q)) return;
+      const row = Object.assign({}, keep[j], { q: x.q });
+      ops.push({ op: "upd", id: row.id, before: keep[j], after: row, src });
+      keep[j] = row;
+      return;
+    }
+    rebuilt.push({ row: { id: "bd" + date.replace(/-/g, "") + psh + x.mid + (x.p || ""), d: date, sh: psh, m: x.mid, p: x.p || x.mid, q: x.q, note: "badge" }, src });
+  });
+  // 原来由报废表产生的行：没变的沿用原对象，其余记成修改；没有再重建出来的记成移除
+  const oldById = new Map(old.map((r) => [r.id, r]));
+  const gone = new Set(old);
+  const fresh = rebuilt.map(({ row, src }) => {
+    const o = oldById.get(row.id);
+    if (!o) { ops.push({ op: "add", id: row.id, before: null, after: row, src }); return row; }
+    gone.delete(o);
+    if (impSameRow(o, row)) return o;
+    ops.push({ op: "upd", id: row.id, before: o, after: row, src });
+    return row;
+  });
+  gone.forEach((r) => ops.push({ op: "remove", id: r.id, before: r, at: recs.indexOf(r), src: slotOfMid.get(r.m) }));
+  prodDoc.recs = keep.concat(fresh);
+  // 组长姓名同步到产量报表的组长表（键 = 日期|班次|工序，组长产量汇总用）
+  const leadsBefore = prodDoc.leads && typeof prodDoc.leads === "object" && !Array.isArray(prodDoc.leads) ? prodDoc.leads : {};
+  const leads = Object.assign({}, leadsBefore);
+  const leadSrc = {};
+  doc.tpl.forEach((t, i) => {
+    if (t.sh !== sh || t.rt !== "组长") return;
+    const g = t.pt || t.pj || "";
+    if (!["压出", "帘布", "带束", "钢丝圈"].includes(g)) return;
+    const name = String((doc.recs[date + "|" + i] || {}).o || "").trim();
+    const k = date + "|" + psh + "|" + g;
+    leadSrc[k] = date + "|" + i;
+    if (name) leads[k] = name; else delete leads[k];
+  });
+  for (const k of Object.keys(Object.assign({}, leads, leadsBefore))) {
+    if (!k.startsWith(date + "|" + psh + "|")) continue;
+    if (!impValEq(leadsBefore[k], leads[k])) ops.push({ op: "lead", k, before: leadsBefore[k], after: leads[k], src: leadSrc[k] });
+  }
+  prodDoc.leads = leads;
+}
+
+/* 预览计划：只读当前数据，算出将要发生什么 */
+function impPlanBadge(mod, data, state) {
+  const errors = [], warnings = [], changes = [];
+  const summary = { add: 0, upd: 0, same: 0 };
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { errors: ["data 必须是对象：{ 数据集名: [行, …] }"], warnings, changes, summary };
+  for (const name of Object.keys(data)) if (!mod.collections[name]) errors.push("未知的数据集「" + name + "」（本模块可导入：" + Object.keys(mod.collections).join(" / ") + "）");
+  // 整份数据先复制一层再改：校验没通过时云端的数据原样不动
+  const doc = Object.assign({}, state.doc || bdSeedDoc());
+  if (!doc.recs || typeof doc.recs !== "object" || Array.isArray(doc.recs)) doc.recs = {};
+  doc.recs = Object.assign({}, doc.recs);
+  const w = { doc, tpl: doc.tpl, changes, summary, touched: new Set(), tjFromRecs: new Set(), date: "", label: "" };
+  const ctx = { specIndex: new Map(), typeKeys: {} };
+  const seen = new Map();   // 业务键 → 第一次出现时的行号和字段
+  // 固定先处理填报记录、再处理脱节记录：两者写了同一台机的实际脱节时，以班组报为准
+  for (const name of ["recs", "tuanjie"]) {
+    const rawRows = data[name];
+    if (rawRows === undefined) continue;
+    const coll = mod.collections[name];
+    if (!Array.isArray(rawRows)) { errors.push(coll.label + "：必须是数组"); continue; }
+    if (!rawRows.length) { warnings.push(coll.label + "：没有数据，已跳过"); continue; }
+    rawRows.forEach((raw, i) => {
+      const where = coll.label + " 第 " + (i + 1) + " 行";
+      const n = impNormalizeRow(coll, raw, ctx, where);
+      if (n.errors.length) { errors.push(...n.errors); return; }
+      // 必填字段没写（如脱节记录少了一类）：与其它模块一样报错，不替导入方补 0
+      const missing = Object.entries(coll.fields).filter(([f, spec]) => spec.required && impValEq(n.row[f], "") && !n.bad.has(f)).map(([f, spec]) => spec.label + "（" + f + "）");
+      if (missing.length) { errors.push(where + "：缺少" + missing.join("、")); return; }
+      const sh = BD_SH[n.row.sh], date = n.row.d;
+      if (date > bdToday()) { errors.push(where + "：日期（d）还没到（" + date + "），请检查是不是年份或月日写错了"); return; }
+      w.date = date;
+      w.label = Number(date.slice(5, 7)) + "月" + Number(date.slice(8, 10)) + "日 " + n.row.sh;
+      if (name === "recs") {
+        const hit = bdResolve(w.tpl, sh, n.row.m, where, errors);
+        if (!hit) return;
+        const extra = ["a1", "a2", "a3", "q", "r"].filter((f) => f in n.row);
+        if (hit.leader && extra.length) { errors.push(where + "：「" + hit.leader + "」是汇总行，只能填操作工 o、实际报废 s、实际脱节 tj，不能填 " + extra.map((f) => BD_DIFF_LABEL[f] + "（" + f + "）").join("、")); return; }
+        const key = date + "|" + sh + "|" + hit.i;
+        const k = date + "|" + hit.i, set = {};
+        for (const f of Object.keys(BD_DIFF_LABEL)) if (f in n.row) set[f] = n.row[f];
+        // 实际脱节按小时填（AI 抓来的原始单位），写入时 ×60 换算成页面记的分钟：0.65 → 39。只换算本次导入的值，已存的分钟数不动
+        if ("tj" in set && !bdEmpty(set.tj)) set.tj = bdRound2(set.tj * 60);
+        // 同一台机可以分成几行写（产量一行、报废一行：它们来自不同的原始表）。几行的字段合在一起；同一格填了两个不同的值才算错
+        const prev = seen.get(key);
+        if (prev) {
+          const clash = Object.keys(set).filter((f) => f in prev.set && !bdEmpty(set[f]) && !bdEmpty(prev.set[f]) && !impValEq(prev.set[f], set[f]));
+          if (clash.length) {
+            errors.push(where + "：与第 " + prev.no + " 行是同一台机（" + w.label + " " + hit.t.mid + "），但" + clash.map((f) => BD_DIFF_LABEL[f] + "不一样（" + impShow(prev.set[f]) + " / " + impShow(set[f]) + "）").join("、") + "，请核对后只保留一个");
+            return;
+          }
+          for (const f of Object.keys(set)) if (!(f in prev.set) || bdEmpty(prev.set[f])) prev.set[f] = set[f];
+        } else seen.set(key, { no: i + 1, set });
+        if ("tj" in set) w.tjFromRecs.add(k);
+        bdPut(w, "recs", k, hit.leader || hit.t.mid, set, (before, after) => bdRecDiff(before, after, hit.t));
+        return;
+      }
+      // 脱节记录：小时 × 60 换成分，写到这一类的每台机，再写各位组长和值班长的合计
+      const key = date + "|" + sh;
+      if (seen.has(key)) { errors.push(where + "：与本次导入里的另一行是同一天的同一个班（" + w.label + "），请合并成一行"); return; }
+      seen.set(key, { no: i + 1, set: {} });
+      const min = (h) => bdRound2(h * 60);
+      for (const [cat, pt] of BD_TJ_CATS) {
+        if (!pt) continue;
+        const rows = w.tpl.map((t, i) => ({ t, i })).filter((x) => x.t.sh === sh && x.t.rt === "机台" && x.t.pt === pt && /^[A-Z]\d{3}$/.test(x.t.mid));
+        if (!rows.length) { errors.push(where + "：机台模板的" + n.row.sh + "里没有「" + cat + "」机台，这一项脱节没有地方可写"); continue; }
+        rows.forEach((x) => bdPut(w, "tuanjie", date + "|" + x.i, x.t.mid, { tj: min(n.row[cat]) },
+          (before) => [{ f: cat, label: cat + "脱节 分", from: impShow(before ? before.d : undefined), to: impShow(min(n.row[cat])) }]));
+      }
+      const totals = {};
+      for (const [leader, cats] of BD_TJ_GROUPS) {
+        totals[leader] = min(cats.reduce((a, c) => a + n.row[c], 0));
+        const hit = bdResolve(w.tpl, sh, leader, where, errors);
+        if (hit) bdPut(w, "tuanjie", date + "|" + hit.i, leader, { tj: totals[leader] },
+          (before) => [{ f: "tj", label: "实际脱节 分（本组合计）", from: impShow(before ? before.d : undefined), to: impShow(totals[leader]) }]);
+      }
+      const chief = bdResolve(w.tpl, sh, "值班长", where, errors);
+      if (chief) {
+        const total = bdRound2(Object.values(totals).reduce((a, v) => a + v, 0));
+        bdPut(w, "tuanjie", date + "|" + chief.i, "值班长", { tj: total },
+          (before) => [{ f: "tj", label: "实际脱节 分（本班合计）", from: impShow(before ? before.d : undefined), to: impShow(total) }]);
+      }
+    });
+  }
+  if (errors.length) return { errors, warnings, changes, summary };
+  // 产量同步：导入改到了哪些班次（产量、操作工、组长姓名），就按页面的做法重建这些班次的产量记录
+  const prodOps = [];
+  let prodDoc = null;
+  if (w.touched.size) {
+    prodDoc = state.prod
+      ? Object.assign({}, state.prod, { recs: Array.isArray(state.prod.recs) ? state.prod.recs.slice() : [], leads: Object.assign({}, state.prod.leads || {}) })
+      : { v: 1, machines: [], people: [], recs: [], leads: {}, meta: { created: bdToday() } };
+    // 按模板里的班次顺序（早班在前）逐个班次同步，产量行的先后与页面上先填早班、再填夜班时一致
+    [...w.touched].sort((a, b) => bdTouchedOrder(a) - bdTouchedOrder(b)).forEach((dk) => { const [date, sh] = dk.split("|"); bdProdSync(prodDoc, w.doc, date, sh, prodOps); });
+  }
+  const nProd = (op) => prodOps.filter((x) => x.op === op).length;
+  if (prodOps.length) {
+    const nLead = nProd("lead");
+    warnings.push("产量报表同步：已按导入后的填报记录更新产量统计用的数据（" + w.touched.size + " 个班次）——新增 " + nProd("add") + " 行、更新 " + nProd("upd") + " 行、移除 " + nProd("remove") + " 行"
+      + (nLead ? "，组长姓名 " + nLead + " 处" : "") + "。这部分不在上面的逐行清单里，撤销批次时一起恢复");
+  }
+  const tjKeys = new Set(changes.filter((ch) => ch.c === "tuanjie").map((ch) => ch.k));
+  const both = [...w.tjFromRecs].filter((k) => tjKeys.has(k));
+  if (both.length) warnings.push("有 " + both.length + " 台机的实际脱节在「填报记录」和「脱节记录」里都写了，已按「脱节记录」（班组报）写入");
+  return { errors, warnings, changes, summary, doc, prodDoc, prodOps, stored: { changes, prod: prodOps } };
+}
+
+/* 撤销：填报记录逐格恢复成导入前的样子；产量报表里同步出来的行按当时记下的增删改反过来做 */
+function impUndoBadge(mod, stored) {
+  let undone = 0, conflicts = 0;
+  const state = bdLoadState(mod);
+  const slotChanges = Array.isArray(stored) ? stored : (stored && Array.isArray(stored.changes) ? stored.changes : []);
+  const prodOps = stored && Array.isArray(stored.prod) ? stored.prod : [];
+  if (!state.doc || !state.doc.recs || typeof state.doc.recs !== "object") return { undone, conflicts: conflicts + slotChanges.length + prodOps.length };
+  const recs = state.doc.recs;
+  const clashed = new Set();   // 导入之后被改过、这次没有恢复的格子
+  for (const ch of slotChanges.slice().reverse()) {
+    const cur = recs[ch.k] || null;
+    if (impSameRow(cur, ch.before)) continue;
+    if (!impSameRow(cur, ch.after)) { conflicts++; clashed.add(ch.k); continue; }
+    if (ch.before) recs[ch.k] = ch.before; else delete recs[ch.k];
+    undone++;
+  }
+  const hasProd = state.prod && Array.isArray(state.prod.recs);
+  if (prodOps.length && !hasProd) conflicts += prodOps.length;
+  if (hasProd) {
+    const arr = state.prod.recs;
+    if (!state.prod.leads || typeof state.prod.leads !== "object" || Array.isArray(state.prod.leads)) state.prod.leads = {};
+    for (const op of prodOps.slice().reverse()) {
+      // 这一格的填报记录因为后来被改过而没有恢复：由它同步出来的产量行也不动，免得产量报表和填报对不上
+      if (op.src && clashed.has(op.src)) { conflicts++; continue; }
+      if (op.op === "lead") {
+        if (impValEq(state.prod.leads[op.k], op.before)) continue;
+        if (!impValEq(state.prod.leads[op.k], op.after)) { conflicts++; continue; }
+        if (bdEmpty(op.before)) delete state.prod.leads[op.k]; else state.prod.leads[op.k] = op.before;
+        undone++;
+        continue;
+      }
+      const i = arr.findIndex((r) => r && r.id === op.id);
+      if (op.op === "add") {
+        if (i < 0) continue;
+        if (!impSameRow(arr[i], op.after)) { conflicts++; continue; }
+        arr.splice(i, 1);
+      } else if (op.op === "remove") {
+        if (i >= 0) { if (!impSameRow(arr[i], op.before)) conflicts++; continue; }
+        arr.splice(Math.min(op.at || 0, arr.length), 0, op.before);
+      } else {
+        if (i < 0) { conflicts++; continue; }
+        if (impSameRow(arr[i], op.before)) continue;
+        if (!impSameRow(arr[i], op.after)) { conflicts++; continue; }
+        arr[i] = op.before;
+      }
+      undone++;
+    }
+  }
+  if (undone) {
+    const now = Date.now();
+    impUpsertLs(mod.key, JSON.stringify(state.doc), now);
+    if (prodOps.length && hasProd) impUpsertLs(BD_PROD_KEY, JSON.stringify(state.prod), now);
+  }
+  return { undone, conflicts };
+}
+
 /* ---------- 读 / 写当前数据。提交时整个「读 → 合并 → 写 → 记批次」在一个同步事务里完成，中间不会插进别的请求 ---------- */
 function impErr(status, message, extra) {
   const e = new Error(message);
@@ -1873,6 +2297,7 @@ function impTransaction(fn) {
 
 function impLoadState(mod) {
   if (mod.kind === "kaoqin") return {};
+  if (mod.kind === "badge") return bdLoadState(mod);
   const r = db.prepare("SELECT value, updated_at FROM ls_store WHERE key = ?").get(mod.key);
   const raw = (r && r.value != null) ? String(r.value) : "";
   const state = { raw, ts: r ? (Number(r.updated_at) || 0) : 0, doc: null };
@@ -1909,6 +2334,13 @@ function impApply(mod, plan, state) {
       .run(Math.floor(Date.now() / 1000), "ai-kaoqin-import:" + plan.month, nPeople, nDays);
     return;
   }
+  // 半制品：计划里已经是合并好的整份数据（填报记录 + 产量报表同步的结果），直接接管
+  if (mod.kind === "badge") {
+    state.doc = plan.doc;
+    // 产量报表那份可能原本不存在（新部署）：这次同步出了变化才建
+    if (plan.prodOps.length && plan.prodDoc) state.prod = Object.assign({ ts: 0, raw: "" }, state.prod || {}, { doc: plan.prodDoc });
+    return;
+  }
   if (mod.kind === "replace") {
     for (const ch of plan.changes) state.raw = ch.after;
     return;
@@ -1940,6 +2372,15 @@ function impLocate(arr, coll, ch) {
 function impSaveState(mod, state, plan) {
   const now = Date.now();
   if (mod.kind === "kaoqin") return impKaoqinBase(plan.month);
+  if (mod.kind === "badge") {
+    impUpsertLs(mod.key, JSON.stringify(state.doc), now);
+    // 产量报表那份只在确实同步出了变化时才写，免得打开着的产量页面白白刷新一次
+    if (plan.prodOps.length && state.prod && state.prod.doc) {
+      impUpsertLs(BD_PROD_KEY, JSON.stringify(state.prod.doc), now);
+      return now + ":" + now;
+    }
+    return now + ":" + (state.prod ? state.prod.ts : 0);
+  }
   if (mod.kind === "blob" || mod.kind === "map") state.raw = JSON.stringify(state.doc);
   impUpsertLs(mod.key, state.raw, now);
   return String(now);
@@ -1957,6 +2398,7 @@ function impUndo(mod, stored) {
     }
     return { undone, conflicts };
   }
+  if (mod.kind === "badge") return impUndoBadge(mod, stored);
   const state = impLoadState(mod);
   if (mod.kind === "replace") {
     for (const ch of stored) {
@@ -2040,7 +2482,8 @@ function impRun(modKey, body, commit, user, ip) {
   if (!plan.changes.length) return { ok: true, dryRun: false, module: modKey, moduleLabel: mod.label, changed: false, base, summary: plan.summary, warnings: plan.warnings };
   impApply(mod, plan, state);
   const baseAfter = impSaveState(mod, state, plan);
-  const stored = mod.kind === "kaoqin" ? { month: plan.month, groups: plan.snap, diff: plan.changes } : plan.changes;
+  const stored = mod.kind === "kaoqin" ? { month: plan.month, groups: plan.snap, diff: plan.changes }
+    : mod.kind === "badge" ? plan.stored : plan.changes;
   const batchKey = String(body.batchKey || "").trim() || null;
   const createdAt = Date.now();
   const info = db.prepare("INSERT INTO import_batches (module, note, batch_key, created_at, by_user, by_token_id, summary, changes, base_after, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -2089,14 +2532,18 @@ function impBatchView(b) {
     createdAt: b.created_at, by: b.by_user, summary: summary || {}, undoneAt: b.undone_at || null, undoneBy: b.undone_by || "" };
 }
 
-/* 镜像表是派生数据：导入写完整包后，按归属把它对应的那几张表刷新一下（失败只记日志，不影响已提交的数据） */
-function impRemirror(key) {
-  setImmediate(async () => {
-    try {
-      const r = db.prepare("SELECT value FROM ls_store WHERE key = ?").get(key);
-      if (r && r.value != null) await mirrorKey(key, String(r.value));
-    } catch (e) { console.error("[镜像失败]", key, e.message); }
-  });
+/* 镜像表是派生数据：导入写完整包后，按归属把它对应的那几张表刷新一下（失败只记日志，不影响已提交的数据）。
+   半制品除了自己的整包，还要刷新产量报表那份（产量同步写的是另一个键） */
+function impRemirrorAll(mod) {
+  for (const key of [mod.key, ...(mod.kind === "badge" ? [BD_PROD_KEY] : [])]) {
+    if (!key || !M[key]) continue;
+    setImmediate(async () => {
+      try {
+        const r = db.prepare("SELECT value FROM ls_store WHERE key = ?").get(key);
+        if (r && r.value != null) await mirrorKey(key, String(r.value));
+      } catch (e) { console.error("[镜像失败]", key, e.message); }
+    });
+  }
 }
 
 /* ================= 接口文档页 /api-docs（免登录只读） =================
@@ -2109,7 +2556,7 @@ function docEsc(s) {
 function docFieldType(s) {
   if (s.type === "date") return "日期";
   if (s.type === "slashdate") return "日期（存为 YYYY/MM/DD）";
-  if (s.type === "enum") return "枚举：" + s.options.map((o) => o || "（不填）").join(" / ");
+  if (s.type === "enum") return "枚举：" + s.options.map((o) => o || "（不填）").join(" / ") + (s.alias ? "；也接受 " + Object.entries(s.alias).map(([a, b]) => a + "＝" + b).join("、") : "");
   if (s.type === "spec") return "规格（名册里的编号或完整名称）";
   if (s.type === "str") return "文本，最多 " + (s.maxLen || 60) + " 字";
   return "数字" + (s.int ? "，整数" : "") + (s.min !== undefined ? "，不小于 " + s.min : "") + (s.round !== undefined ? "，保留 " + s.round + " 位小数" : "");
@@ -2149,9 +2596,35 @@ function docGroupTable() {
   return html + "</tbody></table>";
 }
 
+/* 半制品的机台表：取云端那份填报数据里的机台模板（云端还没有时取页面内置台账）。只列机台号和工序 / 制品，不含指标 */
+function bdTemplate() {
+  const r = db.prepare("SELECT value FROM ls_store WHERE key = ?").get("badge_v3");
+  if (r && r.value != null) {
+    try { const d = JSON.parse(String(r.value)); if (d && Array.isArray(d.tpl) && d.tpl.length) return d.tpl; } catch (e) {}
+  }
+  return bdPageSnapshot().tpl;
+}
+function docBadgeMachines() {
+  const groups = [];
+  bdTemplate().forEach((t) => {
+    if (t.rt !== "机台") return;
+    const last = groups[groups.length - 1];
+    if (last && last.sh === t.sh && last.pj === t.pj && last.pt === t.pt) last.mids.push(t.mid);
+    else groups.push({ sh: t.sh, pj: t.pj, pt: t.pt, mids: [t.mid] });
+  });
+  let html = '<table class="ftable"><thead><tr><th>班次</th><th>工序</th><th>制品</th><th>机台（<code>m</code> 填这里的机台号）</th></tr></thead><tbody>';
+  groups.forEach((g, i) => {
+    const sameShift = i > 0 && groups[i - 1].sh === g.sh;
+    html += "<tr>" + (sameShift ? "" : `<td rowspan="${groups.filter((x) => x.sh === g.sh).length}">${g.sh === "早" ? "早班" : "夜班"}</td>`)
+      + `<td>${docEsc(g.pj)}</td><td>${docEsc(g.pt)}</td><td>${g.mids.map(docEsc).join("、")}</td></tr>`;
+  });
+  return html + "</tbody></table>";
+}
+
 function docGen(name) {
   if (name === "version") return docEsc(VERSION_LABEL);
   if (name === "groups") return docGroupTable();
+  if (name === "badge-machines") return docBadgeMachines();
   const mf = /^fields:([a-z]+)\.([A-Za-z]+)$/.exec(name);
   if (mf) return docFieldTable(IMPORT_MODULES[mf[1]].collections[mf[2]]);
   const me = /^example:([a-z]+)(?:\.([A-Za-z]+))?$/.exec(name);
@@ -2258,7 +2731,8 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
     if (!b) return json(res, 404, { ok: false, error: "批次不存在" });
     let changes = [];
     try { changes = JSON.parse(b.changes || "[]"); } catch (e) {}
-    const list = Array.isArray(changes) ? changes : (changes && Array.isArray(changes.diff) ? changes.diff : []);
+    const list = Array.isArray(changes) ? changes
+      : (changes && Array.isArray(changes.diff) ? changes.diff : Array.isArray(changes && changes.changes) ? changes.changes : []);
     const colls = (IMPORT_MODULES[b.module] || {}).collections || {};
     return json(res, 200, { ok: true, batch: impBatchView(b), changes: list.slice(0, 2000).map((ch) => ({ coll: ch.c, collLabel: ch.c ? (colls[ch.c] || {}).label : "", op: ch.op, label: ch.label, diff: ch.diff })), total: list.length });
   }
@@ -2284,7 +2758,7 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
       db.prepare("UPDATE import_batches SET undone_at = ?, undone_by = ? WHERE id = ?").run(Date.now(), who, b.id);
       writeAudit(user, "import_undo", `撤销批次 #${b.id} ${mod.label}${b.note ? " · " + b.note : ""}：恢复 ${out.undone} 处${out.conflicts ? "，" + out.conflicts + " 处因后来改过而保留" : ""}`, ip);
     });
-    if (M[mod.key] && mod.kind !== "kaoqin") impRemirror(mod.key);
+    impRemirrorAll(mod);
     return json(res, 200, { ok: true, undone: out.undone, conflicts: out.conflicts });
   }
 
@@ -2305,7 +2779,7 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
     }
     let out;
     impTransaction(() => { out = impRun(key, body, !dryRun, user, ip); });
-    if (!dryRun && out.changed && M[mod.key]) impRemirror(mod.key);
+    if (!dryRun && out.changed) impRemirrorAll(mod);
     return json(res, 200, out);
   }
 
