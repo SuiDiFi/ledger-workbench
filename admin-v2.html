@@ -1629,6 +1629,7 @@ button.nav-group-title .nav-group-chev { transition: rotate .3s var(--ease-premi
   .bento-hero { grid-column: 1 / -1; grid-row: auto; }
   .bento-side { grid-column: span 6; }
   .bento-third { grid-column: span 6; }
+  .bento-third:last-child { grid-column: 1 / -1; }   /* 三块并排的改成两列后，第三块独自占一行：铺满，不留半行空白 */
   .bento-wide, .bento-narrow, .bento-half { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {
@@ -1724,6 +1725,34 @@ button.nav-group-title .nav-group-chev { transition: rotate .3s var(--ease-premi
 .input-shell.select-shell .select-caret { position: absolute; right: 10px; pointer-events: none; }
 .toast-msg { -webkit-line-clamp: 4; }
 
+/* ============================================================
+   嵌入新版操控台（/console-v2）时的两种形态（形态判定见脚本开头）
+   ------------------------------------------------------------
+   tab   —— 作为一个普通标签：不画导航轨和顶栏，页面内容铺满标签区域并在内部滚动，导航由操控台的侧栏 + 视图条承担；
+   panel —— 总览首页的「系统运行」一栏：只有工作台内容，文档高度随内容变（由脚本报给操控台）。
+   选择器都带 html.is-… 前缀：优先级高于上面窄屏媒体查询里的 .stage / .app-frame 规则，窄屏下也不会被改回去。
+   ============================================================ */
+html.is-embedded, html.is-embedded body { height: 100%; }
+html.is-embedded body, html.is-embedded #app, html.is-embedded .stage { height: 100%; min-height: 0; }
+html.is-embedded body { background: var(--canvas); }
+html.is-embedded .stage { padding: 0; overflow: hidden; background: transparent; }
+html.is-embedded .app-frame { height: 100%; min-height: 0; grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+html.is-embedded .rail, html.is-embedded .topbar { display: none; }
+html.is-embedded .workspace { grid-template-rows: minmax(0, 1fr); }
+html.is-embedded .grain-layer { display: none; }
+html.is-embedded .page { padding: 22px 24px 40px; }
+
+html.is-panel, html.is-panel body { height: auto; }
+html.is-panel { overflow: hidden; overflow: clip; }   /* 面板自己不滚动（滚动条在操控台首页上）；入场位移动画期间也不会闪出一根滚动条 */
+html.is-panel body, html.is-panel #app, html.is-panel .stage { min-height: 0; }
+html.is-panel body { background: transparent; }
+html.is-panel .stage { padding: 0; overflow: visible; background: transparent; }
+html.is-panel .app-frame { display: block; height: auto; min-height: 0; overflow: visible; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+html.is-panel .workspace { display: block; }
+html.is-panel .content { overflow: visible; }
+html.is-panel .page { padding: 0; }
+html.is-panel .grain-layer { display: none; }
+
 /* @@CSS-END@@ */
 </style>
 </head>
@@ -1749,6 +1778,14 @@ const APP = Object.freeze({
 });
 const IS_FILE = location.protocol === "file:";
 const DEMO = new URLSearchParams(location.search).get("demo") === "1" || IS_FILE;
+/* 嵌入新版操控台（/console-v2）的形态（样式见文末「嵌入新版操控台」一节，逻辑见「7b」一节）：
+   panel —— 作为总览首页的「系统运行」一栏（地址带 ?panel=1）：只画工作台内容，高度随内容变并报给操控台；
+   tab    —— 作为一个普通标签打开（父窗口是操控台）：不画自己的导航轨和顶栏，各管理页由操控台的视图条切换。
+   独立打开 /admin-v2 时两者都不是，一切照旧。 */
+const IN_CONSOLE = (function () { try { return window.self !== window.top && window.parent.document.documentElement.hasAttribute("data-ledger-shell"); } catch (e) { return false; } })();
+const SHELL_MODE = new URLSearchParams(location.search).get("panel") === "1" ? "panel" : (IN_CONSOLE ? "tab" : "");
+const IN_SHELL = SHELL_MODE !== "";
+if (IN_SHELL) document.documentElement.classList.add(SHELL_MODE === "panel" ? "is-panel" : "is-embedded");
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)");
 const DARK_QUERY = window.matchMedia("(prefers-color-scheme: dark)");
 const motionOK = () => !REDUCED.matches && !document.hidden;
@@ -1904,7 +1941,8 @@ function loadAppearance() {
 const appearance = loadAppearance();
 function resolvedTheme() { return appearance.theme === "auto" ? (DARK_QUERY.matches ? "dark" : "light") : appearance.theme; }
 function applyAppearance() {
-  document.documentElement.dataset.theme = resolvedTheme();
+  // 嵌在操控台里时跟随操控台的外观（目前是浅色），不读本机存的深色偏好
+  document.documentElement.dataset.theme = IN_SHELL ? "light" : resolvedTheme();
   document.documentElement.dataset.density = appearance.density;
   try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch (e) { /* 忽略 */ }
 }
@@ -2851,7 +2889,7 @@ const BIZ = [
 ];
 function openBiz(b) {
   if (DEMO) { toast(`演示模式：这里会在新标签页打开操控台的「${b.name}」`, "info"); return; }
-  window.open("/#" + b.path, "_blank", "noopener");
+  window.open("/console-v2#" + b.path, "_blank", "noopener");
 }
 
 const NAV = [
@@ -2875,6 +2913,8 @@ const stopOdoObserver = () => { if (odoObserver) { odoObserver.disconnect(); odo
 const STATE = { mode: "boot", me: null, version: null, route: "dashboard", query: new URLSearchParams(), hasUpdate: false, ahead: 0 };
 onSessionLost = (msg) => {
   if (DEMO || STATE.mode !== "app") return;
+  // 嵌在操控台里时不画自己的登录页：交给操控台统一处理（它会回到登录页）
+  if (IN_SHELL) { shellPost({ type: "ledger:auth-expired", message: msg }); return; }
   cleanupPage();
   STATE.mode = "login";
   renderLogin("", msg);
@@ -2884,14 +2924,21 @@ function parseHash() {
   const m = /^#\/([a-z]+)(?:\?([^#]*))?$/.exec(location.hash);
   return { key: m && PAGES[m[1]] ? m[1] : "dashboard", query: new URLSearchParams(m ? m[2] : "") };
 }
-function go(path) { if (location.hash === path) renderRoute(); else location.hash = path; }
+function go(path) {
+  // 首页面板里没有「别的页面」可切：请操控台打开「系统管理」标签并切到对应页面
+  if (SHELL_MODE === "panel") { shellNavigate(path); return; }
+  if (location.hash === path) renderRoute(); else location.hash = path;
+}
 window.addEventListener("hashchange", () => { if (STATE.mode === "app") renderRoute(); });
 
 function renderRoute() {
   cleanupPage(); cleanupPage = () => {};
   stopOdoObserver();
   closePops();
-  const { key, query } = parseHash();
+  const parsed = parseHash();
+  // 操控台的总览首页已经承担了「工作台」：作为标签打开时默认落在「在线更新」（与旧版操控台的入口一致）
+  const key = SHELL_MODE === "tab" && parsed.key === "dashboard" ? "update" : parsed.key;
+  const query = parsed.query;
   const page = PAGES[key];
   STATE.route = key; STATE.query = query;
   $("#crumbGroup").textContent = page.group || "";
@@ -2914,6 +2961,7 @@ function renderRoute() {
   mountOdometers(root);
   pageEnter(root);
   reveal(root);
+  if (SHELL_MODE === "tab") reportShellNav(key);
 }
 function syncThumb(instant) {
   const nav = $("#railNav"), thumb = $("#navThumb");
@@ -2997,7 +3045,7 @@ function renderShell() {
         { head: `<div style="font-weight:680">${esc(STATE.me.display_name || STATE.me.username)}</div><div class="soft" style="font-size:12px">@${esc(STATE.me.username)} · ${esc(ROLE_LABEL[STATE.me.role] || "")}</div>` },
         { icon: "lock", label: "修改密码", onSelect: openPasswordDialog },
         { icon: "contrast", label: "外观设置", onSelect: openAppearanceDialog },
-        { icon: "external", label: "返回操控台", onSelect: () => { if (DEMO) toast("演示模式：这里会打开统一操控台", "info"); else window.open("/", "_blank", "noopener"); } },
+        { icon: "external", label: "返回操控台", onSelect: () => { if (DEMO) toast("演示模式：这里会打开统一操控台", "info"); else window.open("/console-v2", "_blank", "noopener"); } },
         { icon: "grid", label: "旧版管理后台", onSelect: () => { if (DEMO) toast("演示模式：这里会打开旧版管理后台 /admin", "info"); else window.open("/admin", "_blank", "noopener"); } },
         { icon: "logout", label: "退出登录", danger: true, onSelect: doLogout },
       ]);
@@ -3014,7 +3062,9 @@ function renderShell() {
   document.addEventListener("keydown", (e) => {
     if (STATE.mode !== "app" || !(e.ctrlKey || e.metaKey) || String(e.key).toLowerCase() !== "k") return;
     e.preventDefault();
-    openPalette();
+    // 嵌在操控台里时，搜索由操控台的 Ctrl+K 面板统一承担（它能搜到全部模块）
+    if (SHELL_MODE === "tab") shellPost({ type: "ledger:open-palette" });
+    else openPalette();
   });
 }
 async function doLogout() {
@@ -3024,6 +3074,52 @@ async function doLogout() {
   STATE.mode = "login"; STATE.me = null;
   renderLogin("");
 }
+/* ============================================================
+   7b. 嵌入新版操控台
+   ------------------------------------------------------------
+   消息名沿用 assets/shell-bridge.js 与操控台之间的那一套，操控台不用为管理页另写协议：
+     本页 → 操控台：ledger:ready（已就绪，可以接收视图切换）、ledger:subnav（视图条的内容与当前项）、
+                   ledger:navigate（请操控台打开某个标签 / 视图）、ledger:resize（首页面板的内容高度）、
+                   ledger:open-palette、ledger:auth-expired、ledger:logout
+     操控台 → 本页：ledger:subnav-set（切到指定页面，q 为随同的参数，如 check=1）
+   ============================================================ */
+function shellPost(msg) { try { window.parent.postMessage(msg, location.origin); } catch (e) {} }
+function shellNavigate(hashPath) {
+  const m = /^#\/([a-z]+)(?:\?([^#]*))?$/.exec(hashPath);
+  if (!m || m[1] === "dashboard" || !PAGES[m[1]]) return;
+  shellPost({ type: "ledger:navigate", url: "/admin-v2?view=" + m[1] + (m[2] ? "&" + m[2] : "") });
+}
+let shellReady = false;
+function reportShellNav(current) {
+  const groups = [];
+  for (const g of NAV) {
+    const items = g.items.filter((it) => it.key !== "dashboard");   // 「工作台」已由操控台的总览首页承担
+    if (items.length) groups.push({ title: g.title || "", items: items.map((it) => ({ v: it.key, label: it.label })) });
+  }
+  shellPost({ type: "ledger:subnav", path: "/admin-v2", groups, current });
+  if (!shellReady) { shellReady = true; shellPost({ type: "ledger:ready", path: "/admin-v2" }); }
+}
+if (SHELL_MODE === "tab") {
+  window.addEventListener("message", (e) => {
+    if (e.source !== window.parent || !e.data || e.data.type !== "ledger:subnav-set") return;
+    const v = String(e.data.v || "");
+    if (!PAGES[v] || v === "dashboard") return;
+    go("#/" + v + (e.data.q ? "?" + e.data.q : ""));
+  });
+}
+/* 总览首页里的「系统运行」一栏：只渲染工作台，外面不套导航轨和顶栏 */
+function renderPanel() {
+  $("#app").innerHTML = `<div class="stage"><div class="app-frame" id="frame"><div class="workspace" id="workspace"><main class="content" id="content" tabindex="-1"></main></div></div></div>`;
+  const root = node('<div class="page" data-page="dashboard"></div>');
+  $("#content").appendChild(root);
+  odoObserver = new MutationObserver(() => mountOdometers(root));
+  odoObserver.observe(root, { childList: true, subtree: true });
+  PAGES.dashboard.mount(root, new URLSearchParams(), true);
+  mountOdometers(root);
+  pageEnter(root);
+  reveal(root);
+}
+
 /* 命令面板：Ctrl+K，页面、常用操作与业务板块一起搜 */
 function paletteItems() {
   return [
@@ -3325,8 +3421,8 @@ function renderForbidden(user) {
     <div class="gate-actions">${btn({ label: "返回操控台", variant: "primary", icon: "home", act: "gate-home" })}${btn({ label: "切换账号", variant: "secondary", icon: "logout", act: "gate-logout" })}</div>
   </div></div>`;
   delegate($("#app"), {
-    "gate-home"() { if (DEMO) toast("演示模式：这里会打开统一操控台", "info"); else location.href = "/"; },
-    async "gate-logout"() { try { await apiPost("/api/auth/logout"); } catch (e) { /* 已失效也回到登录页 */ } STATE.mode = "login"; renderLogin(""); },
+    "gate-home"() { if (DEMO) toast("演示模式：这里会打开统一操控台", "info"); else if (IN_SHELL) shellPost({ type: "ledger:navigate", url: "/" }); else location.href = "/console-v2"; },
+    async "gate-logout"() { try { await apiPost("/api/auth/logout"); } catch (e) { /* 已失效也回到登录页 */ } if (IN_SHELL) { shellPost({ type: "ledger:logout" }); return; } STATE.mode = "login"; renderLogin(""); },
   });
 }
 /* 演示模式标带：登录页 / 无权限页贴在窗口顶部居中；进入后台后放进顶栏（见 shellHtml），避免压住搜索框 */
@@ -3340,6 +3436,7 @@ function showRibbon() {
 function enterApp(user) {
   if (user.role !== "admin") { STATE.mode = "forbidden"; renderForbidden(user); showRibbon(); return; }
   STATE.mode = "app";
+  if (SHELL_MODE === "panel") { renderPanel(); return; }   // 总览首页里的「系统运行」一栏：只有工作台内容，没有外壳
   renderShell();
   document.querySelectorAll("body > .demo-ribbon").forEach((el) => el.remove());   // 后台里标带在顶栏内
   renderRoute();
@@ -3386,8 +3483,11 @@ function deltaHtml(cur, prev, unit) {
   const pct = Math.round((cur - prev) / prev * 100);
   return deltaPill(cur > prev ? "up" : "down", (cur > prev ? "+" : "") + pct + "%", `较上一周期 ${prev} ${unit}`);
 }
-function mountDashboard(root) {
+function mountDashboard(root, query, panel) {
   let logs = [], sys = null, users = null, tokens = null, check = undefined, range = "7d", loading = true, ro = null;
+  // 作为操控台总览首页里的一栏时，把内容高度报给操控台（它据此定这一栏的高矮，页面里不出第二根滚动条）
+  const postPanelHeight = () => { if (root.isConnected) shellPost({ type: "ledger:resize", h: root.offsetHeight }); };
+  if (panel) window.addEventListener("resize", postPanelHeight);
   const quick = (it) => `<button type="button" class="quick-link m-surface" data-act="go" data-to="${it.key}"><span class="quick-ico">${icon(it.icon, 17)}</span><span class="quick-text"><span class="quick-title">${esc(it.label)}</span><span class="quick-sub">${esc(it.desc)}</span></span>${icon("arrowRight", 15, "quick-go")}</button>`;
   const paint = () => {
     if (!root.isConnected) return;
@@ -3406,7 +3506,8 @@ function mountDashboard(root) {
     const rate = L.total ? (L.total - L.fails) / L.total * 100 : 0;
     const verState = check === undefined ? (loading ? '<span class="spinner" style="width:12px;height:12px"></span>' : "") : check && check.error ? '<span class="faint">检查失败</span>' : check && !check.supported ? "" : check.hasUpdate ? deltaPill("new", check.ahead + " 个新提交", "远端有 " + check.ahead + " 个新提交") : deltaPill("up", "已是最新", "线上与远端一致");
     const heroSeg = `<span id="dashRange"></span>`;
-    root.innerHTML = pageHead({ date: dateStamp(), title: `${greeting()}，${STATE.me.display_name || STATE.me.username}`, desc: "系统运行概况、登录脉搏与今日操作轨迹。", actions: btn({ label: "刷新", icon: "refresh", act: "reload" }) }) +
+    // 面板形态：不重复画页头（问候语与日期在操控台首页上）和「常用入口」（板块卡片里有各管理页的入口）
+    root.innerHTML = (panel ? "" : pageHead({ date: dateStamp(), title: `${greeting()}，${STATE.me.display_name || STATE.me.username}`, desc: "系统运行概况、登录脉搏与今日操作轨迹。", actions: btn({ label: "刷新", icon: "refresh", act: "reload" }) })) +
       `<div class="bento-grid">
         <section class="bento bento-hero m-glow"><span class="glow-layer" aria-hidden="true"></span>
           <div class="hero-head"><h2 class="section-label">登录脉搏</h2>${heroSeg}</div>
@@ -3453,10 +3554,10 @@ function mountDashboard(root) {
           <div class="bento-head"><h2 class="section-label">最近登录</h2></div>
           <div class="activity-list">${logins.length ? logins.map((l) => `<div class="activity">${avatarHtml(l.username || "?", 30)}<div class="activity-main"><div class="ellipsis"><b>${esc(l.username || "—")}</b> <span class="muted">${l.action === "login_ok" ? "登录成功" : "登录失败"}</span></div><div class="faint mono-time">${fmtTs(l.ts)}${l.ip ? " · " + esc(l.ip) : ""}</div></div>${tag(l.action === "login_ok" ? "成功" : "失败", l.action === "login_ok" ? "ok" : "danger", true)}</div>`).join("") : emptyHtml(logs.length ? "最近没有登录记录" : "读取中", "clock")}</div>
         </section>
-        <section class="bento bento-full">
+        ${panel ? "" : `<section class="bento bento-full">
           <div class="bento-head"><h2 class="section-label">常用入口</h2></div>
           <div class="shortcut-grid">${NAV.flatMap((g) => g.items).filter((it) => it.key !== "dashboard").map((it) => quick({ ...it, desc: PAGES[it.key].desc })).join("")}</div>
-        </section>
+        </section>`}
       </div>`;
     const trendEl = $("#dashTrend", root);
     if (trendEl) trendMount(trendEl, { values: L.values, secondary: L.failed, labels: L.labels, height: 196, unit: " 次", primaryLabel: "登录", secondaryLabel: "失败", empty: "所选范围内没有登录记录" + (L.truncated ? "（记录只保留到 " + fmtTs(L.oldest).slice(0, 16) + "）" : "") });
@@ -3467,8 +3568,13 @@ function mountDashboard(root) {
     mountOdometers(root);
     animateRing(root);
     if (ro) ro.disconnect();
-    ro = new ResizeObserver(() => { if (root.isConnected) trendMount($("#dashTrend", root), { values: L.values, secondary: L.failed, labels: L.labels, height: 196, unit: " 次", primaryLabel: "登录", secondaryLabel: "失败" }); });
+    ro = new ResizeObserver(() => {
+      if (!root.isConnected) return;
+      trendMount($("#dashTrend", root), { values: L.values, secondary: L.failed, labels: L.labels, height: 196, unit: " 次", primaryLabel: "登录", secondaryLabel: "失败" });
+      if (panel) postPanelHeight();
+    });
     if (trendEl) ro.observe(trendEl);
+    if (panel) postPanelHeight();
   };
   const load = async () => {
     loading = true;
@@ -3734,6 +3840,8 @@ function mountUsers(root, query) {
   render();
   load().then(syncExport);
   new MutationObserver(syncExport).observe(root, { childList: true, subtree: true });
+  // 地址带 ?new=1（命令面板的「新增账号」、操控台里的直达入口）：直接弹出新建账号；已经有弹窗开着就不再叠一个（同一地址重复打开时）
+  if (query.get("new") === "1" && !overlayStack.length) setTimeout(() => { if (root.isConnected) userDialog(null); }, 500);
 }
 /* 指针拖放：按住卡片移动超过 6px 才起拖，松手时落在哪一列就交给 onMove */
 function makeDraggable(board, onMove) {
@@ -3968,7 +4076,7 @@ function mountTokens(root, query) {
     flt.kw = $("[data-q='kw']", e.target).value; flt.st = $("[data-q='st']", e.target).value; page = 1; render();
   });
   load();
-  if (query.get("new") === "1") setTimeout(() => { if (root.isConnected) createDialog(); }, 500);
+  if (query.get("new") === "1" && !overlayStack.length) setTimeout(() => { if (root.isConnected) createDialog(); }, 500);
 }
 
 /* ============================================================
@@ -4704,6 +4812,9 @@ Object.assign(PAGES, {
       STATE.me = d.user; STATE.version = d.version || null;
       enterApp(d.user);
     } catch (e) {
+      // 嵌在工作台里时启动就发现没登录（会话已过期、或登录的是别的账号）：不画自己的登录页 / 无权限页，交给工作台处理
+      //（登录过期 → 回登录页；非管理员 → 工作台自己弹提示）。独立打开时照旧显示自己的登录页
+      if (IN_SHELL && !DEMO) { shellPost({ type: "ledger:auth-expired", message: e.message, user: STATE.me || null }); return; }
       renderLogin("", e.status === 401 || DEMO ? "" : "无法确认登录状态：" + e.message);
     }
   })();

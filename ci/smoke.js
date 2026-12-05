@@ -26,12 +26,12 @@ const ok = (name) => console.log("ok   " + name);
 const fail = (name, why) => { failed++; console.log("FAIL " + name + " :: " + why); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// 页面路由表以 server.js 里的 PAGE 为准，新增页面后自动纳入检查
+// 页面路由表以 server.js 里的 PAGE 为准，新增页面后自动纳入检查；带第三项的是拼接页面（第三项 = 引擎文件，如 /wms-v2）
 function pageRoutes() {
   const src = fs.readFileSync(path.join(ROOT, "server.js"), "utf8");
   const m = /const PAGE\s*=\s*\{([\s\S]*?)\};/.exec(src);
   if (!m) throw new Error("无法从 server.js 读取 PAGE 路由表");
-  return [...m[1].matchAll(/"([^"]+)":\s*\["([^"]+)"/g)].map((x) => ({ route: x[1], file: x[2] }));
+  return [...m[1].matchAll(/"([^"]+)":\s*\["([^"]+)"(?:,\s*"[^"]*",\s*"([^"]+)")?/g)].map((x) => ({ route: x[1], file: x[2], engine: x[3] || "" }));
 }
 
 async function waitForServer(child) {
@@ -41,6 +41,43 @@ async function waitForServer(child) {
     await sleep(250);
   }
   throw new Error("等待服务启动超时（端口 " + PORT + "）");
+}
+
+// 拼接页面（界面层模板 + 引擎文件）的完整性：模板的每一行都在返回内容里、引擎的每个脚本块原样出现、
+// 旧样式逐行出现且被包进隔离区、两个占位都已替换。独立于 server.js 的拼接逻辑重新核对一遍。
+function checkComposed(name, viewFile, engineFile, body) {
+  const norm = (s) => s.replace(/\r\n/g, "\n");
+  const served = norm(body);
+  const view = norm(fs.readFileSync(path.join(ROOT, viewFile), "utf8"));
+  const src = norm(fs.readFileSync(path.join(ROOT, engineFile), "utf8"));
+  const scripts = src.match(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi) || [];
+  const css = [...src.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join("\n");
+  const problems = [];
+  const viewLines = view.split("\n").filter((l) => l.trim() && !/^<!--v2:(legacy-style|engine)-->$/.test(l.trim()));
+  const lostView = viewLines.filter((l) => !served.includes(l));
+  if (lostView.length) problems.push("模板有 " + lostView.length + " 行不在返回内容里，如：" + lostView[0].trim().slice(0, 60));
+  const lostScripts = scripts.filter((s) => !served.includes(s));
+  if (!scripts.length) problems.push("引擎文件里没有脚本块");
+  if (lostScripts.length) problems.push("有 " + lostScripts.length + " 个引擎脚本块未原样出现");
+  // 旧样式：服务端会改写选择器（:root → .wms-legacy、其余包进 @scope），所以逐个顶层块比较「块体」——
+  // 去掉注释与空白后必须都出现在返回内容里（块体里的规则一条都不能少）
+  const squash = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, "");
+  const servedSq = squash(served);
+  const blocks = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < css.length; i++) {
+    if (css[i] === "{") depth++;
+    else if (css[i] === "}" && depth > 0) { depth--; if (depth === 0) { blocks.push(css.slice(start, i + 1)); start = i + 1; } }
+  }
+  const lostCss = blocks.map((b) => squash(b.slice(b.indexOf("{") + 1, b.lastIndexOf("}")))).filter((b) => b && !servedSq.includes(b));
+  if (!blocks.length) problems.push("引擎文件里没有样式");
+  if (lostCss.length) problems.push("有 " + lostCss.length + " 个旧样式块不在返回内容里，如：" + lostCss[0].slice(0, 60));
+  if (!served.includes("@scope (.wms-legacy) {")) problems.push("旧样式没有包进 @scope (.wms-legacy) 隔离区");
+  if (served.includes("<!--v2:")) problems.push("返回内容里还留着占位注释");
+  const scriptCount = (served.match(/<script\b/g) || []).length;
+  if (scriptCount !== scripts.length + 2) problems.push("脚本块数 " + scriptCount + "（应为 引擎 " + scripts.length + " + 界面层 1 + 桥接 1）");
+  if (problems.length) fail(name, problems.join("；"));
+  else ok(name + "（界面层模板 + " + scripts.length + " 个引擎脚本块原样拼入 + 旧样式隔离）");
 }
 
 (async () => {
@@ -129,17 +166,24 @@ async function waitForServer(child) {
     if (r.status === 200 && /<div class="v2-entry">\s*<span>[\s\S]*?<a class="btn sm" href="\/admin-v2" target="_blank" rel="noopener"/.test(adminBody)) ok("GET /admin（正文顶部有「打开新版」入口，指向 /admin-v2，新标签页打开）");
     else fail("GET /admin 新版入口", "status " + r.status);
 
-    for (const { route, file } of routes) {
+    for (const { route, file, engine } of routes) {
       const name = "GET " + route;
       const res = await fetch(BASE + route, { headers: { Cookie: cookie } });
       const body = await res.text();
       if (res.status !== 200) { fail(name, "status " + res.status); continue; }
-      if (route !== "/" && !body.includes("/assets/shell-bridge.js")) { fail(name, "未注入 shell-bridge.js"); continue; }
+      // 操控台本体（旧版 / 与新版 /console-v2）不注入桥接脚本；其余子页注入
+      const isShell = route === "/" || route === "/console-v2";
+      if (!isShell && !body.includes("/assets/shell-bridge.js")) { fail(name, "未注入 shell-bridge.js"); continue; }
+      if (engine) { checkComposed(name, file, engine, body); continue; }
       const disk = fs.readFileSync(path.join(ROOT, file), "utf8");
-      const stripped = route === "/" ? body : body.replace(BRIDGE_TAG, "");
+      const stripped = isShell ? body : body.replace(BRIDGE_TAG, "");
       if (stripped !== disk) fail(name, "返回内容与 " + file + " 不一致");
       else ok(name);
     }
+
+    // 新版收发存与其它业务页一样必须登录；导入令牌也不能浏览
+    r = await fetch(BASE + "/wms-v2", { redirect: "manual" });
+    if (r.status === 302) ok("GET /wms-v2（未登录时跳转登录）"); else fail("GET /wms-v2 未登录", "status " + r.status);
 
     // 报废系统内嵌产量报表用的地址：页面与路由必须保留
     r = await fetch(BASE + "/prodembed?embed=1&view=daily", { headers: { Cookie: cookie } });

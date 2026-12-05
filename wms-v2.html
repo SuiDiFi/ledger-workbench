@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<title>半制品科室收发台账管理</title>
+<style>
+/* ============================================================
+   物料收发存系统 · 新版外观（/wms-v2）· 只是一层「界面」
+   ------------------------------------------------------------
+   这个文件只负责画页面：外壳 + 自动汇总看板。
+   计算、存储、导入导出、云同步的代码一行都不在这里 —— 服务端返回本页时，
+   把 sys/物料收发存系统.html 的全部脚本原样拼在 body 末尾的引擎占位处（见 server.js 的 composeV2Page），
+   本页最后一段脚本只替换「绘制」那几个函数，数字全部来自原页面的引擎。
+   旧页面里还没重新设计的视图（手工录入、收发日报、规格管理……）照旧调用原绘制函数，
+   放在 .wms-legacy 隔离区里，用的是原页面的样式（同样由服务端原样拼入 head 里的旧样式占位处，只改写选择器）。
+
+   设计令牌、材质配方与控件语汇沿用 /admin-v2（珍珠玻璃），来源与许可见 admin-v2.html 文件头。
+   ============================================================ */
+
+/* ---------- 1. 令牌 ---------- */
+:root {
+  color-scheme: light;
+  font-synthesis: none;
+
+  --ink: #101418;
+  --ink-muted: #465054;
+  --ink-soft: #535d61;
+  --ink-faint: #616b6f;
+  --leaf-text: #58a021;
+
+  --blue: #236de9;
+  --blue-hover: #1d61d5;
+  --blue-text: #1b5fd0;   /* 蓝色当文字用时用这一档（--blue 只用于底色与图标） */
+  --blue-soft: rgba(35, 109, 233, .1);
+  --on-blue: #fff;
+  --lime: #82dd2d;
+  --lime-soft: rgba(130, 221, 45, .14);
+  --red: #ff5a50;
+  --red-text: #bd2e27;   /* 当文字用的红要比 admin-v2 的更深一点：这里它会落在带底色的合计行上 */
+  --red-soft: rgba(255, 90, 80, .11);
+  --amber-text: #94550a;
+  --amber-soft: rgba(214, 138, 20, .13);
+  --violet-text: #6a3fd8;
+  --violet-soft: rgba(124, 58, 237, .1);
+  --focus: rgba(35, 109, 233, .8);
+
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 16px;
+  --r-lg: 20px;
+
+  --shade: 46, 58, 62;
+  --line: rgba(var(--shade), .085);
+  --line-strong: rgba(var(--shade), .11);
+  --glass-line: rgba(255, 255, 255, .88);
+  --glass-line-soft: rgba(255, 255, 255, .7);
+
+  --e1: 0 1px 2px rgba(var(--shade), .05), 0 5px 14px rgba(var(--shade), .04);
+  --e2: 0 1px 3px rgba(var(--shade), .06), 0 12px 30px rgba(var(--shade), .055);
+  --e3: 0 2px 6px rgba(var(--shade), .07), 0 22px 50px rgba(var(--shade), .08);
+  --e-accent: 0 1px 2px rgba(20, 66, 148, .28), 0 8px 18px rgba(35, 109, 233, .24);
+  --edge: inset 0 1px 0 rgba(255, 255, 255, .92);
+  --edge-strong: inset 0 1px 0 rgba(255, 255, 255, .98);
+
+  --canvas: #f6f8f7;
+  --rail-bg: rgba(250, 251, 250, .92);
+  --pill-bg: linear-gradient(145deg, rgba(255, 255, 255, .93), rgba(246, 251, 249, .62));
+  --pill-inset: inset 0 -1px 0 rgba(105, 122, 128, .08);
+  --float-bg: rgba(246, 248, 247, .86);
+  --float-inset: inset 0 0 0 1px rgba(120, 132, 135, .13), inset 0 1px 0 rgba(255, 255, 255, .72);
+  --surface: linear-gradient(145deg, rgba(255, 255, 255, .97), rgba(249, 252, 251, .93));
+  --surface-solid: #fbfcfc;
+  --groove-bg: rgba(225, 231, 229, .5);
+  --groove-inset: inset 0 1px 0 rgba(255, 255, 255, .46);
+  --input-bg: rgba(255, 255, 255, .78);
+  --hover-bg: rgba(var(--shade), .045);
+  --press-bg: rgba(var(--shade), .075);
+  --overlay: rgba(16, 20, 24, .26);
+  --dark-surface: #131619;
+  --plate-bg: rgba(21, 24, 26, .92);
+  --plate-ink: #f2f5f4;
+  --tick: rgba(var(--shade), .22);
+
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font-sans: "SF Pro Display", "SF Pro Text", "PingFang SC", -apple-system, BlinkMacSystemFont, "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --ease-premium: cubic-bezier(.16, 1, .3, 1);
+
+  --top-h: 60px;
+  --tab-h: 44px;
+  --page-px: 24px;
+  --page-max: 1560px;
+}
+html.wv-in-shell { --top-h: 52px; --page-px: 20px; }
+
+/* ---------- 2. 基础：只写在本页自己的类上，不碰隔离区里的旧视图 ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body.wv {
+  min-width: 320px;
+  color: var(--ink);
+  background: var(--canvas);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+/* 画布：两团静态的极淡漫射光，固定在视口上不随内容滚动 */
+body.wv::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(55% 45% at 92% 0%, rgba(130, 221, 45, .07), transparent 70%),
+    radial-gradient(45% 40% at 20% 100%, rgba(35, 109, 233, .055), transparent 70%);
+}
+.wv :where(.wv-btn, .wv-icobtn, .wv-textbtn, .modtab, .vtab, .wv-seg > button) { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.wv :where(.wv-btn, .wv-icobtn, .wv-textbtn, .modtab, .vtab, .wv-input, .wv-seg > button, [data-jlcat]):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.wv-mono { font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+.wv-sp { flex: 1; }
+#__ledger_floating_home { display: none !important; }
+/* 云同步角标由同步脚本自建（默认固定在右下角，会压住表格内容）：这里把它挪进页头的操作区、改成随排版走 */
+.wv-sync {
+  position: static !important; right: auto !important; bottom: auto !important; z-index: auto !important;
+  display: block; height: 26px; line-height: 26px; padding: 0 10px !important; border-radius: 999px !important; font-size: 12px !important;
+  box-shadow: var(--e1), var(--edge-strong) !important; opacity: 1 !important; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis;   /* 窄屏放不下时省略号收尾，不把页头顶宽 */
+}   /* 独立打开时的「返回操控台」入口由页头自己的按钮承担 */
+
+/* ---------- 3. 材质 ---------- */
+.wv-surface { border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--edge), var(--e1); }
+.wv-pill { border: 1px solid var(--glass-line); background: var(--pill-bg); box-shadow: var(--e1), var(--edge-strong), var(--pill-inset); }
+.wv-groove { border: 1px solid var(--glass-line-soft); background: var(--groove-bg); box-shadow: var(--groove-inset); }
+
+/* ---------- 4. 控件 ---------- */
+.wv-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 34px; padding: 0 14px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--pill-bg);
+  box-shadow: var(--e1), var(--edge-strong);
+  font-size: 13px; font-weight: 620; white-space: nowrap; flex: none; user-select: none;
+  transition: background .2s ease, border-color .2s ease, box-shadow .2s ease, color .2s ease;
+}
+.wv-btn:hover { border-color: rgba(var(--shade), .2); }
+.wv-btn:active { background: var(--press-bg); box-shadow: var(--edge); }
+.wv-btn:disabled { cursor: not-allowed; opacity: .5; }
+.wv-btn.is-primary { border-color: transparent; background: var(--blue); color: var(--on-blue); box-shadow: var(--e-accent); }
+.wv-btn.is-primary:hover { background: var(--blue-hover); }
+.wv-btn.is-ghost { border-color: transparent; background: none; box-shadow: none; color: var(--ink-muted); }
+.wv-btn.is-ghost:hover { background: var(--hover-bg); color: var(--ink); }
+.wv-btn.is-sm { height: 28px; padding: 0 11px; border-radius: 8px; font-size: 12px; }
+.wv-btn svg { width: 15px; height: 15px; flex: none; }
+.wv-icobtn {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 34px; height: 34px; border-radius: 10px; color: var(--ink-soft);
+  transition: background .15s ease, color .15s ease;
+}
+.wv-icobtn:hover { background: var(--hover-bg); color: var(--ink); }
+.wv-icobtn svg { width: 16px; height: 16px; }
+.wv-input {
+  height: 34px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink);
+  font: inherit; font-size: 13.5px; font-weight: 620; font-variant-numeric: tabular-nums;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.wv-input:hover { border-color: rgba(var(--shade), .2); }
+.wv-input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.wv-input.is-date { width: 152px; padding-right: 6px; }
+.wv-input.is-date::-webkit-calendar-picker-indicator { opacity: .55; cursor: pointer; }
+
+/* 分段控件：凹槽里放几颗玻璃胶囊，选中项是亮的那颗 */
+.wv-seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 12px; }
+.wv-seg > button {
+  display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 9px;
+  border: 1px solid transparent; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); white-space: nowrap;
+  transition: color .15s ease, background .15s ease, box-shadow .2s ease;
+}
+.wv-seg > button:hover { color: var(--ink); }
+.wv-seg > button.on { color: var(--ink); font-weight: 650; background: var(--pill-bg); border-color: var(--glass-line); box-shadow: var(--e1), var(--edge-strong), var(--pill-inset); }
+.wv-cnt {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px;
+  font-family: var(--font-mono); font-size: 12px; font-weight: 650; color: var(--ink-soft); background: rgba(var(--shade), .07);
+}
+.wv-seg > button.is-warn .wv-cnt { color: var(--red-text); background: var(--red-soft); }
+
+/* 提示条 */
+.wv-note {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; margin-bottom: 12px;
+  border-radius: var(--r-sm); font-size: 12.5px; line-height: 1.55; color: var(--ink-muted);
+  border: 1px solid var(--line); background: var(--surface-solid);
+}
+.wv-note svg { width: 16px; height: 16px; flex: none; color: var(--ink-soft); }
+.wv-note b { color: var(--ink); font-weight: 680; }
+.wv-note .wv-btn { margin-left: auto; }
+.wv-note.is-info { border-color: color-mix(in srgb, var(--blue) 20%, var(--line)); background: color-mix(in srgb, var(--blue-soft) 70%, var(--surface-solid)); }
+.wv-note.is-info svg { color: var(--blue); }
+.wv-note.is-warn { border-color: color-mix(in srgb, var(--amber-text) 22%, var(--line)); background: color-mix(in srgb, var(--amber-soft) 72%, var(--surface-solid)); color: var(--amber-text); }
+.wv-note.is-warn svg { color: var(--amber-text); }
+.wv-note.is-warn b { color: var(--amber-text); }
+.wv-note a { color: var(--blue-text); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- 5. 外壳：页头（模块胶囊 + 操作）→ 视图页签 → 提示 → 内容 ---------- */
+.wv-app { display: flex; flex-direction: column; min-height: 100vh; }
+.wv-top {
+  position: sticky; top: 0; z-index: 30; flex: none;
+  display: flex; align-items: center; gap: 12px 16px; min-height: var(--top-h); flex-wrap: wrap;
+  padding: 8px max(var(--page-px), calc((100% - var(--page-max)) / 2 + var(--page-px)));
+  border-bottom: 1px solid var(--line);
+  background: var(--rail-bg); backdrop-filter: blur(22px) saturate(1.18); -webkit-backdrop-filter: blur(22px) saturate(1.18);
+}
+.wv-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.wv-brand-mark {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 34px; height: 34px; border-radius: var(--r-sm); color: #fff; font-size: 15px; font-weight: 720;
+  background: var(--dark-surface); box-shadow: 0 1px 3px rgba(14, 18, 20, .16), 0 6px 16px rgba(14, 18, 20, .16), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+.wv-brand-txt { min-width: 0; display: flex; flex-direction: column; }
+.wv-brand-name { font-size: 15px; font-weight: 720; letter-spacing: -.02em; line-height: 1.25; white-space: nowrap; }
+.wv-brand-sub { font-size: 12px; color: var(--ink-soft); line-height: 1.35; white-space: nowrap; }
+html.wv-in-shell .wv-brand-txt { display: none; }
+
+.wv-mods { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 14px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.wv-mods::-webkit-scrollbar { display: none; }
+.modtab {
+  display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px; border-radius: 11px;
+  border: 1px solid transparent; font-size: 13px; font-weight: 600; color: var(--ink-muted); white-space: nowrap;
+  transition: color .15s ease, background .15s ease, box-shadow .2s ease;
+}
+.modtab:hover { color: var(--ink); background: var(--hover-bg); }
+.modtab.on { color: var(--ink); font-weight: 680; background: var(--pill-bg); border-color: var(--glass-line); box-shadow: var(--e1), var(--edge-strong), var(--pill-inset); }
+.wv-mod-dot { width: 8px; height: 8px; border-radius: 3px; flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); }
+.wv-mod-n { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--ink-faint); }
+
+.wv-acts { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; }
+
+.wv-views {
+  flex: none; display: flex; align-items: center; gap: 2px; min-height: var(--tab-h);
+  padding: 0 max(var(--page-px), calc((100% - var(--page-max)) / 2 + var(--page-px)));
+  border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none;
+}
+.wv-views::-webkit-scrollbar { display: none; }
+.vtab {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; flex: none;
+  height: var(--tab-h); padding: 0 12px; font-size: 13.5px; font-weight: 560; color: var(--ink-muted); white-space: nowrap;
+  transition: color .15s ease;
+}
+.vtab::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; border-radius: 2px; background: transparent; transition: background .2s ease; }
+.vtab:hover { color: var(--ink); }
+.vtab.on { color: var(--ink); font-weight: 680; }
+.vtab.on::after { background: var(--blue); }
+.vtab svg { width: 14px; height: 14px; color: var(--ink-faint); }
+.vtab.is-link:hover svg { color: var(--blue); }
+.wv-legacy-tag {
+  display: none; align-items: center; gap: 6px; margin-left: auto; padding: 0 10px; height: 24px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: var(--ink-soft); background: rgba(var(--shade), .07); white-space: nowrap;
+}
+body.wv-legacy-view .wv-legacy-tag { display: inline-flex; }
+
+.wv-notice { flex: none; padding: 12px max(var(--page-px), calc((100% - var(--page-max)) / 2 + var(--page-px))) 0; }
+.wv-notice:empty { display: none; }
+.wv-notice .wv-note:last-child { margin-bottom: 0; }
+
+.wv-main { flex: 1; min-width: 0; padding: 16px max(var(--page-px), calc((100% - var(--page-max)) / 2 + var(--page-px))) 40px; }
+/* 旧视图：原页面 .wrap 的内边距与宽度、页面底色（#f1f4f9）照旧。
+   这几条不能靠隔离区里的旧规则 —— @scope 里的规则只匹配隔离区的「内部」元素，不匹配根节点自己，而旧视图直接画在 #view 里 */
+#view.wms-legacy { padding: 16px 20px 40px; max-width: 1560px; margin: 0 auto; background: transparent; }
+body.wv-legacy-view { background: #f1f4f9; }
+
+/* ---------- 6. 自动汇总看板 ---------- */
+.wv-jl { display: flex; flex-direction: column; gap: 14px; }
+.wv-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+.wv-eyebrow { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--ink-faint); }
+.wv-title { font-size: 20px; font-weight: 740; line-height: 1.2; letter-spacing: -.03em; }
+.wv-head-side { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.wv-meta { font-size: 12px; line-height: 1.5; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.wv-meta b { color: var(--ink-muted); font-weight: 680; }
+
+.wv-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(196px, 1fr)); gap: 12px; }
+.wv-kpi { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 16px 14px; border-radius: var(--r-lg); }
+.wv-kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.wv-kpi-label { font-size: 12.5px; font-weight: 620; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wv-kpi-ico {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: 9px;
+  color: var(--ink-soft); background: var(--hover-bg);
+}
+.wv-kpi-ico svg { width: 15px; height: 15px; }
+.wv-kpi-ico.is-blue { color: var(--blue); background: var(--blue-soft); }
+.wv-kpi-ico.is-lime { color: var(--leaf-text); background: var(--lime-soft); }
+.wv-kpi-ico.is-violet { color: var(--violet-text); background: var(--violet-soft); }
+.wv-kpi-fig {
+  display: flex; align-items: baseline; gap: 5px; min-width: 0;
+  font-size: clamp(28px, 2.5vw, 36px); font-weight: 740; line-height: 1.05; letter-spacing: -.045em;
+  font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap;
+}
+.wv-kpi-unit { font-size: 13px; font-weight: 640; letter-spacing: 0; color: var(--ink-soft); }
+.wv-kpi-fig.is-over { color: var(--red-text); }
+.wv-kpi-fig.is-under { color: var(--blue); }
+.wv-kpi-sub { font-size: 12px; line-height: 1.5; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.wv-kpi-sub b { color: var(--ink-muted); font-weight: 680; }
+.wv-kpi-sub.is-warn { color: var(--amber-text); }
+.wv-kpi-foot { display: flex; align-items: flex-end; gap: 10px; margin-top: auto; min-height: 40px; }
+.wv-kpi-foot + .wv-kpi-foot { margin-top: 0; }
+.wv-spark-cap { flex: none; font-size: 12px; line-height: 1.5; color: var(--ink-faint); white-space: nowrap; }
+.wv-spark-cap i { display: inline-block; width: 7px; height: 7px; margin: 0 3px 0 7px; border-radius: 2px; vertical-align: 1px; }
+.wv-spark-cap i:first-child { margin-left: 0; }
+.wv-spark-cap i.is-over { background: var(--red); }
+.wv-spark-cap i.is-under { background: var(--blue); }
+.wv-spark { flex: 1; min-width: 0; height: 40px; overflow: visible; }
+.wv-spark .sp-base { stroke: var(--tick); stroke-width: 1; stroke-dasharray: 1 4; stroke-linecap: round; }
+.wv-spark .sp-bar.is-over { fill: var(--red); }
+.wv-spark .sp-bar.is-under { fill: var(--blue); }
+.wv-spark .sp-zero { fill: var(--tick); }
+
+/* 日期卡：它决定右边四个指标是哪一天的 */
+.wv-kpi.is-date { padding-bottom: 12px; }
+.wv-kpi.is-date .wv-kpi-top { min-height: 28px; }
+.wv-datenav { display: flex; align-items: center; gap: 4px; margin: 0 -6px; }
+.wv-datenav .wv-icobtn { width: 30px; height: 30px; border-radius: 9px; }
+.wv-textbtn { font-size: 12.5px; font-weight: 650; color: var(--blue-text); padding: 3px 6px; margin-right: -6px; border-radius: 7px; white-space: nowrap; }
+.wv-textbtn:hover { background: var(--blue-soft); }
+
+.wv-card { border-radius: var(--r-lg); }   /* 不能加 overflow:clip —— 那会让表头 / 合计行的吸顶吸底失效 */
+.wv-card-bar {
+  display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap;
+  padding: 10px 14px; border-bottom: 1px solid var(--line);
+}
+.wv-jsummary { font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; min-width: 0; }
+.wv-jsummary b { color: var(--ink); font-weight: 680; }
+.wv-perlabel {
+  display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap;
+  padding: 8px 16px; font-size: 12px; color: var(--ink-faint); background: color-mix(in srgb, var(--hover-bg) 60%, transparent);
+}
+.wv-perlabel b { font-family: var(--font-mono); font-size: 12px; font-weight: 650; color: var(--ink-muted); }
+.wv-perlabel .wv-seg { margin-left: auto; background: var(--surface-solid); }
+
+/* 表格：表头吸在页头下面，合计行吸在视口底部，长表滚动时两头都不丢 */
+.wv-tblwrap { scrollbar-width: thin; scrollbar-color: rgba(var(--shade), .18) transparent; }   /* 平时不能是滚动容器（overflow 要留 visible），否则表头 / 合计行吸不住 */
+.wv-tblwrap::-webkit-scrollbar { height: 8px; }
+.wv-tblwrap::-webkit-scrollbar-thumb { border-radius: 999px; background: rgba(var(--shade), .16); border: 2px solid transparent; background-clip: padding-box; }
+.wv-tbl { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.wv-tbl th {
+  position: sticky; top: var(--top-real, var(--top-h)); z-index: 5;   /* --top-real = 页头实际高度（折成多行时由脚本写入） */
+  padding: 9px 14px; text-align: left; font-size: 12px; font-weight: 650; color: var(--ink-soft); white-space: nowrap;
+  background: var(--surface-solid); border-bottom: 1px solid var(--line-strong);
+}
+.wv-tbl td { padding: 8px 14px; font-size: 13px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid var(--line); }
+.wv-tbl tbody tr:last-child td { border-bottom: 0; }
+.wv-tbl .n { text-align: right; }
+.wv-tbl .muted { color: var(--ink-faint); }
+.wv-tbl tbody tr:hover td { background: var(--hover-bg); }
+.wv-tbl .idx { width: 44px; color: var(--ink-faint); font-family: var(--font-mono); font-size: 12px; }
+.wv-tbl .cat { color: var(--ink-muted); }
+.wv-df { font-weight: 680; }
+.wv-df.is-over { color: var(--red-text); }
+.wv-df.is-under { color: var(--blue-text); }
+.wv-en { color: var(--blue-text); font-weight: 680; }
+.wv-gsub td, .wv-gtot td { font-weight: 680; background: color-mix(in srgb, var(--blue) 7%, var(--surface-solid)); }
+.wv-gsub td { border-top: 1px solid var(--line-strong); }
+.wv-gtot td { position: sticky; bottom: 0; z-index: 4; font-weight: 720; border-top: 1px solid rgba(var(--shade), .22); box-shadow: 0 -6px 12px -8px rgba(var(--shade), .14); }
+.wv-band td { padding: 7px 14px; font-size: 12.5px; font-weight: 680; border-top: 1px solid var(--line); }
+.wv-band.is-over td { color: var(--red-text); background: color-mix(in srgb, var(--red-soft) 80%, var(--surface-solid)); }
+.wv-band.is-under td { color: var(--blue-text); background: color-mix(in srgb, var(--blue-soft) 80%, var(--surface-solid)); }
+.wv-tbl tbody tr.wv-band:hover td { background: inherit; }
+.wv-band + tr td { border-top: 0; }
+.wv-tbl .wv-cell-plain { white-space: normal; }
+.wv-barcell { display: flex; align-items: center; gap: 10px; min-width: 160px; }
+.wv-bar { flex: 1; height: 6px; border-radius: 999px; background: rgba(var(--shade), .08); overflow: hidden; }
+.wv-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--blue) 72%, #fff), var(--blue)); }
+.wv-pct { flex: none; width: 48px; text-align: right; font-size: 12.5px; color: var(--ink-muted); }
+.wv-pct.is-big { color: var(--ink); font-weight: 720; }
+.wv-cat { color: var(--blue-text); font-weight: 680; cursor: pointer; text-decoration: underline dotted color-mix(in srgb, var(--blue) 55%, transparent); text-underline-offset: 3px; border-radius: 7px; }
+.wv-cat:hover { background: var(--blue-soft); }
+.wv-empty-row { padding: 40px 16px; text-align: center; }
+.wv-empty-row b { display: block; margin-bottom: 4px; font-size: 14px; font-weight: 680; }
+.wv-empty-row span { color: var(--ink-faint); }
+
+.wv-hint { padding: 10px 14px; }
+
+/* 空状态 */
+.wv-empty {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 560px; margin: 48px auto;
+  padding: 40px 28px; text-align: center; border-radius: var(--r-lg);
+}
+.wv-empty-ico {
+  display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin-bottom: 4px; border-radius: 14px;
+  color: var(--blue); background: var(--blue-soft);
+}
+.wv-empty-ico svg { width: 22px; height: 22px; }
+.wv-empty h3 { font-size: 16px; font-weight: 720; letter-spacing: -.01em; }
+.wv-empty p { font-size: 13px; line-height: 1.75; color: var(--ink-muted); }
+.wv-empty-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+
+/* ---------- 7. 新版弹窗（只给重新设计过的视图用；旧弹窗在隔离区里，还是原来的样子）与轻提示 ---------- */
+.wv-mask {
+  position: fixed; inset: 0; z-index: 150; display: none; align-items: center; justify-content: center; padding: 20px;
+  background: var(--overlay); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+}
+.wv-mask.on { display: flex; }
+.wv-dialog {
+  display: flex; flex-direction: column; width: 760px; max-width: 100%; max-height: 86vh;
+  border-radius: var(--r-lg); background: var(--float-bg); box-shadow: var(--e3), var(--float-inset);
+  backdrop-filter: blur(28px) saturate(1.08); -webkit-backdrop-filter: blur(28px) saturate(1.08);
+}
+.wv-dialog-head { display: flex; align-items: center; gap: 12px; padding: 14px 14px 12px 20px; border-bottom: 1px solid var(--line-strong); }
+.wv-dialog-title { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 720; letter-spacing: -.01em; }
+.wv-dialog-x { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 9px; color: var(--ink-soft); border: 0; background: none; padding: 0; cursor: pointer; }
+.wv-dialog-x:hover { background: var(--hover-bg); color: var(--ink); }
+.wv-dialog-x svg { width: 16px; height: 16px; }
+.wv-dialog-body { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px; scrollbar-width: thin; }
+.wv-dialog-body .wv-tbl th { position: static; }
+.wv-dialog-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line-strong); }
+.wv-toast {
+  position: fixed; left: 50%; bottom: 28px; z-index: 200; translate: -50% 0;
+  max-width: calc(100vw - 32px); padding: 10px 18px; border-radius: 999px;
+  font-size: 13px; color: var(--plate-ink); background: var(--plate-bg); border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: var(--e3), inset 0 1px 0 rgba(255, 255, 255, .12);
+  opacity: 0; pointer-events: none; transition: opacity .22s ease, translate .22s var(--ease-premium);
+}
+.wv-toast.on { opacity: 1; }
+
+/* ---------- 8. 窄屏 ---------- */
+@media (max-width: 900px) {
+  :root { --page-px: 16px; }
+  .wv-top { gap: 8px 10px; }
+  .wv-brand-txt { display: none; }
+  .wv-mods { order: 3; flex-basis: 100%; }
+  /* 操作区跟在品牌标后面占满这一行，放不下就在自己里面折行（不把页头顶宽） */
+  .wv-acts { flex: 1 1 0; gap: 6px 8px; }
+  .wv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wv-kpi.is-date { grid-column: 1 / -1; }
+  .wv-card-bar .wv-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .wv-tbl { table-layout: auto; min-width: 720px; }   /* 窄屏放不下就横向滚动，不挤压胶名 */
+  .wv-tblwrap { overflow-x: auto; }
+  /* 表格一旦成了滚动容器，吸顶 / 吸底的参照系就是它自己（它不上下滚）：表头会被硬压到第一行数据上，所以窄屏不做吸顶吸底 */
+  .wv-tbl th, .wv-gtot td { position: static; }
+  .wv-gtot td { box-shadow: none; }
+}
+@media (max-width: 560px) {
+  .wv-acts { justify-content: flex-start; }   /* 折成两行后左对齐，紧跟品牌标 */
+  .wv-kpis { grid-template-columns: 1fr; }
+  .wv-kpi.is-date { grid-column: auto; }
+  .wv-btn.is-label-off { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .wv-top, .wv-dialog, .wv-mask { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .wv-top, .wv-dialog { background: var(--surface-solid); }
+}
+</style>
+<style id="wv-legacy-style">
+<!--v2:legacy-style-->
+</style>
+</head>
+<body class="wv">
+<div class="wv-app">
+  <header class="wv-top">
+    <div class="wv-brand">
+      <span class="wv-brand-mark" aria-hidden="true">收</span>
+      <div class="wv-brand-txt">
+        <span class="wv-brand-name">半制品科室收发台账管理</span>
+        <small class="wv-brand-sub" id="brandSub">每日收发用存台账</small>
+      </div>
+    </div>
+    <nav class="wv-mods wv-groove" id="modTabs" aria-label="物料模块"></nav>
+    <div class="wv-acts">
+      <button type="button" class="wv-btn" id="btnExport">导出 Excel</button>
+      <button type="button" class="wv-btn" id="btnBackup">备份数据</button>
+      <button type="button" class="wv-btn is-ghost" id="btnRestore">恢复</button>
+    </div>
+  </header>
+
+  <nav class="wv-views" id="viewTabs" aria-label="视图">
+    <button type="button" class="vtab on" data-view="daily">每日录入</button>
+    <button type="button" class="vtab" data-view="report">收发日报</button>
+    <button type="button" class="vtab" data-view="outmat">外供物料</button>
+    <button type="button" class="vtab" data-view="mat">原材料</button>
+    <button type="button" class="vtab" data-view="query">胶料查询</button>
+    <button type="button" class="vtab" data-view="specs">规格管理</button>
+    <button type="button" class="vtab" data-view="weigh">原料称重管理</button>
+    <a class="vtab is-link" href="/weigh?view=registry" title="打开逐格可编辑、可按日期筛选、可导出 Excel 的原料登记表">原料登记表<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+    <span class="wv-legacy-tag" id="legacyTag">原版界面 · 还没换新</span>
+  </nav>
+
+  <div class="wv-notice" id="noticeBar"></div>
+
+  <main class="wv-main" id="view"></main>
+</div>
+
+<!-- 旧视图的弹窗：整块放在隔离区里，引擎会直接改写 #modalBody，所以隔离区根节点包在外面一层 -->
+<div class="wms-legacy">
+  <div class="mask" id="mask"><div class="modal">
+    <div class="modal-head"><h3 id="modalTitle">标题</h3><button class="close-x" id="modalClose" aria-label="关闭">×</button></div>
+    <div class="modal-body" id="modalBody"></div><div class="modal-foot" id="modalFoot"></div></div></div>
+</div>
+<div class="wv-toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- 新版弹窗：只给重新设计过的视图用 -->
+<div class="wv-mask" id="wvMask">
+  <div class="wv-dialog" role="dialog" aria-modal="true" aria-labelledby="wvMTitle">
+    <div class="wv-dialog-head">
+      <h3 class="wv-dialog-title" id="wvMTitle"></h3>
+      <button type="button" class="wv-dialog-x" id="wvMClose" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="wv-dialog-body" id="wvMBody"></div>
+    <div class="wv-dialog-foot" id="wvMFoot"></div>
+  </div>
+</div>
+
+<!--v2:engine-->
+<script>
+(function () {
+  "use strict";
+
+  /* ===== 新版外观的界面层（只负责「画」，不负责「算」） =====
+     上面几段脚本是原页面（sys/物料收发存系统.html）的原样拷贝，由服务端在返回时拼进来：
+     计划 / 进仓 / 使用的计算、存储、Excel 导入导出、云同步都在那里，这里一行都不重复。
+     本段只做两件事：
+       1. 替换「画页面」的那几个函数 —— 它们在引擎里是全局函数声明，可以重新赋值，引擎里所有调用处自动走新版；
+       2. 给「自动汇总看板」换一套画法 —— 数字全部调用引擎里现成的函数（jlRows / jlTot / jlAgg …），
+          取数口径、默认日期、页签状态与原版逐行对应，点击绑定直接复用引擎的 jlBind。
+     其余还没换新的视图（手工录入、收发日报、规格管理……）照旧走引擎原来的绘制函数，
+     画在 #view.wms-legacy 隔离区里，用的是原页面的样式。 */
+
+  const IN_CONSOLE = (function () {
+    try { return window.self !== window.top && window.parent.document.documentElement.hasAttribute("data-ledger-shell"); }
+    catch (e) { return false; }
+  })();
+  if (IN_CONSOLE) document.documentElement.classList.add("wv-in-shell");
+  // 独立打开（不在操控台里）时，点左上角的标块回新版操控台并打开本页的标签；操控台里它只是个标块
+  if (!IN_CONSOLE) {
+    const brand = document.querySelector(".wv-brand");
+    brand.title = "返回操控台";
+    brand.setAttribute("role", "link");
+    brand.tabIndex = 0;
+    brand.addEventListener("click", () => { location.href = "/console-v2#/wms-v2"; });
+    brand.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); location.href = "/console-v2#/wms-v2"; } });
+  }
+  const syncBadge = Array.from(document.body.children).find((el) => el.tagName === "DIV" && !el.id && el.style.position === "fixed" && el.style.right === "14px" && el.style.bottom === "14px");
+  if (syncBadge) { syncBadge.classList.add("wv-sync"); document.querySelector(".wv-acts").prepend(syncBadge); }
+
+  const $id = (id) => document.getElementById(id);
+  const PATHS = {
+    left: '<path d="m15 18-6-6 6-6"/>',
+    right: '<path d="m9 18 6-6-6-6"/>',
+    info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+    cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    plan: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/>',
+    inbound: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+    swap: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+    activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z"/>',
+  };
+  const ico = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
+
+  /* 旧样式的隔离依赖浏览器的 @scope（Chrome / Edge 118 起）。不支持时看板照常，录入类视图改回原版页面，并给出提示 */
+  function scopeSupported() {
+    const st = document.createElement("style");
+    st.textContent = "@scope (.wv-probe) { span { color: rgb(12, 34, 56); } }";
+    document.head.appendChild(st);
+    const box = document.createElement("div");
+    box.className = "wv-probe";
+    box.innerHTML = "<span>x</span>";
+    document.body.appendChild(box);
+    const yes = getComputedStyle(box.firstChild).color === "rgb(12, 34, 56)";
+    box.remove();
+    st.remove();
+    return yes;
+  }
+  const SCOPE_OK = scopeSupported();
+
+  /* ===== 页头：模块胶囊（引擎按 data-mod 识别点击）与副标题 ===== */
+  renderTop = function () {
+    $id("modTabs").innerHTML = MODULES.map((m) => {
+      const on = m.key === DB.curMod;
+      return `<button type="button" class="modtab${on ? " on" : ""}" data-mod="${m.key}" aria-pressed="${on ? "true" : "false"}" title="切换到${esc(m.name)}">
+        <i class="wv-mod-dot" style="background:${m.color}"></i>${esc(m.name)}<span class="wv-mod-n">${(DB.specs[m.key] || []).length}</span></button>`;
+    }).join("");
+    $id("brandSub").textContent = `${modOf(DB.curMod).name} · 共 ${curSpecs().length} 种规格`;
+    $id("btnExport").textContent = "导出 Excel";
+  };
+
+  /* ===== 提示条：出现条件与原版 renderNotice 相同（演示流水 / 超过 7 天没备份） ===== */
+  renderNotice = function () {
+    let html = "";
+    if (DB.demo) {
+      html += `<div class="wv-note is-warn">${ico("info")}<span>当前库里有<b>演示流水</b>（模拟数据，不是真实收进 / 用量）。正式使用前点右边按钮清掉，<b>胶名会保留</b>。</span><button type="button" class="wv-btn is-sm" data-act="clear-demo">清空演示流水（保留胶名）</button></div>`;
+    }
+    if (!DB.demo && DB.records.length > 0) {
+      const last = localStorage.getItem(BACKUP_KEY);
+      const gap = last ? Math.floor((Date.now() - new Date(last + "T00:00:00").getTime()) / 86400000) : null;
+      if (gap === null || gap >= 7) {
+        html += `<div class="wv-note is-info">${ico("cloud")}<span>数据实时同步云端，修改后几秒内自动上传；备份文件用于留档，建议定期备份一次 —— ${last ? "上次备份 " + last + "（" + gap + " 天前）" : "还没有备份过"}。</span><button type="button" class="wv-btn is-sm" data-act="backup-now">立即备份</button></div>`;
+      }
+    }
+    $id("noticeBar").innerHTML = html;
+  };
+
+  /* ===== 视图分发：与引擎 renderDaily 的分支一一对应 =====
+     只有「胶料 + 每日录入 + 自动汇总模式」换成了新版看板；其余一律交给引擎原来的 renderView */
+  const legacyRenderView = renderView;
+  const isBoard = () => UI.view === "daily" && DB.curMod === "compound" && UI.jlMode !== "manual";
+  renderView = function () {
+    const board = isBoard();
+    if (!SCOPE_OK && !board) { location.replace("/wms"); return; }
+    const host = $id("view");
+    host.classList.toggle("wms-legacy", !board);
+    document.body.classList.toggle("wv-legacy-view", !board);
+    if (!board) { legacyRenderView(); return; }
+    $$(".vtab[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === UI.view));
+    host.innerHTML = "";
+    renderBoard(host);
+  };
+
+  /* ===== 自动汇总看板 ===== */
+  const WEEKDAY = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  const signed = (v) => (v > 0 ? "+" : "") + n2(v, 3);
+  const dfCell = (v) => `<td class="n wv-df${v > 0 ? " is-over" : v < 0 ? " is-under" : " muted"}">${signed(v)}</td>`;
+  const emptyBox = `<div class="wv-empty-row"><b>该区间没有数据</b></div>`;
+
+  /** 表 1：胶种明细（按类别分组，类别小计 + 合计） */
+  function boardDetailTable(arr) {
+    const groups = [];
+    const gmap = new Map();
+    arr.forEach((r) => {
+      let g = gmap.get(r.p);
+      if (!g) { g = { p: r.p, rows: [] }; gmap.set(r.p, g); groups.push(g); }
+      g.rows.push(r);
+    });
+    let html = `<table class="wv-tbl"><thead><tr><th style="width:14%">类别</th><th style="width:32%">胶名</th><th class="n" style="width:13.5%">计划量</th><th class="n" style="width:13.5%">进仓数</th><th class="n" style="width:13.5%">使用量</th><th class="n" style="width:13.5%">差异（进仓−计划）</th></tr></thead><tbody>`;
+    groups.forEach((g) => {
+      g.rows.forEach((r) => {
+        html += `<tr><td class="cat">${esc(g.p) || "—"}</td><td>${esc(r.n)}</td><td class="n">${n2(r.pl, 3)}</td><td class="n">${n2(r.en, 3)}</td><td class="n">${n2(r.us, 3)}</td>${dfCell(r.df)}</tr>`;
+      });
+      const s = g.rows.reduce((a, r) => { a.pl += r.pl; a.en += r.en; a.us += r.us; return a; }, { pl: 0, en: 0, us: 0 });
+      html += `<tr class="wv-gsub"><td>${esc(g.p) || "—"} 小计</td><td>${g.rows.length} 个胶种</td><td class="n">${n2(jlRound(s.pl), 3)}</td><td class="n">${n2(jlRound(s.en), 3)}</td><td class="n">${n2(jlRound(s.us), 3)}</td>${dfCell(jlRound(s.en - s.pl))}</tr>`;
+    });
+    const t = jlTot(arr);
+    html += `<tr class="wv-gtot"><td>合计</td><td>${arr.length} 个胶种</td><td class="n">${n2(jlRound(t.pl), 3)}</td><td class="n">${n2(jlRound(t.en), 3)}</td><td class="n">${n2(jlRound(t.us), 3)}</td>${dfCell(jlRound(t.en - t.pl))}</tr></tbody></table>`;
+    return html;
+  }
+
+  /** 表 2：进仓异常 —— 上半多进仓、下半少进仓 */
+  function boardDiffTable(arr) {
+    const over = arr.filter((r) => r.df > 0).sort((a, b) => b.df - a.df);
+    const under = arr.filter((r) => r.df < 0).sort((a, b) => a.df - b.df);
+    const row = (r) => `<tr><td class="cat">${esc(r.p) || "—"}</td><td>${esc(r.n)}</td><td class="n">${n2(r.pl, 3)}</td><td class="n">${n2(r.en, 3)}</td>${dfCell(r.df)}</tr>`;
+    let html = `<table class="wv-tbl"><thead><tr><th style="width:15%">类别</th><th style="width:37%">胶名</th><th class="n" style="width:16%">计划量</th><th class="n" style="width:16%">进仓数</th><th class="n" style="width:16%">差异（进仓−计划）</th></tr></thead><tbody>`;
+    if (over.length) {
+      const s = jlRound(over.reduce((a, r) => a + r.df, 0));
+      html += `<tr class="wv-band is-over"><td colspan="5">多进仓 ${over.length} 项 · 合计 ${signed(s)} 吨</td></tr>`;
+      over.forEach((r) => { html += row(r); });
+    }
+    if (under.length) {
+      const s = jlRound(under.reduce((a, r) => a + r.df, 0));
+      html += `<tr class="wv-band is-under"><td colspan="5">少进仓 ${under.length} 项 · 合计 ${n2(s, 3)} 吨</td></tr>`;
+      under.forEach((r) => { html += row(r); });
+    }
+    if (!over.length && !under.length) {
+      html += `<tr><td colspan="5"><div class="wv-empty-row"><b>没有与计划不符的胶种</b><span>进仓数与计划量全部一致</span></div></td></tr>`;
+    } else {
+      const up = jlRound(over.reduce((a, r) => a + r.df, 0));
+      const dn = jlRound(under.reduce((a, r) => a + r.df, 0));
+      html += `<tr class="wv-gtot"><td colspan="4">不符合计 · 多进仓 <span class="wv-df is-over">${signed(up)}</span> ＋ 少进仓 <span class="wv-df is-under">${n2(dn, 3)}</span></td>${dfCell(jlRound(up + dn))}</tr>`;
+    }
+    return html + "</tbody></table>";
+  }
+
+  /** 表 3-A：按类别汇总（一行一类别；进仓数可点开看该类别各胶种） */
+  function boardProcTable(arr) {
+    const map = new Map();
+    arr.forEach((r) => {
+      const k = r.p || "";
+      let g = map.get(k);
+      if (!g) { g = { p: k, cnt: 0, pl: 0, en: 0, us: 0 }; map.set(k, g); }
+      g.cnt++; g.pl += r.pl || 0; g.en += r.en || 0; g.us += r.us || 0;
+    });
+    const rows = Array.from(map.values()).sort((a, b) => b.en - a.en || String(a.p).localeCompare(String(b.p), "zh"));
+    const total = rows.reduce((a, g) => a + g.en, 0);
+    const maxEn = rows.reduce((a, g) => Math.max(a, g.en), 0);
+    let html = `<table class="wv-tbl"><thead><tr><th class="idx">#</th><th style="width:16%">类别</th><th class="n" style="width:9%">胶种数</th><th class="n" style="width:12%">进仓数（吨）</th><th style="width:24%">各类别进仓占比</th><th class="n" style="width:11%">计划量</th><th class="n" style="width:14%">差异（进仓−计划）</th></tr></thead><tbody>`;
+    rows.forEach((g, i) => {
+      const pc = total > 0 ? g.en / total * 100 : 0;
+      const w = maxEn > 0 ? g.en / maxEn * 100 : 0;
+      html += `<tr><td class="idx">${i + 1}</td><td class="cat">${esc(g.p) || "—"}</td><td class="n muted">${g.cnt}</td>
+        <td class="n wv-cat" data-jlcat="${esc(g.p || "")}" tabindex="0" role="button" title="点开看「${esc(g.p || "未分类")}」各胶种进仓明细">${n2(jlRound(g.en), 3)}</td>
+        <td><div class="wv-barcell"><div class="wv-bar"><i style="width:${(w || 0).toFixed(1)}%"></i></div><span class="wv-pct${pc >= 20 ? " is-big" : ""}">${n2(pc, 1)}%</span></div></td>
+        <td class="n">${n2(jlRound(g.pl), 3)}</td>${dfCell(jlRound(g.en - g.pl))}</tr>`;
+    });
+    const t = jlTot(arr);
+    html += `<tr class="wv-gtot"><td colspan="2">合计 · ${rows.length} 个类别</td><td class="n">${arr.length}</td><td class="n">${n2(jlRound(total), 3)}</td><td class="muted">占全部进仓 100%</td><td class="n">${n2(jlRound(t.pl), 3)}</td>${dfCell(jlRound(t.en - t.pl))}</tr></tbody></table>`;
+    return html;
+  }
+
+  /** 表 3-B：类别 → 胶名 → 进仓数，类别小计 + 占比 */
+  function boardUseTable(arr) {
+    const total = arr.reduce((a, r) => a + (r.en || 0), 0);
+    const groups = [];
+    const gmap = new Map();
+    arr.forEach((r) => {
+      let g = gmap.get(r.p);
+      if (!g) { g = { p: r.p, rows: [] }; gmap.set(r.p, g); groups.push(g); }
+      g.rows.push(r);
+    });
+    const maxEn = arr.reduce((a, r) => Math.max(a, r.en || 0), 0);
+    let html = `<table class="wv-tbl"><thead><tr><th style="width:16%">类别</th><th style="width:34%">胶名</th><th class="n" style="width:14%">进仓数（吨）</th><th style="width:36%">占比（占全部进仓）</th></tr></thead><tbody>`;
+    groups.forEach((g) => {
+      g.rows.forEach((r) => {
+        const pc = total > 0 ? (r.en || 0) / total * 100 : 0;
+        const w = maxEn > 0 ? (r.en || 0) / maxEn * 100 : 0;
+        html += `<tr><td class="cat">${esc(g.p) || "—"}</td><td>${esc(r.n)}</td><td class="n wv-en">${n2(r.en || 0, 3)}</td>
+          <td><div class="wv-barcell"><div class="wv-bar"><i style="width:${(w || 0).toFixed(1)}%"></i></div><span class="wv-pct${pc >= 20 ? " is-big" : ""}">${n2(pc, 1)}%</span></div></td></tr>`;
+      });
+      const s = g.rows.reduce((a, r) => a + (r.en || 0), 0);
+      html += `<tr class="wv-gsub"><td>${esc(g.p) || "—"} 小计</td><td>${g.rows.length} 个胶种</td><td class="n">${n2(jlRound(s), 3)}</td><td class="n">${total > 0 ? n2(s / total * 100, 1) : 0}%</td></tr>`;
+    });
+    html += `<tr class="wv-gtot"><td>合计</td><td>${arr.length} 个胶种</td><td class="n">${n2(jlRound(total), 3)}</td><td class="n">100%</td></tr></tbody></table>`;
+    return html;
+  }
+
+  /** 「差异」卡底部的小趋势：所选日期往前数 7 个有数据的日子，每天一行，多进仓朝上、少进仓朝下 */
+  function sparkTrend() {
+    const days = jlDays().filter((d) => d <= UI.jlDate).slice(-7);
+    if (days.length < 2) return "";
+    const pts = days.map((d) => { const t = jlTot(jlRows(d)); return { d, df: jlRound(t.en - t.pl) }; });
+    const maxAbs = pts.reduce((a, p) => Math.max(a, Math.abs(p.df)), 0);
+    const bw = 16, gap = 6, h = 40, base = 20, span = 16;
+    const w = pts.length * bw + (pts.length - 1) * gap;
+    const bars = pts.map((p, i) => {
+      const x = i * (bw + gap);
+      const label = `${p.d.slice(5)} ${p.df > 0 ? "多进仓 " + signed(p.df) : p.df < 0 ? "少进仓 " + n2(p.df, 3) : "与计划一致"} 吨`;
+      if (!p.df || !maxAbs) return `<g><title>${esc(label)}</title><circle class="sp-zero" cx="${x + bw / 2}" cy="${base}" r="2"/></g>`;
+      const bh = Math.max(Math.abs(p.df) / maxAbs * span, 2);
+      return `<g><title>${esc(label)}</title><rect class="sp-bar ${p.df > 0 ? "is-over" : "is-under"}" x="${x}" y="${p.df > 0 ? base - bh : base}" width="${bw}" height="${bh}" rx="2.5"/></g>`;
+    }).join("");
+    return `<div class="wv-kpi-foot"><span class="wv-spark-cap">近 ${pts.length} 日差异<br><i class="is-over"></i>多进仓<i class="is-under"></i>少进仓</span><svg class="wv-spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="近 ${pts.length} 个有数据日子的进仓减计划差异，向上为多进仓，向下为少进仓">${bars}<line class="sp-base" x1="0" x2="${w}" y1="${base}" y2="${base}"/></svg></div>`;
+  }
+
+  function kpi(cls, label, labelTitle, icoCls, iconName, figCls, value, sub, extra) {
+    return `<article class="wv-kpi wv-surface${cls ? " " + cls : ""}">
+      <div class="wv-kpi-top"><span class="wv-kpi-label"${labelTitle ? ` title="${labelTitle}"` : ""}>${label}</span><span class="wv-kpi-ico ${icoCls}">${ico(iconName)}</span></div>
+      <div class="wv-kpi-fig${figCls ? " " + figCls : ""}">${value}<span class="wv-kpi-unit">吨</span></div>
+      <div class="wv-kpi-sub">${sub}</div>${extra || ""}</article>`;
+  }
+
+  /** 自动汇总看板本体。取数与原版 renderJlSum 逐行对应，只换了画法 */
+  function renderBoard(host) {
+    const days = jlDays();
+    const fileInp = '<input type="file" id="jlFileInp" accept=".xlsx" hidden>';
+    if (!days.length) {
+      host.innerHTML = `<section class="wv-empty wv-surface">
+        <span class="wv-empty-ico">${ico("inbox")}</span>
+        <h3>还没有导入胶料汇总数据</h3>
+        <p>点「导入汇总表」选择每天自动生成的《胶料计划与进仓对比明细(N月自动更新).xlsx》，系统自动读取「每日胶种明细」，生成 4 个指标与三张汇总表（当日 / 周汇总 / 月汇总），不用再一行一行手填。</p>
+        <div class="wv-empty-acts">
+          <button type="button" class="wv-btn is-primary" data-act="jl-import">导入汇总表 (xlsx)</button>
+          <button type="button" class="wv-btn" data-act="jl-mode-manual">改用手工录入（旧版）</button>
+        </div>${fileInp}</section>`;
+      jlBind(host);
+      return;
+    }
+    // 首次进入默认停在最近一天有数的；之后尊重用户选的日期（选到没数的日子给黄条提示，不强制跳回）
+    if (!UI.jlDate) {
+      const latest = days[days.length - 1];
+      UI.jlDate = latest <= todayStr() ? latest : days[0];
+    }
+    const period = (tab) => {
+      if (tab === "day") return { from: UI.jlDate, to: UI.jlDate, label: UI.jlDate };
+      if (tab === "week") { const w = jlWeekOf(UI.jlDate); return { from: w.from, to: w.to, label: w.from + " ~ " + w.to }; }
+      const ym = UI.jlDate.slice(0, 7);
+      return { from: ym + "-01", to: jlMonthEnd(ym), label: ym.replace("-", "年") + "月" };
+    };
+    /* 当日 KPI 数据 */
+    const dayRows = jlRows(UI.jlDate);
+    const catIdx = jlCatIndex();
+    const dt = jlTot(dayRows);
+    const df = jlRound(dt.en - dt.pl);
+
+    /* 三张表：横向页签，一次只显示一张；每张有自己的 当日 / 周 / 月 页签 */
+    const jview = (JLU.view === "d2" || JLU.view === "d3") ? JLU.view : "d1";
+    const per = period(JLU.tab[jview] || "day");
+    const agg = jlAgg(per.from, per.to);
+    const t = jlTot(agg.arr);
+    const overN = agg.arr.filter((r) => r.df > 0).length;
+    const undN = agg.arr.filter((r) => r.df < 0).length;
+    const procN = new Set(agg.arr.map((r) => r.p)).size;
+    const perNote = JLU.tab[jview] !== "day" ? "（" + (JLU.tab[jview] === "week" ? "周一~周日" : "整月") + " · 有数据 " + agg.dayCnt + " 天）" : "";
+
+    let jsummary = "", jbody = "", subTabs = "";
+    if (jview === "d1") {
+      jsummary = `<b>${agg.arr.length}</b> 个胶种 · 计划 <b>${n2(jlRound(t.pl), 3)}</b> · 进仓 <b>${n2(jlRound(t.en), 3)}</b> · 使用 <b>${n2(jlRound(t.us), 3)}</b> 吨`;
+      jbody = agg.arr.length ? boardDetailTable(agg.arr) : emptyBox;
+    } else if (jview === "d2") {
+      jsummary = `计划与进仓不符 <b>${t.bad}</b> 项 · 多进仓 <b>${overN}</b> · 少进仓 <b>${undN}</b>`;
+      jbody = agg.arr.length ? boardDiffTable(agg.arr) : emptyBox;
+    } else {
+      JLU.lastArr = agg.arr;
+      jsummary = `<b>${procN}</b> 个类别 · 进仓合计 <b>${n2(jlRound(t.en), 3)}</b> 吨${t.en > 0 ? "" : "（无进仓数据）"}<span class="wv-seg wv-groove" style="margin-left:10px">
+        <button type="button" class="${JLU.sub !== "detail" ? "on" : ""}" data-jl-sub="sum" title="每个类别一行，看总量与占比">按类别汇总</button>
+        <button type="button" class="${JLU.sub === "detail" ? "on" : ""}" data-jl-sub="detail" title="展开到类别内每个胶种">胶种明细</button></span>`;
+      jbody = agg.arr.length ? (JLU.sub === "detail" ? boardUseTable(agg.arr) : boardProcTable(agg.arr)) : emptyBox;
+    }
+
+    const dayProcN = new Set(dayRows.map((r) => jlCatOf(r.n, catIdx) || r.p || "")).size;
+    const jtabs = [["d1", "胶种明细", dayRows.length, ""], ["d2", "进仓异常胶种明细", dt.bad, "warn"], ["d3", "各类别进仓数", dayProcN, "en"]]
+      .map(([k, lab, cnt, cls]) => `<button type="button" class="${jview === k ? "on" : ""}${cls === "warn" && cnt ? " is-warn" : ""}" data-jl-view="${k}" aria-pressed="${jview === k}">${lab}<span class="wv-cnt">${cnt}</span></button>`).join("");
+    const perTabs = [["day", "当日"], ["week", "周汇总"], ["month", "月汇总"]].map(([k, lab]) =>
+      `<button type="button" class="${JLU.tab[jview] === k ? "on" : ""}" data-jl-tab="${jview}:${k}" aria-pressed="${JLU.tab[jview] === k}">${lab}</button>`).join("");
+
+    const weekday = WEEKDAY[new Date(UI.jlDate + "T00:00:00").getDay()];
+    const lastImport = DB.jlSum.lastImport ? " · " + new Date(DB.jlSum.lastImport).toLocaleString("zh-CN") + " 更新" : "";
+    const dayOver = dayRows.filter((r) => r.en - r.pl > 1e-9).length;
+    const dayUnder = dayRows.filter((r) => r.en - r.pl < -1e-9).length;
+
+    host.innerHTML = `
+      <section class="wv-jl">
+        <div class="wv-head">
+          <div><span class="wv-eyebrow">胶料 · 每日录入</span><h2 class="wv-title">自动汇总看板</h2></div>
+          <div class="wv-head-side">
+            <span class="wv-meta">已导入 <b>${days.length}</b> 天 · ${days[0]} ~ ${days[days.length - 1]}${esc(lastImport)}${JLB_VER ? " · 页面版本 " + esc(JLB_VER) : ""}</span>
+            <button type="button" class="wv-btn is-primary" data-act="jl-import" title="选择《胶料计划与进仓对比明细(N月自动更新).xlsx》，自动解析当日及历史数据">${ico("upload")}导入汇总表 (xlsx)</button>
+            <button type="button" class="wv-btn" data-act="jl-mode-manual" title="切回旧的 92 行手工录入表">${ico("edit")}手工录入（旧版）</button>
+          </div>
+        </div>
+
+        <div class="wv-kpis">
+          <article class="wv-kpi wv-surface is-date">
+            <div class="wv-kpi-top"><span class="wv-kpi-label">统计日期</span><button type="button" class="wv-textbtn" data-act="jl-today" title="跳到最近有数据的一天">最新</button></div>
+            <div class="wv-datenav">
+              <button type="button" class="wv-icobtn" data-act="jl-prev" title="前一天" aria-label="前一天">${ico("left")}</button>
+              <input type="date" class="wv-input is-date" id="jlDateInp" value="${UI.jlDate}" aria-label="统计日期">
+              <button type="button" class="wv-icobtn" data-act="jl-next" title="后一天" aria-label="后一天">${ico("right")}</button>
+            </div>
+            <div class="wv-kpi-sub${dayRows.length ? "" : " is-warn"}">${weekday}${dayRows.length ? ` · 当天有 <b>${dayRows.length}</b> 条胶种数据` : " · 当天没有导入数据"}</div>
+          </article>
+          ${kpi("", "当日计划量", "", "is-blue", "plan", "", n2(jlRound(dt.pl), 3), `<b>${dayRows.length}</b> 个胶种有计划`)}
+          ${kpi("", "当日进仓数", "", "is-lime", "inbound", "", n2(jlRound(dt.en), 3), "当日进仓合计")}
+          ${kpi("", "差异（进仓−计划）", "差异 ＝ 进仓数 − 计划量", "", "swap", df > 0 ? "is-over" : df < 0 ? "is-under" : "", (df > 0 ? "+" : "") + n2(df, 3),
+            `不符胶种 <b>${dt.bad}</b> 项 · 多进仓 <b>${dayOver}</b> / 少进仓 <b>${dayUnder}</b>`, sparkTrend())}
+          ${kpi("", "当日使用量", "", "is-violet", "activity", "", n2(jlRound(dt.us), 3), "当日使用合计（N日使用数口径）")}
+        </div>
+
+        ${!dayRows.length ? `<div class="wv-note is-warn wv-hint">${ico("info")}<span>该日（${UI.jlDate}）没有导入数据，指标显示为 0。可点「导入汇总表」更新数据，或点「最新」跳到最近有数的一天。</span></div>` : ""}
+
+        <section class="wv-card wv-surface">
+          <div class="wv-card-bar">
+            <div class="wv-seg wv-groove" role="tablist">${jtabs}</div>
+            <p class="wv-jsummary">${jsummary}</p>
+            <span class="wv-sp"></span>
+            <div class="wv-seg wv-groove">${perTabs}</div>
+          </div>
+          <div class="wv-perlabel"><span>统计区间</span><b>${per.label}</b><span>${perNote}</span></div>
+          <div class="wv-tblwrap">${jbody}</div>
+        </section>
+        ${fileInp}
+      </section>`;
+    jlBind(host);
+  }
+
+  /* ===== 新版弹窗：只给换新过的看板用（引擎的旧弹窗在隔离区里，还是原来的样子） ===== */
+  const wvMask = $id("wvMask");
+  let wvLastFocus = null;
+  function wvModal(title, body) {
+    $id("wvMTitle").textContent = title;
+    $id("wvMBody").innerHTML = body;
+    $id("wvMFoot").innerHTML = '<button type="button" class="wv-btn" data-wv-close>关闭</button>';
+    wvLastFocus = document.activeElement;
+    wvMask.classList.add("on");
+    $id("wvMClose").focus();
+  }
+  function wvModalClose() {
+    if (!wvMask.classList.contains("on")) return;
+    wvMask.classList.remove("on");
+    if (wvLastFocus && document.contains(wvLastFocus)) wvLastFocus.focus();
+  }
+  wvMask.addEventListener("click", (e) => { if (e.target === wvMask || e.target.closest("[data-wv-close], #wvMClose")) wvModalClose(); });
+  document.addEventListener("keydown", (e) => {
+    if (!wvMask.classList.contains("on")) return;
+    if (e.key === "Escape") { wvModalClose(); return; }
+    if (e.key === "Tab") {   // 焦点留在弹窗里
+      const focusables = Array.from(wvMask.querySelectorAll("button, [href], input, [tabindex]:not([tabindex='-1'])"));
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+
+  /** 点汇总表进仓数：弹该类别各胶种进仓明细（取数与原版 jlCatDetailModal 相同，换成新版弹窗） */
+  jlCatDetailModal = function (cat) {
+    const arr = JLU.lastArr || [];
+    const rows = arr.filter((r) => (r.p || "") === (cat || "")).slice().sort((a, b) => (b.en || 0) - (a.en || 0));
+    if (!rows.length) { toast("这个类别当前区间没有胶种数据"); return; }
+    const tot = rows.reduce((a, r) => a + (r.en || 0), 0);
+    const totPl = rows.reduce((a, r) => a + (r.pl || 0), 0);
+    const body = `<table class="wv-tbl"><thead><tr><th class="idx">#</th><th>胶名</th><th class="n" style="width:16%">进仓数（吨）</th><th style="width:30%">占本类比</th><th class="n" style="width:14%">计划量</th><th class="n" style="width:16%">差异（进仓−计划）</th></tr></thead><tbody>` +
+      rows.map((r, i) => {
+        const en = r.en || 0, pl = r.pl || 0;
+        const pc = tot > 0 ? en / tot * 100 : 0;
+        return `<tr><td class="idx">${i + 1}</td><td>${esc(r.n)}</td><td class="n wv-en">${n2(jlRound(en), 3)}</td>
+          <td><div class="wv-barcell"><div class="wv-bar"><i style="width:${pc.toFixed(1)}%"></i></div><span class="wv-pct${pc >= 20 ? " is-big" : ""}">${n2(pc, 1)}%</span></div></td>
+          <td class="n">${n2(jlRound(pl), 3)}</td>${dfCell(jlRound(en - pl))}</tr>`;
+      }).join("") +
+      `<tr class="wv-gtot"><td colspan="2">合计 · ${rows.length} 个胶种</td><td class="n">${n2(jlRound(tot), 3)}</td><td class="muted">占本类 100%</td><td class="n">${n2(jlRound(totPl), 3)}</td>${dfCell(jlRound(tot - totPl))}</tr></tbody></table>`;
+    wvModal((cat || "未分类") + " · 各胶种进仓明细", body);
+  };
+  // 汇总表里可点的进仓数：键盘也能打开
+  document.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target instanceof Element && e.target.hasAttribute("data-jlcat")) { e.preventDefault(); e.target.click(); }
+  });
+
+  if (!SCOPE_OK) {
+    const wrap = document.createElement("div");
+    wrap.className = "wv-notice";
+    wrap.innerHTML = `<div class="wv-note is-warn">${ico("info")}<span>当前浏览器版本较旧：看板可以正常显示，但还没换新的录入类视图会显示错乱。可以继续使用看板，或<a href="/wms">打开原版页面</a>；把浏览器更新到 Chrome / Edge 118 以上即可完整显示。</span></div>`;
+    document.querySelector(".wv-app").prepend(wrap);
+  }
+
+  /* 深链接：/wms-v2?mod=compound 打开就落在指定模块（操控台里收发存的入口带这个参数，一打开就是换新过的看板）。
+     只改本页内存里的当前模块，不写回存储；之后照常切换 */
+  const wantMod = new URLSearchParams(location.search).get("mod");
+  if (wantMod && MODULES.some((m) => m.key === wantMod) && DB.curMod !== wantMod) DB.curMod = wantMod;
+
+  /* 引擎启动时已按原样画过一遍（还没轮到本段脚本），这里用新版画法重画；同一次渲染内完成，不会闪 */
+  renderTop();
+  renderNotice();
+  renderView();
+
+  /* 页头会随窗口宽度折成两三行：表头吸顶的位置要跟着页头的实际高度走，否则会被压在页头后面
+     （--top-h 只是单行时的最小高度，不能拿它来自我反馈，所以实际高度另记在 --top-real 上） */
+  const topBar = document.querySelector(".wv-top");
+  const syncTopReal = () => document.documentElement.style.setProperty("--top-real", topBar.getBoundingClientRect().height + "px");
+  if (window.ResizeObserver) new ResizeObserver(syncTopReal).observe(topBar);
+  window.addEventListener("resize", syncTopReal);
+  syncTopReal();
+})();
+</script>
+</body>
+</html>

@@ -769,10 +769,15 @@ function resolvePythonExe() {
 /* ================= 页面路由表（仅从磁盘读取，已停用旧 PAGE_SYNC 覆写） ================= */
 const PAGE = {
   "/": ["console.html", "text/html; charset=utf-8"],
+  // 新版外观的操控台外壳（样板）：与 / 并行，功能相同，只是换了一套界面
+  "/console-v2": ["console-v2.html", "text/html; charset=utf-8"],
   "/classic": ["launcher.html", "text/html; charset=utf-8"],
   "/panel": ["index.html", "text/html; charset=utf-8"],
   "/weigh": ["sys/原料称重管理系统.html", "text/html; charset=utf-8"],
   "/wms": ["sys/物料收发存系统.html", "text/html; charset=utf-8"],
+  // 新版外观的收发存页面（样板）：第三项是「引擎文件」。返回时把它的全部脚本与样式原样拼进 wms-v2.html，
+  // 见下方 composeV2Page —— 计算、存储、导入导出、云同步只有原页面里的一份。
+  "/wms-v2": ["wms-v2.html", "text/html; charset=utf-8", "sys/物料收发存系统.html"],
   "/prodembed": ["sys/产量统计系统.html", "text/html; charset=utf-8"],
   "/badge": ["sys/半制品报废与脱节系统.html", "text/html; charset=utf-8"],
   "/gangxiao": ["sys/半制品岗效报表.html", "text/html; charset=utf-8"],
@@ -812,6 +817,62 @@ function injectShellBridge(html) {
   }
   if (idx >= 0) return html.slice(0, idx) + tag + html.slice(idx);
   return html + tag;
+}
+
+/* ================= 新版外观页面：界面层模板 + 原页面的引擎（样板，目前只有 /wms-v2） =================
+   PAGE 表里带第三项（引擎文件）的路由按这种方式返回。模板里有两个占位注释，各只能出现一次：
+     - <!--v2:legacy-style-->（在 <style> 里）：放进引擎文件 <style> 的全部内容，改写选择器后隔离（旧视图、旧弹窗照旧用）；
+     - <!--v2:engine-->（在 body 末尾）：放进引擎文件全部 <script> 块，一个字符不改（含数据块与云同步）。
+   逻辑因此只有一份：原页面改了计算或录数，新版页面自动跟着变。每次请求都重新读盘，与原页面一样改完刷新即生效。 */
+function composeV2Page(viewFile, engineFile) {
+  const view = fs.readFileSync(path.join(__dirname, viewFile), "utf8");
+  const src = fs.readFileSync(path.join(__dirname, engineFile), "utf8");
+  const css = [...src.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join("\n");
+  const scripts = src.match(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi) || [];
+  const parts = { "legacy-style": () => scopeLegacyCss(css), engine: () => scripts.join("\n") };
+  // 占位在模板里必须恰好出现一次（注释里也不能提到，否则会被当成占位替换掉）
+  for (const name of Object.keys(parts)) {
+    const n = view.split("<!--v2:" + name + "-->").length - 1;
+    if (n !== 1) throw new Error("composeV2Page：" + viewFile + " 里的占位 <!--v2:" + name + "--> 应出现 1 次，实际 " + n + " 次");
+  }
+  // 替换内容用函数返回：脚本与样式里的 $& $1 之类不能被当成替换模式
+  return view.replace(/<!--v2:(legacy-style|engine)-->/g, (_, name) => parts[name]());
+}
+
+/* 旧样式隔离：旧页面把变量挂在 :root、排版挂在 body、并给所有元素写了规则，直接放进新页面会污染新界面。
+   这里在返回时改写选择器（规则本身一条不动）：
+     - :root { … }        → .wms-legacy { … }      变量挂到隔离区根节点，旧内容照常 var(--x)
+     - body { … }         → .wms-legacy { … }      旧内容的字体、字号、行高、文字色与原来一致
+     - html / body 的其余规则（页面级） → 丢弃，新页面自己负责
+     - 其余规则           → 包进 @scope (.wms-legacy) { … }，只对隔离区里的元素生效，不外泄
+   @keyframes / @font-face 这类不能放进 @scope 的，照旧留在最外层。 */
+function scopeLegacyCss(css) {
+  // 按花括号深度切出顶层块（跳过注释与字符串里的括号）；@media 这类整块算一个块，原样带走
+  const blocks = [];
+  let depth = 0, quote = "", comment = false, start = 0;
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i], n = css[i + 1];
+    if (comment) { if (c === "*" && n === "/") { comment = false; i++; } continue; }
+    if (quote) { if (c === "\\") i++; else if (c === quote) quote = ""; continue; }
+    if (c === "/" && n === "*") { comment = true; i++; continue; }
+    if (c === '"' || c === "'") { quote = c; continue; }
+    if (c === "{") depth++;
+    else if (c === "}" && depth > 0) {
+      depth--;
+      if (depth === 0) { blocks.push(css.slice(start, i + 1)); start = i + 1; }
+    }
+  }
+  const head = [], scoped = [], loose = [];
+  for (const raw of blocks) {
+    const block = raw.trim();
+    const brace = block.indexOf("{");
+    if (brace < 0) continue;
+    const sel = block.slice(0, brace).replace(/\/\*[\s\S]*?\*\//g, "").trim();
+    if (sel === ":root" || sel === "body") head.push(".wms-legacy " + block.slice(brace));
+    else if (/^@(?:keyframes|font-face|font-feature-values|property)\b/i.test(sel)) loose.push(block);
+    else scoped.push(block);
+  }
+  return loose.join("\n") + "\n" + head.join("\n") + "\n@scope (.wms-legacy) {\n" + scoped.join("\n") + "\n}\n";
 }
 
 // 角色保护：只读账号（viewer）禁止调用的所有业务写入接口
@@ -2708,10 +2769,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && PAGE[pathname]) {
-      const [file, ct] = PAGE[pathname];
-      let html = fs.readFileSync(path.join(__dirname, file), "utf8");
-      // 操控台本体不注入；其余子页注入统一桥接脚本
-      if (pathname !== "/") html = injectShellBridge(html);
+      const [file, ct, engineFile] = PAGE[pathname];
+      // 带引擎文件的路由（/wms-v2）返回时拼接；其余页面直接读盘
+      let html = engineFile ? composeV2Page(file, engineFile) : fs.readFileSync(path.join(__dirname, file), "utf8");
+      // 操控台本体（旧版 / 与新版 /console-v2）不注入；其余子页注入统一桥接脚本
+      if (pathname !== "/" && pathname !== "/console-v2") html = injectShellBridge(html);
       res.writeHead(200, { "Content-Type": ct, "Cache-Control": "no-store" });
       res.end(html);
       return;

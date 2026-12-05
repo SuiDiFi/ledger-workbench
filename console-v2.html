@@ -1,0 +1,1793 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-ledger-shell="1" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>车间台账工作台 · 云端统一工作台</title>
+<style>
+/* ============================================================
+   统一工作台操控台 · 新版外观（/console-v2）
+   ------------------------------------------------------------
+   与 / 并行的一套外壳：脚本原样取自 console.html（只改了收发存入口的地址，见文件末尾脚本前的说明），
+   这里只换了样式与静态标记。侧栏、多标签、二级视图条、Ctrl+K、专注模式、哈希直达等行为完全相同。
+   设计令牌、材质配方与控件语汇沿用 /admin-v2（珍珠玻璃），来源与许可见 admin-v2.html 文件头。
+   ============================================================ */
+
+/* ---------- 1. 令牌 ---------- */
+:root {
+  color-scheme: light;
+  font-synthesis: none;
+  --ink: #101418;
+  --ink-muted: #465054;
+  --ink-soft: #535d61;
+  --ink-faint: #616b6f;
+  --leaf-text: #58a021;
+
+  --blue: #236de9;
+  --blue-hover: #1d61d5;
+  --blue-text: #1b5fd0;   /* 当文字用的蓝：小字压在浅蓝底（选中态胶囊、角色标签）上也要够 4.5:1 */
+  --blue-soft: rgba(35, 109, 233, .1);
+  --on-blue: #fff;
+  --lime: #82dd2d;
+  --lime-soft: rgba(130, 221, 45, .14);
+  --red: #ff5a50;
+  --red-text: #cf3830;
+  --red-soft: rgba(255, 90, 80, .11);
+  --amber-text: #94550a;
+  --amber-soft: rgba(214, 138, 20, .13);
+  --focus: rgba(35, 109, 233, .8);
+
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 16px;
+  --r-lg: 20px;
+
+  --shade: 46, 58, 62;
+  --line: rgba(var(--shade), .085);
+  --line-strong: rgba(var(--shade), .11);
+  --glass-line: rgba(255, 255, 255, .88);
+  --glass-line-soft: rgba(255, 255, 255, .7);
+
+  --e1: 0 1px 2px rgba(var(--shade), .05), 0 5px 14px rgba(var(--shade), .04);
+  --e2: 0 1px 3px rgba(var(--shade), .06), 0 12px 30px rgba(var(--shade), .055);
+  --e3: 0 2px 6px rgba(var(--shade), .07), 0 22px 50px rgba(var(--shade), .08);
+  --edge: inset 0 1px 0 rgba(255, 255, 255, .92);
+  --edge-strong: inset 0 1px 0 rgba(255, 255, 255, .98);
+
+  --canvas: #f6f8f7;
+  --rail-bg: rgba(250, 251, 250, .92);
+  --pill-bg: linear-gradient(145deg, rgba(255, 255, 255, .93), rgba(246, 251, 249, .62));
+  --pill-inset: inset 0 -1px 0 rgba(105, 122, 128, .08);
+  --float-bg: rgba(246, 248, 247, .9);
+  --float-inset: inset 0 0 0 1px rgba(120, 132, 135, .13), inset 0 1px 0 rgba(255, 255, 255, .72);
+  --surface: linear-gradient(145deg, rgba(255, 255, 255, .97), rgba(249, 252, 251, .93));
+  --surface-solid: #fbfcfc;
+  --groove-bg: rgba(225, 231, 229, .5);
+  --groove-inset: inset 0 1px 0 rgba(255, 255, 255, .46);
+  --input-bg: rgba(255, 255, 255, .78);
+  --hover-bg: rgba(var(--shade), .045);
+  --press-bg: rgba(var(--shade), .075);
+  --overlay: rgba(16, 20, 24, .3);
+  --dark-surface: #131619;
+  --plate-bg: rgba(21, 24, 26, .92);
+  --plate-ink: #f2f5f4;
+
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font-sans: "SF Pro Display", "SF Pro Text", "PingFang SC", -apple-system, BlinkMacSystemFont, "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --ease-premium: cubic-bezier(.16, 1, .3, 1);
+
+  --side-w: 240px;
+  --side-mini: 68px;
+  --top-h: 56px;
+  --tab-h: 42px;
+}
+
+/* ---------- 2. 基础 ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body.cv {
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+/* 画布：两团静态的极淡漫射光，固定在视口上 */
+body.cv::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(55% 45% at 92% 0%, rgba(130, 221, 45, .07), transparent 70%),
+    radial-gradient(45% 40% at 20% 100%, rgba(35, 109, 233, .055), transparent 70%);
+}
+.shell h1, .shell h2, .shell h3, .shell p { margin: 0; }
+.shell button { font: inherit; color: inherit; cursor: pointer; }
+.shell svg { flex: none; }
+.shell :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.pal-in input:focus, .pwd-box input:focus { outline: none; }
+
+/* ---------- 3. 外壳：浅色玻璃导航轨 + 工作区 ---------- */
+.shell { position: relative; z-index: 1; display: flex; height: 100vh; width: 100vw; overflow: hidden; }
+
+.sidebar {
+  width: var(--side-w); flex: none; height: 100%;
+  display: flex; flex-direction: column;
+  background: var(--rail-bg); border-right: 1px solid var(--line-strong);
+  backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+  transition: width .32s var(--ease-premium), transform .32s var(--ease-premium);
+  z-index: 40; user-select: none;
+}
+.shell.collapsed .sidebar { width: var(--side-mini); }
+.shell.focus-mode .sidebar { display: none; }
+
+.brand {
+  height: var(--top-h); padding: 0 14px; flex: none;
+  display: flex; align-items: center; gap: 11px; overflow: hidden; cursor: pointer;
+}
+.brand-logo {
+  width: 34px; height: 34px; border-radius: var(--r-sm); flex: none;
+  display: flex; align-items: center; justify-content: center; color: #fff;
+  background: var(--dark-surface);
+  box-shadow: 0 1px 3px rgba(14, 18, 20, .16), 0 6px 16px rgba(14, 18, 20, .16), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+.brand-txt { min-width: 0; }
+.brand-txt h1 { font-size: 15px; font-weight: 720; letter-spacing: -.02em; line-height: 1.25; color: var(--ink); white-space: nowrap; }
+.brand-txt small { display: block; margin-top: 1px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
+.shell.collapsed .brand { justify-content: center; padding: 0; }
+.shell.collapsed .brand-txt { display: none; }
+
+.quick-find-wrap { padding: 6px 16px 4px; flex: none; }
+.quick-find {
+  width: 100%; height: 36px; padding: 0 8px 0 11px; border: 1px solid var(--glass-line-soft); border-radius: var(--r-sm);
+  display: flex; align-items: center; gap: 8px;
+  background: var(--groove-bg); box-shadow: var(--groove-inset);
+  color: var(--ink-faint); font-size: 12.5px; text-align: left; cursor: pointer;
+  transition: color .15s ease, border-color .15s ease;
+}
+.quick-find:hover { color: var(--ink-muted); border-color: rgba(var(--shade), .16); }
+.quick-find svg { width: 15px; height: 15px; }
+.quick-find .kbd { margin-left: auto; }
+.shell.collapsed .quick-find { justify-content: center; padding: 0; }
+.shell.collapsed .quick-find span { display: none; }
+
+.nav-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 16px 14px; scrollbar-width: none; }
+.nav-scroll::-webkit-scrollbar { display: none; }
+.nav-group { margin-top: 12px; }
+.nav-group:first-child { margin-top: 2px; }
+.nav-gtitle {
+  padding: 6px 10px 4px; font-size: 12px; font-weight: 650; letter-spacing: .06em; color: var(--ink-faint); white-space: nowrap;
+}
+.shell.collapsed .nav-group { margin-top: 10px; }
+.shell.collapsed .nav-gtitle { padding: 0 0 6px; font-size: 0; text-align: center; }
+.shell.collapsed .nav-gtitle::after { content: ""; display: inline-block; width: 18px; height: 1px; background: var(--line-strong); vertical-align: middle; }
+
+.nav-item {
+  position: relative; width: 100%; height: 38px; margin: 2px 0; padding: 0 11px;
+  display: flex; align-items: center; gap: 11px; text-align: left; white-space: nowrap; overflow: hidden;
+  border: 1px solid transparent; border-radius: var(--r-sm); background: transparent;
+  color: var(--ink-muted); font-size: 13px; font-weight: 560;
+  transition: color .15s ease, background .15s ease, box-shadow .2s ease;
+}
+.nav-item:hover { color: var(--ink); background: var(--hover-bg); }
+.nav-item.active {
+  color: var(--ink); font-weight: 650;
+  background: var(--pill-bg); border-color: var(--glass-line);
+  box-shadow: var(--e1), var(--edge-strong), var(--pill-inset);
+}
+.nav-item svg { width: 17px; height: 17px; color: var(--ink-soft); transition: color .15s ease; }
+.nav-item.active svg { color: var(--blue); }
+.nav-item .lbl { overflow: hidden; text-overflow: ellipsis; }
+/* 「十二点半前完成」这一组带序号：照着 1–7 从上往下做；没有序号的板块留一个空位，图标对齐成一列 */
+.nav-item .step { flex: none; width: 14px; text-align: center; font-family: var(--font-mono); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+.nav-item.active .step { color: var(--blue-text); font-weight: 700; }
+/* 「已打开」圆点贴右缘定位，不占板块名的位置：带上序号后，最长的板块名（工时核对 · 加班管控）在标签打开时会被挤成省略号 */
+.nav-item .open-dot { position: absolute; top: 16px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); display: none; }
+.nav-item.opened .open-dot { display: block; }
+/* 新版本提示：GitHub 上有尚未更新到线上的提交时，在「系统管理与在线更新」入口上标红 */
+.nav-new { flex: none; background: var(--red-text); color: #fff; font-size: 12px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 999px; }
+.shell.collapsed .nav-item { justify-content: center; padding: 0; }
+.shell.collapsed .nav-item .lbl, .shell.collapsed .nav-item .step, .shell.collapsed .nav-item .open-dot, .shell.collapsed .nav-new { display: none; }
+.shell.collapsed .nav-item.has-new::after {
+  content: ""; position: absolute; top: 5px; right: 9px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--red); box-shadow: 0 0 0 2px var(--rail-bg);
+}
+
+.side-foot {
+  flex: none; min-height: 46px; padding: 10px 14px; border-top: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-faint);
+}
+.side-foot .ver { display: flex; align-items: center; gap: 7px; min-width: 0; font-family: var(--font-mono); font-weight: 600; color: var(--ink-muted); white-space: nowrap; overflow: hidden; }
+.side-foot .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); flex: none; box-shadow: 0 0 0 3px var(--lime-soft); }
+.side-foot #sideHost { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell.collapsed .side-foot { justify-content: center; padding: 10px 0; }
+.shell.collapsed .side-foot .ver-txt { display: none; }
+
+.main-col { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+
+.topbar {
+  height: var(--top-h); flex: none; padding: 0 24px 0 10px;
+  display: flex; align-items: center; gap: 8px;
+  background: var(--rail-bg); border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+}
+.shell.focus-mode .topbar, .shell.focus-mode .tabbar { display: none; }
+.icon-btn {
+  width: 34px; height: 34px; flex: none; border: 0; border-radius: 10px; background: transparent; color: var(--ink-soft);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  transition: background .12s ease, color .12s ease;
+}
+.icon-btn:hover { background: var(--hover-bg); color: var(--ink); }
+.icon-btn svg { width: 17px; height: 17px; }
+.crumb { display: flex; align-items: center; gap: 7px; min-width: 0; margin-left: 4px; font-size: 13px; }
+.crumb .grp { color: var(--ink-soft); white-space: nowrap; }
+.crumb .sep { color: var(--ink-faint); }
+.crumb .cur { font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.back-home-btn {
+  display: none; align-items: center; gap: 5px; height: 30px; padding: 0 11px 0 8px; border-radius: 9px;
+  border: 1px solid var(--line-strong); background: var(--pill-bg); box-shadow: var(--edge);
+  color: var(--ink-muted); font-size: 12.5px; font-weight: 620; white-space: nowrap; cursor: pointer;
+  transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+.back-home-btn:hover { background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 30%, transparent); color: var(--blue-text); }
+.back-home-btn.show { display: inline-flex; }
+.back-home-btn svg { width: 14px; height: 14px; }
+.top-sp { flex: 1; }
+.top-actions { display: flex; align-items: center; gap: 2px; }
+
+.user-pill { position: relative; margin-left: 6px; }
+.user-trigger {
+  height: 38px; padding: 0 10px 0 5px; border: 0; border-radius: 999px; background: transparent;
+  display: inline-flex; align-items: center; gap: 9px; cursor: pointer;
+  transition: background .12s ease;
+}
+.user-trigger:hover { background: var(--hover-bg); }
+.avatar {
+  width: 28px; height: 28px; border-radius: 50%; background: var(--dark-surface); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 720;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14);
+}
+.u-meta { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 640; color: var(--ink); }
+.u-meta svg { color: var(--ink-faint); }
+.r-tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; font-weight: 650; }
+.r-admin { background: var(--red-soft); color: #b02a22; }   /* 浅红底上的字要更深才够对比 */
+.r-editor { background: var(--blue-soft); color: var(--blue-text); }
+.r-viewer { background: var(--hover-bg); color: var(--ink-soft); }
+
+.user-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); width: 232px; padding: 6px; z-index: 80;
+  border: 1px solid var(--glass-line); border-radius: var(--r-md); background: var(--float-bg);
+  box-shadow: var(--e3), var(--float-inset); backdrop-filter: blur(28px) saturate(1.08); -webkit-backdrop-filter: blur(28px) saturate(1.08);
+  display: none;
+}
+.user-menu.open { display: block; }
+.user-menu .um-head { padding: 8px 10px 9px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.user-menu .um-head b { display: block; font-size: 13.5px; font-weight: 680; }
+.user-menu .um-head small { display: block; margin-top: 1px; font-size: 12px; line-height: 1.45; color: var(--ink-faint); }
+.user-menu button, .user-menu a {
+  width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-xs); background: transparent;
+  display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: 13px; text-decoration: none; text-align: left; cursor: pointer;
+}
+.user-menu button svg, .user-menu a svg { width: 16px; height: 16px; color: var(--ink-soft); }
+.user-menu button:hover, .user-menu a:hover { background: var(--hover-bg); }
+.user-menu button.danger { color: var(--red-text); }
+.user-menu button.danger svg { color: var(--red-text); }
+.user-menu button.danger:hover { background: var(--red-soft); }
+.um-badge { margin-left: auto; flex: none; background: var(--red-soft); color: #b02a22; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
+.um-ext { margin-left: auto; }
+
+/* 多标签：凹槽里的一排胶囊，当前标签是亮的那颗 */
+.tabbar {
+  height: var(--tab-h); flex: none; padding: 0 24px 0 10px;
+  display: flex; align-items: center; gap: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs-scroll { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 3px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tabs-scroll::-webkit-scrollbar { display: none; }
+.tab {
+  height: 30px; padding: 0 8px 0 12px; flex: none; max-width: 220px;
+  display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; border-radius: 9px;
+  color: var(--ink-muted); font-size: 12.5px; font-weight: 560; white-space: nowrap; cursor: pointer;
+  transition: background .15s ease, color .15s ease, box-shadow .2s ease;
+}
+.tab:hover { background: var(--hover-bg); color: var(--ink); }
+.tab.active {
+  color: var(--ink); font-weight: 650;
+  background: var(--pill-bg); border-color: var(--glass-line);
+  box-shadow: var(--e1), var(--edge-strong), var(--pill-inset);
+}
+.tab .t-title { overflow: hidden; text-overflow: ellipsis; }
+.tab .t-close {
+  width: 17px; height: 17px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 14px; line-height: 1; color: var(--ink-faint);
+}
+.tab .t-close:hover { background: var(--press-bg); color: var(--ink); }
+.tab-tools { display: flex; align-items: center; gap: 2px; flex: none; }
+.tab-tools button {
+  height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--ink-faint); font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.tab-tools button:hover { background: var(--hover-bg); color: var(--ink); }
+
+/* 二级视图条：承接子页自身的导航（报废 / 工时核对等带侧栏的页面，在操控台内不再重复一套侧栏） */
+.subnav {
+  flex: none; padding: 5px 12px; background: var(--rail-bg); border-bottom: 1px solid var(--line);
+  container-type: inline-size;
+}
+.subnav-scroll { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-height: 34px; }
+.sn-group { display: flex; align-items: center; gap: 2px; flex: none; }
+.sn-title { display: none; padding: 0 8px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--ink-faint); white-space: nowrap; }
+.sn-div { width: 1px; height: 14px; background: var(--line-strong); margin: 0 6px 0 4px; flex: none; }
+@container (min-width: 1280px) { .sn-title { display: inline; } }
+.sn-item {
+  height: 28px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: transparent;
+  color: var(--ink-muted); font-size: 12.5px; font-weight: 560; white-space: nowrap; line-height: 1; cursor: pointer;
+  transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+.sn-item:hover { background: var(--hover-bg); color: var(--ink); }
+.sn-item.active { background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 26%, transparent); color: var(--blue-text); font-weight: 650; }
+
+.stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--canvas); }
+.pane { position: absolute; inset: 0; display: none; width: 100%; height: 100%; }
+.pane.active { display: block; }
+.pane iframe { width: 100%; height: 100%; border: none; background: #fff; display: block; }
+
+.focus-exit {
+  position: fixed; top: 12px; right: 16px; z-index: 90; display: none; align-items: center; gap: 6px;
+  height: 34px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px;
+  background: var(--plate-bg); color: var(--plate-ink); font-size: 12.5px; font-weight: 620; cursor: pointer;
+  box-shadow: var(--e3), inset 0 1px 0 rgba(255, 255, 255, .12);
+  backdrop-filter: blur(20px) saturate(1.1); -webkit-backdrop-filter: blur(20px) saturate(1.1);
+}
+.shell.focus-mode .focus-exit { display: inline-flex; }
+
+/* ---------- 4. 首页总览 ---------- */
+.dash { height: 100%; overflow-y: auto; padding: 28px 32px 48px; }
+.dash-inner { max-width: 1320px; margin: 0 auto; }
+.hero {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; margin-bottom: 22px;
+}
+.hero h2 { font-size: 28px; font-weight: 740; line-height: 1.15; letter-spacing: -.03em; color: var(--ink); }
+.hero p { margin-top: 6px; max-width: 680px; font-size: 13px; color: var(--ink-muted); }
+.hero-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hero-chip {
+  height: 28px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-solid);
+  display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap;
+}
+.hero-btn {
+  height: 32px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--pill-bg);
+  box-shadow: var(--e1), var(--edge-strong); color: var(--ink); font-size: 12.5px; font-weight: 620; cursor: pointer;
+  transition: border-color .12s ease, background .12s ease;
+}
+.hero-btn:hover { border-color: rgba(var(--shade), .2); }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 8px; }
+.kpi-card {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px 18px; text-align: left; color: var(--ink); cursor: pointer;
+  border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--edge), var(--e1);
+  transition: box-shadow .25s ease, border-color .25s ease, translate .25s var(--ease-premium);
+}
+.kpi-card:hover { border-color: color-mix(in srgb, var(--blue) 28%, var(--line)); box-shadow: var(--edge), var(--e2); translate: 0 -2px; }
+.kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 620; color: var(--ink-soft); }
+.kpi-ico {
+  width: 30px; height: 30px; flex: none; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+}
+.kpi-ico svg { width: 16px; height: 16px; }
+.kpi-val { font-size: 40px; font-weight: 740; line-height: 1.05; letter-spacing: -.045em; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi-val small { margin-left: 5px; font-size: 13px; font-weight: 640; letter-spacing: 0; color: var(--ink-soft); }
+.kpi-sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.kpi-sub .ks-txt { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.5; }   /* 说明文字最多两行，不截成半句 */
+.kpi-sub .ks-link { flex: none; white-space: nowrap; color: var(--blue-text); font-weight: 650; }
+
+.sec-title {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 22px 0 12px;
+  font-size: 15px; font-weight: 650; letter-spacing: -.01em; color: var(--ink);
+}
+.sec-title > span { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+.sec-title > span::before {
+  content: ""; width: 7px; height: 7px; border-radius: 999px; background: var(--lime); box-shadow: 0 0 0 5px var(--lime-soft); flex: none;
+}
+.sec-title small { font-weight: 400; font-size: 12px; color: var(--ink-faint); }
+.sec-title .sec-side { display: flex; align-items: center; justify-content: flex-end; gap: 4px 12px; flex-wrap: wrap; min-width: 0; }
+.sec-link {
+  height: 28px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-solid);
+  font: inherit; font-size: 12px; font-weight: 650; color: var(--blue-text); white-space: nowrap; cursor: pointer;
+  transition: background .12s ease, border-color .12s ease;
+}
+.sec-link:hover { background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 28%, transparent); }
+.sec-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* 系统运行：原管理后台的工作台并入总览页（仅管理员）。内容在 iframe 里由 admin-v2.html 自己画，高度由它报来，这里不出第二根滚动条。
+   要盖过上面 .pane iframe 的「铺满 + 白底」：这一块是随页面滚动的一栏，底色透明、与首页一致 */
+.sys-band iframe { display: block; width: 100%; height: 320px; border: 0; background: transparent; }
+
+/* 首页上的「有新版本」：可点的胶囊，通向系统管理 › 在线更新 */
+.hero-chip.is-link {
+  font: inherit; cursor: pointer; color: var(--blue-text);
+  border-color: color-mix(in srgb, var(--blue) 26%, transparent);
+  background: color-mix(in srgb, var(--blue-soft) 70%, var(--surface-solid));
+  transition: background .12s ease, border-color .12s ease;
+}
+.hero-chip.is-link:hover { background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 42%, transparent); }
+.hero-chip.is-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.recent-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.recent-chip {
+  height: 34px; padding: 0 13px 0 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--pill-bg);
+  box-shadow: var(--edge-strong); color: var(--ink); font-size: 13px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px;
+  transition: border-color .12s ease, background .12s ease, color .12s ease;
+}
+.recent-chip:hover { background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 30%, transparent); }
+.recent-chip svg { width: 15px; height: 15px; color: var(--blue); }
+
+.domain-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 16px; align-items: start; }
+.domain-card { padding: 18px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--edge), var(--e1); }
+.domain-hd { display: flex; align-items: center; gap: 11px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.domain-hd .d-ico { width: 32px; height: 32px; flex: none; border-radius: 9px; display: flex; align-items: center; justify-content: center; }
+.domain-hd .d-ico svg { width: 16px; height: 16px; }
+.domain-hd b { display: block; font-size: 15px; font-weight: 720; letter-spacing: -.01em; color: var(--ink); }
+.domain-hd small { display: block; margin-top: 1px; font-size: 12px; color: var(--ink-faint); }
+.mod-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.mod-list.is-dense { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }   /* 带子页的模块（系统管理）：子页多，列窄一点才不会把卡片拉得很高 */
+.mod-btn {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 11px 12px; text-align: left; color: var(--ink); cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-solid);
+  transition: border-color .15s ease, background .15s ease;
+}
+.mod-btn:hover { background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 28%, transparent); }
+.mod-btn .m-top { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 620; }
+.mod-btn .m-top svg { width: 15px; height: 15px; flex: none; color: var(--blue); }
+.mod-btn .m-top .m-step { flex: none; min-width: 10px; text-align: center; font-family: var(--font-mono); font-size: 12px; font-weight: 650; color: var(--blue-text); }
+.mod-btn .m-desc { font-size: 12px; line-height: 1.5; color: var(--ink-faint); }
+
+/* 今日工作流（总览页第一块）：按每天的固定顺序列出要做的事，打勾记进度，点条目跳到对应页签 */
+.flow-card { margin-bottom: 22px; padding: 16px 18px 14px; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--edge), var(--e1); }
+.flow-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.flow-hd-l { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.flow-ico { width: 30px; height: 30px; flex: none; border-radius: 9px; display: flex; align-items: center; justify-content: center; background: var(--blue-soft); color: var(--blue); }
+.flow-ico svg { width: 16px; height: 16px; }
+.flow-hd b { font-size: 15px; font-weight: 720; letter-spacing: -.01em; color: var(--ink); }
+.flow-date { font-size: 12px; color: var(--ink-faint); white-space: nowrap; }
+.flow-hd-r { display: flex; align-items: center; gap: 12px; }
+.flow-sum { font-size: 12.5px; font-weight: 620; color: var(--ink-soft); white-space: nowrap; }
+.flow-fold {
+  height: 28px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-solid);
+  font: inherit; font-size: 12px; font-weight: 650; color: var(--ink-soft); cursor: pointer;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.flow-fold:hover { color: var(--blue-text); background: var(--blue-soft); border-color: color-mix(in srgb, var(--blue) 28%, transparent); }
+.flow-card.is-folded .flow-body { display: none; }
+.flow-carry { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 12px; padding: 6px 10px; border: 1px dashed var(--line-strong); border-radius: var(--r-sm); }
+.flow-carry-t { font-size: 12px; color: var(--ink-faint); }
+.flow-carry-item { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.flow-carry-item input { width: 14px; height: 14px; margin: 0; accent-color: var(--blue); cursor: pointer; }
+.flow-carry-item.is-done span { color: var(--ink-faint); text-decoration: line-through; }
+.flow-ph { margin-top: 14px; }
+.flow-ph-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.flow-ph-hd b { font-size: 13px; font-weight: 680; color: var(--ink); }
+.flow-cnt { flex: none; padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface-solid); color: var(--ink-soft); font-size: 12px; font-weight: 620; }
+.flow-cnt.is-all { border-color: transparent; background: var(--lime-soft); color: var(--leaf-text); }
+.flow-hint { font-size: 12px; color: var(--ink-faint); }
+.flow-hint.is-late { color: var(--amber-text); font-weight: 620; }
+/* 最小列宽 324px：1366 宽的外壳里（侧栏 240 + 两侧留白）上午 9 条正好排 3 列 3 行，再宽一点就掉成 2 列 */
+.flow-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(324px, 1fr)); gap: 2px 12px; }
+.flow-grid.flow-grid-wide { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.flow-item { display: flex; align-items: flex-start; gap: 10px; padding: 5px 8px; border-radius: var(--r-xs); }
+.flow-item:hover { background: var(--hover-bg); }
+.flow-box { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; cursor: pointer; }
+.flow-box input { width: 16px; height: 16px; margin: 0; accent-color: var(--blue); cursor: pointer; }
+.flow-go { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; }
+button.flow-go { cursor: pointer; }
+.flow-txt { font-size: 13.5px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+.flow-to { font-size: 12px; line-height: 1.4; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.flow-go:hover .flow-txt, button.flow-go:hover .flow-to { color: var(--blue-text); }   /* 线下事项不是按钮，不做「可以点」的样子 */
+.flow-item.is-offline .flow-txt { color: var(--ink-soft); }
+.flow-item.is-done .flow-go .flow-txt { color: var(--ink-faint); text-decoration: line-through; }
+.flow-note { display: flex; align-items: flex-start; gap: 10px; margin-top: 6px; padding: 0 8px; }
+.flow-note label { flex: none; padding-top: 7px; font-size: 12.5px; font-weight: 600; line-height: 1.5; color: var(--ink-soft); }
+.flow-note textarea {
+  flex: 1; min-width: 0; max-width: 640px; min-height: 56px; padding: 6px 10px; resize: vertical; outline: none;
+  border: 1px solid var(--line-strong); border-radius: 10px; background: var(--input-bg);
+  font: inherit; font-size: 13px; line-height: 1.5; color: var(--ink);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.flow-note textarea::placeholder { color: var(--ink-faint); }
+.flow-note textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+
+/* ---------- 5. Ctrl+K 快速搜索与修改密码 ---------- */
+.modal-bg {
+  position: fixed; inset: 0; z-index: 100; display: none; align-items: flex-start; justify-content: center; padding: 11vh 16px 16px;
+  background: var(--overlay); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+}
+.modal-bg.open { display: flex; }
+.palette {
+  width: 100%; max-width: 560px; overflow: hidden;
+  border: 1px solid var(--glass-line); border-radius: var(--r-lg); background: var(--float-bg);
+  box-shadow: var(--e3), var(--float-inset); backdrop-filter: blur(28px) saturate(1.08); -webkit-backdrop-filter: blur(28px) saturate(1.08);
+}
+.pal-in { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 16px; border-bottom: 1px solid var(--line-strong); }
+.pal-in svg { width: 18px; height: 18px; color: var(--ink-faint); }
+.pal-in input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: 14.5px; }
+.pal-in input::placeholder { color: var(--ink-faint); }
+.pal-list { max-height: 360px; overflow-y: auto; padding: 6px; scrollbar-width: thin; }
+.pal-item {
+  display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border-radius: var(--r-xs); color: var(--ink); cursor: pointer;
+  transition: background .08s ease;
+}
+.pal-item.sel, .pal-item:hover { background: var(--blue-soft); }
+.pal-item svg { width: 16px; height: 16px; color: var(--blue); }
+.pal-item .pi-name { font-size: 13.5px; font-weight: 620; }
+.pal-item .pi-grp { margin-left: auto; font-size: 12px; color: var(--ink-faint); }
+.pal-foot { display: flex; gap: 16px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-faint); }
+
+.pwd-box {
+  width: 100%; max-width: 400px; margin-top: 4vh; padding: 24px;
+  border: 1px solid var(--glass-line); border-radius: var(--r-lg); background: var(--float-bg);
+  box-shadow: var(--e3), var(--float-inset); backdrop-filter: blur(28px) saturate(1.08); -webkit-backdrop-filter: blur(28px) saturate(1.08);
+}
+.pwd-box h3 { margin-bottom: 16px; font-size: 16px; font-weight: 720; letter-spacing: -.01em; }
+.pwd-box .fg { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+.pwd-box input {
+  height: 38px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--input-bg);
+  color: var(--ink); font: inherit; font-size: 14px; outline: none;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.pwd-box input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.pwd-msg { min-height: 18px; font-size: 12.5px; color: var(--red-text); }
+.pwd-box .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.pwd-box .acts button {
+  height: 34px; padding: 0 16px; border-radius: 10px; font-size: 13px; font-weight: 620; cursor: pointer;
+  border: 1px solid var(--line-strong); background: var(--pill-bg); box-shadow: var(--e1), var(--edge-strong); color: var(--ink);
+}
+.pwd-box .acts button:hover { border-color: rgba(var(--shade), .2); }
+.pwd-box .acts button.pwd-save { border-color: transparent; background: var(--blue); color: var(--on-blue); box-shadow: 0 1px 2px rgba(20, 66, 148, .28), 0 8px 18px rgba(35, 109, 233, .24); }
+.pwd-box .acts button.pwd-save:hover { background: var(--blue-hover); }
+
+/* ---------- 6. 窄屏：导航轨变抽屉 ---------- */
+.mobile-mask { position: fixed; inset: 0; z-index: 35; display: none; background: var(--overlay); }
+.kbd {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 6px;
+  font-size: 12px; font-weight: 600; color: var(--ink-soft); border: 1px solid var(--line-strong); background: var(--input-bg);
+}
+@media (max-width: 900px) {
+  .sidebar { position: fixed; left: 0; top: 0; bottom: 0; transform: translateX(-100%); width: 262px !important; }
+  .shell.mobile-open .sidebar { transform: translateX(0); }
+  .shell.mobile-open .mobile-mask { display: block; }
+  .crumb .grp, .crumb .sep { display: none; }
+  .topbar { padding-left: 16px; }
+  .u-meta .u-dn, .u-meta .r-tag, .u-meta svg { display: none; }
+  .user-trigger { padding: 0 5px; }
+  .dash { padding: 18px 16px 36px; }
+  .hero h2 { font-size: 22px; }
+  .flow-card { padding: 14px 12px 12px; }
+  .flow-grid, .flow-grid.flow-grid-wide { grid-template-columns: minmax(0, 1fr); }
+  .flow-note { flex-direction: column; gap: 4px; }
+  .flow-note label { padding-top: 0; }
+  .domain-grid { grid-template-columns: 1fr; }
+  .tab-tools { display: none; }
+}
+@media (max-width: 560px) {
+  /* 手机上「系统运维」卡片的入口多：排两列、不带说明，免得卡片被拉得很长 */
+  .mod-list.is-dense { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mod-list.is-dense .m-desc { display: none; }
+  .mod-list.is-dense .mod-btn { padding: 9px 10px; }
+  /* 带右侧说明与小按钮的栏目标题（系统运行）：手机上说明和按钮另起一行，标题不被挤成两行 */
+  .sec-title .sec-side { flex-basis: 100%; justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sidebar, .topbar, .subnav, .user-menu, .palette, .pwd-box, .focus-exit, .modal-bg { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .sidebar, .topbar, .subnav, .palette, .pwd-box { background: var(--surface-solid); }
+}
+</style>
+</head>
+<body class="cv">
+<div class="shell" id="shell">
+  <div class="mobile-mask" onclick="closeMobileMenu()"></div>
+
+  <!-- 左侧统一导航 -->
+  <aside class="sidebar">
+    <div class="brand" onclick="activateHome()" title="回到工作台总览">
+      <div class="brand-logo">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/>
+          <rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>
+        </svg>
+      </div>
+      <div class="brand-txt">
+        <h1>车间台账工作台</h1>
+        <small>云端统一工作台</small>
+      </div>
+    </div>
+
+    <div class="quick-find-wrap">
+      <button class="quick-find" onclick="openPalette()" title="快速搜索模块 (Ctrl+K)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>搜索模块…</span>
+        <span class="kbd">Ctrl K</span>
+      </button>
+    </div>
+
+    <nav class="nav-scroll" id="navScroll"></nav>
+
+    <div class="side-foot">
+      <div class="ver" title="云端运行状态与当前版本">
+        <i class="live-dot"></i>
+        <span class="ver-txt" id="sideVer">在线</span>
+      </div>
+      <span class="ver-txt" id="sideHost"></span>
+    </div>
+  </aside>
+
+  <!-- 右侧工作区 -->
+  <div class="main-col">
+    <header class="topbar">
+      <button class="icon-btn" onclick="toggleSidebar()" title="展开/收起导航栏" aria-label="展开或收起导航栏">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+
+      <button class="back-home-btn" id="backHomeBtn" onclick="activateHome()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        <span>返回总览</span>
+      </button>
+
+      <div class="crumb">
+        <span class="grp" id="crumbGrp">工作台</span>
+        <span class="sep">/</span>
+        <span class="cur" id="crumbCur">总览仪表盘</span>
+      </div>
+
+      <div class="top-sp"></div>
+
+      <div class="top-actions">
+        <button class="icon-btn" onclick="refreshActive()" title="刷新当前页面" aria-label="刷新当前页面">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        </button>
+        <button class="icon-btn" id="btnPopout" onclick="openInNewTab()" title="在新浏览器标签独立打开当前模块" aria-label="在新标签页独立打开当前模块" style="display:none">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        </button>
+        <button class="icon-btn" onclick="toggleFocus()" title="专注全屏模式（放大表格视野，按 ESC 退出）" aria-label="专注全屏模式">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+        </button>
+      </div>
+
+      <div class="user-pill" id="userPill">
+        <div class="user-trigger" onclick="toggleUserMenu(event)">
+          <div class="avatar" id="uAvatar">A</div>
+          <div class="u-meta">
+            <span class="u-dn" id="uDisplay">加载中</span>
+            <span class="r-tag r-editor" id="uRoleTag">-</span>
+          </div>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </div>
+        <div class="user-menu" id="userMenu">
+          <div class="um-head">
+            <b id="umName">-</b>
+            <small id="umRoleDesc">-</small>
+          </div>
+          <button id="umAdminBtn" style="display:none" onclick="openModule('/admin-v2'); closeUserMenu();">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 0 1.83-1.83l-.06-.06a1.65 1.65 0 0 1-.33-1.82V9a1.65 1.65 0 0 0 1.51-1H21a2 2 0 0 0 0-4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>系统管理</span>
+            <span class="um-badge" id="umUpBadge" style="display:none">有新版本</span>
+          </button>
+          <button onclick="openPwdModal(); closeUserMenu();">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+            <span>修改登录密码</span>
+          </button>
+          <a href="/classic" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+            <span>打开经典入口页</span>
+          </a>
+          <button class="danger" onclick="doLogout()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+            <span>退出登录</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 多标签保活栏 -->
+    <div class="tabbar">
+      <div class="tabs-scroll" id="tabsScroll"></div>
+      <div class="tab-tools">
+        <button onclick="closeOtherTabs()" title="关闭除当前页外的其他标签">关闭其他</button>
+        <button onclick="closeAllTabs()" title="关闭所有子标签返回总览">全部关闭</button>
+      </div>
+    </div>
+
+    <!-- 二级视图条：承接子页自身的导航（仅带侧栏的页面出现），消除“控制台里还有一个控制台”的套娃感 -->
+    <div class="subnav" id="subnavBar" style="display:none">
+      <div class="subnav-scroll" id="subnavList"></div>
+    </div>
+
+    <!-- 主内容舞台 -->
+    <main class="stage" id="stage">
+      <!-- 固定首屏：工作台总览 -->
+      <section class="pane active" id="pane-home">
+        <div class="dash">
+          <div class="dash-inner">
+            <!-- 今日工作流：按每天的固定顺序列出要做的事，内容由下面脚本里的 FLOW_STEPS 生成 -->
+            <div class="flow-card" id="flowCard">
+              <div class="flow-hd">
+                <div class="flow-hd-l">
+                  <div class="flow-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12"/><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/></svg></div>
+                  <b>今日工作流</b>
+                  <span class="flow-date" id="flowDate"></span>
+                </div>
+                <div class="flow-hd-r">
+                  <span class="flow-sum" id="flowSum"></span>
+                  <button type="button" class="flow-fold" id="flowFold" aria-expanded="true" aria-controls="flowBody" onclick="toggleFlowFold()">收起</button>
+                </div>
+              </div>
+              <div class="flow-body" id="flowBody"></div>
+            </div>
+
+            <div class="hero">
+              <div class="hero-main">
+                <h2 id="heroGreeting">欢迎回到车间台账工作台</h2>
+                <p id="heroSub">所有模块在一个窗口内多标签保活切换，云端实时共库，随时随地办公</p>
+              </div>
+              <div class="hero-right">
+                <span class="hero-chip" id="heroRoleChip">权限核验中…</span>
+                <span class="hero-chip" id="heroVerChip">版本读取中…</span>
+                <button class="hero-chip is-link" id="heroUpChip" style="display:none" onclick="openModule('/admin-v2?view=update')" title="远端有还没上线的新提交，点开去更新">有新版本可更新</button>
+                <button class="hero-btn" onclick="loadDashboardMetrics(); refreshUpdateHint()">刷新实时指标</button>
+              </div>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="kpi-card" onclick="openModule('/kaoqin')">
+                <div class="kpi-top">
+                  <span id="m-kq-title">在册考勤人数</span>
+                  <div class="kpi-ico" style="background:var(--red-soft);color:var(--red-text)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                  </div>
+                </div>
+                <div class="kpi-val" id="m-kq">--<small>人</small></div>
+                <div class="kpi-sub"><span class="ks-txt" id="m-kq-sub">正在读取考勤库…</span><span class="ks-link">进入考勤 →</span></div>
+              </div>
+
+              <div class="kpi-card" onclick="openModule('/kaoqin-warn')">
+                <div class="kpi-top">
+                  <span>加班管控 · 连班预警</span>
+                  <div class="kpi-ico" style="background:var(--amber-soft);color:var(--amber-text)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                  </div>
+                </div>
+                <div class="kpi-val" id="m-warn">--<small>人待处理</small></div>
+                <div class="kpi-sub"><span class="ks-txt" id="m-warn-sub">正在读取预警快照…</span><span class="ks-link">查看 →</span></div>
+              </div>
+
+              <div class="kpi-card" onclick="openModule('/badge')">
+                <div class="kpi-top">
+                  <span id="m-scrap-title">半制品报废记录</span>
+                  <div class="kpi-ico" style="background:var(--blue-soft);color:var(--blue)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
+                  </div>
+                </div>
+                <div class="kpi-val" id="m-scrap">--<small>条</small></div>
+                <div class="kpi-sub"><span class="ks-txt" id="m-scrap-sub">正在统计月度数据…</span><span class="ks-link">查看 →</span></div>
+              </div>
+
+              <div class="kpi-card" onclick="openModule('/huisi-fhj')">
+                <div class="kpi-top">
+                  <span>机台 / 回丝与称重库</span>
+                  <div class="kpi-ico" style="background:var(--lime-soft);color:var(--leaf-text)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+                  </div>
+                </div>
+                <div class="kpi-val" id="m-mach">--<small>台机台</small></div>
+                <div class="kpi-sub"><span class="ks-txt" id="m-mach-sub">正在校验云端库…</span><span class="ks-link">查看 →</span></div>
+              </div>
+            </div>
+
+            <div id="recentSection" style="display:none">
+              <div class="sec-title"><span>最近访问</span><small>点击秒切对应模块</small></div>
+              <div class="recent-bar" id="recentBar"></div>
+            </div>
+
+            <div class="sec-title"><span>全部板块</span><small>支持左侧导航随时切换，或按 Ctrl+K 关键词直达</small></div>
+            <div class="domain-grid" id="domainGrid"></div>
+
+            <!-- 系统运行：原管理后台「工作台」的内容并入总览页（仅管理员可见）。内容仍由 admin-v2.html 自己画（地址带 ?panel=1），
+                 嵌在下面这块面板里，高度随内容变 —— 登录脉搏、线上版本、账号分布、今日操作这些只有一份实现 -->
+            <div class="sys-band" id="sysBand" hidden>
+              <div class="sec-title">
+                <span>系统运行</span>
+                <div class="sec-side"><small>账号、线上版本与登录概况</small><button class="sec-link" onclick="openModule('/admin-v2')">打开系统管理 →</button></div>
+              </div>
+              <iframe id="sysFrame" title="系统运行概况" loading="lazy"></iframe>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <button class="focus-exit" onclick="toggleFocus()">退出专注模式 (ESC)</button>
+</div>
+
+<!-- Ctrl+K 快速搜索弹窗 -->
+<div class="modal-bg" id="paletteModal" onclick="if(event.target===this) closePalette()">
+  <div class="palette">
+    <div class="pal-in">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="palInput" placeholder="输入模块名称或拼音关键词（如 考勤 / 称重 / 回丝 / 岗效 / 更新）…" autocomplete="off" aria-label="搜索模块">
+    </div>
+    <div class="pal-list" id="palList"></div>
+    <div class="pal-foot">
+      <span>↑↓ 选择</span>
+      <span>Enter 打开</span>
+      <span>ESC 关闭</span>
+    </div>
+  </div>
+</div>
+
+<!-- 修改密码弹窗 -->
+<div class="modal-bg" id="pwdModal" onclick="if(event.target===this) closePwdModal()">
+  <div class="pwd-box">
+    <h3>修改个人登录密码</h3>
+    <div class="fg"><label for="oldPwd">当前密码</label><input id="oldPwd" type="password" autocomplete="current-password"></div>
+    <div class="fg"><label for="newPwd">新密码（至少 6 位）</label><input id="newPwd" type="password" autocomplete="new-password"></div>
+    <div class="fg"><label for="newPwd2">确认新密码</label><input id="newPwd2" type="password" autocomplete="new-password"></div>
+    <div class="pwd-msg" id="pwdMsg"></div>
+    <div class="acts">
+      <button type="button" onclick="closePwdModal()">取消</button>
+      <button type="button" class="pwd-save" onclick="submitPwd()">保存新密码</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* 脚本最初取自 console.html（/ 旧版外壳，提交 f5e5315），自管理后台并入本外壳起直接在本文件里维护，不再由 console.html 生成。
+   与旧版外壳的差别（行为层面）：
+   1. 收发存的入口指向新版页面 /wms-v2（旧地址 /wms 也落到它，入口直接落在换新过的胶料看板）；
+   2. 「系统运维」里是并入本外壳的「系统管理」（admin-v2.html）：一个标签，各管理页由视图条切换；旧地址 /admin 也落到它；
+   3. 总览页末尾多了「系统运行」一栏（仅管理员），内容是原管理后台的工作台；
+   4. 回到总览时地址栏留在 /console-v2。
+   与旧版外壳相同、需要两边一起改的地方：侧栏分组与顺序（GROUPS，含「十二点半前完成」的序号）和总览页「今日工作流」卡
+   （FLOW_PHASES / FLOW_STEPS 及其后面那一整段脚本）是 2026-12-05 从 console.html 原样搬来的，这里只有收发存的两条指向 /wms-v2；
+   旧版外壳改了顺序、条目或这一段的毛病时，这里要跟着改。其余缺陷同理。 */
+const ICONS = {
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
+  scale: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>',
+  trend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>',
+  layers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+  film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+  alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',
+  award: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+  factory: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>',
+  grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
+  branch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
+  database: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+  history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>',
+};
+
+const GROUPS = [
+  {
+    id: "overview", title: "总览", desc: "核心指标与快捷导航", color: "#2563eb", bg: "#eff6ff", icon: "home",
+    items: [
+      { id: "home", path: "/", name: "工作台总览", desc: "全局运营指标与模块总控", icon: "home", kw: "home index dashboard 总览 首页" },
+    ]
+  },
+  // 分组按每天的操作顺序排（与总览页「今日工作流」一致，和旧版外壳 console.html 相同）：上午用到的板块带 step 序号，照着从上往下做。
+  // 导入令牌的「可导入板块」、给 AI 的接入说明是按板块名称（name）对上的，改 name 要同步 server.js 的 IMPORT_GROUPS 与 admin-v2.html。
+  {
+    id: "daily", title: "十二点半前完成", desc: "每天上午用到的板块，照着序号 1–7 从上往下做", color: "#1b5fd0", bg: "rgba(35, 109, 233, .1)", icon: "clock",
+    items: [
+      { id: "weigh", step: 1, path: "/weigh", name: "原料称重管理系统", desc: "原料登记表、称重与收紧记录", icon: "scale", kw: "weigh chengzhong 原料 称重 登记 称重数据 差异重量" },
+      { id: "huisi-fhj", step: 2, path: "/huisi-fhj", name: "回丝与返回胶汇总", desc: "架数汇总、回丝与返回胶库存", icon: "layers", kw: "huisi fhj 返回胶 库存 汇总" },
+      { id: "wms", step: 3, path: "/wms-v2", name: "物料收发存系统", desc: "计划 / 进仓 / 领用 / 结存台账", icon: "box", kw: "wms wuliao 物料 收发存 进仓 领用 异常胶料 原材料单" },
+      { id: "glm", step: 4, path: "/glm", name: "隔离膜台账看板", desc: "隔离膜消耗与月度指标看板", icon: "film", kw: "glm gelimo 隔离膜 月度" },
+      // 产量统计报表内嵌在本页（原「产量统计系统」独立入口已下线），关键词里保留产量以便搜索
+      { id: "badge", step: 5, path: "/badge", name: "半制品报废与脱节", desc: "报废记录、脱节管理、产量统计与报废日报", icon: "shield", kw: "badge baofei 报废 脱节 日激励 prodembed prod chanliang 产量统计 产量日报 机台产能 组长汇总 核对报废 脱节报表" },
+      // 回丝的收进 / 发出自 2026-12-05 起在本页「数据录入」里录（原在物料收发存「每日录入 › 回丝」），关键词里留「每日录入」方便搜
+      { id: "huisi", step: 6, path: "/huisi", name: "回丝率分析看板", desc: "回丝率趋势分析、当班回丝率与每日回丝收发录入", icon: "trend", kw: "huisi 回丝率 分析 看板 每日录入 回丝录入 收发 当班 更新回丝率 回丝单" },
+      { id: "kaoqin-warn-kpi", step: 7, path: "/kaoqin-warn-kpi", name: "工时核对 · 加班管控", desc: "标准工时核对、超工时明细与在岗人员连班管控", icon: "alert", kw: "gongshi 工时 核对 chaogongshi 超工时 定员 warn jiaban 加班 预警 连班 连续 kpi 工序 班次 排休 休息 kaoqin-warn 当班人员 考勤核对 出勤名单" },
+    ]
+  },
+  {
+    id: "ondemand", title: "按需查看", desc: "不在每天的流程里，需要时再打开", color: "#465054", bg: "rgba(46, 58, 62, .06)", icon: "grid",
+    items: [
+      { id: "kaoqin-gangxiao", path: "/kaoqin-gangxiao", name: "考勤统计 · 岗效报表", desc: "班组考勤录入与岗效工时、人员产出分析（二合一）", icon: "calendar", kw: "kaoqin kq 考勤 统计 班次 gangxiao gx 岗效 报表 二合一" },
+      { id: "panel", path: "/panel", name: "综合录入看板", desc: "五模块统一录入、明细查询与趋势", icon: "grid", kw: "panel zonghe 综合 看板 趋势" },
+    ]
+  },
+  {
+    id: "sys", title: "系统运维", desc: "多账号角色管理、零停机在线更新（GitHub / Gitee 双线路）与备份", color: "#b91c1c", bg: "#fef2f2", icon: "settings", adminOnly: true,
+    items: [
+      // 管理后台并入本外壳：一个标签，里面的各页由标签栏下方的视图条切换（与二合一页面同一做法），页面本身是 admin-v2.html。
+      // views 只用于总览页的入口卡片和 Ctrl+K 搜索，清单要与 admin-v2.html 里的 NAV 保持一致
+      { id: "admin", path: "/admin-v2", name: "系统管理", desc: "账号、导入令牌、在线更新、备份与审计日志", icon: "settings", kw: "admin admin-v2 guanli 管理 后台 user update backup token log batch 账号 更新 回滚 备份", adminOnly: true,
+        views: [
+          { v: "users", name: "账号管理", desc: "账号、角色与启用状态", icon: "users", kw: "user zhanghao 账号 角色 权限 密码" },
+          { v: "tokens", name: "导入令牌", desc: "给 AI 助手用的导入凭据", icon: "key", kw: "token lingpai 令牌 AI 导入 接入" },
+          { v: "update", name: "在线更新", desc: "零停机更新与回滚", icon: "branch", kw: "update gengxin 更新 回滚 版本 发布 部署" },
+          { v: "backups", name: "数据备份", desc: "热备份与增量导入", icon: "database", kw: "backup beifen 备份 导出" },
+          { v: "batches", name: "导入批次", desc: "AI 导入的逐批记录与撤销", icon: "layers", kw: "batch pici 批次 导入 撤销" },
+          { v: "loginlog", name: "登录日志", desc: "登录、退出与失败尝试", icon: "history", kw: "login denglu 登录 日志 失败" },
+          { v: "operlog", name: "操作日志", desc: "后台操作记录，用于审计与追溯", icon: "file", kw: "oper caozuo 操作 日志 审计" },
+        ] },
+    ]
+  }
+];
+
+const ALL_MODULES = [];
+const BY_PATH = {};
+for (const g of GROUPS) {
+  for (const it of g.items) {
+    const mod = Object.assign({}, it, { groupId: g.id, groupTitle: g.title });
+    ALL_MODULES.push(mod);
+    BY_PATH[it.path] = mod;
+  }
+}
+
+const ROLE_TEXT = { admin: "管理员", editor: "录入员", viewer: "只读查看员" };
+const ROLE_DESC = {
+  admin: "管理员 · 拥有全部业务读写与系统运维权限",
+  editor: "录入员 · 拥有全部业务台账查看与录入修改权限",
+  viewer: "只读查看员 · 仅可查看看板与数据，无法修改"
+};
+
+let currentUser = null;
+let openTabs = [{ id: "home", path: "/", url: "/", name: "工作台总览", groupTitle: "工作台", closable: false }];
+let activeId = "home";
+let palFiltered = [];
+let palIndex = 0;
+
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c])); }
+function isAdmin() { return currentUser && currentUser.role === "admin"; }
+function visibleModules() { return ALL_MODULES.filter(m => !m.adminOnly || isAdmin()); }
+
+/* ===== 新版本提示 =====
+   管理员打开操控台时向服务端询问 GitHub 上是否有尚未更新到线上的提交（服务端检查后缓存 5 分钟，之后每 30 分钟再问一次） */
+let updateAvailable = null;   // null = 未知
+async function refreshUpdateHint() {
+  if (!isAdmin()) return;
+  try {
+    const r = await getJson("/api/admin/update/check");
+    updateAvailable = !!(r && r.supported && r.hasUpdate);
+  } catch (e) { return; }
+  applyUpdateHint();
+}
+function applyUpdateHint() {
+  const on = updateAvailable === true;
+  const badge = document.getElementById("umUpBadge");
+  if (badge) badge.style.display = on ? "" : "none";
+  // 首页问候语旁边的「有新版本可更新」胶囊（只有管理员会走到这里）：通向系统管理 › 在线更新
+  const chip = document.getElementById("heroUpChip");
+  if (chip) chip.style.display = on ? "" : "none";
+  renderSidebar();
+}
+
+/* ===== 侧边栏与总览矩阵渲染 ===== */
+function renderSidebar() {
+  const nav = document.getElementById("navScroll");
+  nav.innerHTML = GROUPS
+    .filter(g => !g.adminOnly || isAdmin())
+    .map(g => {
+      const itemsHtml = g.items
+        .filter(it => !it.adminOnly || isAdmin())
+        .map(it => {
+          const isAct = activeId === it.id;
+          const isOpen = openTabs.some(t => t.id === it.id && t.id !== "home");
+          const isNew = it.id === "admin" && updateAvailable === true;
+        return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}${isNew ? " has-new" : ""}" data-id="${it.id}" title="${esc(it.name)}"${it.step ? ` aria-label="第 ${it.step} 步，${esc(it.name)}"` : ""} onclick="openModule('${it.path}')">
+            <span class="step" aria-hidden="true">${it.step || ""}</span>
+            ${ICONS[it.icon] || ICONS.grid}
+            <span class="lbl">${esc(it.name)}</span>
+            ${isNew ? '<span class="nav-new" title="有新版本可更新">新</span>' : ""}
+            <i class="open-dot"></i>
+          </button>`;
+        }).join("");
+      return `<div class="nav-group"><div class="nav-gtitle">${esc(g.title)}</div>${itemsHtml}</div>`;
+    }).join("");
+}
+
+function renderDomainGrid() {
+  const grid = document.getElementById("domainGrid");
+  grid.innerHTML = GROUPS
+    .filter(g => g.id !== "overview" && (!g.adminOnly || isAdmin()))
+    .map(g => {
+      const dense = g.items.some(it => it.views && isAdmin());
+      const mods = g.items.filter(it => !it.adminOnly || isAdmin()).map(it => {
+        // 带子页的模块（系统管理）：每个子页一个入口，点开直接落在那一页（子页多，这一张卡片的入口用更窄的列）
+        if (it.views && isAdmin()) return it.views.map(v => `
+          <button class="mod-btn" onclick="openModule('${it.path}?view=${v.v}')" title="${esc(it.name)} · ${esc(v.name)}">
+            <div class="m-top">${ICONS[v.icon] || ICONS[it.icon] || ICONS.grid}<span>${esc(v.name)}</span></div>
+            <div class="m-desc">${esc(v.desc)}</div>
+          </button>`).join("");
+        return `<button class="mod-btn" onclick="openModule('${it.path}')">
+          <div class="m-top">${it.step ? `<span class="m-step">${it.step}</span>` : ""}${ICONS[it.icon] || ICONS.grid}<span>${esc(it.name)}</span></div>
+          <div class="m-desc">${esc(it.desc)}</div>
+        </button>`;
+      }).join("");
+      return `<section class="domain-card">
+        <div class="domain-hd">
+          <div class="d-ico" style="background:${g.bg};color:${g.color}">${ICONS[g.icon]}</div>
+          <div><b>${esc(g.title)}</b><small>${esc(g.desc)}</small></div>
+        </div>
+        <div class="mod-list${dense ? " is-dense" : ""}">${mods}</div>
+      </section>`;
+    }).join("");
+}
+
+function recordRecent(path) {
+  if (!path || path === "/") return;
+  try {
+    let arr = JSON.parse(localStorage.getItem("ledger_recent_mods") || "[]");
+    arr = [path, ...arr.filter(x => x !== path)].slice(0, 6);
+    localStorage.setItem("ledger_recent_mods", JSON.stringify(arr));
+  } catch (e) {}
+  renderRecent();
+}
+
+function renderRecent() {
+  let arr = [];
+  try { arr = JSON.parse(localStorage.getItem("ledger_recent_mods") || "[]"); } catch (e) {}
+  const mods = arr.map(p => BY_PATH[p]).filter(m => m && (!m.adminOnly || isAdmin()));
+  const sec = document.getElementById("recentSection");
+  if (!mods.length) { sec.style.display = "none"; return; }
+  sec.style.display = "";
+  document.getElementById("recentBar").innerHTML = mods.map(m =>
+    `<button class="recent-chip" onclick="openModule('${m.path}')">${ICONS[m.icon] || ICONS.grid}<span>${esc(m.name)}</span></button>`
+  ).join("");
+}
+
+/* ===== 多标签保活管理 ===== */
+function renderTabs() {
+  const wrap = document.getElementById("tabsScroll");
+  wrap.innerHTML = openTabs.map(t => `
+    <div class="tab${t.id === activeId ? " active" : ""}" onclick="activateTab('${t.id}')" title="${esc(t.name)}">
+      <span class="t-title">${esc(t.name)}</span>
+      ${t.closable ? `<span class="t-close" onclick="closeTab('${t.id}', event)" title="关闭标签">&times;</span>` : ""}
+    </div>
+  `).join("");
+  const actEl = wrap.querySelector(".tab.active");
+  if (actEl) actEl.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" });
+}
+
+function updateTopBar() {
+  const tab = openTabs.find(t => t.id === activeId) || openTabs[0];
+  document.getElementById("crumbGrp").textContent = tab.groupTitle || "工作台";
+  document.getElementById("crumbCur").textContent = tab.name;
+  document.getElementById("backHomeBtn").classList.toggle("show", activeId !== "home");
+  document.getElementById("btnPopout").style.display = activeId === "home" ? "none" : "";
+  document.title = activeId === "home" ? "车间台账工作台 · 云端统一工作台" : `${tab.name} · 车间台账工作台`;
+}
+
+function activateHome(opts) {
+  activateTab("home", opts);
+}
+
+// 同步地址栏与浏览历史：标签切换写入 history，浏览器「后退 / 前进」即可在标签间往返（全局返回）
+function syncUrl(tab, opts) {
+  if (opts && opts.noHistory) return;
+  const targetHash = tab.id === "home" ? "" : "#" + tab.url;
+  const st = { ledgerTab: tab.id };
+  if (location.hash === targetHash) {
+    // 地址已一致（前进/后退、外部 # 链接进入）：只补全状态，不新增历史记录
+    if (!(history.state && history.state.ledgerTab === tab.id)) history.replaceState(st, "", targetHash || "/console-v2");
+    return;
+  }
+  if (opts && opts.replace) history.replaceState(st, "", targetHash || "/console-v2");
+  else history.pushState(st, "", targetHash || "/console-v2");
+}
+
+function activateTab(id, opts) {
+  const tab = openTabs.find(t => t.id === id);
+  if (!tab) return;
+  activeId = id;
+  document.querySelectorAll(".stage .pane").forEach(p => p.classList.toggle("active", p.id === "pane-" + id));
+  renderTabs();
+  renderSidebar();
+  updateTopBar();
+  closeMobileMenu();
+  syncUrl(tab, opts);
+  renderSubnav();
+}
+
+/* ===== 二级视图条：承接子页自身的导航（由 shell-bridge.js 上报，点击后请子页切换视图） ===== */
+const subnavData = {};   // 模块路径 -> { groups, current }
+function renderSubnav() {
+  const bar = document.getElementById("subnavBar");
+  const tab = openTabs.find(t => t.id === activeId);
+  const data = tab ? subnavData[tab.path] : null;
+  if (!data || !data.groups.length) { bar.style.display = "none"; return; }
+  bar.style.display = "";
+  let started = false;
+  document.getElementById("subnavList").innerHTML = data.groups.filter(g => g.items.length).map(g => {
+    const lead = started ? '<i class="sn-div"></i>' : "";
+    started = true;
+    return `<div class="sn-group">${lead}${g.title ? `<span class="sn-title">${esc(g.title)}</span>` : ""}${g.items.map(it => `
+      <button class="sn-item${it.v === data.current ? " active" : ""}" data-v="${esc(it.v)}" title="${esc(g.title ? g.title + " · " + it.label : it.label)}">${esc(it.label)}</button>`).join("")}</div>`;
+  }).join("");
+}
+document.getElementById("subnavList").addEventListener("click", e => {
+  const b = e.target.closest(".sn-item");
+  if (!b || b.classList.contains("active")) return;
+  const tab = openTabs.find(t => t.id === activeId);
+  const iframe = tab ? document.querySelector(`#pane-${tab.id} iframe`) : null;
+  if (!iframe || !iframe.contentWindow) return;
+  // 先高亮点击项，子页切换后会回传真实状态再校正
+  document.querySelectorAll("#subnavList .sn-item.active").forEach(x => x.classList.remove("active"));
+  b.classList.add("active");
+  iframe.contentWindow.postMessage({ type: "ledger:subnav-set", v: b.dataset.v }, location.origin);
+});
+
+// 已合并的页面：旧地址（首页卡片、地址直达、子页互跳仍在使用）打开对应的合并页，并切到指定视图
+const MERGED_INTO = {
+  "/kaoqin": ["/kaoqin-gangxiao", "kaoqin"],
+  "/gangxiao": ["/kaoqin-gangxiao", "gangxiao"],
+  "/kaoqin-warn": ["/kaoqin-warn-kpi", "kaoqin-warn"],
+  "/kpi": ["/kaoqin-warn-kpi", "kpi"],
+  // 已下线的侧栏入口（旧书签、旧链接仍可能用到）：改开报废系统里对应的产量报表
+  "/prodembed": ["/badge", "q_daily"],   // 产量统计系统：报表已并入报废系统，页面文件仍由报废系统内嵌
+  "/yywb": ["/badge", "q_daily"]         // 压出产量工作台：页面与路由均已删除
+};
+// 带内部视图的合并页（二合一页面、工时核对·加班管控、并入的「系统管理」）：地址自带 ?view= 时只切换视图、不重载
+const COMBO_PAGES = new Set(["/kaoqin-gangxiao", "/kaoqin-warn-kpi", "/admin-v2"]);
+
+// 请合并页切到指定视图（query 为随同交过去的其余参数）；子页还没上报就绪（ledger:ready）时先记下，就绪后再发
+function showModuleView(tab, view, query) {
+  if (!view) return;
+  const iframe = document.querySelector(`#pane-${tab.id} iframe`);
+  if (!iframe) return;
+  if (tab.ready) {
+    try { iframe.contentWindow.postMessage({ type: "ledger:subnav-set", v: view, q: query || "" }, location.origin); } catch (e) {}
+  } else {
+    tab.pendingView = view;
+    tab.pendingQuery = query || "";
+  }
+}
+
+function openModule(rawUrl) {
+  if (!rawUrl || rawUrl === "/") { activateHome(); return; }
+  const u = new URL(rawUrl, location.origin);
+  const basePath = u.pathname === "/wrms" ? "/weigh" : (u.pathname === "/wms" ? "/wms-v2" : u.pathname);
+  let mod = BY_PATH[basePath];
+  let view = "";
+  let viewQuery = "";   // 随视图一起交给子页的其余参数（如 ?view=users&new=1 里的 new=1）
+  if (!mod && MERGED_INTO[basePath]) {
+    mod = BY_PATH[MERGED_INTO[basePath][0]];
+    view = MERGED_INTO[basePath][1];
+  }
+  // 旧版管理后台的地址（业务页里的「管理后台」入口、旧书签）：落到并入本外壳的「系统管理」标签，并切到对应的那一页
+  if (!mod && basePath === "/admin") {
+    mod = BY_PATH["/admin-v2"];
+    view = { update: "update", users: "users", backup: "backups" }[u.searchParams.get("tab")] || "";
+  }
+  // 合并页地址自带的 ?view=（如子页互跳改写后的地址、首页入口卡片）：同样只切换视图，标签仍用合并页的基础地址，不触发重载
+  if (mod && COMBO_PAGES.has(basePath) && u.searchParams.get("view")) {
+    view = u.searchParams.get("view");
+    u.searchParams.delete("view");
+    viewQuery = u.searchParams.toString();
+  }
+  if (!mod) { window.open(u.pathname + u.search, "_blank"); return; }
+  if (mod.adminOnly && !isAdmin()) { alert("无权限访问系统管理后台"); return; }
+  // 标签对应的地址：合并页始终用它自己的地址（旧地址只是入口），其余模块保留原有查询参数
+  const fullUrl = view ? mod.path : (u.pathname === "/wrms" ? "/weigh?view=registry" : (basePath === "/wms-v2" && !u.search ? "/wms-v2?mod=compound" : (u.pathname + u.search)));
+
+  let tab = openTabs.find(t => t.id === mod.id);
+  if (!tab) {
+    if (openTabs.length >= 11) {
+      // 自动关闭最早打开的非固定非当前标签
+      const victim = openTabs.find(t => t.closable && t.id !== activeId);
+      if (victim) closeTab(victim.id);
+    }
+    tab = { id: mod.id, path: mod.path, url: fullUrl, name: mod.name, groupTitle: mod.groupTitle, closable: true };
+    openTabs.push(tab);
+    const pane = document.createElement("section");
+    pane.className = "pane";
+    pane.id = "pane-" + mod.id;
+    const iframe = document.createElement("iframe");
+    iframe.src = fullUrl;
+    iframe.setAttribute("allowfullscreen", "true");
+    pane.appendChild(iframe);
+    document.getElementById("stage").appendChild(pane);
+  } else if (tab.url !== fullUrl) {
+    tab.url = fullUrl;
+    tab.ready = false;
+    const iframe = document.querySelector(`#pane-${mod.id} iframe`);
+    if (iframe) iframe.src = fullUrl;
+  }
+
+  recordRecent(mod.path);
+  activateTab(mod.id);
+  if (view) showModuleView(tab, view, viewQuery);
+}
+
+function closeTab(id, ev) {
+  if (ev) ev.stopPropagation();
+  const idx = openTabs.findIndex(t => t.id === id);
+  if (idx <= 0) return;
+  delete subnavData[openTabs[idx].path];
+  openTabs.splice(idx, 1);
+  const pane = document.getElementById("pane-" + id);
+  if (pane) pane.remove();
+  if (activeId === id) {
+    const next = openTabs[Math.min(idx, openTabs.length - 1)] || openTabs[0];
+    activateTab(next.id, { replace: true });
+  } else {
+    renderTabs();
+    renderSidebar();
+  }
+}
+
+function closeOtherTabs() {
+  const keep = openTabs.filter(t => !t.closable || t.id === activeId);
+  for (const t of openTabs) {
+    if (!keep.includes(t)) {
+      const p = document.getElementById("pane-" + t.id);
+      if (p) p.remove();
+    }
+  }
+  openTabs = keep;
+  renderTabs();
+  renderSidebar();
+}
+
+function closeAllTabs() {
+  for (const t of openTabs) {
+    if (t.closable) {
+      const p = document.getElementById("pane-" + t.id);
+      if (p) p.remove();
+    }
+  }
+  openTabs = openTabs.filter(t => !t.closable);
+  activateHome({ replace: true });
+}
+
+function refreshActive() {
+  if (activeId === "home") { loadDashboardMetrics(); return; }
+  const tab = openTabs.find(t => t.id === activeId);
+  const iframe = document.querySelector(`#pane-${activeId} iframe`);
+  if (iframe) {
+    if (tab) tab.ready = false;   // 重新加载后需等子页再次上报就绪
+    try { iframe.contentWindow.location.reload(); }
+    catch (e) { iframe.src = iframe.src; }
+  }
+}
+
+function openInNewTab() {
+  const tab = openTabs.find(t => t.id === activeId);
+  if (tab && tab.url && tab.id !== "home") window.open(tab.url, "_blank");
+}
+
+/* ===== 侧栏折叠 / 专注模式 / 移动端 ===== */
+function toggleSidebar() {
+  const sh = document.getElementById("shell");
+  if (window.innerWidth <= 900) {
+    sh.classList.toggle("mobile-open");
+  } else {
+    sh.classList.toggle("collapsed");
+    try { localStorage.setItem("ledger_side_collapsed", sh.classList.contains("collapsed") ? "1" : "0"); } catch (e) {}
+  }
+}
+function closeMobileMenu() { document.getElementById("shell").classList.remove("mobile-open"); }
+function toggleFocus() { document.getElementById("shell").classList.toggle("focus-mode"); }
+
+/* ===== 用户菜单与修改密码 ===== */
+function toggleUserMenu(e) {
+  e.stopPropagation();
+  document.getElementById("userMenu").classList.toggle("open");
+}
+function closeUserMenu() { document.getElementById("userMenu").classList.remove("open"); }
+document.addEventListener("click", closeUserMenu);
+
+function openPwdModal() {
+  document.getElementById("oldPwd").value = "";
+  document.getElementById("newPwd").value = "";
+  document.getElementById("newPwd2").value = "";
+  document.getElementById("pwdMsg").textContent = "";
+  document.getElementById("pwdModal").classList.add("open");
+}
+function closePwdModal() { document.getElementById("pwdModal").classList.remove("open"); }
+async function submitPwd() {
+  const oldPassword = document.getElementById("oldPwd").value;
+  const newPassword = document.getElementById("newPwd").value;
+  const newPassword2 = document.getElementById("newPwd2").value;
+  const msg = document.getElementById("pwdMsg");
+  if (newPassword.length < 6) { msg.textContent = "新密码不能少于 6 位"; return; }
+  if (newPassword !== newPassword2) { msg.textContent = "两次输入的新密码不一致"; return; }
+  const r = await fetch("/api/auth/password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ oldPassword, newPassword }),
+  });
+  const d = await r.json();
+  if (!r.ok || !d.ok) { msg.textContent = d.error || "修改失败"; return; }
+  closePwdModal();
+  alert("密码修改成功！");
+}
+async function doLogout() {
+  await fetch("/api/auth/logout", { method: "POST" });
+  location.replace("/login");
+}
+
+/* ===== Ctrl+K 快速搜索面板 ===== */
+function openPalette() {
+  const modal = document.getElementById("paletteModal");
+  const inp = document.getElementById("palInput");
+  modal.classList.add("open");
+  inp.value = "";
+  palIndex = 0;
+  renderPalette("");
+  setTimeout(() => inp.focus(), 20);
+}
+function closePalette() { document.getElementById("paletteModal").classList.remove("open"); }
+/* Ctrl+K 的候选：全部可见模块。「系统管理」另把各管理页和几项常用操作单列出来，搜「账号」「备份」能直接落到那一页 */
+function paletteList() {
+  const list = visibleModules();
+  if (!isAdmin()) return list;
+  const admin = BY_PATH["/admin-v2"];
+  return list.flatMap(m => m !== admin ? [m] : [
+    m,
+    ...admin.views.map(v => ({ ...m, name: v.name, desc: v.desc, kw: v.kw, icon: v.icon, path: m.path + "?view=" + v.v })),
+    { ...admin, name: "检查更新", desc: "在线更新 · 立即向远端查一次有没有新提交", icon: "branch", kw: "check 检查 更新 版本", path: m.path + "?view=update&check=1" },
+    { ...admin, name: "新增账号", desc: "账号管理 · 新建一个账号", icon: "users", kw: "new 新增 账号", path: m.path + "?view=users&new=1" },
+    { ...admin, name: "生成导入令牌", desc: "导入令牌 · 新建一枚令牌", icon: "key", kw: "new 生成 令牌", path: m.path + "?view=tokens&new=1" },
+  ]);
+}
+function renderPalette(q) {
+  const kw = String(q || "").trim().toLowerCase();
+  const list = paletteList();
+  palFiltered = kw ? list.filter(m => (m.name + " " + m.desc + " " + m.kw + " " + m.groupTitle).toLowerCase().includes(kw)) : list;
+  if (palIndex >= palFiltered.length) palIndex = 0;
+  document.getElementById("palList").innerHTML = palFiltered.length ? palFiltered.map((m, i) => `
+    <div class="pal-item${i === palIndex ? " sel" : ""}" onclick="selectPalette(${i})">
+      ${ICONS[m.icon] || ICONS.grid}
+      <span class="pi-name">${esc(m.name)}</span>
+      <span class="pi-grp">${esc(m.groupTitle)}</span>
+    </div>
+  `).join("") : `<div style="padding:20px;text-align:center;color:#94a3b8;font-size:13px;">未找到匹配的模块</div>`;
+}
+function selectPalette(i) {
+  const m = palFiltered[i];
+  if (!m) return;
+  closePalette();
+  openModule(m.path);
+}
+document.getElementById("palInput").addEventListener("input", e => { palIndex = 0; renderPalette(e.target.value); });
+document.getElementById("palInput").addEventListener("keydown", e => {
+  if (e.key === "ArrowDown") { e.preventDefault(); palIndex = (palIndex + 1) % Math.max(palFiltered.length, 1); renderPalette(e.target.value); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); palIndex = (palIndex - 1 + Math.max(palFiltered.length, 1)) % Math.max(palFiltered.length, 1); renderPalette(e.target.value); }
+  else if (e.key === "Enter") { e.preventDefault(); selectPalette(palIndex); }
+  else if (e.key === "Escape") { closePalette(); }
+});
+
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && String(e.key || "").toLowerCase() === "k") {
+    e.preventDefault();
+    openPalette();
+  } else if (e.key === "Escape") {
+    if (document.getElementById("paletteModal").classList.contains("open")) closePalette();
+    else if (document.getElementById("pwdModal").classList.contains("open")) closePwdModal();
+    else if (document.getElementById("shell").classList.contains("focus-mode")) toggleFocus();
+  }
+});
+
+/* ===== 接收来自子页 shell-bridge.js 的消息 ===== */
+window.addEventListener("message", e => {
+  if (e.origin !== location.origin || !e.data || typeof e.data !== "object") return;
+  const d = e.data;
+  if (d.type === "ledger:navigate" && d.url) openModule(d.url);
+  else if (d.type === "ledger:open-palette") openPalette();
+  else if (d.type === "ledger:escape") {
+    if (document.getElementById("paletteModal").classList.contains("open")) closePalette();
+    else if (document.getElementById("shell").classList.contains("focus-mode")) toggleFocus();
+  }
+  else if (d.type === "ledger:auth-expired" || d.type === "ledger:logout") {
+    location.replace("/login");
+  }
+  else if (d.type === "ledger:subnav" && d.path) {
+    subnavData[d.path] = { groups: Array.isArray(d.groups) ? d.groups : [], current: d.current || "" };
+    const tab = openTabs.find(t => t.id === activeId);
+    if (tab && tab.path === d.path) renderSubnav();
+  }
+  else if (d.type === "ledger:update-status") {
+    updateAvailable = !!d.hasUpdate;
+    applyUpdateHint();
+    if (d.version && typeof d.version === "object") applyVersionDisplay(d.version);
+  }
+  else if (d.type === "ledger:ready") {
+    // 子页已就绪：补发之前因未就绪而暂存的视图切换请求（合并页按旧地址打开时使用）
+    const tab = openTabs.find(t => {
+      const f = document.querySelector(`#pane-${t.id} iframe`);
+      return f && f.contentWindow === e.source;
+    });
+    if (tab) {
+      tab.ready = true;
+      if (tab.pendingView) { const v = tab.pendingView, q = tab.pendingQuery; tab.pendingView = ""; tab.pendingQuery = ""; showModuleView(tab, v, q); }
+      // 子页自己重载了（例如本机数据比云端旧时，拉完云端数据会自动刷新一次，页签被刷回默认）：
+      // 一分钟内点过的工作流条目再切一次，停在原来要去的页签上
+      if (tab.flowView && Date.now() - tab.flowView.at < 60000) clickInView(tab, tab.flowView.step);
+    }
+  }
+  else if (d.type === "ledger:resize") {
+    // 总览页「系统运行」那一栏：只认它自己的 iframe 报来的内容高度
+    const frame = document.getElementById("sysFrame");
+    if (frame && frame.contentWindow === e.source && d.h > 0) frame.style.height = Math.ceil(d.h) + "px";
+  }
+});
+
+/* ===== 今日工作流（总览页第一块）===== 与旧版外壳 console.html 里的同一段保持一致（这里的收发存指向新版页面 /wms-v2）
+   按每天的固定顺序列出要做的事：打勾记「做没做」，点条目跳到对应的页面和页签。
+   记录只存在本机浏览器里、按账号区分，换电脑不同步；过了零点换成新的一天，昨天写的「明天待办」带到今天。 */
+const FLOW_PHASES = [
+  { id: "am", title: "十二点半前完成", deadline: 12 * 60 + 30 },
+  { id: "pm", title: "后续事项", wide: true },
+  { id: "off", title: "下班核查" }
+];
+// path：点条目打开的模块；clicks：打开后在页面里依次点的按钮（就是它自己的页签）；scrollTo：最后滚到哪。没有 path 的是线下事项。
+const FLOW_STEPS = [
+  { id: "f1", ph: "am", text: "上传称重数据 差异重量发炼胶-核算", path: "/weigh", to: "原料称重 › 胶料称重 · 当班录入", clicks: ['.vtab[data-view="weigh"]'] },
+  { id: "f2", ph: "am", text: "返回胶汇总", path: "/huisi-fhj", to: "回丝与返回胶汇总" },
+  { id: "f3", ph: "am", text: "异常胶料处理", path: "/wms-v2", to: "物料收发存 › 每日录入", clicks: ['.vtab[data-view="daily"]'] },
+  { id: "f4", ph: "am", text: "开原材料单子", path: "/wms-v2", to: "物料收发存 › 原材料", clicks: ['.vtab[data-view="mat"]'] },
+  { id: "f5", ph: "am", text: "隔离膜台账", path: "/glm", to: "隔离膜台账看板" },
+  { id: "f6", ph: "am", text: "核对报废", path: "/badge", to: "半制品报废与脱节 › 今日填报", clicks: ['#nav button[data-v="entry"]'] },
+  { id: "f7", ph: "am", text: "更新回丝率", path: "/huisi", to: "回丝率看板 › 数据录入", clicks: ["#tabBtnEntry"] },
+  { id: "f8", ph: "am", text: "开回丝单", path: "/huisi", to: "回丝率看板 › 数据录入 · 每日录入回丝", clicks: ["#tabBtnEntry"], scrollTo: "#hsDailyTitle" },
+  { id: "f9", ph: "am", text: "当班人员考勤核对", path: "/kaoqin-warn-kpi", to: "工时核对 · 加班管控 › 超工时明细 › 每日出勤名单", clicks: ['#nav button[data-v="detail"]', '[data-act="dmode"][data-v="day"]'] },
+  { id: "f10", ph: "pm", text: "成本会" },
+  { id: "f11", ph: "pm", text: "再次核对报废", path: "/badge", to: "半制品报废与脱节 › 今日填报", clicks: ['#nav button[data-v="entry"]'] },
+  { id: "f12", ph: "pm", text: "脱节报表", path: "/badge", to: "半制品报废与脱节 › 脱节汇报", clicks: ['#nav button[data-v="dqrep"]'] },
+  { id: "f13", ph: "pm", text: "签单" },
+  { id: "f14", ph: "off", text: "全部复查", to: "按第 1–7 步的顺序再过一遍" },
+  { id: "f15", ph: "off", text: "登记明天待办", to: "写在下面的框里，明天带过来" }
+];
+let flowState = null;
+
+function flowKey() { return "ledger_workflow_v1:" + ((currentUser && currentUser.username) || "-"); }
+function flowFoldKey() { return "ledger_workflow_folded:" + ((currentUser && currentUser.username) || "-"); }
+function flowToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function flowDateText() {
+  const d = new Date();
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 · 周${"日一二三四五六"[d.getDay()]}`;
+}
+
+function loadFlowState() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(flowKey()) || "null"); } catch (e) {}
+  if (s && s.day === flowToday() && s.done && typeof s.done === "object") { flowState = s; return; }
+  // 新的一天（或第一次打开）：勾选清零，昨天写下的「明天待办」变成今天要办的事；马上存一次，免得后天又带一遍
+  const carry = s && typeof s.tomorrow === "string"
+    ? s.tomorrow.split("\n").map(x => x.trim()).filter(Boolean).slice(0, 12).map(t => ({ t, done: false }))
+    : [];
+  flowState = { day: flowToday(), done: {}, tomorrow: "", carry: carry };
+  saveFlowState();
+}
+function saveFlowState() { try { localStorage.setItem(flowKey(), JSON.stringify(flowState)); } catch (e) {} }
+
+function flowItemHtml(s, isDone) {
+  const main = s.path
+    ? `<button type="button" class="flow-go" onclick="openFlowStep('${s.id}')">
+        <span class="flow-txt">${esc(s.text)}</span>
+        <span class="flow-to">${esc(s.to)} →</span>
+      </button>`
+    : `<div class="flow-go">
+        <span class="flow-txt">${esc(s.text)}</span>
+        <span class="flow-to">${esc(s.to || "线下事项，不在系统里")}</span>
+      </div>`;
+  return `<div class="flow-item${isDone ? " is-done" : ""}${s.path ? "" : " is-offline"}">
+    <label class="flow-box" title="${isDone ? "点一下取消勾选" : "做完点一下打勾"}"><input type="checkbox" data-fk="${s.id}" aria-label="已完成：${esc(s.text)}"${isDone ? " checked" : ""}></label>
+    ${main}
+  </div>`;
+}
+
+function renderFlow() {
+  const body = document.getElementById("flowBody");
+  if (!body || !flowState) return;
+  const done = flowState.done || (flowState.done = {});
+  const carry = flowState.carry || (flowState.carry = []);
+  const nDone = FLOW_STEPS.filter(s => done[s.id]).length;
+  document.getElementById("flowDate").textContent = flowDateText();
+  document.getElementById("flowSum").textContent = `已完成 ${nDone} / ${FLOW_STEPS.length}`;
+  const carryHtml = carry.length ? `
+    <div class="flow-carry"><span class="flow-carry-t">昨天登记的待办</span>${carry.map((c, i) => `
+      <label class="flow-carry-item${c.done ? " is-done" : ""}"><input type="checkbox" data-fk="c${i}" aria-label="已完成：${esc(c.t)}"${c.done ? " checked" : ""}><span>${esc(c.t)}</span></label>`).join("")}
+    </div>` : "";
+  body.innerHTML = carryHtml + FLOW_PHASES.map(ph => {
+    const items = FLOW_STEPS.filter(s => s.ph === ph.id);
+    const d = items.filter(s => done[s.id]).length;
+    return `<section class="flow-ph">
+      <div class="flow-ph-hd"><b>${esc(ph.title)}</b><span class="flow-cnt${d === items.length ? " is-all" : ""}">${d} / ${items.length}</span>${ph.deadline ? '<span class="flow-hint" id="flowHintAm"></span>' : ""}</div>
+      <div class="flow-grid${ph.wide ? " flow-grid-wide" : ""}">${items.map(s => flowItemHtml(s, !!done[s.id])).join("")}</div>
+      ${ph.id === "off" ? `<div class="flow-note">
+        <label for="flowTomorrow">明天待办</label>
+        <textarea id="flowTomorrow" rows="2" placeholder="写上明天要办的事，每行一条；明天的「今日工作流」会把它列在最上面"></textarea>
+      </div>` : ""}
+    </section>`;
+  }).join("");
+  document.getElementById("flowTomorrow").value = flowState.tomorrow || "";
+  updateFlowHint();
+}
+
+// 「十二点半前完成」还剩几项、离十二点半还有多久（每半分钟更新一次）
+function updateFlowHint() {
+  const el = document.getElementById("flowHintAm");
+  if (!el || !flowState) return;
+  const items = FLOW_STEPS.filter(s => s.ph === "am");
+  const left = items.filter(s => !flowState.done[s.id]).length;
+  if (!left) { el.textContent = "上午的事都做完了"; el.classList.remove("is-late"); return; }
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes() - FLOW_PHASES[0].deadline;
+  if (mins < 0) { el.textContent = `还剩 ${left} 项，距十二点半还有 ${Math.floor(-mins / 60)} 小时 ${-mins % 60} 分`; el.classList.remove("is-late"); }
+  else { el.textContent = `还剩 ${left} 项，已过十二点半`; el.classList.add("is-late"); }
+}
+function flowTick() {
+  if (!flowState) return;
+  if (flowState.day !== flowToday()) { loadFlowState(); renderFlow(); }   // 跨过零点：换成新的一天
+  else updateFlowHint();
+}
+
+function applyFlowFold() {
+  let folded = false;
+  try { folded = localStorage.getItem(flowFoldKey()) === "1"; } catch (e) {}
+  document.getElementById("flowCard").classList.toggle("is-folded", folded);
+  const b = document.getElementById("flowFold");
+  b.setAttribute("aria-expanded", folded ? "false" : "true");
+  b.textContent = folded ? "展开" : "收起";
+}
+function toggleFlowFold() {
+  const folded = document.getElementById("flowCard").classList.toggle("is-folded");
+  try { localStorage.setItem(flowFoldKey(), folded ? "1" : "0"); } catch (e) {}
+  applyFlowFold();
+}
+
+// 点条目：打开（或切到）对应模块，再切到这件事所在的页签
+function openFlowStep(id) {
+  const step = FLOW_STEPS.find(s => s.id === id);
+  if (!step || !step.path) return;
+  openModule(step.path);
+  const tab = openTabs.find(t => t.path === step.path);
+  if (!tab || !(step.clicks || step.scrollTo)) return;
+  tab.flowView = { step: step, at: Date.now() };   // 子页自己重载时（见 ledger:ready）按它再切一次
+  clickInView(tab, step);
+}
+// 这些页面没有接入二级视图条、收不到「切视图」的消息，所以直接在子页文档里点它的页签按钮 —— 等价于用户自己点，页面不用重载。
+// 子页可能还在加载、按钮可能要等数据到了才画出来，所以每个按钮最多等 10 秒。
+function clickInView(tab, step) {
+  const token = (tab.viewToken = (tab.viewToken || 0) + 1);   // 期间又点了别的条目，旧的等待作废
+  const queue = (step.clicks || []).map(sel => ({ sel: sel, click: true }));
+  if (step.scrollTo) queue.push({ sel: step.scrollTo });
+  let i = 0, tries = 0;
+  (function attempt() {
+    if (tab.viewToken !== token || !openTabs.includes(tab)) return;   // 标签已经关了
+    const iframe = document.querySelector(`#pane-${tab.id} iframe`);
+    const cur = queue[i];
+    let el = null;
+    try { el = cur && iframe && iframe.contentDocument ? iframe.contentDocument.querySelector(cur.sel) : null; } catch (e) {}
+    if (el) {
+      if (cur.click) { if (!el.classList.contains("on") && !el.classList.contains("active")) el.click(); }
+      else el.scrollIntoView({ block: "start" });
+      i++;
+      tries = 0;
+      if (i >= queue.length) return;
+    } else if (++tries > 50) {
+      return;
+    }
+    setTimeout(attempt, 200);
+  })();
+}
+
+function initFlow() {
+  loadFlowState();
+  renderFlow();
+  applyFlowFold();
+  const body = document.getElementById("flowBody");
+  body.addEventListener("change", (e) => {
+    const fk = e.target.getAttribute("data-fk");
+    if (!fk || !flowState) return;
+    if (fk[0] === "c") {
+      const c = (flowState.carry || [])[Number(fk.slice(1))];
+      if (!c) return;
+      c.done = e.target.checked;
+    } else {
+      flowState.done[fk] = e.target.checked ? 1 : 0;
+    }
+    saveFlowState();
+    renderFlow();
+    // 重新生成后焦点会丢，补回去，键盘操作才能接着往下走
+    const again = body.querySelector(`[data-fk="${fk}"]`);
+    if (again) again.focus();
+  });
+  body.addEventListener("input", (e) => {
+    if (e.target.id !== "flowTomorrow") return;
+    flowState.tomorrow = e.target.value;
+    saveFlowState();
+  });
+  // 同一浏览器里另一个操控台标签页改了勾选或待办，这边跟着变
+  window.addEventListener("storage", (e) => {
+    if (e.key === flowKey()) { loadFlowState(); renderFlow(); }
+    else if (e.key === flowFoldKey()) applyFlowFold();
+  });
+  setInterval(flowTick, 30 * 1000);
+}
+
+/* ===== 实时指标加载（月份自动取最新已录入数据，避免跨月后指标失真） ===== */
+function ym(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
+function prevYm(m) { const p = m.split("-").map(Number); return ym(new Date(p[0], p[1] - 2, 1)); }
+const getJson = (u) => fetch(u, { cache: "no-store" }).then((r) => r.json());
+
+async function loadDashboardMetrics() {
+  // 考勤人数：优先当前月份，否则取最新已录入月份
+  getJson("/api/kaoqin/months").then(async (d) => {
+    const list = (d.months || []).map((x) => x.month);
+    const cur = ym(new Date());
+    const m = list.includes(cur) ? cur : (list[0] || cur);
+    document.getElementById("m-kq-title").textContent = "在册考勤人数（" + m + "）";
+    const k = await getJson("/api/kaoqin/data?m=" + m);
+    const teams = k.teams || [];
+    const n = teams.reduce((a, t) => a + (t.people || []).length, 0);
+    document.getElementById("m-kq").innerHTML = `${n}<small>人</small>`;
+    document.getElementById("m-kq-sub").textContent = `覆盖 ${teams.length} 支班组队伍`;
+  }).catch(() => { document.getElementById("m-kq-sub").textContent = "考勤数据读取失败"; });
+
+  // 加班管控：口径（第几天提醒 / 第几天安排休息）与「工时核对 · 加班管控」页面共用 /api/workhour/data
+  getJson("/api/workhour/data").then((d) => {
+    if (!d || !d.ok) { document.getElementById("m-warn-sub").textContent = (d && d.error) || "预警数据读取失败"; return; }
+    const s = d.summary || {};
+    const pending = (s.remind || 0) + (s.rest || 0) + (s.limit || 0);
+    const el = document.getElementById("m-warn");
+    el.innerHTML = `${pending}<small>人待处理</small>`;
+    el.style.color = (s.limit || s.rest) ? "#dc2626" : (s.remind ? "#d97706" : "#16a34a");
+    document.getElementById("m-warn-sub").textContent = `${s.people || 0} 人受控 · 连班峰值 ${s.maxStreak || 0} 天 · 提醒 ${s.remind || 0} / 待休息 ${s.rest || 0} / 超限 ${s.limit || 0}`;
+  }).catch(() => { document.getElementById("m-warn-sub").textContent = "预警数据读取失败"; });
+
+  // 报废记录：当月暂无数据时自动回看上月
+  (async () => {
+    let m = ym(new Date());
+    let d = await getJson("/api/month?m=" + m);
+    let recs = (d.badgeByReason || []).reduce((s, x) => s + Number(x.n || 0), 0);
+    if (!recs && m !== prevYm(m)) {
+      d = await getJson("/api/month?m=" + prevYm(m));
+      recs = (d.badgeByReason || []).reduce((s, x) => s + Number(x.n || 0), 0);
+      if (recs) m = prevYm(m);
+    }
+    const kg = (d.badgeByReason || []).reduce((s, x) => s + Number(x.kg || 0), 0);
+    document.getElementById("m-scrap-title").textContent = "半制品报废记录（" + m + "）";
+    document.getElementById("m-scrap").innerHTML = `${recs}<small>条</small>`;
+    document.getElementById("m-scrap-sub").textContent = `报废脱节累计 ${Math.round(kg).toLocaleString("zh-CN")} kg`; document.getElementById("m-scrap-sub").title = `累计报废脱节 ${kg.toFixed(1)} kg`;
+  })().catch(() => { document.getElementById("m-scrap-sub").textContent = "月度数据读取失败"; });
+
+  Promise.all([getJson("/api/init"), getJson("/api/ls/get?keys=huisi_fhj_v1")]).then(([init, ls]) => {
+    const mc = init && init.machines ? init.machines.length : 0;
+    const hsLen = ls && ls.data && ls.data.huisi_fhj_v1 ? ls.data.huisi_fhj_v1.v.length : 0;
+    document.getElementById("m-mach").innerHTML = `${mc}<small>台机台</small>`;
+    document.getElementById("m-mach-sub").textContent = `人员 ${(init && init.people ? init.people.length : 0)} 名 · 回丝库 ${Math.round(hsLen / 1024)} KB`;
+  }).catch(() => {});
+}
+
+function applyVersionDisplay(vinfo) {
+  const v = vinfo || {};
+  const verLabel = v.label || (v.commit && v.commit !== "local-dev" ? "v" + String(v.commit).slice(0, 8) : "开发版");
+  const sideVerEl = document.getElementById("sideVer");
+  sideVerEl.textContent = verLabel;
+  sideVerEl.title = [v.short ? "构建号 " + v.short : "", v.message && v.message !== "local" ? "更新说明：" + v.message : ""].filter(Boolean).join(" · ") || "当前版本";
+  document.getElementById("heroVerChip").textContent = "云端版本 " + verLabel;
+}
+
+/* ===== 系统运行（仅管理员）：原管理后台「工作台」并入总览页 =====
+   内容是 admin-v2.html 以 ?panel=1 形态自己画的（登录脉搏、线上版本、账号分布、今日操作……只有一份实现），
+   这里只负责放一块面板并定高矮；面板里的跳转走 ledger:navigate，由 openModule 打开「系统管理」标签。
+   高矮两边都会同步，谁先到都能纠正：面板内容变了它自己报（ledger:resize）；窗口变宽变窄时这里主动量一遍
+   （同源，可以直接读它的内容高度），因为面板里的窗口变化事件不一定会派发（比如浏览器缩放、拖动窗口的某些时机） */
+function mountSysPanel() {
+  const band = document.getElementById("sysBand"), frame = document.getElementById("sysFrame");
+  band.hidden = false;
+  frame.src = "/admin-v2?panel=1";
+  if (window.ResizeObserver) new ResizeObserver(syncSysPanelHeight).observe(frame);
+  window.addEventListener("resize", syncSysPanelHeight);
+  frame.addEventListener("load", syncSysPanelHeight);
+}
+function syncSysPanelHeight() {
+  const frame = document.getElementById("sysFrame");
+  let h = 0;
+  try { const pg = frame.contentDocument && frame.contentDocument.querySelector(".page"); if (pg) h = pg.offsetHeight; } catch (e) {}
+  if (h > 0) frame.style.height = h + "px";
+}
+
+/* ===== 启动引导 ===== */
+(async function boot() {
+  document.getElementById("sideHost").textContent = location.hostname;
+  try {
+    if (localStorage.getItem("ledger_side_collapsed") === "1" && window.innerWidth > 900) {
+      document.getElementById("shell").classList.add("collapsed");
+    }
+  } catch (e) {}
+
+  try {
+    const r = await fetch("/api/auth/me", { cache: "no-store" });
+    if (r.status === 401) { location.replace("/login"); return; }
+    const d = await r.json();
+    if (!d.ok) { location.replace("/login"); return; }
+    currentUser = d.user;
+    const dn = currentUser.display_name || currentUser.username;
+    const roleLabel = ROLE_TEXT[currentUser.role] || currentUser.role;
+    document.getElementById("uAvatar").textContent = dn.slice(0, 1).toUpperCase();
+    document.getElementById("uDisplay").textContent = dn;
+    const tag = document.getElementById("uRoleTag");
+    tag.textContent = roleLabel;
+    tag.className = "r-tag r-" + currentUser.role;
+    document.getElementById("umName").textContent = `${dn} (${currentUser.username})`;
+    document.getElementById("umRoleDesc").textContent = ROLE_DESC[currentUser.role] || roleLabel;
+    if (isAdmin()) document.getElementById("umAdminBtn").style.display = "";
+
+    const h = new Date().getHours();
+    const greet = h < 12 ? "早上好" : h < 18 ? "下午好" : "晚上好";
+    document.getElementById("heroGreeting").textContent = `${greet}，${dn}`;
+    document.getElementById("heroRoleChip").textContent = ROLE_DESC[currentUser.role] || roleLabel;
+
+    // 版本号规则 v年.月.日-时分（由服务端按发布时间生成）；提交哈希作为构建号放在提示里
+    applyVersionDisplay(d.version || {});
+  } catch (e) {
+    location.replace("/login");
+    return;
+  }
+
+  initFlow();
+  renderSidebar();
+  renderTabs();
+  renderDomainGrid();
+  renderRecent();
+  updateTopBar();
+  loadDashboardMetrics();
+  refreshUpdateHint();
+  setInterval(refreshUpdateHint, 30 * 60 * 1000);
+  if (isAdmin()) mountSysPanel();
+
+  // 支持 URL Hash 直达具体模块（如 /#/kaoqin 或 /#/weigh?view=registry）
+  const initHash = location.hash ? location.hash.slice(1) : "";
+  if (initHash && initHash.startsWith("/") && initHash !== "/") {
+    openModule(initHash);
+  }
+})();
+
+// 浏览器后退 / 前进：按历史记录里的标签标识切回对应标签
+// 注意：Chromium 在脚本修改 location.hash 时也会派发一个状态为空的 popstate，
+// 因此这里延迟到下一拍、并以当时的 history.state 为准，避免误判而冲掉正常的 # 跳转。
+window.addEventListener("popstate", () => {
+  setTimeout(() => {
+    const cur = history.state && history.state.ledgerTab;
+    if (cur && openTabs.some((t) => t.id === cur)) {
+      if (cur !== activeId) activateTab(cur, { noHistory: true });
+      return;
+    }
+    activateTab("home", { noHistory: true });
+    syncUrl(openTabs[0], { replace: true });
+  }, 0);
+});
+
+// 手动修改地址 # 模块 / 从独立页签条回到操控台：按地址打开对应标签
+// （此时地址已变化，syncUrl 只补全状态，不会重复新增历史记录）
+window.addEventListener("hashchange", () => {
+  const h = location.hash ? location.hash.slice(1) : "";
+  if (!h || h === "/") activateHome({ replace: true });
+  else if (h.startsWith("/")) openModule(h);
+});
+</script>
+</body>
+</html>
