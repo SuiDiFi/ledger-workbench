@@ -100,6 +100,7 @@
   .reg-table td.reg-date input{min-width:92px;text-align:center;font-variant-numeric:tabular-nums}
   .reg-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 14px}
   .reg-tip{font-size:11.5px;color:#7b8798}
+  .reg-actions .btn:disabled{opacity:.4;cursor:not-allowed}
 
   /* 原材料：品种模板子页签 */
   .mtabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
@@ -1809,6 +1810,7 @@ function legendHtml(items){
 const UI = {
   view: (function(){try{return new URLSearchParams(location.search||'').get('view')==='registry'?'registry':'weigh';}catch(_){return 'weigh';}})(),
   regDate: 'ALL',
+  regPage: 1,             // 原料登记表：页码（全表几千行，分页渲染，见 REG_PAGE_SIZE）
   date: todayStr(),
   shift:'',
   gcat:'原料',            // 收进模块：原料 / 返回胶 / 回丝
@@ -7321,13 +7323,21 @@ document.addEventListener('click', function(e){
     if(!Array.isArray(DB.registryRows)) DB.registryRows = [];
     const act = ra.dataset.regact;
     if(act==='export'){ exportRegistryXlsx(); return; }
-    if(act==='date-all'){ UI.regDate='ALL'; renderView(); return; }
+    if(act==='page'){
+      const p = ra.dataset.p;
+      if(p==='first') UI.regPage = 1;
+      else if(p==='prev') UI.regPage = Math.max(1,(Number(UI.regPage)||1)-1);
+      else if(p==='next') UI.regPage = (Number(UI.regPage)||1)+1;
+      else if(p==='last') UI.regPage = Number.MAX_SAFE_INTEGER;   // 渲染时会夹到最后一页
+      renderView(); return;
+    }
+    if(act==='date-all'){ UI.regDate='ALL'; UI.regPage=1; renderView(); return; }
     if(act==='date-latest'){
-      var ds=regUniqueDates(); UI.regDate = ds.length ? ds[ds.length-1] : 'ALL'; renderView(); return;
+      var ds=regUniqueDates(); UI.regDate = ds.length ? ds[ds.length-1] : 'ALL'; UI.regPage=1; renderView(); return;
     }
     if(act==='date-prev' || act==='date-next'){
       var ds2=regUniqueDates(), step=(act==='date-next'?1:-1);
-      if(!ds2.length){ UI.regDate='ALL'; renderView(); return; }
+      if(!ds2.length){ UI.regDate='ALL'; UI.regPage=1; renderView(); return; }
       var cur2=UI.regDate||'ALL';
       if(cur2==='ALL'){ UI.regDate = step>0 ? ds2[0] : ds2[ds2.length-1]; }
       else{
@@ -7341,14 +7351,15 @@ document.addEventListener('click', function(e){
           UI.regDate = ds2[Math.min(ds2.length-1,Math.max(0, idx+step))];
         }
       }
-      renderView(); return;
+      UI.regPage=1; renderView(); return;
     }
     if(act==='add'){
       const blank = {}; REG_COLS.forEach(c=>blank[c[0]]='');
       blank['序号'] = DB.registryRows.length ? (Math.max.apply(null,DB.registryRows.map(r=>Number(r['序号'])||0))+1) : 1;
       // 筛选状态下新增：自动填入当前日期，保证新行立刻可见
       if(UI.regDate && UI.regDate!=='ALL') blank['称重日期'] = regDashToSlash(UI.regDate);
-      DB.registryRows.push(blank); save(); renderView();
+      // 新行排在筛选结果末尾：直接跳到它所在的那一页，保证新增后立刻可见
+      DB.registryRows.push(blank); UI.regPage=Number.MAX_SAFE_INTEGER; save(); renderView();
     } else if(act==='del-last' && DB.registryRows.length){
       if(confirm('确定删除最后一行吗？')){ DB.registryRows.pop(); save(); renderView(); }
     } else if(act==='del'){
@@ -12208,6 +12219,7 @@ const REG_COLS = [
   ['差异(KG)','diff'],['架子类型(KG)','frame'],['备注','note'],['来源页','src'],['称重日期','wdate']
 ];
 const REG_NUM = new Set(['序号','标签净重(KG)','盖皮重量(KG)','实重(KG)','毛重(KG)','差异(KG)','架子类型(KG)']);
+const REG_PAGE_SIZE = 100;   // 原料登记表每页最多渲染的行数：全表逐格 input，几千行一次渲染会有几万个节点，切页签卡近 1 秒
 
 /* ---------- 登记表导出 xlsx（纯前端，STORED 方式打包，不依赖外部库） ---------- */
 var _regCrcTbl=(function(){var t=new Uint32Array(256);for(var n=0;n<256;n++){var c=n;for(var k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[n]=c>>>0;}return t;})();
@@ -12324,8 +12336,25 @@ function renderRegistry(host){
   const dates = regUniqueDates();
   const cur = UI.regDate || 'ALL';
   const vis = regVisibleRows();
+  /* 分页渲染：全表几千行 × 每格一个 input，一次性渲染有六七万个 DOM 节点，
+     切进本页签要卡近 1 秒，切走时销毁这堆节点还会拖累下一个页签。
+     只影响显示，「导出 Excel」仍按当前筛选导出全部行。 */
+  const pages = Math.max(1, Math.ceil(vis.length / REG_PAGE_SIZE));
+  UI.regPage = Math.min(Math.max(1, Number(UI.regPage)||1), pages);
+  const p0 = (UI.regPage-1)*REG_PAGE_SIZE;
+  const pageRows = vis.slice(p0, p0+REG_PAGE_SIZE);
   const cntOf = d => d==='ALL' ? rows.length : rows.filter(r=>regSlashToDash(r['称重日期'])===d).length;
   const cls = k => k==='序号'?'reg-idx':(k==='备注'?'reg-note':(k==='胶名'?'reg-name':(k==='来源页'?'reg-src':(k==='称重日期'?'reg-date':''))));
+  const pagerBar = withInp => pages>1 ? `<div class="reg-actions" style="padding:8px 14px;justify-content:flex-end;gap:6px">
+      <span class="reg-tip" style="margin-right:4px">第 ${vis.length?p0+1:0}–${Math.min(p0+REG_PAGE_SIZE,vis.length)} 行 / 共 ${vis.length} 行</span>
+      <button class="btn sm" data-regact="page" data-p="first" ${UI.regPage<=1?'disabled':''} title="第一页">«</button>
+      <button class="btn sm" data-regact="page" data-p="prev" ${UI.regPage<=1?'disabled':''} title="上一页">‹ 上一页</button>
+      <span class="reg-tip">${withInp
+        ? `第 <input type="number" class="inp" id="regPageInp" min="1" max="${pages}" value="${UI.regPage}" style="width:56px;padding:4px 6px;text-align:center"> / ${pages} 页`
+        : `第 ${UI.regPage} / ${pages} 页`}</span>
+      <button class="btn sm" data-regact="page" data-p="next" ${UI.regPage>=pages?'disabled':''} title="下一页">下一页 ›</button>
+      <button class="btn sm" data-regact="page" data-p="last" ${UI.regPage>=pages?'disabled':''} title="最后一页">»</button>
+    </div>` : '';
   host.innerHTML = `
     <div class="card">
       <div class="card-head" style="flex-wrap:wrap;gap:8px">
@@ -12335,24 +12364,32 @@ function renderRegistry(host){
         <button class="btn sm" data-regact="date-next" title="后一天">›</button>
         <button class="btn sm" data-regact="date-latest">最新</button>
         <button class="btn ${cur==='ALL'?'sm primary':'sm'}" data-regact="date-all">全部</button>
-        <span class="card-sub">${cur==='ALL'?'全部日期':regDashToSlash(cur)} · 显示 ${vis.length} / ${rows.length} 行</span>
+        <span class="card-sub">${cur==='ALL'?'全部日期':regDashToSlash(cur)} · 筛选 ${vis.length} / ${rows.length} 行${pages>1?` · 第 ${UI.regPage}/${pages} 页`:''}</span>
         <span class="spacer"></span>
-        <button class="btn sm primary" data-regact="export" title="导出当前筛选结果为 xlsx 文件（彩色表头、斑马纹、冻结首行）">⬇ 导出 Excel</button>
+        <button class="btn sm primary" data-regact="export" title="导出当前筛选结果为 xlsx 文件（彩色表头、斑马纹、冻结首行；含全部页，不只当前页）">⬇ 导出 Excel</button>
         <button class="btn sm" data-regact="add">＋ 新增一行</button>
         <button class="btn sm danger" data-regact="del-last">删除末行</button>
       </div>
-      <div class="reg-actions reg-tip">每一格都可以直接修改；识别错的值改完即存，不用点保存。日期切换只影响显示，导出会按当前筛选导出。</div>
+      <div class="reg-actions reg-tip">每一格都可以直接修改；识别错的值改完即存，不用点保存。日期切换只影响显示，导出会按当前筛选导出全部行（不受分页影响）。</div>
+      ${pagerBar(true)}
       <div class="reg-wrap"><table class="reg-table">
         <thead><tr>${REG_COLS.map(c=>`<th>${esc(c[0])}</th>`).join('')}<th>操作</th></tr></thead>
-        <tbody>${vis.length ? vis.map(({r,i})=>`<tr>${REG_COLS.map(c=>{
+        <tbody>${vis.length ? pageRows.map(({r,i})=>`<tr>${REG_COLS.map(c=>{
           const k=c[0], v=(r[k]===undefined||r[k]===null)?'':r[k];
           return `<td class="${cls(k)}"><input data-regcell data-ri="${i}" data-k="${esc(k)}" ${REG_NUM.has(k)?'type="number" step="any"':'type="text"'} value="${esc(String(v))}"></td>`;
         }).join('')}<td><button class="btn sm danger" data-regact="del" data-ri="${i}">删</button></td></tr>`).join('') : `<tr><td colspan="${REG_COLS.length+1}" style="text-align:center;padding:24px;color:#8a94a3">该日期没有记录，可用 ‹ › 或日历切换日期，或点「全部」。</td></tr>`}</tbody>
       </table></div>
+      ${pagerBar(false)}
     </div>`;
   const dinp = $('#regDateInp');
   if(dinp) dinp.addEventListener('change', function(){
     UI.regDate = this.value ? regSlashToDash(this.value) : 'ALL';
+    UI.regPage = 1;
+    renderView();
+  });
+  const pinp = $('#regPageInp');
+  if(pinp) pinp.addEventListener('change', function(){
+    UI.regPage = Number(this.value)||1;   // 越界页码渲染时会自动夹到有效范围
     renderView();
   });
 }
