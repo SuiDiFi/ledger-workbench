@@ -153,6 +153,9 @@ select.inp{padding-right:26px;cursor:pointer}
 }
 .tb input.cell:hover{border-color:#dbe4f0;background:#fff}
 .tb input.cell:focus{border-color:#93b4f5;background:#fff;box-shadow:0 0 0 2px rgba(37,99,235,.13)}
+/* 姓名格有疑问（两人写在一格 / 多了符号）：不拦保存，标出来并说明 */
+.tb input.cell.nm-warn{border-color:#f59e0b;background:#fffbeb;color:#92400e}
+.tb input.cell.nm-warn:focus{border-color:#f59e0b;box-shadow:0 0 0 2px rgba(245,158,11,.2)}
 .tb input.num{text-align:right;font-variant-numeric:tabular-nums}
 /* 去掉数字框的上下调节箭头：窄格里箭头会把输入区挤没，且方向键导航已接管上下换行 */
 .tb input.num::-webkit-outer-spin-button,
@@ -1312,6 +1315,7 @@ function renderEntry(){
     })()}
     <div class="sp"></div>
     <span class="muted mini">已填 <b id="eFill">0</b>/${rows.filter(x=>x.t.rt==='机台').length} 台</span>
+    <span class="tag g3" id="eNm" style="display:none" title="本班有姓名格看着像两个人写在一格，或名字里多了符号——报表和「个人查询」都把一格当成一个人。鼠标放到黄色姓名格上看说明"></span>
     <div class="seg" id="eCols" title="隐藏不常填的列，表格变窄不用左右拖">
       <button data-act="colToggle" data-c="bonus" class="${UI.ecols.bonus?'on':''}" title="隐藏 报废奖惩 / 脱节奖惩 / 行计">奖惩</button>
       <button data-act="colToggle" data-c="helper" class="${UI.ecols.helper?'on':''}" title="隐藏 副手2、副手3">副手2·3</button>
@@ -1325,6 +1329,7 @@ function renderEntry(){
     <button class="btn sm pri" data-act="goBB">看当日公布 →</button>
   </div></div>
   <div id="eKpi">${entryKpi(dc,sh)}</div>
+  ${monthNotice()}
   ${entryNotice(sh)}
   <div class="card">
     <div class="card-h">
@@ -1420,7 +1425,7 @@ function entryBody(rows,dc,sh){
         ? `<select class="cell" data-i="${i}" data-f="gp" style="width:40px;text-align:center">${['A','B','C'].map(g=>`<option ${(r.gp||t.gp)===g?'selected':''}>${g}</option>`).join('')}</select>`
         : esc(t.gp||'')}</td>
       <td>${nameEdit
-        ? `<input class="cell" list="dlPeople" data-i="${i}" data-f="o" value="${esc(r.o||'')}" placeholder="姓名">`
+        ? nameInput(i,'o',r.o,'姓名')
         : `<b>${esc(r.o||'')}</b>`}</td>
       <td class="r n" data-k="q">${isEditor
         ? `<input class="cell num" type="number" step="1" data-i="${i}" data-f="q" value="${num(r.q)==null?'':num(r.q)}" placeholder="产量" style="min-width:96px">`
@@ -1436,14 +1441,54 @@ function entryBody(rows,dc,sh){
         ? `<input class="cell num" type="number" step="0.1" data-i="${i}" data-f="d" value="${manualD==null?'':manualD}" placeholder="${dq==null?'':nf(dq,2)}" ${isEditor?'':'title="留空＝按抽查机台自动汇总"'} style="${isEditor?'':'width:56px;color:#1e40af'}">`
         : (dq==null?'—':nf(dq,2))}</td>
       <td class="r n" data-k="da">${mny(c.da)}</td>
-      <td>${isEditor?`<input class="cell" list="dlPeople" data-i="${i}" data-f="a1" value="${esc(r.a1||'')}">`:''}</td>
-      <td>${isEditor?`<input class="cell" list="dlPeople" data-i="${i}" data-f="a2" value="${esc(r.a2||'')}">`:''}</td>
-      <td>${isEditor?`<input class="cell" list="dlPeople" data-i="${i}" data-f="a3" value="${esc(r.a3||'')}">`:''}</td>
+      <td>${isEditor?nameInput(i,'a1',r.a1,''):''}</td>
+      <td>${isEditor?nameInput(i,'a2',r.a2,''):''}</td>
+      <td>${isEditor?nameInput(i,'a3',r.a3,''):''}</td>
       <td class="r n" data-k="x">${mny(c.x)}</td>
       <td class="c" data-k="st">${statTag(c.sStat,c.dStat)}</td>
     </tr>`;
   });
   return html;
+}
+/* ---------- 姓名格检查 ----------
+   一台机只有 操作工＋副手1/2/3 四个姓名格，人多了容易被写成「呼胖胖王晓伟」两个人一格，或带上多余的符号
+   （「.张苗霞」「梁聚平-」）。报表和「个人查询」都把一格当成一个人：两个人一格，有一个人就拿不到奖罚，
+   带符号的会被当成另一个人。这里不拦着保存（格子真不够时总得先记下来），只当场提醒并把格子标黄。 */
+function nameIssue(v){
+  const s=String(v==null?'':v).trim();
+  if(!s) return '';
+  const core=s.replace(/^[\s.,，。、;；:：'"“”‘’\-—_+·]+|[\s.,，。、;；:：'"“”‘’\-—_+·]+$/g,'');
+  if(core!==s) return '名字前后多了符号：报表和「个人查询」会把它当成另一个人，建议去掉';
+  if(/[\/、,，;；&＆|·]/.test(s)) return '名字里有分隔符，像是两个人写在一格：请把两个人分到两个格子';
+  if(/[\u4e00-\u9fa5]\s+[\u4e00-\u9fa5]/.test(s)) return '名字中间有空格，像是两个人写在一格：请把两个人分到两个格子';
+  if(s.replace(/\s/g,'').length>=5) return '像是一格写了两个人：报表和「个人查询」只把这一格当成一个人，能分开的请分到两个格子';
+  return '';
+}
+/* 有疑问的姓名格按字数撑宽：两个人的名字写在一格有 5~7 个字，80px 的格子里后半截被挡住，看不出是两个人 */
+function nmMinWidth(v){ const n=String(v==null?'':v).trim().length; return n>=5?Math.ceil(n*13.5+16):0; }
+/* 姓名格输入框：已有的可疑写法直接标黄（说明放在鼠标提示里），并撑宽到能看全 */
+function nameInput(i,f,v,ph){
+  const iss=nameIssue(v), w=nmMinWidth(v);
+  return `<input class="cell${iss?' nm-warn':''}" list="dlPeople" data-i="${i}" data-f="${f}" value="${esc(v||'')}"${ph?` placeholder="${ph}"`:''}${iss?` title="${esc(iss)}"`:''}${w?` style="min-width:${w}px"`:''}>`;
+}
+/* 工具条上的「姓名待核实 N」：本班姓名格里看着有问题的格数 */
+function paintNameBadge(){
+  const el=$('#eNm'); if(!el) return;
+  const bad=$$('#eTbl input.nm-warn').length;
+  el.style.display=bad?'':'none';
+  el.textContent=bad?('姓名待核实 '+bad+' 格'):'';
+}
+/* ---------- 统计月份落后提醒 ----------
+   台账的「统计月份」还停在上个月时，填报日期只能选到上个月，新月份的数据录不进来（岗效报表对新月份也会显示
+   「还没有数据」）。提醒一句，点一下切过去——只改统计月份，已录的数据原样保留，上个月的月报和岗效报表把月份选回去就能看 */
+function monthNotice(){
+  const cur=today().slice(0,7);
+  if(!DB.month||DB.month>=cur) return '';
+  return `<div class="note warn" style="margin-bottom:14px">
+    台账的统计月份还是 <b>${esc(DB.month)}</b>，现在是 <b>${cur}</b>：填报日期只能选到 ${Number(DB.month.slice(5))} 月，${Number(cur.slice(5))} 月的数据录不进来。
+    <a data-act="monSwitch" data-m="${cur}" style="cursor:pointer;font-weight:700;color:#92400e">把统计月份切到 ${cur} →</a>
+    <span class="muted mini">（只改统计月份；已录的数据原样保留，上个月的月报、岗效报表把月份选回去就能看）</span>
+  </div>`;
 }
 /* 报废原因：默认按台账带出；可下拉选常用项，也可直接输入当班实际原因（自动记入常用项） */
 function reasonSel(t, r, i){
@@ -1471,6 +1516,11 @@ function afterEntry(dc,sh){
     /* 实际脱节按小时录：离开格子时换算（回车/上下左右/Tab/点别处都会失焦触发） */
     if(el.dataset && el.dataset.f==='d' && el.tagName==='INPUT' && dHourOn()){ dHourCommit(el); return; }
     if(el.tagName==='SELECT' && el.dataset.i!=null) onEntryInput(el);
+    /* 姓名格离开时才提醒（输入过程中每打一个字都会触发，不能那时候弹） */
+    if(el.tagName==='INPUT' && el.dataset.i!=null && /^(o|a1|a2|a3)$/.test(el.dataset.f||'')){
+      const iss=nameIssue(el.value);
+      if(iss) toast('「'+el.value.trim()+'」'+iss);
+    }
     /* 手输的新报废原因：自动记入常用项，以后别的机台/日期也能直接选 */
     if(el.dataset && el.dataset.f==='r' && el.tagName==='INPUT'){
       const v=(el.value||'').trim();
@@ -1549,6 +1599,7 @@ function afterEntry(dc,sh){
     if(n) toast(`已按顺序填入 ${n} 行`);
   });
   $('#eFill').textContent = tplRows(sh).filter(x=>x.t.rt==='机台'&&hasData(UI.ed,x.i)).length;
+  paintNameBadge();   // 表刚画好：已有的可疑姓名格要马上计数
 }
 /* 同列上下移动：跳过没有这个格子（比如组长行的“原因”）的行 */
 function eRowMove(el, dir){
@@ -1676,6 +1727,13 @@ function onEntryInput(el, bulk){
   } else {
     r[f]=el.value.trim();
   }
+  /* 姓名格：像两个人一格 / 多了符号的当场标黄（说明在鼠标提示里，离开格子时再提醒一句） */
+  if(/^(o|a1|a2|a3)$/.test(f)){
+    const iss=nameIssue(r[f]), w=nmMinWidth(r[f]);
+    el.classList.toggle('nm-warn', !!iss);
+    if(iss) el.title=iss; else el.removeAttribute('title');
+    el.style.minWidth=w?w+'px':'';
+  }
   if(f==='q'||f==='o'){
     const tt=DB.tpl[i];
     if(tt) syncProdShift(UI.ed, tt.sh);
@@ -1708,6 +1766,7 @@ function paintEntry(){
     tr.classList.toggle('filled', row.t.rt==='机台' && hasData(UI.ed,i));
   });
   const f=$('#eFill'); if(f) f.textContent=tplRows(sh).filter(x=>x.t.rt==='机台'&&hasData(UI.ed,x.i)).length;
+  paintNameBadge();
   // 同步公布日期
   UI.bd=UI.ed;
 }
@@ -2252,7 +2311,7 @@ function renderParams(){
   </div>
   <div class="fx">
     <button class="btn pri" data-act="saveParams">保存参数</button>
-    <span class="muted mini">统计月份：${DB.month}（在「数据管理」里改）</span>
+    <span class="muted mini">统计月份：${DB.month}（在「月度汇总」页顶上改）</span>
   </div>`;
 }
 
@@ -3772,6 +3831,17 @@ document.addEventListener('click', e=>{
     renderEntry(); toast(n?`已带入 ${n} 个操作工`: '上一个班没有可沿用的数据');
   }
   else if(act==='pullKq'){ pullKqRoster(); }
+  else if(act==='monSwitch'){
+    /* 把统计月份切到指定月份（提醒条上的按钮）：只改 DB.month，数据不动；填报日期落到新月份的第一个要填的日子 */
+    const m=el.dataset.m||today().slice(0,7);
+    if(!/^\d{4}-\d{2}$/.test(m)) return;
+    const last=lastDataDate();
+    DB.month=m; save(true); updateDL();
+    UI.ed=(last&&last.startsWith(m)) ? (addDay(last,1)<=today()? addDay(last,1) : today()) : m+'-01';
+    UI.bd=UI.ed;
+    render();
+    toast('统计月份已切到 '+m+'，已录的数据原样保留');
+  }
   else if(act==='clear'){
     if(confirm(`清空 ${dfmt(UI.ed)} ${UI.esh}班的全部填报内容？\n\n只会清空本班，不会影响另一个班。`)){
       clearShift(UI.ed,UI.esh); renderEntry(); toast('已清空本班');
