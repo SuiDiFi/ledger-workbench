@@ -976,6 +976,77 @@ function normKqDetail(detail) {
   return detail;
 }
 
+/* ---------- 出勤名单 → 半制品「今日填报」的人员对应 ----------
+   规则只在这里有一份：页面的「从出勤名单调取」（/api/workhour/roster-plan）和 AI 导入半制品数据时自动补人员，用的都是它。
+   规则（2026-12-06 与生产确认）：
+   - 操作工 ← 该机台岗位「主手」（名单里有多个主手时取第一个）；组长行 ← 同工序岗位「组长」
+   - 副手1/2/3 ← 按 供料 → 卷曲/卷取 → 副手 → 学徒 的顺序取前 3 人（同岗位保持名单原顺序）
+   - 班次对应：白班→早班、夜班→夜班；压延 / 剥胶工序名单里不写机台号，按工序名对应到 B101 / B102 / 剥胶 行
+   - 机台号先过出勤名单归一化（normKqMachine，与 /api/workhour/data 读取侧同一套）
+   这里只算「谁对应哪一行」，不决定写不写：页面要先给人看预览，导入只填空格 */
+const KQ_ASSIST_RANK = { "供料": 0, "卷曲": 1, "卷取": 1, "副手": 2, "学徒": 3 };
+const KQ_PROC_MID = { "钢丝压延": "B101", "纤维压延": "B102", "剥胶": "剥胶" };
+function kqRosterPlan(M, date, sh, tpl, recs) {
+  const kqShift = sh === "早" ? "白班" : "夜班";
+  const list = ((M && M.records) || []).filter((r) => r.d === date && r.s === kqShift);
+  /* 1) 出勤侧：机台归一化分组；组长（类别为空）按工序收 */
+  const mach = new Map(), leaders = {}, noMid = [], skipped = [];
+  for (const r of list) {
+    const role = String(r.r || "").trim(), name = String(r.n || "").trim(), proc = String(r.p || "").trim();
+    if (!name) continue;
+    if (role === "组长") { (leaders[proc] = leaders[proc] || []).push(name); continue; }
+    const raw = String(r.m == null ? "" : r.m).trim();
+    const mid = raw ? normKqMachine(proc, raw) : (KQ_PROC_MID[proc] || "");
+    if (!mid) { noMid.push({ proc, role, name }); continue; }
+    if (role !== "主手" && !(role in KQ_ASSIST_RANK)) { skipped.push({ proc, mid, role, name }); continue; }
+    let g = mach.get(mid);
+    if (!g) { g = { mid, raws: new Set(), main: [], assist: [] }; mach.set(mid, g); }
+    g.raws.add(raw || mid);
+    if (role === "主手") g.main.push(name);
+    else g.assist.push({ name, rank: KQ_ASSIST_RANK[role] });
+  }
+  for (const g of mach.values()) {
+    g.assist.sort((a, b) => a.rank - b.rank);                  /* 稳定排序：同岗位保持名单原顺序 */
+    g.assistMore = Math.max(0, g.assist.length - 3);
+    g.assist = g.assist.slice(0, 3).map((x) => x.name);
+  }
+  /* 2) 报废页侧：模板行按机台号 / 组长工序匹配；cur 是这一行现在已填的姓名 */
+  const rows = [], openMids = new Set(mach.keys()), leaderProcs = new Set(Object.keys(leaders));
+  tpl.forEach((t, i) => {
+    if (t.sh !== sh || t.rt === "值班长") return;
+    const cur = (recs && recs[date + "|" + i]) || {};
+    if (t.rt === "组长") {
+      if (!leaderProcs.has(t.pt)) return;
+      const l = leaders[t.pt];
+      rows.push({ i, kind: "leader", label: "组长 · " + t.pt, o: l[0], oExtra: l.slice(1), a: [], raws: [t.pt], cur: { o: cur.o, a1: cur.a1, a2: cur.a2, a3: cur.a3 } });
+      return;
+    }
+    if (t.rt !== "机台") return;
+    // 云端模板可能还是旧写法（包布1# / 零度：页面一打开才会就地改名并推上去），模板行也过一遍归一化，两边新旧写法都能对上
+    const key = normKqMachineBase("", t.mid);
+    const g = mach.get(key);
+    if (!g) return;
+    openMids.delete(key);
+    rows.push({ i, kind: "machine", label: t.mid, sub: t.pt, o: g.main[0] || "", oExtra: g.main.slice(1), a: g.assist, assistMore: g.assistMore, raws: [...g.raws], cur: { o: cur.o, a1: cur.a1, a2: cur.a2, a3: cur.a3 } });
+  });
+  const unmatchedMids = [...openMids].sort();
+  const unmatchedLeaders = [...leaderProcs].filter((p) => !tpl.some((t) => t.sh === sh && t.rt === "组长" && t.pt === p));
+  rows.sort((x, y) => x.i - y.i);
+  return { rows, noMid, skipped, unmatchedMids, unmatchedLeaders, mach, leaders, window: (M && M.window) || null, nPeople: list.length, date, sh };
+}
+/* 与 /api/workhour/data 同一份出勤模型（已归一化）；读不到时返回 null，调用方按「没有出勤名单」处理 */
+async function loadKqRosterModel() {
+  try {
+    const src = await loadWorkhourSource();
+    if (!src) return null;
+    const [settings, quotas, actions] = await Promise.all([whSettings(), lsJson("kpi_quota_v1", {}), lsJson("workhour_actions_v1", {})]);
+    const model = buildWorkhourModel(src, settings, quotas || {}, actions || {});
+    if (!model || !Array.isArray(model.records) || !Array.isArray(model.dates)) return null;
+    model.window = { from: model.dates[0] || "", to: model.dates[model.dates.length - 1] || "", days: model.dates.length };   // 与 /api/workhour/data 的返回一致
+    return model;
+  } catch (e) { return null; }
+}
+
 async function lsJson(key, fallback) {
   const r = await exec(`SELECT value FROM ls_store WHERE key = ${qs(key)}`);
   if (!r.length || !r[0].value) return fallback;
@@ -1306,7 +1377,7 @@ const IMPORT_MODULES = {
   /* 半制品报废与脱节：按「日期 + 班次 + 机台」合并进页面的填报表，产量另外同步一份给产量报表（见下方「半制品报废与脱节」一节） */
   badge: {
     label: "半制品报废与脱节", key: "badge_v3", kind: "badge",
-    desc: "半制品报废与脱节页面的「今日填报」：报废、产量、操作手按机台逐行填写；实际脱节按小时填，写入时自动 ×60 换算成页面记的分钟；班组报的整道工序合计也用小时导入，换算后写到各机台。",
+    desc: "半制品报废与脱节页面的「今日填报」：报废、产量按机台逐行填写；实际脱节按小时填，写入时自动 ×60 换算成页面记的分钟；班组报的整道工序合计也用小时导入，换算后写到各机台。操作工、副手、组长姓名可以不写：导入时系统会按日期班次从「每日出勤名单」自动补上还空着的。",
     collections: {
       recs: {
         label: "填报记录", kind: "keyed", nk: ["d", "sh", "m"],
@@ -1320,7 +1391,7 @@ const IMPORT_MODULES = {
           sh: BD_SHIFT,
           m: IMP_F("str", "机台", { required: true, maxLen: 24,
             note: "填机台号（B201、C101、D103、BH1），也认「帘布C202」这样的名称和「包布1#」「零度」「三复合201」这些旧写法。组长行填「压出组长」「带束组长」「帘布组长」「钢丝圈组长」，值班长行填「值班长」" }),
-          o: IMP_F("str", "操作工 / 主手姓名", { maxLen: 20, noUncertain: true, note: "副手填在 a1～a3。组长行、值班长行填的是组长、值班长的姓名" }),
+          o: IMP_F("str", "操作工 / 主手姓名", { maxLen: 20, noUncertain: true, note: "可以不写：空着的操作工导入时会自动从「每日出勤名单」补上（只填空格）。副手填在 a1～a3。组长行、值班长行填的是组长、值班长的姓名" }),
           a1: IMP_F("str", "副手1", { maxLen: 20, noUncertain: true }),
           a2: IMP_F("str", "副手2", { maxLen: 20, noUncertain: true }),
           a3: IMP_F("str", "副手3", { maxLen: 20, noUncertain: true }),
@@ -1343,6 +1414,14 @@ const IMPORT_MODULES = {
           "带束": IMP_F("num", "带束脱节 小时", { required: true, min: 0, round: 2, note: "没有就填 0，不留空" }),
           "钢丝圈": IMP_F("num", "钢丝圈（胎圈）脱节 小时", { required: true, min: 0, round: 2,
             note: "班组报里的「钢包脱节」不是胎圈，不要填进来；班组报没写胎圈就填 0" }),
+        },
+      },
+      roster: {
+        label: "补人员（出勤名单）", kind: "keyed", nk: ["d", "sh"],
+        example: [{ d: "2026-12-01", sh: "早班" }, { d: "2026-12-01", sh: "夜班" }],
+        fields: {
+          d: IMP_F("date", "日期", { required: true, note: "要补人员的日期；出勤名单里得有这一天" }),
+          sh: BD_SHIFT,
         },
       },
     },
@@ -1560,9 +1639,9 @@ function impContext(mod, doc) {
 }
 
 /* ---------- 计划：只读当前数据，算出「将要发生什么」，不改任何东西 ---------- */
-function impPlan(mod, data, state) {
+function impPlan(mod, data, state, ctx) {
   if (mod.kind === "kaoqin") return impPlanKaoqin(data);
-  if (mod.kind === "badge") return impPlanBadge(mod, data, state);
+  if (mod.kind === "badge") return impPlanBadge(mod, data, state, ctx || {});
   if (mod.kind === "replace") return impPlanReplace(mod, data, state);
   if (mod.kind === "map") return impPlanMap(mod, data, state);
   return impPlanCollections(mod, data, state);
@@ -2025,6 +2104,7 @@ const bdNum = (v) => { if (v === null || v === undefined || v === "") return nul
 const bdToday = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 /* 「日期|班次」的先后：按日期，同一天早班在夜班前面（与机台模板的顺序一致） */
 const bdTouchedOrder = (dk) => dk.slice(0, 10) + (dk.endsWith("|夜") ? "1" : "0");
+const bdLabel = (date, sh) => Number(date.slice(5, 7)) + "月" + Number(date.slice(8, 10)) + "日 " + (sh === "早" ? "早班" : "夜班");
 
 /* 机台模板以页面文件里内置的台账为准（页面每次打开都用它把指标对齐回去），所以行号跟页面一致。
    云端还没有这份数据时（新部署、还没人打开过页面），就从页面文件里取出内置台账来建第一份 */
@@ -2212,7 +2292,7 @@ function bdProdSync(prodDoc, doc, date, sh, ops) {
 }
 
 /* 预览计划：只读当前数据，算出将要发生什么 */
-function impPlanBadge(mod, data, state) {
+function impPlanBadge(mod, data, state, opt) {
   const errors = [], warnings = [], changes = [];
   const summary = { add: 0, upd: 0, same: 0 };
   if (!data || typeof data !== "object" || Array.isArray(data)) return { errors: ["data 必须是对象：{ 数据集名: [行, …] }"], warnings, changes, summary };
@@ -2221,11 +2301,13 @@ function impPlanBadge(mod, data, state) {
   const doc = Object.assign({}, state.doc || bdSeedDoc());
   if (!doc.recs || typeof doc.recs !== "object" || Array.isArray(doc.recs)) doc.recs = {};
   doc.recs = Object.assign({}, doc.recs);
-  const w = { doc, tpl: doc.tpl, changes, summary, touched: new Set(), tjFromRecs: new Set(), date: "", label: "" };
+  // rosterRefs：这次导入涉及的「日期|班次」（用来决定给哪些班补人员）；rosterOnly：「补人员」数据集点名的
+  const w = { doc, tpl: doc.tpl, changes, summary, touched: new Set(), tjFromRecs: new Set(), rosterRefs: new Set(), rosterOnly: new Set(), date: "", label: "" };
+  const roster = (opt || {}).roster || null;
   const ctx = { specIndex: new Map(), typeKeys: {} };
   const seen = new Map();   // 业务键 → 第一次出现时的行号和字段
-  // 固定先处理填报记录、再处理脱节记录：两者写了同一台机的实际脱节时，以班组报为准
-  for (const name of ["recs", "tuanjie"]) {
+  // 固定先处理填报记录、再处理脱节记录：两者写了同一台机的实际脱节时，以班组报为准；「补人员」只点名日期班次，放在最后
+  for (const name of ["recs", "tuanjie", "roster"]) {
     const rawRows = data[name];
     if (rawRows === undefined) continue;
     const coll = mod.collections[name];
@@ -2241,10 +2323,12 @@ function impPlanBadge(mod, data, state) {
       const sh = BD_SH[n.row.sh], date = n.row.d;
       if (date > bdToday()) { errors.push(where + "：日期（d）还没到（" + date + "），请检查是不是年份或月日写错了"); return; }
       w.date = date;
-      w.label = Number(date.slice(5, 7)) + "月" + Number(date.slice(8, 10)) + "日 " + n.row.sh;
+      w.label = bdLabel(date, sh);
+      if (name === "roster") { w.rosterOnly.add(date + "|" + sh); return; }
       if (name === "recs") {
         const hit = bdResolve(w.tpl, sh, n.row.m, where, errors);
         if (!hit) return;
+        if (hit.t.rt === "机台" || hit.t.rt === "组长") w.rosterRefs.add(date + "|" + sh);
         const extra = ["a1", "a2", "a3", "q", "r"].filter((f) => f in n.row);
         if (hit.leader && extra.length) { errors.push(where + "：「" + hit.leader + "」是汇总行，只能填操作工 o、实际报废 s、实际脱节 tj，不能填 " + extra.map((f) => BD_DIFF_LABEL[f] + "（" + f + "）").join("、")); return; }
         const key = date + "|" + sh + "|" + hit.i;
@@ -2270,6 +2354,7 @@ function impPlanBadge(mod, data, state) {
       const key = date + "|" + sh;
       if (seen.has(key)) { errors.push(where + "：与本次导入里的另一行是同一天的同一个班（" + w.label + "），请合并成一行"); return; }
       seen.set(key, { no: i + 1, set: {} });
+      w.rosterRefs.add(key);
       const min = (h) => bdRound2(h * 60);
       for (const [cat, pt] of BD_TJ_CATS) {
         if (!pt) continue;
@@ -2294,6 +2379,52 @@ function impPlanBadge(mod, data, state) {
     });
   }
   if (errors.length) return { errors, warnings, changes, summary };
+  // 人员：从「每日出勤名单」补上空着的操作工 / 副手 / 组长（规则见 kqRosterPlan，与页面「从出勤名单调取」同一份）。
+  // 只填空格：已填的姓名和所有数字都不动。范围 = 这次导入涉及的每一个「日期 + 班次」，外加「补人员」数据集点名的。
+  // 随数据自动带的那部分，名单里没有这一天只提醒（数字照常导入）；「补人员」点名要补却补不了，才算校验不通过
+  const rosterOff = !!(opt || {}).noRoster;   // 请求里写了 fillRoster: false：这次完全不补人员
+  if (rosterOff && w.rosterOnly.size) errors.push("请求里写了 fillRoster: false（不补人员），就不能同时用「补人员」数据集");
+  const rosterTargets = rosterOff ? new Set() : new Set([...w.rosterRefs, ...w.rosterOnly]);
+  const rosterOrder = [...rosterTargets].sort((a, b) => bdTouchedOrder(a) - bdTouchedOrder(b));
+  const rosterMissing = rosterOrder.filter((dk) => !roster || !(roster.dates || []).includes(dk.split("|")[0]));
+  for (const dk of rosterMissing) {
+    const what = bdLabel(dk.slice(0, 10), dk.endsWith("|夜") ? "夜" : "早");
+    const why = roster ? "出勤名单里没有这一天的数据（现有 " + (roster.window ? roster.window.from + " ~ " + roster.window.to : "无数据") + "）" : "出勤名单数据暂时读不到";
+    if (w.rosterOnly.has(dk)) errors.push("补人员（出勤名单）" + what + "：" + why + "，人员没有补成。请先导入当天的出勤名单再补");
+    else warnings.push(what + "：" + why + "，操作工 / 副手 / 组长没有补上。名单到了以后在页面上点「从出勤名单调取」，或用「补人员」数据集再导一次");
+  }
+  if (errors.length) return { errors, warnings, changes, summary };
+  const nameCells = { n: 0, shifts: [] };
+  for (const dk of rosterOrder) {
+    if (rosterMissing.includes(dk)) continue;
+    const date = dk.slice(0, 10), sh = dk.endsWith("|夜") ? "夜" : "早";
+    const plan = kqRosterPlan(roster, date, sh, w.tpl, w.doc.recs);
+    let cells = 0;
+    for (const p of plan.rows) {
+      const k = date + "|" + p.i, cur = w.doc.recs[k];
+      const set = {};
+      [["o", p.o], ["a1", p.a[0]], ["a2", p.a[1]], ["a3", p.a[2]]].forEach(([f, v]) => {
+        const s = String(v == null ? "" : v).trim();
+        if (s && !String(cur && cur[f] != null ? cur[f] : "").trim()) set[f] = s;
+      });
+      if (!Object.keys(set).length) continue;
+      const before = cur && typeof cur === "object" ? cur : null;
+      const after = Object.assign({}, before || {}, set);
+      const diff = Object.keys(set).map((f) => ({ f, label: BD_DIFF_LABEL[f], from: impShow(before ? before[f] : undefined), to: impShow(set[f]) }));
+      // 这一格本次导入已经写过（比如写了脱节）：并进同一条改动——预览里一行看全，撤销也只记一次
+      const ex = changes.find((ch) => ch.k === k);
+      if (ex) { ex.after = after; ex.diff = ex.diff.concat(diff); }
+      else {
+        changes.push({ c: "roster", op: before ? "upd" : "add", k, before, after, diff,
+          label: bdLabel(date, sh) + " " + (p.kind === "leader" ? p.label.replace("组长 · ", "") + "组长" : w.tpl[p.i].mid) });
+        if (before) summary.upd++; else summary.add++;
+      }
+      w.doc.recs[k] = after;
+      cells += Object.keys(set).length;
+    }
+    if (cells) { nameCells.n += cells; nameCells.shifts.push(bdLabel(date, sh) + " " + cells + " 处"); w.touched.add(dk); }
+  }
+  if (nameCells.n) warnings.push("人员：已从出勤名单补上 " + nameCells.n + " 处空着的姓名（" + nameCells.shifts.join("；") + "）——操作工 ← 主手，副手 ← 供料 / 卷曲 / 卷取 / 副手 / 学徒，组长 ← 同工序组长；已填过的姓名没有动");
   // 产量同步：导入改到了哪些班次（产量、操作工、组长姓名），就按页面的做法重建这些班次的产量记录
   const prodOps = [];
   let prodDoc = null;
@@ -2553,14 +2684,14 @@ function impCountRows(mod, data) {
 }
 
 /* 预览（commit = false）或提交（commit = true；调用方已开启事务）。两种情况都基于「此刻」的数据重新算一遍。 */
-function impRun(modKey, body, commit, user, ip) {
+function impRun(modKey, body, commit, user, ip, ctx) {
   const mod = IMPORT_MODULES[modKey];
   const data = body.data;
   if (data === undefined || data === null) throw impErr(400, "缺少 data", { errors: ["缺少 data"] });
   const nRows = impCountRows(mod, data);
   if (nRows > IMP_MAX_ROWS) throw impErr(400, "一次最多导入 " + IMP_MAX_ROWS + " 行（本次 " + nRows + " 行），请分批", { errors: ["行数超过上限 " + IMP_MAX_ROWS] });
   const state = impLoadState(mod);
-  const plan = impPlan(mod, data, state);
+  const plan = impPlan(mod, data, state, ctx);
   if (plan.errors.length) throw impErr(400, "数据校验未通过（" + plan.errors.length + " 处），未做任何修改", { errors: plan.errors.slice(0, 100) });
   const base = mod.kind === "kaoqin" ? impKaoqinBase(plan.month) : String(state.ts);
   if (!commit) {
@@ -2871,7 +3002,9 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
       if (prev) return json(res, 200, { ok: true, duplicate: true, batch: impBatchView(prev) });
     }
     let out;
-    impTransaction(() => { out = impRun(key, body, !dryRun, user, ip); });
+    // 半制品：先把出勤名单模型读好带进事务（事务里不能 await），导入时用它补操作工 / 副手 / 组长；请求里写 fillRoster: false 可关掉
+    const ctx = key === "badge" && body.fillRoster !== false ? { roster: await loadKqRosterModel() } : (key === "badge" ? { roster: null, noRoster: true } : {});
+    impTransaction(() => { out = impRun(key, body, !dryRun, user, ip, ctx); });
     if (!dryRun && out.changed) impRemirrorAll(mod);
     return json(res, 200, out);
   }
@@ -3846,6 +3979,30 @@ const server = http.createServer(async (req, res) => {
           window: { from: model.dates[0] || "", to: model.dates[model.dates.length - 1] || "", days: model.dates.length },
           settings, quotas: quotas || {},
         }, model));
+      } catch (e) {
+        json(res, 200, { ok: false, error: e.message });
+      }
+      return;
+    }
+
+    /* 某一天某一班的「出勤名单 → 今日填报人员」方案（页面「从出勤名单调取」的预览用；规则见 kqRosterPlan）。
+       现状一栏按云端那份填报记录算，页面会用自己当前的数据再对一遍 */
+    if (req.method === "GET" && pathname === "/api/workhour/roster-plan") {
+      const date = String(url.searchParams.get("date") || ""), sh = String(url.searchParams.get("shift") || "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (sh !== "早" && sh !== "夜")) return json(res, 400, { ok: false, error: "参数应为 date=YYYY-MM-DD、shift=早 或 夜" });
+      try {
+        const M = await loadKqRosterModel();
+        if (!M) return json(res, 200, { ok: false, error: "出勤名单里还没有数据（请先在「工时核对 · 加班管控」导入出勤名单）" });
+        if (!M.dates.includes(date)) return json(res, 200, { ok: false, error: "出勤名单里没有 " + date + "，请先导入当天考勤", window: M.window });
+        const r = db.prepare("SELECT value FROM ls_store WHERE key = 'badge_v3'").get();
+        let doc = null;
+        try { doc = r && r.value != null ? JSON.parse(String(r.value)) : null; } catch (e) {}
+        if (!doc || !Array.isArray(doc.tpl)) return json(res, 200, { ok: false, error: "报废页的机台模板还没建立，请先打开一次「半制品报废与脱节」页面" });
+        const plan = kqRosterPlan(M, date, sh, doc.tpl, doc.recs || {});
+        // JSON 里没有 Map / Set：mach 转成普通对象（页面的「未填入清单」要用）
+        const mach = {};
+        for (const [k, g] of plan.mach) mach[k] = { mid: g.mid, raws: [...g.raws], main: g.main, assist: g.assist };
+        json(res, 200, { ok: true, plan: Object.assign(plan, { mach }) });
       } catch (e) {
         json(res, 200, { ok: false, error: e.message });
       }

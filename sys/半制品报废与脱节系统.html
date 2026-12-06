@@ -2561,109 +2561,29 @@ function copyPrevShift(date, sh){
 }
 
 /* ============================================================
-   从「每日出勤名单」调取人员（工时核对 · 加班管控 /api/workhour/data）
-   规则（2026-12-06 与生产确认）：
-   - 操作工 ← 该机台岗位「主手」；组长行 ← 同工序岗位「组长」（压出/带束/帘布/钢丝圈）
-   - 副手1/2/3 ← 按 供料 → 卷曲/卷取 → 副手 → 学徒 的顺序取前 3 人
-   - 班次对应：白班→早班、夜班→夜班
-   - 机台号先归一化再匹配（出勤名单的 Excel 写法不统一；服务端导入时也会做同一套归一化，
-     这里保留一份是为了兜住历史存量数据）：
-     B201胎面→B201、403内衬→B403、101/101斜裁→C101（带束）、C105零度/零度→C105、
-     三复合201→D201、卧贴205→D205、立贴210→D210、裸钢圈101→D101、包布301→BH1；
-     压延/剥胶工序名单里不写机台号，按工序名对应到 B101/B102/剥胶 行
+   从「每日出勤名单」调取人员
+   谁对应哪一行（操作工 ← 主手、副手 ← 供料 / 卷曲 / 卷取 / 副手 / 学徒、组长 ← 同工序组长，
+   白班→早班 / 夜班→夜班，机台号先归一化）这套规则只在服务端有一份（server.js 的 kqRosterPlan），
+   AI 导入半制品数据时自动补人员用的也是它；这里只负责取方案 → 给人看预览 → 确认后写入。
    - 只写 操作工/副手1-3 姓名格，产量/报废/脱节数字一概不动；
      默认只填空格，勾选后才覆盖已填姓名；确认前全部改动在预览里列出
    ============================================================ */
-const KQ_ASSIST_RANK={'供料':0,'卷曲':1,'卷取':1,'副手':2,'学徒':3};
-const KQ_PROC_MID={'钢丝压延':'B101','纤维压延':'B102','剥胶':'剥胶'};
-/* 出勤名单特有的业务别名（2026-12-06 与生产确认）：名单里的 B303 指薄通（本页 B300），C601 指 45度包布（本页 A1）。
-   注意：这两条只对出勤名单成立，废料称重登记表里的 B303 就是垫胶本身，报废导入不用这份别名。
-   D506 的真实来源是 12-04/05 名单里的「卧贴506」（彭凯＝卧贴主手，卧贴206 的手误，全系统不存在 D5xx），
-   正则先把它转成 D506，所以别名表在转换后要再查一遍；服务端 KQ_MID_CANON 有同款条目和完整证据注释 */
-const KQ_MID_ALIAS={'B303':'B300','C601':'A1','零度':'C105','C105零度':'C105','D506':'D206',
-  '包布1#':'BH1','包布2#':'BH2','包布3#':'BH3','包布4#':'BH4','包布5#':'BH5','包布6#':'BH6','包布7#':'BH7'};
-function kqNormMid(proc,m){
-  m=String(m==null?'':m).trim();
-  let x,out;
-  if((x=m.match(/^(.*?)斜裁$/))) m=x[1].trim();          /* 斜裁是工艺后缀，归到本机台 */
-  if(!m) return KQ_PROC_MID[proc]||'';
-  if(KQ_MID_ALIAS[m]) out=KQ_MID_ALIAS[m];
-  else if((x=m.match(/^三复合(\d{3})$/))) out='D'+x[1];
-  else if((x=m.match(/^[卧立]贴(\d{3})$/))) out='D'+x[1];
-  else if((x=m.match(/^裸钢圈(\d{3})$/))) out='D'+x[1];
-  else if((x=m.match(/^包布30([1-7])$/))) out='BH'+x[1];
-  else if((x=m.match(/^B\d{3}/))) out=x[0];                 /* B201胎面 / B402内衬 → B201 / B402 */
-  else if((x=m.match(/^(\d{3})(胎面|胎侧|内衬)$/))) out='B'+x[1];
-  else if(proc==='带束'&&(x=m.match(/^C?(1\d{2})$/))) out='C'+x[1];   /* 101 / C101 → C101 */
-  else if(proc==='帘布'&&(x=m.match(/^(\d{3})$/))) out='C'+x[1];      /* 帘布名单偶省 C 前缀：203 → C203（2026-12-05 线上实例） */
-  else if(proc==='压出'&&(x=m.match(/^(\d{3})$/))) out='B'+x[1];      /* 压出同理：403 → B403 */
-  else out=m;                                               /* 其余按原值精确匹配（C201、C401…） */
-  return KQ_MID_ALIAS[out]||out;   /* 转换结果再过一遍别名表：卧贴506 → D506 → D206（别名值都是不动点，不会循环） */
-}
-
 async function pullKqRoster(){
-  const date=UI.ed, sh=UI.esh, kqShift=sh==='早'?'白班':'夜班';
-  let M=null;
+  const date=UI.ed, sh=UI.esh;
+  let d=null;
   try{
-    const r=await fetch('/api/workhour/data',{cache:'no-store'});
-    M=await r.json();
+    const r=await fetch('/api/workhour/roster-plan?date='+encodeURIComponent(date)+'&shift='+encodeURIComponent(sh),{cache:'no-store'});
+    d=await r.json();
   }catch(e){ toast('考勤数据拉取失败：'+e.message+'（需登录，且与工时核对页同一服务器）',true); return; }
-  if(!M||!M.ok){ toast('考勤数据不可用：'+((M&&M.error)||'接口无响应'),true); return; }
-  if(!(M.dates||[]).includes(date)){
-    toast(`出勤名单里没有 ${date}（现有 ${M.window?M.window.from+' ~ '+M.window.to:'无数据'}，请先导入当天考勤）`,true);
-    return;
+  if(!d||!d.ok){
+    if(d&&d.window){ toast(`出勤名单里没有 ${date}（现有 ${d.window.from} ~ ${d.window.to}，请先导入当天考勤）`,true); return; }
+    toast('考勤数据不可用：'+((d&&d.error)||'接口无响应'),true); return;
   }
-  kqShowPlan(date,sh,kqBuildPlan(date,sh,kqShift,M));
-}
-
-function kqBuildPlan(date,sh,kqShift,M){
-  const recs=(M.records||[]).filter(r=>r.d===date&&r.s===kqShift);
-  /* 1) 出勤侧：机台归一化分组；组长（类别为空）按工序收 */
-  const mach=new Map(), leaders={}, noMid=[], skipped=[];
-  for(const r of recs){
-    const role=String(r.r||'').trim(), name=String(r.n||'').trim(), proc=String(r.p||'').trim();
-    if(!name) continue;
-    if(role==='组长'){ (leaders[proc]=leaders[proc]||[]).push(name); continue; }
-    const raw=String(r.m==null?'':r.m).trim();
-    const mid=kqNormMid(proc,raw);
-    if(!mid){ noMid.push({proc,role,name}); continue; }
-    if(role!=='主手'&&!(role in KQ_ASSIST_RANK)){ skipped.push({proc,mid,role,name}); continue; }
-    let g=mach.get(mid);
-    if(!g){ g={mid,raws:new Set(),main:[],assist:[]}; mach.set(mid,g); }
-    g.raws.add(raw||mid);
-    if(role==='主手') g.main.push(name);
-    else g.assist.push({name,rank:KQ_ASSIST_RANK[role]});
-  }
-  for(const g of mach.values()){
-    g.assist.sort((a,b)=>a.rank-b.rank);                  /* 稳定排序：同岗位保持名单原顺序 */
-    g.assistMore=Math.max(0,g.assist.length-3);
-    g.assist=g.assist.slice(0,3).map(x=>x.name);
-  }
-  /* 2) 报废页侧：模板行按机台号 / 组长工序匹配 */
-  const rows=[], openMids=new Set(mach.keys()), leaderProcs=new Set(Object.keys(leaders));
-  DB.tpl.forEach((t,i)=>{
-    if(t.sh!==sh||t.rt==='值班长') return;
-    const cur=DB.recs[date+'|'+i]||{};
-    if(t.rt==='组长'){
-      if(!leaderProcs.has(t.pt)) return;
-      const list=leaders[t.pt];
-      rows.push({i,kind:'leader',label:'组长 · '+t.pt,o:list[0],oExtra:list.slice(1),a:[],raws:[t.pt],
-        cur:{o:cur.o,a1:cur.a1,a2:cur.a2,a3:cur.a3}});
-      return;
-    }
-    if(t.rt!=='机台') return;
-    const g=mach.get(t.mid);
-    if(!g) return;
-    openMids.delete(t.mid);
-    rows.push({i,kind:'machine',label:t.mid,sub:t.pt,o:g.main[0]||'',oExtra:g.main.slice(1),
-      a:g.assist,assistMore:g.assistMore,raws:[...g.raws],
-      cur:{o:cur.o,a1:cur.a1,a2:cur.a2,a3:cur.a3}});
-  });
-  const unmatchedMids=[...openMids].sort();
-  const unmatchedLeaders=[...leaderProcs].filter(p=>!DB.tpl.some(t=>t.sh===sh&&t.rt==='组长'&&t.pt===p));
-  rows.sort((x,y)=>x.i-y.i);
-  return {rows,noMid,skipped,unmatchedMids,unmatchedLeaders,mach,leaders,
-    window:M.window,nPeople:recs.length,date,sh};
+  const P=d.plan;
+  P.mach=new Map(Object.entries(P.mach||{}));   /* JSON 里没有 Map：还原给「未填入清单」用 */
+  /* 「现状」一栏以本页当前数据为准（本页可能比云端新一点） */
+  P.rows.forEach(p=>{ const cur=DB.recs[date+'|'+p.i]||{}; p.cur={o:cur.o,a1:cur.a1,a2:cur.a2,a3:cur.a3}; });
+  kqShowPlan(date,sh,P);
 }
 
 /* 预览里的一格：现状 → 将要填入的值 */
