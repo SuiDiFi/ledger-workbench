@@ -140,6 +140,10 @@
   .frow { display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; }
   .frow label { width:52px; text-align:right; color:#44576b; font-size:13px; }
   .frow input, .frow select { padding:5px 8px; border:1px solid #d6dde6; border-radius:6px; font-size:13px; flex:1; min-width:120px; }
+  .autotag { display:inline-block; margin-left:4px; padding:0 5px; border-radius:8px; background:#EDE7F6; color:#5b21b6; font-size:11px; line-height:16px; vertical-align:1px; cursor:help; }
+  .kq-pend { margin:10px 0; padding:8px 12px; background:#F5F8FF; border:1px solid #dbe3ee; border-radius:8px; font-size:13px; line-height:1.7; }
+  .kq-pend-list { display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px; }
+  .kq-pend-it { display:inline-flex; align-items:center; gap:4px; margin:0 10px 2px 0; cursor:pointer; }
 </style>
 </head>
 <body>
@@ -273,7 +277,7 @@ async function load() {
   readClearUndo(xr && xr.data && xr.data[ck]); // 这个月还有没有可撤销的「清空本月考勤」
   renderTabs();
   render();
-  document.getElementById("hint").textContent = DATA ? `${DATA.teams.length} 个队伍 · ${allPeople().length} 人` : "暂无数据，请先导入 Excel 考勤表";
+  document.getElementById("hint").textContent = hintText();
   probeBatchApi();
 }
 function renderTabs() {
@@ -301,6 +305,13 @@ function peopleOf() {
   return ps;
 }
 function isWeekend(d) { const [y, mo] = MON.split("-").map(Number); const w = new Date(y, mo - 1, d).getDay(); return w === 0 || w === 6; }
+/* 这个月还没有考勤数据时的提示：顺带把「等考勤表导入后自动录入」的新员工列出来（服务端 kqEnrollRun） */
+function emptyHtml() {
+  const pend = (DATA && Array.isArray(DATA.pending) ? DATA.pending : []).filter((e) => !allPeople().some((p) => p.name === e.name));
+  return "<p class='muted'>暂无数据。请点击右上角「导入 Excel 考勤表」，或「＋ 添加人员」先建队伍。</p>"
+    + (pend.length ? `<div class="kq-pend"><b>每日出勤名单里有 ${pend.length} 名考勤名单里没有的新员工</b>：这个月的考勤表导入后，系统自动把他们录进「新员」队伍；也可以现在就添加（点「＋ 添加人员」，打名字能带出工程、岗位）。
+      <div class="kq-pend-list">${pend.map((e) => `<span>${esc(e.name)} <span class="muted">${esc(e.gongcheng || "")} ${esc(e.gangwei || "")} · ${esc(String(e.firstSeen || "").slice(5).replace("-", "/"))} 起 ${e.n || 0} 次</span></span>`).join("")}</div></div>` : "");
+}
 
 function render() {
   flushEdit();
@@ -349,7 +360,7 @@ function applyRowFilter() {
 /* ============ 录入（照 Excel 版式） ============ */
 function renderIn(ps) {
   const el = document.getElementById("content");
-  if (!ps.length) { el.innerHTML = "<p class='muted'>暂无数据。请点击右上角「导入 Excel 考勤表」。</p>"; return; }
+  if (!ps.length) { el.innerHTML = emptyHtml(); return; }
   const rd = refDay();
   let head = `<tr><th>编号</th><th>姓名</th><th>班组</th><th>工程</th><th>岗位</th><th>出勤</th><th>休息天数</th>`;
   for (let d = 1; d <= NDAY; d++) head += `<th class="${isWeekend(d) ? "we" : ""}" ${d > rd ? 'style="color:#9fb3c8"' : ""}>${d}</th>`;
@@ -365,7 +376,7 @@ function renderIn(ps) {
   for (const [g, arr] of Object.entries(byGrp)) {
     arr.forEach((p, i) => {
       const c = calc(p);
-      body += `<tr data-g="${esc(p.grp)}" data-n="${esc(p.name)}"><td class="bhcell" title="编号按当前顺序自动生成，删除或添加人员后自动重排"><a class="delbtn" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="删除该人员（含本月全部班次记录）" onclick="delPerson(this)">×</a>${seqMap[p.grp + "\u0001" + p.name]}</td><td class="pname" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="点击改名" onclick="renamePerson(this)">${esc(p.name)}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="banzu" title="点击修改班组" onclick="editInfo(this)">${esc(p.banzu || "")}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gongcheng" title="点击修改工程" onclick="editInfo(this)">${esc(p.gongcheng || "")}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gangwei" title="点击修改岗位" onclick="editInfo(this)">${esc(p.gangwei || "")}</td><td>${fmt2(c.days)}</td><td>${fmt2(c.rest)}</td>`;
+      body += `<tr data-g="${esc(p.grp)}" data-n="${esc(p.name)}"><td class="bhcell" title="编号按当前顺序自动生成，删除或添加人员后自动重排"><a class="delbtn" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="删除该人员（含本月全部班次记录）" onclick="delPerson(this)">×</a>${seqMap[p.grp + "\u0001" + p.name]}</td><td class="pname" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="点击改名" onclick="renamePerson(this)">${esc(p.name)}${(DATA.auto || []).some((e) => e.name === p.name && e.grp === p.grp) ? '<span class="autotag" title="系统从每日出勤名单自动录入的新员工（考勤表里没有的人）。队伍、班组、岗位是按出勤名单推断的，点格子可以改；不是新员工就点前面的 × 删掉，以后不再自动录入">新</span>' : ""}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="banzu" title="点击修改班组" onclick="editInfo(this)">${esc(p.banzu || "")}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gongcheng" title="点击修改工程" onclick="editInfo(this)">${esc(p.gongcheng || "")}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gangwei" title="点击修改岗位" onclick="editInfo(this)">${esc(p.gangwei || "")}</td><td>${fmt2(c.days)}</td><td>${fmt2(c.rest)}</td>`;
       for (let d = 1; d <= NDAY; d++) {
         const code = p.days[String(d)] || "";
         const cd = CODES[code];
@@ -432,7 +443,7 @@ function anomalies(p) {
 function renderAnom(ps) {
   const el = document.getElementById("content");
   const cntEl = document.getElementById("anom-cnt");
-  if (!ps.length) { el.innerHTML = "<p class='muted'>暂无数据。请点击右上角「导入 Excel 考勤表」。</p>"; cntEl.style.display = "none"; return; }
+  if (!ps.length) { el.innerHTML = emptyHtml(); cntEl.style.display = "none"; return; }
   const rows = [];
   for (const p of ps) {
     const ans = anomalies(p);
@@ -460,7 +471,7 @@ function renderAnom(ps) {
 /* ============ 出勤汇总 ============ */
 function renderSum(ps) {
   const el = document.getElementById("content");
-  if (!ps.length) { el.innerHTML = "<p class='muted'>暂无数据。请点击右上角「导入 Excel 考勤表」。</p>"; return; }
+  if (!ps.length) { el.innerHTML = emptyHtml(); return; }
   const cols = ["w12","n12","m12","h8","h4","shi","bing","nian","kuang","unk"];
   const colNames = {w12:"白12h",n12:"夜12h",m12:"中12h",h8:"8h",h4:"4h",shi:"事假",bing:"病假",nian:"年休",kuang:"旷工",unk:"待定"};
   const head = `<tr><th>队伍</th><th>姓名</th><th>班组</th><th>工程</th><th>出勤天数</th><th>休息天数</th>${cols.map((c) => `<th>${colNames[c]}</th>`).join("")}</tr>`;
@@ -1450,7 +1461,7 @@ async function delPerson(a) {
     const t = DATA.teams.find((t) => t.grp === g);
     if (t) t.people = t.people.filter((p) => p.name !== n);
     renderTabs(); render();
-    document.getElementById("hint").textContent = `${DATA.teams.length} 个队伍 · ${allPeople().length} 人`;
+    document.getElementById("hint").textContent = hintText();
   }
 }
 /* ============ 删除人员：逐行 × + 离职/异动批量清理 ============ */
@@ -1520,38 +1531,82 @@ async function doDelSelected() {
   closeModal();
   SEL = null; RNG = null; ANCHOR = null; UNDO = null;
   renderTabs(); render();
-  document.getElementById("hint").textContent = `${DATA.teams.length} 个队伍 · ${allPeople().length} 人`;
+  document.getElementById("hint").textContent = hintText();
   setMsg(`已删除 ${ok} 人${fail ? "，" + fail + " 人失败（可点「刷新」核对）" : " ✓"}`);
 }
 
 function addPerson() {
+  /* 队伍可以选已有的，也可以新建（用户 2026-12-06：原来只能选已有的队伍，找不到「添加队伍」）；
+     班组 / 工程 / 岗位给现有写法的下拉提示；每日出勤名单里等着录入考勤的新员工，打名字就能带出 工程岗位 */
   const teams = DATA ? DATA.teams.map((t) => t.grp) : [];
-  if (!teams.length) { alert("请先导入 Excel 考勤表（需要队伍数据）"); return; }
+  const vals = (f) => [...new Set(allPeople().map((p) => String(p[f] || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh"));
+  const pending = (DATA && Array.isArray(DATA.pending) ? DATA.pending : []).filter((e) => !allPeople().some((p) => p.name === e.name));
+  const dl = (id, list) => `<datalist id="${id}">${list.map((v) => `<option value="${esc(v)}">`).join("")}</datalist>`;
   const box = document.getElementById("mbox");
   box.innerHTML = `<h3>添加人员</h3>
-    <div class="frow"><label>队伍</label><select id="ap-grp">${teams.map((g) => `<option ${g === TEAM ? "selected" : ""}>${esc(g)}</option>`).join("")}</select></div>
-    <div class="frow"><label>姓名</label><input id="ap-name" placeholder="必填"></div>
-    <div class="frow"><label>班组</label><input id="ap-banzu"></div>
-    <div class="frow"><label>工程</label><input id="ap-gongcheng"></div>
-    <div class="frow"><label>岗位</label><input id="ap-gangwei"></div>
+    <div class="frow"><label>队伍</label><select id="ap-grp">${teams.map((g) => `<option ${g === TEAM ? "selected" : ""}>${esc(g)}</option>`).join("")}<option value="__new">＋ 新建队伍…</option></select>
+      <input id="ap-grp-new" placeholder="新队伍的名称" style="display:none;flex:1" maxlength="20"></div>
+    <div class="frow"><label>姓名</label><input id="ap-name" placeholder="必填" list="ap-names" maxlength="20"></div>
+    <div class="frow"><label>班组</label><input id="ap-banzu" list="ap-banzu" placeholder="可留空" maxlength="10"></div>
+    <div class="frow"><label>工程</label><input id="ap-gongcheng" list="ap-gongcheng" placeholder="可留空" maxlength="20"></div>
+    <div class="frow"><label>岗位</label><input id="ap-gangwei" list="ap-gangwei" placeholder="可留空" maxlength="20"></div>
+    ${dl("ap-banzu", vals("banzu"))}${dl("ap-gongcheng", vals("gongcheng"))}${dl("ap-gangwei", vals("gangwei"))}
+    <datalist id="ap-names">${pending.map((e) => `<option value="${esc(e.name)}">${esc(e.gongcheng || "")} ${esc(e.gangwei || "")}</option>`).join("")}</datalist>
+    ${pending.length ? `<div class="kq-pend" style="margin:4px 0 6px"><b>每日出勤名单里有 ${pending.length} 名新员工</b>还没进考勤名单（打上面的姓名就能带出工程、岗位）：
+      ${pending.map((e) => `<label class="kq-pend-it"><input type="checkbox" data-n="${esc(e.name)}"> ${esc(e.name)} <span class="muted">${esc(e.gongcheng || "")} ${esc(e.gangwei || "")}</span></label>`).join("")}
+      <span class="muted">不着急的话，这个月的考勤表导入后系统会自动把他们录进「新员」队伍</span></div>` : ""}
     <p class="muted" style="margin:6px 0">新增后直接在录入页点格子记考勤；下月导入 Excel 会覆盖名单。</p>
     <p style="margin-top:12px;text-align:right"><button onclick="closeModal()">取消</button> <button class="primary" style="background:#2e9e5b;color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer" onclick="doAddPerson()">保存</button></p>`;
   document.getElementById("modal").style.display = "flex";
+  const grpSel = document.getElementById("ap-grp"), grpNew = document.getElementById("ap-grp-new");
+  grpSel.onchange = () => { grpNew.style.display = grpSel.value === "__new" ? "" : "none"; if (grpNew.style.display === "") grpNew.focus(); };
+  const pickPending = (n) => {
+    const e = pending.find((x) => x.name === n);
+    if (!e) return;
+    document.getElementById("ap-gongcheng").value = e.gongcheng || "";
+    document.getElementById("ap-gangwei").value = e.gangwei || "";
+    document.getElementById("ap-banzu").value = e.banzu || "";
+  };
+  document.getElementById("ap-name").oninput = (ev) => pickPending(ev.target.value.trim());
+  box.querySelectorAll(".kq-pend-it input").forEach((c) => { c.onchange = () => { if (c.checked) { document.getElementById("ap-name").value = c.dataset.n; pickPending(c.dataset.n); } }; });
   document.getElementById("ap-name").focus();
 }
+/* 添加人员时选的队伍：选了「新建队伍」就用输入的名字 */
+function apGrpValue() {
+  const sel = document.getElementById("ap-grp");
+  if (sel.value !== "__new") return sel.value;
+  const v = document.getElementById("ap-grp-new").value.trim();
+  if (!v) alert("请填写新队伍的名称");
+  else if (DATA && DATA.teams.some((t) => t.grp === v)) { alert(`已经有「${v}」这个队伍了，请在下拉里选它`); return ""; }
+  return v;
+}
 async function doAddPerson() {
-  const grp = document.getElementById("ap-grp").value;
+  const grp = apGrpValue();
   const name = document.getElementById("ap-name").value.trim();
-  if (!name) { alert("姓名必填"); return; }
-  const r = await personPost({ m:MON, grp, name, action:"add", bh:"", banzu:document.getElementById("ap-banzu").value.trim(), gongcheng:document.getElementById("ap-gongcheng").value.trim(), gangwei:document.getElementById("ap-gangwei").value.trim() });
+  if (!grp || !name) { if (!name) alert("姓名必填"); return; }
+  const info = { banzu: document.getElementById("ap-banzu").value.trim(), gongcheng: document.getElementById("ap-gongcheng").value.trim(), gangwei: document.getElementById("ap-gangwei").value.trim() };
+  const r = await personPost(Object.assign({ m: MON, grp, name, action: "add", bh: "" }, info));
   if (r.ok) {
+    // 这个月原来没有任何数据：整页重新加载。系统顺带录进了别的新员工（这个月第一次有数据，等导入的就录进来了）：也重新加载，不然页面上看不到
+    const joined = r.enroll ? (r.enroll.on || []).concat(r.enroll.back || []) : [];
+    if (!DATA || r.enroll) {
+      TEAM = grp; closeModal(); await load();
+      if (joined.length) setMsg(`已添加 ${name}；系统顺带把新员工 ${[...new Set(joined.map((x) => String(x).replace(/^\S+ /, "")))].join("、")} 录进了考勤统计，请核对队伍 / 班组 / 工程 / 岗位`);
+      return;
+    }
     let t = DATA.teams.find((t) => t.grp === grp);
     if (!t) { t = { grp, people: [] }; DATA.teams.push(t); }
-    t.people.push({ name, bh:"", banzu:document.getElementById("ap-banzu").value.trim(), gongcheng:document.getElementById("ap-gongcheng").value.trim(), gangwei:document.getElementById("ap-gangwei").value.trim(), days:{} });
+    t.people.push(Object.assign({ name, bh: "", days: {} }, info));
     closeModal();
     TEAM = grp; renderTabs(); render();
-    document.getElementById("hint").textContent = `${DATA.teams.length} 个队伍 · ${allPeople().length} 人`;
+    document.getElementById("hint").textContent = hintText();
   }
+}
+function hintText() {
+  if (!DATA) return "暂无数据，请先导入 Excel 考勤表";
+  const n = (DATA.auto || []).length, w = (DATA.pending || []).length;
+  if (!DATA.teams.length) return "本月还没有考勤数据" + (w ? `：每日出勤名单里有 ${w} 名新员工，等考勤表导入后自动录入「新员」队伍（也可以点「添加人员」现在加）` : "，请先导入 Excel 考勤表，或点「添加人员」先建队伍");
+  return `${DATA.teams.length} 个队伍 · ${allPeople().length} 人` + (n ? ` · 其中 ${n} 人是系统从每日出勤名单自动录入的新员工，请核对` : "");
 }
 
 /* 焦点不在单格输入框时：方向键移动/Shift 扩选、直接打字、Ctrl+C/A/D/Z 批量操作（Ctrl+V 交给 paste 事件） */

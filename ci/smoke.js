@@ -684,6 +684,128 @@ function checkComposed(name, viewFile, engineFile, body) {
     const vwPost = await fetch(BASE + "/api/import/weigh", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: "{}" });
     const vwFix = await fetch(BASE + "/api/badge/fix-names", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: "{}" });
     if (edUndo.ok === false && vwPost.status === 403 && vwFix.status === 403) ok("权限边界（录入员不能撤销批次；只读账号不能导入，也不能触发台账姓名改正）"); else fail("import permissions", JSON.stringify(edUndo).slice(0, 200) + " viewer=" + vwPost.status + " fix=" + vwFix.status);
+    // 每日出勤名单：机台按「机台名称对照」认写法、姓名按考勤统计的名单校准、新员工自动录入考勤统计
+    // （规则只在服务端一份：normKqMachineBase / kqCalOne / kqEnrollRun）。月份用 2098，避开上面的数据
+    {
+    const EM = "2098-11", D1 = "2098-11-03", D2 = "2098-11-04", WD = ["周一", "周二"];
+    const person = (name, banzu, gongcheng, gangwei) => ({ name, banzu, gongcheng, gangwei, days: { "1": "Y1" } });
+    await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-enroll-kq", data: { month: EM, teams: [
+      { grp: "甲队", people: [person("刘晟全", "A", "压出", "胎面卷取"), person("陈小宾", "A", "压出", "主手"), person("陈小丽", "B", "钢丝圈", "主手"), person("王刚", "A", "压出", "卷取"), person("王杰", "A", "压出", "内衬供料"), person("汪白明", "B", "带束", "副手"), person("周庆", "B", "钢丝圈", "主手"), person("普有为", "B", "帘裁", "主手"), person("赵铁柱", "B", "带束", "主手")] },
+      { grp: "乙队", people: [person("王豹", "B", "压出", "卷取"), person("方晨", "B", "带束", "主手"), person("钱多多", "B", "钢丝圈", "主手")] },
+    ] } });
+    const row = (d, i, proc, m, role, name) => [d, WD[i], "白班", proc, m, role, name];
+    const kwE = { dates: [D1, D2], detail: [
+      row(D1, 0, "压出", "胎面201", "主手", "晟全"), row(D1, 0, "压出", "B201胎面", "主手", "周庆"), row(D1, 0, "压出", "B201", "供料", "王杰"), row(D1, 0, "压出", "b201", "卷曲", "王钢"),
+      row(D1, 0, "压出", "403内衬", "供料", "陈小斌"), row(D1, 0, "压出", "B202", "主手", "号压出"), row(D1, 0, "压出", "", "主手", "主手张"), row(D1, 0, "压出", "", "主手", "离职张"),
+      row(D1, 0, "钢丝圈", "21O机台", "主手", "陈小斌"), row(D1, 0, "钢丝圈", "立贴211", "主手", "钱多多"), row(D1, 0, "钢丝圈", "三复合201", "主手", "汪百明"),
+      row(D1, 0, "钢丝圈", "D215", "主手", "方晨"), row(D1, 0, "钢丝圈", "包布1#", "学徒", "熊建华"),
+      row(D1, 0, "带束", "C104", "分条工", "敖广辉"), row(D1, 0, "带束", "C104", "主手", "赵铁柱"), row(D1, 0, "带束", "c104", "副手", "方晨"),
+      row(D1, 0, "帘布", "小冠带501", "主手", "普有为"), row(D1, 0, "帘布", "203", "卷取", "敷皮陈"), row(D1, 0, "帘布", "帘布C203", "卷取", "乜晓梅"),
+      row(D2, 1, "钢丝圈", "包布2#", "主手", "熊建华"), row(D2, 1, "钢丝圈", "301", "辅助", "陈小丽"), row(D2, 1, "带束", "C104", "分条工", "敖广辉"),
+      row(D2, 1, "帘布", "帘布C203", "主手", "普有为"), row(D2, 1, "帘布", "203", "卷取", "乜晓梅"),
+    ] };
+    const kcE = await tokPost("/api/import/kaoqinwarn", { dryRun: false, data: kwE });
+    const kqE = await jget("/api/kaoqin/data?m=" + EM);
+    const inTeam = (d, g, n) => ((d.teams || []).find((t) => t.grp === g) || { people: [] }).people.find((p) => p.name === n);
+    const xiong = inTeam(kqE, "新员", "熊建华"), ao = inTeam(kqE, "新员", "敖广辉"), nie = inTeam(kqE, "甲队", "乜晓梅");
+    const wE = (kcE.warnings || []).join("|");
+    if (kcE.ok && kcE.changed && kcE.enroll && kcE.enroll.on.slice().sort().join() === "乜晓梅,敖广辉,熊建华" && !kcE.enroll.wait.length && !kcE.enroll.back.length
+      && /新员工已自动录入考勤统计/.test(wE) && xiong && ao && xiong.gongcheng === "钢丝圈" && xiong.gangwei === "培训生" && ao.gongcheng === "钢裁" && ao.gangwei === "分条工"
+      && nie && nie.banzu === "B" && nie.gangwei === "卷取" && (kqE.auto || []).map((x) => x.name).sort().join() === "乜晓梅,敖广辉,熊建华"
+      && !kqE.teams.some((t) => t.people.some((p) => p.name === "敷皮陈")) && !kqE.pending.length)
+      ok("每日出勤名单导入后：考勤统计里没有的新员工出现满两天自动录入考勤统计（工程、岗位取自出勤名单：带束 → 钢裁、学徒 → 培训生；同机台同事队伍一致的跟着记，认不出的记「新员」）；只出现一天的不录入");
+    else fail("kq enroll on import", JSON.stringify({ kc: kcE && { ok: kcE.ok, changed: kcE.changed, err: kcE.errors, warn: kcE.warnings, enroll: kcE.enroll }, kqOk: kqE.ok, auto: kqE.auto, pending: kqE.pending, teams: (kqE.teams || []).map((t) => t.grp + ":" + t.people.map((p) => p.name + "/" + p.banzu).join("/")), xiong, ao, nie }).slice(0, 900));
+    let whE = await jget("/api/workhour/data");
+    const iss = (t) => whE.issues.filter((i) => i.t === t);
+    const fix = (raw) => iss("namefix").find((i) => i.n === raw);
+    const on = (d, m, role) => whE.records.find((r) => r.d === d && r.m === m && r.r === role);
+    const b201 = whE.records.filter((r) => r.d === D1 && r.m === "B201").map((r) => r.r + ":" + r.n + (r.raw !== r.n ? "(" + r.raw + ")" : "")).sort().join(" ");
+    const nv = (d, m, role) => { const r = on(d, m, role); return r ? r.n : "∅"; };
+    const namesGot = [nv(D1, "D210", "主手"), nv(D1, "D211", "主手"), nv(D1, "D201", "主手"), nv(D1, "B403", "供料"), nv(D1, "C501", "主手"), nv(D2, "C203", "主手"), nv(D1, "BH1", "学徒"), nv(D2, "BH1", "辅助")].join("|");
+    if (whE.ok && fix("晟全") && fix("晟全").n2 === "刘晟全" && fix("陈小斌") && fix("陈小斌").n2 === "陈小宾" && fix("陈小斌").c === 2 && fix("汪百明") && fix("汪百明").n2 === "汪白明"
+      && iss("namesus").some((i) => i.n === "王钢" && i.near.includes("王刚") && i.near.includes("王豹") && !i.near.includes("王杰"))
+      && iss("badname").map((i) => i.n).sort().join() === "主手张,号压出,离职张" && !whE.people.some((p) => ["号压出", "主手张", "离职张"].includes(p.name))
+      && namesGot === "陈小丽|钱多多|汪白明|陈小宾|普有为|普有为|熊建华|陈小丽"
+      && b201 === "主手:刘晟全(晟全) 主手:周庆 供料:王杰 卷曲:王钢" && iss("munknown").map((i) => i.p + i.m).sort().join() === "钢丝圈D215"
+      && iss("mconflict").some((i) => i.d === D1 && i.p === "压出" && i.list.some((x) => x.m === "B201" && x.ns.sort().join() === "刘晟全,周庆" && x.sib.join() === "B202"))
+      && whE.people.find((p) => p.name === "刘晟全").raws.join() === "晟全" && whE.people.find((p) => p.name === "熊建华").auto === true
+      && whE.machines && whE.machines["钢丝圈"][0].join() === "D101,裸钢圈101" && whE.multiOk.join() === "C402")
+      ok("机台写法按对照表归一（胎面201 / B201胎面 / b201 / 403内衬 / 21O机台 / 立贴211 / 三复合201 / 包布1# / 301 / 小冠带501 / 帘布C203）；姓名按考勤名单校准（晟全 → 刘晟全、陈小斌 按工程分别读作 陈小宾 / 陈小丽、汪百明 → 汪白明）；王钢 候选一多不猜（同班的 王杰 不算候选）；不像姓名的不算人；机台不在表里、一台机多个主手都列进待核实");
+    else fail("kq calibrate", JSON.stringify({ namesGot, ok: whE.ok, err: whE.error, fix: iss("namefix").map((i) => i.n + "→" + i.n2 + "×" + i.c), sus: iss("namesus"), bad: iss("badname").map((i) => i.n), d210: on(D1, "D210", "主手"), b403: on(D1, "B403", "供料"), c501: on(D1, "C501", "主手"), c203: on(D2, "C203", "主手"), bh1: [on(D1, "BH1", "学徒"), on(D2, "BH1", "辅助")], b201, unk: iss("munknown"), conf: iss("mconflict").map((i) => i.d + " " + i.p + " " + JSON.stringify(i.list)), rs: whE.people.filter((p) => ["刘晟全", "熊建华"].includes(p.name)).map((p) => [p.name, p.raws, p.auto]) }).slice(0, 900));
+    const alOk = await jpost("/api/workhour/alias", { raw: "王钢", name: "王刚" });
+    const alBad = await jpost("/api/workhour/alias", { raw: "某某", name: "名单里没有的人" });
+    whE = await jget("/api/workhour/data");
+    if (alOk.ok && alOk.name === "王刚" && alBad.ok === false && /名单里没有/.test(alBad.error) && !whE.issues.some((i) => i.t === "namesus" && i.n === "王钢")
+      && whE.issues.some((i) => i.t === "namefix" && i.n === "王钢" && i.n2 === "王刚") && JSON.parse(await lsVal("gangxiao_alias_v1"))["王钢"] === "王刚")
+      ok("姓名对照表（POST /api/workhour/alias，与岗效报表同一份）：「王钢」指定为 王刚 后名单按 王刚 读；名单里没有的人不能指定");
+    else fail("kq alias", JSON.stringify({ alOk, alBad, sus: whE.issues.filter((i) => i.t === "namesus"), fix: whE.issues.filter((i) => i.n === "王钢") }).slice(0, 500));
+    const delE = await jpost("/api/kaoqin/person", { m: EM, grp: "新员", name: "熊建华", action: "del" });
+    const en2 = await jpost("/api/workhour/enroll", {});
+    const kq2 = await jget("/api/kaoqin/data?m=" + EM);
+    const en3 = await jpost("/api/workhour/enroll", { force: ["敷皮陈"] });
+    const kq3 = await jget("/api/kaoqin/data?m=" + EM);
+    whE = await jget("/api/workhour/data");
+    const nfE = (n) => whE.issues.find((i) => i.t === "newface" && i.n === n);
+    const fu = kq3.teams.reduce((a, t) => a.concat(t.people), []).find((p) => p.name === "敷皮陈");
+    if (delE.ok && en2.ok && !en2.enroll.on.length && !en2.enroll.back.length && !kq2.auto.some((x) => x.name === "熊建华") && nfE("熊建华") && nfE("熊建华").enroll && nfE("熊建华").enroll.state === "off"
+      && en3.ok && en3.enroll.on.join() === "敷皮陈" && kq3.auto.map((x) => x.name).sort().join() === "乜晓梅,敖广辉,敷皮陈" && fu && fu.gangwei === "卷取")
+      ok("考勤页删掉自动录入的新员工 → 以后不再自动录入；页面「现在录入」（force）不受「满两天」限制");
+    else fail("kq enroll del/force", JSON.stringify({ delE, en2, en3, auto2: kq2.auto.map((x) => x.name), auto3: kq3.auto.map((x) => x.name), fu, nf: whE.issues.filter((i) => i.t === "newface") }).slice(0, 700));
+    // 当月考勤表还没导入：先记成「等导入」，不单独造月份；考勤表导入后自动录进「新员」
+    const FM = "2098-12", D3 = "2098-12-01", D4 = "2098-12-02";
+    const kcF = await tokPost("/api/import/kaoqinwarn", { dryRun: false, data: { dates: [D3, D4], detail: [row(D3, 0, "带束", "C104", "分条工", "牛得草"), row(D4, 1, "带束", "C104", "分条工", "牛得草")] } });
+    const kqF = await jget("/api/kaoqin/data?m=" + FM);
+    const kqImp = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-enroll-kq2", data: { month: FM, teams: [{ grp: "丙队", people: [person("普有为", "B", "帘裁", "主手")] }] } });
+    const kqF2 = await jget("/api/kaoqin/data?m=" + FM);
+    const wF = (kqImp.warnings || []).join("|");
+    if (kcF.ok && kcF.enroll && kcF.enroll.wait.join() === "牛得草" && /当月考勤表还没导入/.test((kcF.warnings || []).join("|")) && kqF.ok && !kqF.teams.length && kqF.pending.length === 1 && kqF.pending[0].name === "牛得草" && kqF.pending[0].gongcheng === "钢裁"
+      && kqImp.ok && /牛得草/.test(wF) && /新员/.test(wF) && kqF2.teams.map((t) => t.grp).sort().join() === "丙队,新员" && kqF2.auto.map((x) => x.name).join() === "牛得草" && !kqF2.pending.length)
+      ok("当月考勤表还没导入：新员工先记成「等导入」（考勤页据此提示），不单独造月份；考勤表导入后自动录进「新员」队伍");
+    else fail("kq enroll wait", JSON.stringify({ kc: kcF && { ok: kcF.ok, err: kcF.errors, warn: kcF.warnings, enroll: kcF.enroll }, kqF, imp: kqImp && { ok: kqImp.ok, err: kqImp.errors, warn: kqImp.warnings }, teams: kqF2.teams.map((t) => t.grp + ":" + t.people.map((p) => p.name).join("/")), auto: kqF2.auto }).slice(0, 800));
+    // 以后每个月：上个月系统自动录入的新员工还在出勤名单里、这个月的表里没有他 → 建表时接着带进去；表里已经有他的不重复；这个月删过的不带
+    const D5 = "2098-12-05";
+    WD.push("周三");
+    await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-enroll-kq3", data: { month: FM, teams: [{ grp: "甲队", people: [person("乜晓梅", "B", "帘裁", "卷取")] }] } });
+    await jpost("/api/kaoqin/person", { m: FM, grp: "丙队", name: "敷皮陈", action: "add" });
+    await jpost("/api/kaoqin/person", { m: FM, grp: "丙队", name: "敷皮陈", action: "del" });
+    const kcG = await tokPost("/api/import/kaoqinwarn", { dryRun: false, data: { dates: [D3, D4, D5], detail: [row(D3, 0, "带束", "C104", "分条工", "牛得草"), row(D4, 1, "带束", "C104", "分条工", "牛得草"), row(D5, 2, "带束", "C104", "分条工", "敖广辉"), row(D5, 2, "帘布", "帘布C203", "卷取", "乜晓梅"), row(D5, 2, "帘布", "203", "卷取", "敷皮陈")] } });
+    const kqG = await jget("/api/kaoqin/data?m=" + FM), kqG11 = await jget("/api/kaoqin/data?m=" + EM);
+    const cnt = (d, n) => d.teams.reduce((a, t) => a + t.people.filter((p) => p.name === n).length, 0);
+    const aoG = kqG.teams.find((t) => t.grp === "新员").people.find((p) => p.name === "敖广辉");
+    if (kcG.ok && kcG.enroll && kcG.enroll.on.join() === "敖广辉" && !kcG.enroll.back.length && kqG.auto.map((x) => x.name).sort().join() === "敖广辉,牛得草" && cnt(kqG, "敖广辉") === 1 && cnt(kqG, "乜晓梅") === 1 && cnt(kqG, "敷皮陈") === 0
+      && aoG && aoG.gangwei === "分条工" && aoG.gongcheng === "钢裁" && cnt(kqG11, "敖广辉") === 1 && cnt(kqG11, "敷皮陈") === 1)
+      ok("下个月有了考勤表：上个月系统自动录入的新员工还在出勤名单里、表里没有他 → 接着带进下个月（队伍 / 工程 / 岗位照旧）；表里已经有他的不重复、这个月删过的不带；上个月的表不动");
+    else fail("kq enroll carry", JSON.stringify({ kc: kcG && { ok: kcG.ok, err: kcG.errors, enroll: kcG.enroll }, teams: kqG.teams.map((t) => t.grp + ":" + t.people.map((p) => p.name).join("/")), auto: kqG.auto.map((x) => x.name), aoG, n11: [cnt(kqG11, "敖广辉"), cnt(kqG11, "敷皮陈")] }).slice(0, 700));
+    // 这个月原来没有考勤表：在考勤页添加人员 → 这个月第一次有了数据，等导入的新员工同时录进来；接口回 enroll，页面据此重新加载
+    const NY = "2099-01", N1 = "2099-01-02", N2 = "2099-01-03";
+    const kcH = await tokPost("/api/import/kaoqinwarn", { dryRun: false, data: { dates: ["2098-12-20", "2098-12-21", N1, N2], detail: [row("2098-12-20", 0, "带束", "C104", "分条工", "邢远道"), row("2098-12-21", 1, "带束", "C104", "分条工", "邢远道"), row(N1, 0, "带束", "C104", "分条工", "苟小强"), row(N2, 1, "带束", "C104", "分条工", "苟小强")] } });   // 邢远道 只在上个月出现过：也记到当前月
+    const whH = await jget("/api/workhour/data");   // 要在下面添加人员之前看：录进考勤统计以后就不再是「新员工」这一条了
+    const ydH = whH.issues.find((i) => i.t === "newface" && i.n === "邢远道"), ggH = whH.issues.find((i) => i.t === "newface" && i.n === "苟小强");
+    const addH = await jpost("/api/kaoqin/person", { m: NY, grp: "新队伍", name: "测试员", action: "add" });
+    const kqH = await jget("/api/kaoqin/data?m=" + NY);
+    if (kcH.ok && kcH.enroll && kcH.enroll.wait.slice().sort().join() === "苟小强,邢远道" && ydH && ydH.enroll && ydH.enroll.state === "wait" && ydH.enroll.month === NY && ydH.days === 2
+      && ggH && ggH.enroll && ggH.enroll.state === "wait" && ggH.enroll.month === NY
+      && addH.ok && addH.enroll && addH.enroll.on.slice().sort().join() === "苟小强,邢远道" && kqH.teams.map((t) => t.grp).sort().join() === "新员,新队伍" && kqH.auto.map((x) => x.name).sort().join() === "苟小强,邢远道" && !kqH.pending.length)
+      ok("这个月原来没有考勤表：新员工先记成「等导入」（只进名单最后一天所在的月，上个月出现过的也记到这个月）；在考勤页添加人员后这个月有了数据，等导入的同时录进来，接口回 enroll 让页面重新加载");
+    else fail("kq enroll on add", JSON.stringify({ kc: kcH && { ok: kcH.ok, err: kcH.errors, enroll: kcH.enroll }, ydH, add: addH, teams: kqH.teams.map((t) => t.grp + ":" + t.people.map((p) => p.name).join("/")), auto: kqH.auto.map((x) => x.name) }).slice(0, 700));
+    // 这个月唯一的正经名单被删掉（导入被撤销时同理，撤销接口里也会跑一遍）：只剩系统自动录入的人 → 不算有了考勤表，撤掉自动录入的、回到「等导入」
+    const delH = await jpost("/api/kaoqin/person", { m: NY, grp: "新队伍", name: "测试员", action: "del" });
+    const enH = await jpost("/api/workhour/enroll", {});
+    const kqH2 = await jget("/api/kaoqin/data?m=" + NY);
+    const monH = await jget("/api/kaoqin/months");
+    if (delH.ok && enH.ok && enH.enroll && enH.enroll.wait.slice().sort().join() === "苟小强,邢远道" && !kqH2.teams.length && !kqH2.auto.length && kqH2.pending.map((x) => x.name).sort().join() === "苟小强,邢远道" && !monH.months.some((x) => x.month === NY))
+      ok("这个月的正经名单删光了（或导入被撤销）、只剩系统自动录入的人：不算有了考勤表，撤掉自动录入的、回到「等导入」，月份列表里不再出现这个月");
+    else fail("kq enroll month emptied", JSON.stringify({ delH, en: enH.enroll, teams: kqH2.teams.map((t) => t.grp + ":" + t.people.map((p) => p.name).join("/")), auto: kqH2.auto.map((x) => x.name), pend: kqH2.pending.map((x) => x.name), months: monH.months }).slice(0, 600));
+    const vwEnroll = await fetch(BASE + "/api/workhour/enroll", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: "{}" });
+    const vwAlias = await fetch(BASE + "/api/workhour/alias", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: JSON.stringify({ raw: "x", name: "y" }) });
+    const auditE = await jget("/api/admin/audit?limit=300");
+    if (vwEnroll.status === 403 && vwAlias.status === 403 && auditE.logs.some((l) => l.action === "kaoqin_auto_enroll") && auditE.logs.some((l) => l.action === "kq_alias" && /王钢/.test(l.detail || "")))
+      ok("只读账号不能触发新员工录入、不能改姓名对照表（403）；两者都记审计"); else fail("kq enroll permissions", JSON.stringify({ vwEnroll: vwEnroll.status, vwAlias: vwAlias.status, acts: [...new Set(auditE.logs.map((l) => l.action))] }).slice(0, 300));
+    const docMd = await (await fetch(BASE + "/api-docs.md")).text();
+    const docHtml = await (await fetch(BASE + "/api-docs")).text();
+    if (/### 8\.1 机台名称对照/.test(docMd) && /裸钢圈101/.test(docMd) && /立贴210/.test(docMd) && /包布1#/.test(docMd) && /### 8\.2 姓名自动校准与新员工/.test(docMd) && /<!-- gen:kq-machines --><table/.test(docHtml) && /裸钢圈101/.test(docHtml))
+      ok("接口文档 8.1 机台名称对照、8.2 姓名校准与新员工（网页版和纯文本版都有，机台表由代码生成）"); else fail("kq docs", docMd.slice(docMd.indexOf("8 · 工时核对"), docMd.indexOf("8 · 工时核对") + 600));
+    }
     await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
     if ((await tokGet("/api/import/schema")).status === 401) ok("吊销令牌后立刻失效（401）"); else fail("token revoke", "status " + (await tokGet("/api/import/schema")).status);
     // 已吊销的令牌不能再改板块；录入员不能改令牌板块（管理接口仅管理员）
