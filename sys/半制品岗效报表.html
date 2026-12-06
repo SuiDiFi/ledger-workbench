@@ -69,6 +69,31 @@ td.miss{color:#b45309;background:#fff8e8}
 .wkrow{cursor:pointer}
 .wkrow:hover td{background:#f4f9ff}
 .wkrow.onrow td{background:#eef6ee}
+/* 姓名格标记：⚠ = 这格有问题（两人同格 / 残缺 / 名单外），鼠标放上去看说明 */
+.nmx{display:inline-block;margin-left:5px;padding:0 5px;border-radius:9px;font-size:11px;line-height:16px;vertical-align:1px;cursor:help;background:#fff1d6;color:#a05a00;border:1px solid #f3cf8a}
+.nmx.bad{background:#fde8e8;color:#b42318;border-color:#f3b3ae}
+.nmsh{font-weight:700;color:#a05a00}
+/* 名单核对卡片 */
+#chkHead{display:flex;gap:14px;align-items:center;flex-wrap:wrap;cursor:pointer;user-select:none}
+#chkHead h3{font-size:14px;color:#1d3a5c;margin:0}
+#chkHead .chip{padding:2px 9px;border-radius:11px;font-size:12px;background:#eef3f9;color:#3d5878}
+#chkHead .chip.warn{background:#fff1d6;color:#a05a00}
+#chkHead .chip.bad{background:#fde8e8;color:#b42318}
+#chkHead .chip.ok{background:#e6f6ec;color:#15803d}
+#chkHead .caret{color:#7a8b9c;font-size:12px}
+#chkBody{margin-top:12px}
+.chkTabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.chkTabs button{padding:5px 12px;border:1px solid #d6dde6;background:#f7fafc;border-radius:6px;cursor:pointer;color:#22303f;font-size:12.5px}
+.chkTabs button.on{background:#1d3a5c;color:#fff;border-color:#1d3a5c}
+.chkTabs button i{font-style:normal;color:#b45309;margin-left:4px}
+.chkTabs button.on i{color:#ffd58a}
+.monGo{padding:3px 10px;border-radius:6px;border:1px solid #d6dde6;background:#fff;cursor:pointer;font-size:12.5px;color:#1d3a5c;margin:0 3px}
+.monGo:hover{border-color:#2e6fbd;color:#2e6fbd}
+#chkBody table{font-size:12px}
+#chkBody td.l,#chkBody th.l{text-align:left}
+#chkBody .why{white-space:normal;min-width:260px;text-align:left;line-height:1.5}
+#chkBody tr.rclick td{background:#fffbe8}
+#chkBody tr.gclick td{background:#e3ecf7!important;font-weight:700;color:#1d3a5c;text-align:left}
 @media print{header,.bar,.tools{display:none}main{max-width:none}table{font-size:10px}th,td{padding:2px 4px}}
 </style>
 </head>
@@ -96,10 +121,15 @@ td.miss{color:#b45309;background:#fff8e8}
     <div id="tbl"></div>
     <div class="muted" style="margin-top:10px">
       说明：数据源＝报废·脱节系统云台账（每日产量/报废/脱节记录与奖惩参数）＋考勤统计系统；全页约 30 秒自动刷新（含周视图），也可手动「刷新数据」。岗位标准岗效 / 考核奖罚（元）/ 实得岗效为人工填写，填写后自动保存并同步；报废奖罚 / 脱节奖罚 / 奖罚合计（元·自动）按报废·脱节系统「个人查询」口径自动提取（主手全额、副手连带比例），随台账更新实时重算，无需填写；在岗天数取考勤表出勤代码按班次格实算（12h/8h 班 = 1 天，H/2 也算 1 天，改完考勤格子即更新），休息天数＝考勤已录入区间内未出勤天数；
-      日均＝总量÷在岗天数（考勤未匹配人员按有产量记录天数计算，标黄，可在「姓名对照表」里映射到考勤表姓名）。机台产量只归主手，副手不承担产量、仅连带承担报废/脱节奖罚；组长/值班长产量为其所辖机台合计，报废/脱节优先取汇总行手填值，未填则按机台合计。
+      日均＝总量÷在岗天数（考勤未匹配人员按有产量记录天数计算，标黄，可在「姓名对照表」里映射到考勤表姓名）。
+      <b>人数口径</b>：「上台账 N 人」是本月报废·脱节台账姓名格里出现过的人（去重），「M 行」是 工序＋岗位＋姓名 的行数——同一个月干过两个岗位的人占两行，所以行数不等于人数；它与考勤名单人数差在哪，看下方「名单核对」。
+      <b>姓名格里有两个人</b>（台账一台机只有 操作工＋副手1/2/3 四个姓名格，人多了就被写进同一格，如「呼胖胖王晓伟」）：报表按「呼胖胖 / 王晓伟」显示并标 ⚠，在岗/休息/日均按格子里的第一个人算，奖罚仍是整格一份、没有拆开——拆法需另行确定。
+      <b>一人多岗</b>：同一个月在两个岗位出现的人，每个岗位一行，各行只记本岗位的奖罚（以前每一行都放这个人的总数，小计 / 合计里被重复加了）。
+      机台产量只归主手，副手不承担产量、仅连带承担报废/脱节奖罚；组长/值班长产量为其所辖机台合计，报废/脱节优先取汇总行手填值，未填则按机台合计。
       周维度：下方「周汇总 + 周考勤明细」卡片按自然周（周一起始）切分本月；点击周按钮或周汇总行，上方主表联动只统计该周（产量/报废/脱节/奖罚按周重算，在岗/休息按周考勤实算）；全月与周视图的在岗/休息都按考勤班次格实算，在考勤统计页改完格子约 30 秒内自动更新；Excel 确认在岗天数只给没有班次格的人兜底。
     </div>
   </div>
+  <div class="card" id="chkCard"></div>
   <div class="card" id="weekCard"></div>
   <div id="aliasPanel">
     <div class="box">
@@ -403,10 +433,12 @@ function rxRangeCalc(dates){
     acc.tot.nBad+=r.tot.nBad; acc.tot.nGood+=r.tot.nGood; acc.tot.nMach+=r.tot.nMach; acc.tot.nFill+=r.filled;
     acc.tot.all=rxRound(acc.tot.all+r.tot.all);
     Object.values(r.pmap).forEach(p=>{
-      if(!acc.pmap[p.name]) acc.pmap[p.name]={name:p.name,s:0,dm:0,da:0,t:0,days:0,nMain:0,nAux:0};
+      if(!acc.pmap[p.name]) acc.pmap[p.name]={name:p.name,s:0,dm:0,da:0,t:0,days:0,nMain:0,nAux:0,lines:[]};
       const a=acc.pmap[p.name];
       a.s=rxRound(a.s+p.s); a.dm=rxRound(a.dm+p.dm); a.da=rxRound(a.da+p.da); a.t=rxRound(a.t+p.t);
       a.days++; a.nAux+=p.nAux; a.nMain+=p.nMain;
+      /* 保留每一条「哪天 · 哪一行 · 主手还是辅助 · 多少钱」：同一个人当月干过两个岗位时，报表要按岗位分开记奖罚 */
+      p.lines.forEach(L=>a.lines.push({d,t:L.t,role:L.role,sa:L.sa,da:L.da}));
     });
   });
   return acc;
@@ -493,10 +525,31 @@ function rowVals(tpl,recs,LM,d,i){
   return {q,s,x};
 }
 
+/* 月份：台账是一整包存着的，各月的记录都在里面（按记录日期区分）。报表按所选月份的记录日期取数，
+   不再要求台账的「统计月份」等于所选月份——以前台账一翻月，上个月的报表就显示「数据未找到」，
+   哪怕数据都还在。一条记录里填了任一姓名格才算「有人员数据」（只有数字、没填人的空壳记录不算） */
+function recHasName(r){return !!(r&&(r.o||r.a1||r.a2||r.a3));}
+function ledgerMonths(db){
+  const s=new Set();
+  if(db&&db.recs) Object.keys(db.recs).forEach(k=>{if(/^\d{4}-\d{2}-\d{2}\|/.test(k)&&recHasName(db.recs[k]))s.add(k.slice(0,7));});
+  return [...s].sort();
+}
+function hasPersons(db,mon){return !!db&&ledgerMonths(db).includes(mon);}
+let MONNOTE=''; // 月份提示（当月台账还没数据、自动显示了上个月时说明一句）
+function renderEmpty(){
+  document.getElementById('kpis').innerHTML='';
+  document.getElementById('tbl').innerHTML=`<div class="muted" style="padding:18px 4px 8px;text-align:center">「${MON}」还没有可显示的行</div>`;
+  document.getElementById('weekCard').innerHTML='';
+  document.getElementById('weekCard').style.display='none';
+  const chk=document.getElementById('chkCard'); chk.innerHTML=''; chk.style.display='none';
+  const ms=ledgerMonths(DB);
+  document.getElementById('bar').innerHTML=`<span class="warn">${MON} 报废·脱节台账里还没有人员数据</span>${DB&&DB.month!==MON?`<span class="muted">（台账当前统计月份是 ${DB.month}）</span>`:''}${ms.length?`<span class="muted">有数据的月份：</span>`+ms.slice().reverse().map(m=>`<button class="monGo" data-m="${m}">${m}</button>`).join(''):''}<span class="muted">要开始录这个月的数据，请先到「半制品报废与脱节」页把统计月份切到这个月</span>`;
+  document.getElementById('bar').querySelectorAll('.monGo').forEach(b=>b.onclick=()=>{const sel=document.getElementById('mon');sel.value=b.dataset.m;sel.dataset.picked='1';boot();});
+}
 async function boot(){
   const sel=document.getElementById('mon');
   const now=new Date(); const cur=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
-  if(!sel.options.length){for(let m=-3;m<=0;m++){const d=new Date(now.getFullYear(),now.getMonth()+m,1);const v=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o);}sel.value=cur;}
+  if(!sel.options.length){for(let m=-5;m<=0;m++){const d=new Date(now.getFullYear(),now.getMonth()+m,1);const v=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');const o=document.createElement('option');o.value=v;o.textContent=v;sel.appendChild(o);}sel.value=cur;}
   MON=sel.value;
   WEEKS=monthWeeksOf(MON);
   const tn=new Date();TODAY=(tn.getFullYear()+'-'+String(tn.getMonth()+1).padStart(2,'0')===MON)?tn.getDate():0;
@@ -514,10 +567,27 @@ async function boot(){
   loadXL(xr);
   if(er&&er.data&&er.data[EFF_KEY]&&er.data[EFF_KEY].v){try{EFF=parse(er.data[EFF_KEY].v)||{};}catch(e){EFF={};}}
   if(ar&&ar.data&&ar.data[ALIAS_KEY]&&ar.data[ALIAS_KEY].v){try{ALIAS=parse(ar.data[ALIAS_KEY].v)||{};}catch(e){ALIAS={};}}
-  if(!DB||DB.month!==MON){document.getElementById('bar').innerHTML='<span class="warn">'+MON+' 报废·脱节数据未找到</span>';return;}
+  NM_CACHE=new Map();RECON=null;
+  if(!DB){document.getElementById('bar').innerHTML='<span class="warn">报废·脱节台账还没有建立：请先打开一次「半制品报废与脱节」页面</span>';return;}
+  /* 默认月份：用户没选过月份时，打开有数据的最新月份（当月台账还没录时直接看上个月，不再显示「未找到」） */
+  if(!sel.dataset.picked&&!hasPersons(DB,MON)){
+    const ms=ledgerMonths(DB).filter(m=>m<=cur);
+    if(ms.length&&ms[ms.length-1]!==MON){
+      const best=ms[ms.length-1];
+      if(![...sel.options].some(o=>o.value===best)){const o=document.createElement('option');o.value=best;o.textContent=best;sel.appendChild(o);}
+      sel.value=best;return boot();
+    }
+  }
+  MONNOTE=(MON!==cur&&!hasPersons(DB,cur))?cur+' 的台账还没有数据，已显示 '+MON:'';
+  document.getElementById('chkCard').style.display='';
+  document.getElementById('weekCard').style.display='';
+  if(!hasPersons(DB,MON)){renderEmpty();return;}
   render();
   /* 云端若被其他页面的旧缓存覆盖，这里立即按对照表自动修回 */
-  const fx=await autoFixBadge(DB);if(fx>0)render();
+  const fx=await autoFixBadge(DB),cn=await autoCleanNames();
+  if(fx>0||cn>0){NM_CACHE=new Map();RECON=null;render();}   // 提示放在重绘之后，否则被 render() 冲掉
+  if(fx>0)barNote('检测到台账旧数据，已自动修正 '+fx+' 处姓名');
+  if(cn>0)barNote('已去掉 '+cn+' 处姓名里多余的符号 / 空格');
   if(!window.__gxTimer){
     window.__gxTimer=setInterval(()=>refreshSilent(),30000);
     window.addEventListener('focus',()=>refreshSilent());
@@ -545,56 +615,188 @@ async function refreshSilent(){
     ]);
     const parse=v=>{try{return JSON.parse(typeof v==='string'&&v.charAt(0)==='['?JSON.parse(v)[0]:v);}catch(e){return null;}};
     const nb=(br&&br.data&&br.data.badge_v3&&br.data.badge_v3.v)?parse(br.data.badge_v3.v):null;
-    if(!nb||nb.month!==MON) return;
+    if(!nb) return;
     DB=nb; if(kr&&kr.ok)KQ=kr; loadXL(xr);
+    NM_CACHE=new Map();RECON=null;
     let aliasChanged=false;
     if(ar&&ar.data&&ar.data[ALIAS_KEY]&&ar.data[ALIAS_KEY].v&&!document.getElementById('aliasPanel').classList.contains('on')){
       try{const v=JSON.parse(ar.data[ALIAS_KEY].v)||{};if(JSON.stringify(v)!==JSON.stringify(ALIAS)){ALIAS=v;aliasChanged=true;}}catch(e){}
     }
-    if(aliasChanged){const n=await syncAliasToBadge(ALIAS);if(n>0)barNote('已同步 '+n+' 处姓名到台账');}
-    else {const fx=await autoFixBadge(nb);if(fx>0)render();}
+    /* 自动修正姓名都放在重绘之后提示：render() 会重写顶栏，先提示再重绘的话提示就被冲掉了 */
+    let alN=0,fx=0,cn=0;
+    if(aliasChanged) alN=await syncAliasToBadge(ALIAS);
+    else fx=await autoFixBadge(nb);
+    cn=await autoCleanNames();
+    if(alN>0||fx>0||cn>0){NM_CACHE=new Map();RECON=null;}
     render();
+    if(alN>0)barNote('已同步 '+alN+' 处姓名到台账');
+    if(fx>0)barNote('检测到台账旧数据，已自动修正 '+fx+' 处姓名');
+    if(cn>0)barNote('已去掉 '+cn+' 处姓名里多余的符号 / 空格');
     const el=document.getElementById('bar');
     if(el){const s=document.createElement('span');s.textContent=' · 自动刷新 '+new Date().toLocaleTimeString('zh-CN',{hour12:false});el.appendChild(s);}
   }catch(e){}
 }
 function kqIndex(){
-  const M=new Map();let maxDay=0;
+  const M=new Map(),ALL=new Map();let maxDay=0;
   (KQ&&KQ.teams||[]).forEach(t=>(t.people||[]).forEach(p=>{
     p._grp=t.grp; // 带上队伍，便于匹配 Excel 确认在岗天数（队伍|姓名）
-    M.set(clean(p.name),p);
+    const k=clean(p.name);
+    M.set(k,p);
+    if(!ALL.has(k)) ALL.set(k,[]);
+    ALL.get(k).push(p); // 同名的人都留着：两个队伍里有同名的人时不能随便认一个
     Object.keys(p.days||{}).forEach(d=>{if(+d>maxDay)maxDay=+d;});
   }));
-  return {M,maxDay};
+  NM_MALL=ALL;
+  return {M,MALL:ALL,maxDay};
 }
-function aliasName(name){
-  const n=clean(name),k=nameKey(name);
-  if(ALIAS[n])return clean(ALIAS[n]);
-  if(ALIAS[k])return clean(ALIAS[k]);
+/* ---- 姓名格解析：台账里的一个姓名格 → 考勤名单里的人（0～3 个） ----
+   以前是「子串」模糊匹配：台账名字和考勤名字只要有一部分相同就算对上，所以
+   「呼胖胖王晓伟」这种一格写两个人的会悄悄对到其中一个人，页面上还显示「考勤未匹配 0 人」。
+   现在只认这几种（按顺序）：① 精确同名 ② 姓名对照表 ③ 首尾多了符号 / 空格后同名
+   ④ 整格能拆成 2～3 个名单姓名（两人同格）⑤ 一头是名单姓名、另一头是对不上的残缺字。
+   都不是就标黄（名单外 / 疑似错别字 / 同名歧义），交给人到「姓名对照表」里处理。 */
+const NM_FIELDS=[['o','操作工'],['a1','副手1'],['a2','副手2'],['a3','副手3']];
+const NM_PUNCT=/^[\s.,，。、;；:：'"“”‘’\-—_+·]+|[\s.,，。、;；:：'"“”‘’\-—_+·]+$/g;
+const NM_SEP=/[\/、,，;；&＆|·]+/;
+const NM_RANK={ok:0,alias:0,dirty:1,compound:2,partial:3,near:4,unknown:5,ambiguous:5};
+const NM_LABEL={compound:'两人（多人）写在同一格',partial:'残缺：另一头对不上名单',near:'疑似错别字（未匹配）',unknown:'考勤名单里没有（未匹配）',ambiguous:'同名歧义（未匹配）'};
+let NM_CACHE=new Map(),NM_MALL=new Map();
+function nmAliasOf(s){ // 对照表里有没有这个写法；有就返回对照到的考勤姓名
+  const n=clean(s),k=nameKey(s);
+  if(ALIAS[n]) return clean(ALIAS[n]);
+  if(ALIAS[k]) return clean(ALIAS[k]);
   for(const [a,v] of Object.entries(ALIAS)){if(nameKey(a)===k)return clean(v);}
-  return k;
-}
-function findKQ(M,name){
-  const n=aliasName(name);
-  if(M.has(n))return M.get(n);
-  for(const [k,v] of M){if(k&&n&&(k.indexOf(n)>=0||n.indexOf(k)>=0))return v;}
   return null;
 }
+function nmOne(c){ // 一个片段能不能对应考勤名单里唯一的人；能就返回那个人
+  const a=nmAliasOf(c)??nameKey(c),arr=NM_MALL.get(a);
+  return (arr&&arr.length===1)?arr[0]:null;
+}
+function nmSeg(s,i,cuts){ // 把 s 从 i 起切成几个名单姓名（每段 2～4 个字），返回切点；切不开返回 null
+  if(i>=s.length) return cuts.length>=2?cuts.slice():null;
+  for(let L=2;L<=4&&i+L<=s.length;L++){
+    if(!nmOne(s.slice(i,i+L))) continue;
+    cuts.push(i+L);
+    const r=nmSeg(s,i+L,cuts); if(r) return r;
+    cuts.pop();
+  }
+  return null;
+}
+function nmNear(c,anyFirst){ // 与 c 只差一个字的名单姓名（只做提示，不自动认）
+  const out=[];
+  NM_MALL.forEach((arr,k)=>{
+    if((!anyFirst&&k[0]!==c[0])||Math.abs(k.length-c.length)>1) return;
+    let i=0,j=0,d=0;
+    while(i<k.length&&j<c.length){
+      if(k[i]===c[j]){i++;j++;continue;}
+      if(++d>1) return;
+      if(k.length===c.length){i++;j++;} else if(k.length>c.length) i++; else j++;
+    }
+    out.push(k);
+  });
+  return out;
+}
+function nmResolve(raw){
+  const key=String(raw==null?'':raw);
+  let r=NM_CACHE.get(key);
+  if(r) return r;
+  r=nmParse(key); NM_CACHE.set(key,r); return r;
+}
+function nmParse(raw){
+  const s=clean(raw);
+  const r={raw:s,text:s,status:'ok',persons:[],left:'',near:[],note:''};
+  if(!s){ r.status='unknown'; r.note='姓名格是空的'; return r; }
+  /* ①② 精确同名 / 对照表（对照表 = 用户在「姓名对照表」里确认过的错别字） */
+  const al=nmAliasOf(s),k0=nameKey(s),c0=al||k0;
+  let arr=NM_MALL.get(c0);
+  if(arr){
+    if(arr.length>1){ r.status='ambiguous'; r.text=c0; r.near=[c0]; r.note='考勤里有 '+arr.length+' 个「'+c0+'」（'+arr.map(p=>p._grp).join('、')+'），分不清是哪一个'; return r; }
+    r.status=al?'alias':(k0!==s?'dirty':'ok'); r.persons=[arr[0]]; r.text=c0;
+    if(r.status==='dirty') r.note='名字末尾多了符号，已按「'+c0+'」读取';
+    return r;
+  }
+  /* ③ 首尾多了符号或空格 */
+  const core=s.replace(NM_PUNCT,'');
+  if(core&&core!==s){
+    const c1=nmAliasOf(core)||nameKey(core); arr=NM_MALL.get(c1);
+    if(arr&&arr.length===1){ r.status='dirty'; r.persons=[arr[0]]; r.text=c1; r.note='名字里多了符号或空格（原文「'+s+'」），已按「'+c1+'」读取'; return r; }
+  }
+  /* ④ 两人（或三人）同格：有分隔符的按分隔符拆，没有的按名单姓名切 */
+  const flat=s.replace(/[\/、,，;；&＆|·]+/g,'');
+  let ps=null;
+  const parts=NM_SEP.test(s)?s.split(NM_SEP).filter(Boolean):null;
+  if(parts&&parts.length>=2){
+    ps=parts.map(nmOne);
+    if(ps.some(p=>!p)) ps=null;
+  }
+  if(!ps){
+    const cuts=nmSeg(flat,0,[]);
+    if(cuts){ ps=[]; let a=0; cuts.forEach(b=>{ ps.push(nmOne(flat.slice(a,b))); a=b; }); }
+  }
+  if(ps&&ps.length>=2){
+    r.status='compound'; r.persons=ps; r.text=ps.map(p=>clean(p.name)).join(' / ');
+    r.note='这一格写了 '+ps.length+' 个人：'+r.text+'（一台机只有 操作工＋3 个副手格，人多了就被写进同一格）。报表里算一行，在岗 / 日均按第一个人算，奖罚是整格一份、没有拆开';
+    return r;
+  }
+  /* ⑤ 一头是名单姓名，另一头是对不上的残缺字（如「何刘兴朝」「王严学中」） */
+  let best=null;
+  for(let i=1;i<flat.length-1;i++){
+    const L=flat.slice(0,i),R=flat.slice(i),pl=nmOne(L),pr=nmOne(R);
+    if(pr&&!pl&&(!best||i<best.len)) best={p:pr,left:L,len:i};
+    if(pl&&!pr&&(!best||(flat.length-i)<best.len)) best={p:pl,left:R,len:flat.length-i};
+  }
+  if(best&&best.len<=3){
+    r.status='partial'; r.persons=[best.p]; r.text=clean(best.p.name); r.left=best.left;
+    r.near=best.left.length>=2?nmNear(best.left,true):[];   // 只剩一个字的（「王」「何」）像的人太多，不猜
+    const dup=r.near.indexOf(r.text)>=0;
+    r.note='这一格原文是「'+s+'」：'+(dup
+      ? '「'+best.left+'」疑似就是「'+r.text+'」打错了（同一个名字打了两遍）'
+      : '「'+best.left+'」在考勤名单里找不到'+(r.near.length?'（疑似「'+r.near.join('、')+'」）':'')+'，像是另一个人的名字少打了字')+'。报表先只按「'+r.text+'」算';
+    return r;
+  }
+  /* ⑥ 对不上：给出疑似错别字，等人确认 */
+  r.near=nmNear(flat,false);
+  if(!r.near.length&&flat.length>=3) r.near=nmNear(flat,true);
+  r.status=r.near.length?'near':'unknown'; r.text=flat;
+  r.note=r.near.length
+    ? '考勤名单里没有「'+flat+'」，疑似「'+r.near.join('、')+'」——确认后到「姓名对照表」里指定'
+    : '考勤名单里没有「'+flat+'」（不在本月考勤名单里，或写法和名单差得多）——到「姓名对照表」里指定，或到考勤统计页核对';
+  return r;
+}
+function aliasName(name){ // 兼容旧调用：对照后的考勤姓名（只去尾符，不做模糊匹配）
+  const n=clean(name);
+  return nmAliasOf(n)??nameKey(n);
+}
 function inGrp(a){return GRP==='__all'||(GRP==='__leaders'?a.post.indexOf('组长')>=0:a.grp===GRP);}
-function rawUnmatched(){
-  const {M}=kqIndex(),tpl=DB.tpl,recs=DB.recs||{},names={};
-  Object.entries(recs).forEach(([k,v])=>{
+/* 本月台账里进报表的每一个姓名格 */
+function nmCells(){
+  const tpl=DB.tpl,recs=DB.recs||{},out=[];
+  if(!tpl||!recs) return out;
+  Object.keys(recs).sort().forEach(k=>{
+    const v=recs[k];
     if(!v||!k.startsWith(MON+'-'))return;
     const t=tpl[+k.split('|')[1]];if(!t)return;
-    if(!category(t,t.rt==='机台'?'主手':(t.rt==='值班长'?'值班长':'组长')))return;
-    [v.o,v.a1,v.a2,v.a3].forEach(n=>{
-      if(!n)return;const key=nameKey(n);
-      if(M.has(key))return;
-      for(const kk of M.keys()){if(kk&&key&&(kk.indexOf(key)>=0||key.indexOf(kk)>=0))return;}
-      names[key]=(names[key]||0)+1;
+    const role=t.rt==='机台'?'主手':(t.rt==='值班长'?'值班长':'组长');
+    if(!category(t,role))return;
+    NM_FIELDS.forEach(([f,lab])=>{
+      const x=v[f];if(!x)return;
+      out.push({date:k.slice(0,10),sh:t.sh,where:t.rt==='机台'?t.mid:(t.rt==='值班长'?'值班长':((t.pt&&t.pt!==t.pj?t.pt:t.pj)+t.rt)),f:t.rt==='机台'?lab:'姓名',nm:nmResolve(x)});
     });
   });
-  return Object.entries(names).sort((a,b)=>b[1]-a[1]);
+  return out;
+}
+/* 对不上 / 有问题的姓名格，按写法归并（「姓名对照表」和「名单核对」共用） */
+function nmIssueList(){
+  const m=new Map();
+  nmCells().forEach(c=>{
+    const st=c.nm.status;
+    if(st==='ok'||st==='alias'||st==='dirty')return;
+    if(!m.has(c.nm.raw)) m.set(c.nm.raw,{raw:c.nm.raw,nm:c.nm,n:0,pos:[]});
+    const o=m.get(c.nm.raw); o.n++;
+    if(o.pos.length<4) o.pos.push(c.date.slice(5)+'日'+c.sh+'班 '+c.where+'·'+c.f);
+  });
+  const rank={unknown:0,ambiguous:0,near:1,partial:2,compound:3};
+  return [...m.values()].sort((a,b)=>rank[a.nm.status]-rank[b.nm.status]||b.n-a.n);
 }
 /* 姓名对照表：可搜索下拉 + 台账姓名行过滤 */
 function aliasShowMenu(inp){
@@ -620,10 +822,17 @@ function aliasUpdateCount(){
   document.getElementById('aliasCount').textContent='显示 '+n+' / '+tot+' 人';
 }
 function openAlias(){
-  const un=rawUnmatched();const {M}=kqIndex();
+  const un=nmIssueList();const {M}=kqIndex();
   ALIAS_OPTS=[...M.keys()].sort((a,b)=>a.localeCompare(b,'zh'));
   ALIAS_SET=new Set(ALIAS_OPTS);
-  document.getElementById('aliasBody').innerHTML=un.length?un.map(([n,c])=>`<tr data-n="${esc(n)}"><td class="l">${esc(n)}</td><td class="n">${c}</td><td><div class="ac"><input class="ac-inp" data-a="${esc(n)}" value="${esc(ALIAS[n]||'')}" placeholder="输入姓名搜索" autocomplete="off"><div class="ac-menu"></div></div></td></tr>`).join(''):'<tr><td colspan="3" class="empty">当前没有未匹配姓名</td></tr>';
+  /* 两人同格 / 残缺：对照表只能把一个写法对到一个人，对不了这种，给出处理办法；其余给出可选的考勤姓名 */
+  document.getElementById('aliasBody').innerHTML=un.length?un.map(o=>{
+    const need=o.nm.status==='unknown'||o.nm.status==='near'||o.nm.status==='ambiguous';
+    const sug=o.nm.near&&o.nm.near.length?`<div class="muted" style="margin-top:4px">疑似：${esc(o.nm.near.join('、'))}</div>`:'';
+    return `<tr data-n="${esc(o.raw)}"><td class="l">${esc(o.raw)}<div class="muted" style="margin-top:3px;color:#a05a00">${esc(NM_LABEL[o.nm.status]||'')}</div></td><td class="n">${o.n}</td><td class="l">${need
+      ?`<div class="ac"><input class="ac-inp" data-a="${esc(o.raw)}" value="${esc(ALIAS[o.raw]||'')}" placeholder="输入姓名搜索" autocomplete="off"><div class="ac-menu"></div></div>${sug}`
+      :`<span class="muted">${o.nm.status==='compound'?'一格里有两个人，对照表对不了：请到报废·脱节页把两个人分到两个格子（副手格都满了就先保持现状，报表里会标 ⚠）':esc(o.nm.note||'')}</span>`}</td></tr>`;
+  }).join(''):'<tr><td colspan="3" class="empty">当前没有对不上的姓名格</td></tr>';
   document.getElementById('aliasFilter').value='';
   aliasUpdateCount();
   document.getElementById('aliasPanel').classList.add('on');
@@ -664,7 +873,32 @@ async function autoFixBadge(b){
   });
   if(!bad)return 0;
   const n=await syncAliasToBadge(ALIAS,b);
-  if(n>0)barNote('检测到台账旧数据，已自动修正 '+n+' 处姓名');
+  return n;
+}
+/* 名字里多了符号 / 空格的格子（「梁聚平-」「何北 峰」「.张苗霞」「，马宇涛」）：去掉后就是考勤名单里唯一的人，
+   直接把台账原文改干净。不改的话，报废·脱节页「个人查询」会把「梁聚平-」当成另一个人，那一天的奖罚就从本人名下漏掉。
+   只动「去掉首尾符号和空格后恰好等于考勤名单里某个人」的格子，别的写法一律不碰 */
+async function autoCleanNames(){
+  if(!DB||!DB.recs||!KQ) return 0;
+  kqIndex();
+  const cand={};
+  Object.values(DB.recs).forEach(r=>{
+    if(!r) return;
+    NM_FIELDS.forEach(([f])=>{
+      const v=r[f]; if(!v||typeof v!=='string') return;
+      const c=clean(v).replace(NM_PUNCT,'');
+      if(c&&c!==v.trim()) cand[v]=c;
+    });
+  });
+  const o={};
+  Object.keys(cand).forEach(v=>{
+    if(nmAliasOf(v)) return;                       // 对照表里已经指定的，由 autoFixBadge 处理
+    const arr=NM_MALL.get(nmAliasOf(cand[v])||nameKey(cand[v]));
+    if(arr&&arr.length===1) o[v]=cand[v];
+  });
+  if(!Object.keys(o).length) return 0;
+  /* 不传 src：syncAliasToBadge 会先取云端最新的一包再改这几格，避免用本页几秒前读到的旧包把别人刚存的格子盖掉 */
+  const n=await syncAliasToBadge(o);
   return n;
 }
 function barNote(msg){
@@ -711,11 +945,19 @@ function aggregate(wk){
   const tpl=DB.tpl,recs=DB.recs||{},LM=leaderMachines(tpl);
   const allDates=[...new Set(Object.keys(recs).map(k=>k.split('|')[0]).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&d.slice(0,7)===MON))].sort();
   const dates=wk?allDates.filter(d=>dayInWeek(d,wk)):allDates;
-  const {M:kqM,maxDay}=kqIndex();
-  let rwIdx={};
+  const {maxDay}=kqIndex();
+  let rwIdx=new Map();
   try{
-    const pm=(window.RewardCalc?RewardCalc(DB,dates).pmap:{});
-    Object.values(pm).forEach(p=>{rwIdx[nameKey(p.name)]={t:p.t,s:p.s,d:rxR(p.dm+p.da)};});
+    const pm=(window.RewardCalc&&dates.length?RewardCalc(DB,dates).pmap:{});
+    /* 奖罚按「工序｜岗位｜台账里的原始写法」取（两人同格的那一份挂在「呼胖胖王晓伟」这个写法下）。
+       以前按姓名取这个人的总数、再放到他的每一行上：一个人当月干过两个岗位就占两行，小计 / 合计里被加了两次 */
+    Object.values(pm).forEach(p=>(p.lines||[]).forEach(L=>{
+      const cat=category(L.t,L.role==='主手'?'主手':'副手'); if(!cat) return;
+      const k=cat[0]+'|'+cat[1]+'|'+String(p.name);
+      const o=rwIdx.get(k)||{t:0,s:0,d:0};
+      o.s+=L.sa||0; o.d+=L.da||0; o.t+=(L.sa||0)+(L.da||0);
+      rwIdx.set(k,o);
+    }));
   }catch(e){}
   const agg={};
   dates.forEach(d=>{
@@ -729,30 +971,46 @@ function aggregate(wk){
       } else if(r.o) roles.push([t.rt==='值班长'?'值班长':'组长',r.o]);
       roles.forEach(([role,name])=>{
         const cat=category(t,role); if(!cat||!name)return;
-        const nk=nameKey(aliasName(name));
-        const key=cat[0]+'|'+cat[1]+'|'+nk;
-        if(!agg[key])agg[key]={grp:cat[0],post:cat[1],name:nk,q:0,s:0,x:0,days:new Set(),kq:findKQ(kqM,nk)};
+        const nr=nmResolve(name);
+        const key=cat[0]+'|'+cat[1]+'|'+nr.text;
+        if(!agg[key])agg[key]={grp:cat[0],post:cat[1],name:nr.text,q:0,s:0,x:0,days:new Set(),raws:new Map()};
         const a=agg[key];
         /* 机台产量只归主手；副手不承担产量，只连带报废/脱节扣款 */
         a.q+=(t.rt==='机台'&&role==='副手')?0:c.q;
         a.s+=c.s;a.x+=c.x;a.days.add(d);
+        a.raws.set(String(name),(a.raws.get(String(name))||0)+1);
       });
     });
   });
   const list=Object.values(agg).map(a=>{
+    /* 同一行可能来自几种写法（张苗霞 / .张苗霞）：标记取问题最重的那种；在岗按格子里的第一个人算 */
+    let lead=null,stat='ok',note='',left='',near=[];
+    a.raws.forEach((cnt,raw)=>{
+      const nr=nmResolve(raw);
+      if(NM_RANK[nr.status]>NM_RANK[stat]){stat=nr.status;note=nr.note;left=nr.left;}
+      nr.near.forEach(n=>{if(near.indexOf(n)<0)near.push(n);});
+      if(!lead&&nr.persons.length) lead=nr.persons;
+    });
+    a.nm={status:stat,note,left,near};
+    a.pers=[...new Set([...a.raws.keys()].flatMap(raw=>nmResolve(raw).persons))];
+    a.kq=lead?lead[0]:null;
     const st=a.kq?personStat(a.kq,maxDay,wk):null;
     a.on=st?st.on:a.days.size;
     a.off=st?st.off:0;
     a.miss=!st;
     a.avgQ=a.on?a.q/a.on:0; a.avgS=a.on?a.s/a.on:0; a.avgX=a.on?a.x/a.on:0;
+    /* 两人同格：第二个人的在岗 / 休息只用来显示，不进合计 */
+    a.on2=a.off2='';
+    if(lead&&lead.length>1){const st2=personStat(lead[1],maxDay,wk);a.on2=nf(st2.on,1);a.off2=nf(st2.off,1);}
     const effs=EFF[MON]||{};
     let rawEff=effs[a.grp+'|'+a.post+'|'+a.name];
     if(!rawEff){for(const [k,v] of Object.entries(effs)){const ps=k.split('|');if(ps[0]===a.grp&&ps[1]===a.post&&nameKey(aliasName(ps[2]||''))===a.name){rawEff=v;break;}}}
     let e={s:'',a:'',r:'',w:''};
     if(typeof rawEff==='string') e.s=rawEff; else if(rawEff&&typeof rawEff==='object') e={s:rawEff.s||'',a:rawEff.a||'',r:rawEff.r||'',w:rawEff.w||''};
     a.e=e;
-    const rv=rwIdx[nameKey(a.name)];
-    a.rw=rv?rv.t:null; a.rwS=rv?rv.s:null; a.rwD=rv?rv.d:null;
+    let t=0,s=0,d=0,any=false;
+    a.raws.forEach((cnt,raw)=>{const rv=rwIdx.get(a.grp+'|'+a.post+'|'+raw);if(rv){any=true;t+=rv.t;s+=rv.s;d+=rv.d;}});
+    a.rw=any?rxR(t):null; a.rwS=any?rxR(s):null; a.rwD=any?rxR(d):null;
     return a;
   });
   return {list,maxDay,dates};
@@ -760,18 +1018,28 @@ function aggregate(wk){
 const GORDER=['值班长','压出','钢丝圈','带束','帘布'];
 function render(){
   const {list,maxDay,dates}=aggregate(WK);
+  if(!hasPersons(DB,MON)){renderEmpty();return;}
   ORD=[...new Set(list.map(a=>a.grp))].sort((a,b)=>GORDER.indexOf(a)-GORDER.indexOf(b));
   const rangeTxt=WK?('第'+WK+'周（'+MON+'-'+String(WEEKS[WK-1].s).padStart(2,'0')+' ~ '+MON+'-'+String(WEEKS[WK-1].e).padStart(2,'0')+'）'):('全月 '+MON+'-01 ~ '+MON+'-'+String(maxDay).padStart(2,'0'));
+  const rc=buildRecon();
+  /* 「上台账人数」去重：两人同格的两个人各算 1 人；对不上名单的写法各算 1 个名字 */
+  const peopleN=rowsPeople(list);
+  const multiN=list.filter(a=>a.pers.length>1).length;
+  const missN=list.filter(a=>a.miss).length;
   document.getElementById('bar').innerHTML=`<span class="dot"></span>统计区间：<b>${rangeTxt}</b>（考勤已录入至 ${maxDay} 日）
-    <span>报废数据 ${dates.length} 天${WK?'（本周）':''}</span><span>人员 <b>${list.length}</b> 人</span><span>岗位 <b>${ORD.length}</b> 类</span>
-    <span class="warn">考勤未匹配 ${list.filter(a=>a.miss).length} 人（标黄）</span>`;
+    <span>报废数据 ${dates.length} 天${WK?'（本周）':''}</span><span>上台账 <b>${peopleN}</b> 人 · <b>${list.length}</b> 行${multiN?`（其中 ${multiN} 行是一格两人）`:''}</span><span>岗位 <b>${ORD.length}</b> 类</span>
+    ${MONNOTE?`<span class="muted">${MONNOTE}</span>`:''}
+    ${DB.month!==MON?`<span class="muted">台账当前统计月份 ${DB.month}</span>`:''}
+    <span class="warn">考勤未匹配 ${missN} 人（标黄）</span>${rc.issueCells?`<span class="warn">姓名待核实 <b>${rc.issueCells}</b> 格</span>`:''}`;
   const tq=list.reduce((s,a)=>s+a.q,0),ts=list.reduce((s,a)=>s+a.s,0),tx=list.reduce((s,a)=>s+a.x,0);
   document.getElementById('kpis').innerHTML=`
-    <div class="kpi"><b>${list.length}</b><span>在册岗位人员</span></div>
+    <div class="kpi" title="本月报废·脱节台账姓名格里出现过的人（去重）。行 = 工序＋岗位＋姓名，一个月干过两个岗位的人占两行"><b>${peopleN}</b><span>上台账人数 · 共 ${list.length} 行</span></div>
     <div class="kpi g"><b>${nf(tq)}<small>kg/米/个</small></b><span>总产量（按人员累计）</span></div>
     <div class="kpi o"><b>${nf(ts,1)}<small>kg</small></b><span>总报废</span></div>
     <div class="kpi r"><b>${nf(tx,1)}<small>分钟</small></b><span>总脱节</span></div>
-    <div class="kpi p"><b>${nf(list.filter(a=>a.miss).length)}<small>人</small></b><span>考勤未匹配</span></div>`;
+    <div class="kpi" style="border-left-color:#7a8b9c;cursor:pointer" id="kpiRoster" title="考勤统计系统里本月的人数；与上台账人数差在哪，点开「名单核对」看明细"><b>${rc.rosterN}</b><span>考勤名单人数 · 台账未见 ${rc.absent.length} 人</span></div>
+    <div class="kpi p"><b>${missN}<small>人</small></b><span>考勤未匹配</span></div>`;
+  const kr=document.getElementById('kpiRoster'); if(kr) kr.onclick=()=>{CHK_OPEN=true;renderRecon();document.getElementById('chkCard').scrollIntoView({block:'start',behavior:'smooth'});};
   const gb=document.getElementById('grpBtns');
   gb.innerHTML=ORD.map(g=>`<button data-grp="${esc(g)}" class="${GRP===g?'on':''}">${esc(g)}</button>`).join('');
   gb.querySelectorAll('button').forEach(b=>b.onclick=()=>setGrp(b.dataset.grp));
@@ -779,8 +1047,9 @@ function render(){
   let rows=list.filter(a=>inGrp(a)&&(!kw||a.name.includes(kw)||a.post.includes(kw)||a.grp.includes(kw)));
   /* 固定顺序：值班长 → 各工序内 组长 → 主手 → 副手 */
   rows.sort((a,b)=>GORDER.indexOf(a.grp)-GORDER.indexOf(b.grp)||roleOrder(a.post)-roleOrder(b.post)||b.q-a.q);
+  renderRecon();
   if(!rows.length){document.getElementById('tbl').innerHTML='<div class="empty">暂无数据</div>';return;}
-  let html='<table><thead><tr><th style="width:88px">工序</th><th style="width:88px">岗位</th><th style="width:88px">姓名</th><th style="width:80px">岗位标准岗效</th><th style="width:80px">考核奖罚（元）</th><th style="width:76px">实得岗效</th><th style="width:66px">在岗天数</th><th style="width:66px">休息天数</th><th style="width:94px">总产量</th><th style="width:84px">日均产量(米)</th><th style="width:82px" title="自动提取自报废·脱节系统「个人查询」口径：报废环节奖惩（主手全额+副手连带），随台账更新实时重算，无需填写">报废奖罚(元·自动)</th><th style="width:82px" title="脱节环节奖惩（主手全额+副手连带），自动提取无需填写">脱节奖罚(元·自动)</th><th style="width:82px" title="报废奖罚+脱节奖罚合计，自动提取无需填写">奖罚合计(元·自动)</th><th style="width:84px">总报废(kg)</th><th style="width:84px">日均报废(kg)</th><th style="width:90px">总脱节(分钟)</th><th style="width:88px">日均脱节(分钟)</th></tr></thead><tbody>';
+  let html='<table><thead><tr><th style="width:88px">工序</th><th style="width:88px">岗位</th><th style="width:120px">姓名</th><th style="width:80px">岗位标准岗效</th><th style="width:80px">考核奖罚（元）</th><th style="width:76px">实得岗效</th><th style="width:70px">在岗天数</th><th style="width:70px">休息天数</th><th style="width:94px">总产量</th><th style="width:84px">日均产量(米)</th><th style="width:82px" title="自动提取自报废·脱节系统「个人查询」口径：报废环节奖惩（主手全额+副手连带），随台账更新实时重算，无需填写">报废奖罚(元·自动)</th><th style="width:82px" title="脱节环节奖惩（主手全额+副手连带），自动提取无需填写">脱节奖罚(元·自动)</th><th style="width:82px" title="报废奖罚+脱节奖罚合计，自动提取无需填写">奖罚合计(元·自动)</th><th style="width:84px">总报废(kg)</th><th style="width:84px">日均报废(kg)</th><th style="width:90px">总脱节(分钟)</th><th style="width:88px">日均脱节(分钟)</th></tr></thead><tbody>';
   let lastG=null,lastK=null,sub={};
   rows.forEach(a=>{
     const rk=roleKind(a.post);
@@ -791,13 +1060,19 @@ function render(){
     }
     sub.q+=a.q;sub.s+=a.s;sub.x+=a.x;sub.w+=a.rw||0;sub.sw+=a.rwS||0;sub.dw+=a.rwD||0;sub.n++;
     const k=a.grp+'|'+a.post+'|'+a.name;
+    /* ⚠ = 这一行的姓名格有问题：两人同格 / 残缺 / 名单外 / 疑似错别字；只是多了符号的不标，鼠标放上能看到说明 */
+    const st=a.nm.status;
+    const mark=nmMark(a);
+    const nameTip=st==='dirty'?` title="${esc(a.nm.note)}"`:(a.miss?' title="考勤未匹配，在岗天数按有产量记录天数计"':'');
+    const two=a.on2!=='';   // 一格两人：在岗 / 休息显示「甲 / 乙」
+    const twoTip=two?` title="这一格写了两个人：在岗 / 休息 / 日均按格子里的第一个人算，第二个人的在岗、休息显示在斜杠后；奖罚整格一份、未拆分"`:'';
     html+=`<tr>
       <td class="l">${esc(a.grp)}</td><td class="l">${esc(a.post)}</td>
-      <td class="l ${a.miss?'miss':''}" title="${a.miss?'考勤未匹配，在岗天数按有产量记录天数计':''}">${esc(a.name)}</td>
+      <td class="l ${a.miss?'miss':''}"${nameTip}>${esc(a.name)}${mark}</td>
       <td class="eff"><input data-k="${esc(k)}" data-f="s" value="${esc(a.e.s)}" placeholder="填"></td>
       <td class="eff"><input data-k="${esc(k)}" data-f="a" value="${esc(a.e.a)}" placeholder="填"></td>
       <td class="eff"><input data-k="${esc(k)}" data-f="r" value="${esc(a.e.r)}" placeholder="填"></td>
-      <td class="n">${nf(a.on,1)}</td><td class="n">${nf(a.off,1)}</td>
+      <td class="n${two?' nmsh':''}"${twoTip}>${nf(a.on,1)}${two?' / '+a.on2:''}</td><td class="n${two?' nmsh':''}"${twoTip}>${nf(a.off,1)}${two?' / '+a.off2:''}</td>
       <td class="n">${a.post.indexOf('副手')>=0?'—':nf(a.q)}</td><td class="n">${a.post.indexOf('副手')>=0?'—':nf(a.avgQ)}</td>
       <td class="rwv ${a.rwS>0?'pos':(a.rwS<0?'neg':'')}" title="报废环节奖惩，自动提取无需填写">${mf(a.rwS)}</td>
       <td class="rwv ${a.rwD>0?'pos':(a.rwD<0?'neg':'')}" title="脱节环节奖惩，自动提取无需填写">${mf(a.rwD)}</td>
@@ -806,7 +1081,7 @@ function render(){
       <td class="n">${nf(a.x,1)}</td><td class="n">${nf(a.avgX,1)}</td></tr>`;
   });
   html+=subRow(sub,lastK);
-  html+=`<tr class="total"><td colspan="6">合计（${rows.length} 人）</td><td></td><td></td>
+  html+=`<tr class="total"><td colspan="6">合计（${rows.length} 行 · ${rowsPeople(rows)} 人）</td><td></td><td></td>
     <td class="n">${nf(rows.reduce((s,a)=>s+a.q,0))}</td><td></td>
     <td class="n">${mf(rows.reduce((s,a)=>s+(a.rwS||0),0))}</td>
     <td class="n">${mf(rows.reduce((s,a)=>s+(a.rwD||0),0))}</td>
@@ -829,6 +1104,119 @@ function render(){
     };
   });
 }
+/* ---- 名单核对：考勤名单 ↔ 报废·脱节台账 ----
+   报表的行来自台账的姓名格，所以「考勤里有人、台账里没填到」的人不会出现在上面的表里。
+   这里把两边的差别逐人列出来并说明原因，回答「考勤 279 人、报表为什么只有这些人」。 */
+let CHK_OPEN=false,CHK_TAB='a',RECON=null;
+const KQ_ABSENT_WHY={
+  mach:['机台岗位 · 台账没填到','是机台上的岗位，但本月台账的姓名格里没有填到这个人（空着，或写成了对不上的写法）——建议到报废·脱节页核对'],
+  lead:['组长 / 值班长','台账的组长、值班长行里没有填到这个人'],
+  yayan:['压延工序','台账里有压延机台（钢丝压延 B101 / 纤维压延 B102），但岗效报表只统计 压出 / 钢丝圈 / 带束 / 帘布 四个工序'],
+  other:['非机台岗位','收发、叉车、剥胶、培训等岗位不在机台姓名格里，岗效报表不统计'],
+  blank:['工程 / 岗位未填','考勤表里这个人的工程、岗位都是空的，归不到机台——先到考勤统计页把工程、岗位补上']
+};
+const KQ_ABSENT_ORDER=['mach','lead','yayan','other','blank'];
+function kqAbsentWhy(p){
+  const gc=p.gongcheng||'',gw=p.gangwei||'';
+  if(gc==='压延')return 'yayan';
+  if(!gc&&!gw)return 'blank';
+  if(/组长|值班长|大组长|担当|助理/.test(gw))return 'lead';
+  if(/主手|副手|供料|卷取|卷曲|零度/.test(gw))return 'mach';
+  return 'other';
+}
+function buildRecon(){
+  if(RECON) return RECON;
+  const {MALL,maxDay}=kqIndex();
+  const cells=nmCells();
+  const seen=new Set();  // 台账姓名格里出现过的考勤姓名
+  cells.forEach(c=>c.nm.persons.forEach(p=>seen.add(clean(p.name))));
+  const absent=[];
+  (KQ&&KQ.teams||[]).forEach(t=>(t.people||[]).forEach(p=>{
+    if(seen.has(clean(p.name)))return;
+    absent.push({p,why:kqAbsentWhy(p),on:personStat(p,maxDay,0).on});
+  }));
+  const issues=nmIssueList();
+  /* 一人多岗：同一个人在上面的表里出现在两个以上的 工序 / 岗位 */
+  const byP=new Map();
+  aggregate(0).list.forEach(a=>a.pers.forEach(p=>{
+    const k=clean(p.name);
+    if(!byP.has(k))byP.set(k,{p,posts:new Map()});
+    const o=byP.get(k),key=a.grp+' / '+a.post;
+    if(!o.posts.has(key))o.posts.set(key,{grp:a.grp,post:a.post,days:0,shared:false});
+    const it=o.posts.get(key); it.days+=a.days.size; if(a.pers.length>1)it.shared=true;
+  }));
+  const multi=[...byP.values()].filter(o=>o.posts.size>1);
+  RECON={
+    rosterN:(KQ&&KQ.teams||[]).reduce((n,t)=>n+(t.people||[]).length,0),
+    peopleN:seen.size+issues.filter(o=>!o.nm.persons.length).length,
+    absent,issues,multi,
+    issueCells:issues.reduce((s,o)=>s+o.n,0),
+    dirtyN:cells.filter(c=>c.nm.status==='dirty').length
+  };
+  return RECON;
+}
+function renderRecon(){
+  const box=document.getElementById('chkCard');if(!box)return;
+  const rc=buildRecon();
+  const need=rc.issueCells>0||rc.absent.length>0;
+  const tabs=[['a','考勤有 · 台账没有',rc.absent.length],['b','台账姓名待核实',rc.issueCells],['c','一人多岗',rc.multi.length]];
+  box.innerHTML=`<div id="chkHead" title="点开 / 收起明细">
+      <h3>名单核对</h3><span class="chip">考勤名单 ${rc.rosterN} 人</span><span class="chip">台账 ${rc.peopleN} 人</span>
+      <span class="chip ${rc.absent.length?'warn':'ok'}">考勤有 · 台账没有 ${rc.absent.length} 人</span>
+      <span class="chip ${rc.issueCells?'bad':'ok'}">姓名待核实 ${rc.issueCells} 格</span>
+      <span class="chip">一人多岗 ${rc.multi.length} 人</span>
+      <span class="caret">${CHK_OPEN?'▾ 收起明细':'▸ 点开看明细'}</span></div>
+    ${WK?'<div class="muted" style="margin-top:6px">以下都是全月口径，不随上方周视图变化</div>':''}
+    <div id="chkBody" style="display:${CHK_OPEN?'block':'none'}">
+      <div class="chkTabs">${tabs.map(([k,l,n])=>`<button data-t="${k}" class="${CHK_TAB===k?'on':''}">${l}<i>${n}</i></button>`).join('')}</div>
+      <div id="chkTable">${CHK_TAB==='a'?chkTabA(rc):(CHK_TAB==='b'?chkTabB(rc):chkTabC(rc))}</div>
+    </div>`;
+  box.querySelector('#chkHead').onclick=()=>{CHK_OPEN=!CHK_OPEN;renderRecon();};
+  box.querySelectorAll('.chkTabs button').forEach(b=>b.onclick=()=>{CHK_TAB=b.dataset.t;CHK_OPEN=true;renderRecon();});
+  /* 「待核实」里点一行：在上面的主表里定位 */
+  box.querySelectorAll('tr.rclick').forEach(tr=>tr.onclick=()=>{
+    document.getElementById('kw').value=tr.dataset.k;
+    GRP='__all';
+    document.querySelectorAll('.tools button[data-grp],#grpBtns button').forEach(b=>b.classList.toggle('on',b.dataset.grp===GRP));
+    render();
+    document.getElementById('tbl').scrollIntoView({block:'start',behavior:'smooth'});
+  });
+}
+function chkTabA(rc){
+  const groups={};
+  rc.absent.forEach(o=>{(groups[o.why]=groups[o.why]||[]).push(o);});
+  let html=`<div class="muted" style="margin-bottom:8px;line-height:1.6">考勤统计里本月共 <b>${rc.rosterN}</b> 人，其中 <b>${rc.absent.length}</b> 人在报废·脱节台账的姓名格里没出现过。报表的行来自台账姓名格，所以他们不在上面的表里。按原因分类（点「姓名待核实」能看到台账里对不上的写法）：</div>
+    <table><thead><tr><th class="l">队伍</th><th class="l">姓名</th><th>班组</th><th>工程</th><th>岗位</th><th>出勤(天)</th></tr></thead><tbody>`;
+  if(!rc.absent.length) return html+'<tr><td colspan="6" class="empty">考勤里的人本月都上台账了</td></tr></tbody></table>';
+  KQ_ABSENT_ORDER.forEach(why=>{
+    const arr=groups[why]; if(!arr) return;
+    const w=KQ_ABSENT_WHY[why]||[why,''];
+    html+=`<tr class="gclick"><td colspan="6">${esc(w[0])} · ${arr.length} 人 —— ${esc(w[1])}</td></tr>`;
+    arr.forEach(o=>{const p=o.p;html+=`<tr><td class="l">${esc(p._grp)}</td><td class="l"><b>${esc(p.name)}</b></td><td>${esc(p.banzu||'')}</td><td>${esc(p.gongcheng||'')}</td><td>${esc(p.gangwei||'')}</td><td class="n">${nf(o.on,1)}</td></tr>`;});
+  });
+  return html+'</tbody></table>';
+}
+function chkTabB(rc){
+  let html=`<div class="muted" style="margin-bottom:8px;line-height:1.6">台账姓名格里对不上考勤名单的写法，逐格列出。<b>点一行</b>可以在上面的主表里定位。对不上名单的（未匹配）到「姓名对照表」里指定是考勤里的谁；两人同格 / 残缺的要到报废·脱节页改台账原文${rc.dirtyN?`。另有 ${rc.dirtyN} 格名字多了符号或空格（如「.张苗霞」「何北 峰」），已自动按正确姓名读取，不用处理`:''}。</div>
+    <table><thead><tr><th class="l">台账原文</th><th class="l">问题</th><th class="l">说明</th><th class="l">在哪里（日期 班次 机台·格）</th></tr></thead><tbody>`;
+  if(!rc.issues.length) return html+'<tr><td colspan="4" class="empty">本月台账的姓名格都对得上考勤名单</td></tr></tbody></table>';
+  rc.issues.forEach(o=>{
+    const who=o.nm.persons.length?`<div class="muted">报表里认成：${esc(o.nm.text)}</div>`:'';
+    html+=`<tr class="rclick" data-k="${esc(o.nm.text)}" title="点击：在上面的主表里定位"><td class="l"><b>${esc(o.raw)}</b>${who}</td><td class="l">${esc(NM_LABEL[o.nm.status]||o.nm.status)}</td><td class="why">${esc(o.nm.note)}</td><td class="l why">${esc(o.pos.join('；'))}${o.n>o.pos.length?` 等 ${o.n} 处`:''}</td></tr>`;
+  });
+  return html+'</tbody></table>';
+}
+function chkTabC(rc){
+  let html=`<div class="muted" style="margin-bottom:8px;line-height:1.6">同一个月在两个以上 工序 / 岗位 出现的人——上面的主表里一人占多行，所以「行数」比「人数」多。</div>
+    <table><thead><tr><th class="l">姓名</th><th class="l">考勤里的 队伍 · 工程 / 岗位</th><th class="l">报表里出现的岗位（有记录的天数）</th></tr></thead><tbody>`;
+  if(!rc.multi.length) return html+'<tr><td colspan="3" class="empty">没有人出现在多个岗位</td></tr></tbody></table>';
+  rc.multi.forEach(o=>{
+    const p=o.p;
+    const posts=[...o.posts.values()].map(x=>`${esc(x.grp)} / ${esc(x.post)}（${x.days} 天${x.shared?'，含一格两人':''}）`).join('；');
+    html+=`<tr><td class="l"><b>${esc(p.name)}</b></td><td class="l">${esc(p._grp)}${p.gongcheng||p.gangwei?' · '+esc(p.gongcheng||'')+' / '+esc(p.gangwei||''):''}</td><td class="l why">${posts}</td></tr>`;
+  });
+  return html+'</tbody></table>';
+}
 function roleOrder(post){
   if(post==='值班长')return 0;
   if(post.indexOf('组长')>=0)return 1;
@@ -837,8 +1225,16 @@ function roleOrder(post){
   return 4;
 }
 function roleKind(post){return post.indexOf('副手')>=0?'副手':(post.indexOf('主手')>=0?'主手':post);}
+/* ⚠ = 这一行的姓名格有问题：两人同格 / 残缺 / 名单外 / 疑似错别字（鼠标放上去看说明）；只是多了符号的不标 */
+function nmMark(a){
+  const st=a.nm&&a.nm.status;
+  if(!st||st==='ok'||st==='alias'||st==='dirty') return '';
+  return `<span class="nmx${st==='unknown'||st==='ambiguous'?' bad':''}" title="${esc(a.nm.note)}">⚠</span>`;
+}
+/* 一组行里的人数（去重）：两人同格的两个各算 1 人，对不上名单的写法各算 1 个 */
+function rowsPeople(rows){return new Set(rows.flatMap(a=>a.pers&&a.pers.length?a.pers.map(p=>clean(p.name)):[a.name])).size;}
 function subRow(s,label){
-  return `<tr class="sub"><td colspan="8">小计（${label?label+' · ':''}${s.n} 人）</td><td class="n">${nf(s.q)}</td><td></td><td class="n">${mf(s.sw)}</td><td class="n">${mf(s.dw)}</td><td class="n">${mf(s.w)}</td><td class="n">${nf(s.s,1)}</td><td></td><td class="n">${nf(s.x,1)}</td><td></td></tr>`;
+  return `<tr class="sub"><td colspan="8">小计（${label?label+' · ':''}${s.n} 行）</td><td class="n">${nf(s.q)}</td><td></td><td class="n">${mf(s.sw)}</td><td class="n">${mf(s.dw)}</td><td class="n">${mf(s.w)}</td><td class="n">${nf(s.s,1)}</td><td></td><td class="n">${nf(s.x,1)}</td><td></td></tr>`;
 }
 /* 周维度卡片：周过滤按钮（联动主表） + 周汇总 + 周考勤明细 */
 function renderWeekly(kw){
@@ -873,7 +1269,7 @@ function renderWeekly(kw){
   WEEKS.forEach((w,i)=>{ph+=`<th>${'第'+(i+1)+'周'}</th>`;});
   ph+='<th style="width:70px">合计在岗</th><th style="width:70px">休息</th></tr></thead><tbody>';
   rows0.forEach(a=>{
-    ph+=`<tr><td class="l">${esc(a.grp)}</td><td class="l">${esc(a.post)}</td><td class="l ${a.miss?'miss':''}" title="${a.miss?'考勤未匹配，周出勤无法统计':''}">${esc(a.name)}</td>`;
+    ph+=`<tr><td class="l">${esc(a.grp)}</td><td class="l">${esc(a.post)}</td><td class="l ${a.miss?'miss':''}" title="${a.miss?'考勤未匹配，周出勤无法统计':''}">${esc(a.name)}${nmMark(a)}</td>`;
     WEEKS.forEach((w,i)=>{
       const st=a.kq?personStat(a.kq,maxDay,i+1):null;
       ph+=`<td class="n">${st?nf(st.on,1):'—'}</td>`;
@@ -890,7 +1286,7 @@ function renderWeekly(kw){
   box.querySelectorAll('tr.wkrow').forEach(tr=>tr.onclick=()=>setWk(+tr.dataset.wk));
 }
 function setWk(w){WK=w;render();}
-document.getElementById('mon').onchange=()=>{GRP='__all';WK=0;boot();};
+document.getElementById('mon').onchange=()=>{GRP='__all';WK=0;document.getElementById('mon').dataset.picked='1';boot();};
 document.getElementById('reload').onclick=()=>boot();
 document.getElementById('kw').oninput=()=>render();
 function setGrp(g){GRP=g;render();document.querySelectorAll('.tools button[data-grp],#grpBtns button').forEach(b=>b.classList.toggle('on',b.dataset.grp===GRP));}
@@ -945,7 +1341,7 @@ document.getElementById('exp').onclick=()=>{
   const sumRow=(label,t)=>[label,'','','','','','','',Math.round(t.q),'',money(t.sw),money(t.dw),money(t.w),t.s.toFixed(1),'',t.x.toFixed(1),''].map(cq).join(',');
   const out=[head.map(cq).join(',')];
   let lastG=null,lastK=null,sub=null;
-  const flushSub=()=>out.push(sumRow('小计（'+lastK+' · '+sub.n+' 人）',sub));
+  const flushSub=()=>out.push(sumRow('小计（'+lastK+' · '+sub.n+' 行）',sub));
   rows.forEach(a=>{
     const rk=roleKind(a.post);
     if(a.grp!==lastG||rk!==lastK){
@@ -957,7 +1353,7 @@ document.getElementById('exp').onclick=()=>{
     out.push([a.grp,a.post,a.name,a.e.s,a.e.a,a.e.r,a.on,a.off,a.post.indexOf('副手')>=0?'':Math.round(a.q),a.post.indexOf('副手')>=0?'':Math.round(a.avgQ),a.rwS==null?'':a.rwS,a.rwD==null?'':a.rwD,a.rw==null?'':a.rw,a.s.toFixed(1),a.avgS.toFixed(1),a.x.toFixed(1),a.avgX.toFixed(1)].map(cq).join(','));
   });
   if(lastG!==null)flushSub();
-  if(rows.length)out.push(sumRow('合计（'+rows.length+' 人）',{q:rows.reduce((s,a)=>s+a.q,0),s:rows.reduce((s,a)=>s+a.s,0),x:rows.reduce((s,a)=>s+a.x,0),sw:rows.reduce((s,a)=>s+(a.rwS||0),0),dw:rows.reduce((s,a)=>s+(a.rwD||0),0),w:rows.reduce((s,a)=>s+(a.rw||0),0)}));
+  if(rows.length)out.push(sumRow('合计（'+rows.length+' 行 · '+rowsPeople(rows)+' 人）',{q:rows.reduce((s,a)=>s+a.q,0),s:rows.reduce((s,a)=>s+a.s,0),x:rows.reduce((s,a)=>s+a.x,0),sw:rows.reduce((s,a)=>s+(a.rwS||0),0),dw:rows.reduce((s,a)=>s+(a.rwD||0),0),w:rows.reduce((s,a)=>s+(a.rw||0),0)}));
   const blob=new Blob(['\ufeff'+out.join('\n')+'\n'],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='半制品岗效报表_'+MON+(WK?'_'+weekName(WK).replace(/[()]/g,'').replace('~','-'):'')+'.csv';a.click();
 };
