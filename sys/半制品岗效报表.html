@@ -586,11 +586,10 @@ async function boot(){
   document.getElementById('weekCard').style.display='';
   if(!hasPersons(DB,MON)&&!rosterCount()){renderEmpty();return;}
   render();
-  /* 云端若被其他页面的旧缓存覆盖，这里立即按对照表自动修回 */
-  const fx=await autoFixBadge(DB),cn=await autoCleanNames();
-  if(fx>0||cn>0){NM_CACHE=new Map();RECON=null;render();}   // 提示放在重绘之后，否则被 render() 冲掉
-  if(fx>0)barNote('检测到台账旧数据，已自动修正 '+fx+' 处姓名');
-  if(cn>0)barNote('已去掉 '+cn+' 处姓名里多余的符号 / 空格');
+  /* 台账里写错的姓名（多了符号 / 空格、多打了字、对照表里指定过的）由服务端按考勤名单改正：规则在服务端一份
+     （server.js 的 nmParse），报废·脱节页保存 / 导入 / 打开时用的是同一条。别的页面的旧缓存把它盖回去时，这里也会再改回来 */
+  const cn=await autoCleanNames();
+  if(cn>0){NM_CACHE=new Map();RECON=null;render();barNote('已按考勤名单改正台账里 '+cn+' 处姓名');}   // 提示放在重绘之后，否则被 render() 冲掉
   if(!window.__gxTimer){
     window.__gxTimer=setInterval(()=>refreshSilent(),30000);
     window.addEventListener('focus',()=>refreshSilent());
@@ -621,20 +620,13 @@ async function refreshSilent(){
     if(!nb) return;
     DB=nb; if(kr&&kr.ok)KQ=kr; loadXL(xr);
     NM_CACHE=new Map();RECON=null;
-    let aliasChanged=false;
+    /* 对照表在别的页面改过：跟着换（本页正开着对照表面板时不打扰） */
     if(ar&&ar.data&&ar.data[ALIAS_KEY]&&ar.data[ALIAS_KEY].v&&!document.getElementById('aliasPanel').classList.contains('on')){
-      try{const v=JSON.parse(ar.data[ALIAS_KEY].v)||{};if(JSON.stringify(v)!==JSON.stringify(ALIAS)){ALIAS=v;aliasChanged=true;}}catch(e){}
+      try{const v=JSON.parse(ar.data[ALIAS_KEY].v)||{};if(JSON.stringify(v)!==JSON.stringify(ALIAS))ALIAS=v;}catch(e){}
     }
-    /* 自动修正姓名都放在重绘之后提示：render() 会重写顶栏，先提示再重绘的话提示就被冲掉了 */
-    let alN=0,fx=0,cn=0;
-    if(aliasChanged) alN=await syncAliasToBadge(ALIAS);
-    else fx=await autoFixBadge(nb);
-    cn=await autoCleanNames();
-    if(alN>0||fx>0||cn>0){NM_CACHE=new Map();RECON=null;}
-    render();
-    if(alN>0)barNote('已同步 '+alN+' 处姓名到台账');
-    if(fx>0)barNote('检测到台账旧数据，已自动修正 '+fx+' 处姓名');
-    if(cn>0)barNote('已去掉 '+cn+' 处姓名里多余的符号 / 空格');
+    /* 自动修正姓名的提示放在重绘之后：render() 会重写顶栏，先提示再重绘的话提示就被冲掉了 */
+    const cn=await autoCleanNames();
+    if(cn>0){NM_CACHE=new Map();RECON=null;render();barNote('已按考勤名单改正台账里 '+cn+' 处姓名');}
     const el=document.getElementById('bar');
     if(el){const s=document.createElement('span');s.textContent=' · 自动刷新 '+new Date().toLocaleTimeString('zh-CN',{hour12:false});el.appendChild(s);}
   }catch(e){}
@@ -737,8 +729,11 @@ function nmParse(raw){
     if(cuts){ ps=[]; let a=0; cuts.forEach(b=>{ ps.push(nmOne(flat.slice(a,b))); a=b; }); }
   }
   if(ps&&ps.length>=2){
+    if(ps.every(p=>p===ps[0])){ // 同一个人写了两遍（「陈小宾陈小宾」）：不是两个人，按一个人读
+      r.status='dirty'; r.persons=[ps[0]]; r.text=clean(ps[0].name); r.note='这一格把「'+r.text+'」写了两遍，已按一个人读取'; return r;
+    }
     r.status='compound'; r.persons=ps; r.text=ps.map(p=>clean(p.name)).join(' / ');
-    r.note='这一格写了 '+ps.length+' 个人：'+r.text+'（一台机只有 操作工＋3 个副手格，人多了就被写进同一格）。报表里算一行，在岗 / 日均按第一个人算，奖罚是整格一份、没有拆开';
+    r.note='这一格写了 '+ps.length+' 个人：'+r.text+'（一台机只有 操作工＋3 个副手格，人多了就被写进同一格）。台账原文不动：报表和报废·脱节页的「个人查询」「每日公布」都拆成两个人、各记一份';
     return r;
   }
   /* ⑤ 一头是名单姓名，另一头是对不上的残缺字（如「何刘兴朝」「王严学中」） */
@@ -834,74 +829,34 @@ function openAlias(){
     const sug=o.nm.near&&o.nm.near.length?`<div class="muted" style="margin-top:4px">疑似：${esc(o.nm.near.join('、'))}</div>`:'';
     return `<tr data-n="${esc(o.raw)}"><td class="l">${esc(o.raw)}<div class="muted" style="margin-top:3px;color:#a05a00">${esc(NM_LABEL[o.nm.status]||'')}</div></td><td class="n">${o.n}</td><td class="l">${need
       ?`<div class="ac"><input class="ac-inp" data-a="${esc(o.raw)}" value="${esc(ALIAS[o.raw]||'')}" placeholder="输入姓名搜索" autocomplete="off"><div class="ac-menu"></div></div>${sug}`
-      :`<span class="muted">${o.nm.status==='compound'?'一格里有两个人，对照表对不了：报表里已经拆成两个人各记一份；要彻底分清，请到报废·脱节页把两个人分到两个格子':esc(o.nm.note||'')}</span>`}</td></tr>`;
+      :`<span class="muted">${o.nm.status==='compound'?'一格里有两个人，对照表对不了：报表和报废·脱节页都按两个人各记一份；要分开记，请到报废·脱节页把两个人分到两个格子':esc(o.nm.note||'')}</span>`}</td></tr>`;
   }).join(''):'<tr><td colspan="3" class="empty">当前没有对不上的姓名格</td></tr>';
   document.getElementById('aliasFilter').value='';
   aliasUpdateCount();
   document.getElementById('aliasPanel').classList.add('on');
 }
-/* 保存对照表时自动把错名回写到报废·脱节台账，实时生效，无需人工再改原始数据 */
-async function syncAliasToBadge(o,src){
-  if(!o||!Object.keys(o).length)return 0;
-  try{
-    let b=src;
-    if(!b){
-      const br=await fetch('/api/ls/get?keys=badge_v3').then(r=>r.json());
-      const raw=br&&br.data&&br.data.badge_v3&&br.data.badge_v3.v;
-      if(!raw)return -1;
-      b=typeof raw==='string'&&raw.charAt(0)==='['?JSON.parse(raw)[0]:(typeof raw==='string'?JSON.parse(raw):raw);
-    }
-    if(!b||!b.recs)return -1;
-    let n=0;
-    Object.values(b.recs).forEach(r=>{
-      if(!r)return;
-      ['o','a1','a2','a3'].forEach(f=>{const v=r[f];if(v&&o[v]&&o[v]!==v){r[f]=o[v];n++;}});
-    });
-    if(n){
-      const res=await fetch('/api/ls/put',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:'badge_v3',v:JSON.stringify(b)})});
-      if(!res.ok)return -1;
-      DB=b;
-      /* 同源 localStorage 同步更新，避免报废·脱节页面用旧缓存再覆盖云端 */
-      try{localStorage.setItem('badge_v3',JSON.stringify(b));}catch(e){}
-    }
-    return n;
-  }catch(e){return -1;}
-}
-async function autoFixBadge(b){
-  if(!b||!b.recs||!ALIAS||!Object.keys(ALIAS).length)return 0;
-  let bad=0;
-  Object.values(b.recs).forEach(r=>{
-    if(!r)return;
-    ['o','a1','a2','a3'].forEach(f=>{const v=r[f];if(v&&ALIAS[v]&&ALIAS[v]!==v)bad++;});
-  });
-  if(!bad)return 0;
-  const n=await syncAliasToBadge(ALIAS,b);
-  return n;
-}
-/* 名字里多了符号 / 空格的格子（「梁聚平-」「何北 峰」「.张苗霞」「，马宇涛」）：去掉后就是考勤名单里唯一的人，
-   直接把台账原文改干净。不改的话，报废·脱节页「个人查询」会把「梁聚平-」当成另一个人，那一天的奖罚就从本人名下漏掉。
-   只动「去掉首尾符号和空格后恰好等于考勤名单里某个人」的格子，别的写法一律不碰 */
+/* 台账里写错的姓名 → 按考勤名单改正。规则在服务端一份（server.js 的 nmParse，接口 /api/badge/fix-names），
+   报废·脱节页保存、AI 导入、打开页面时用的是同一条：多了符号 / 空格的、多打了一个字的、同一个名字打错了一遍的、
+   对照表里指定过的写法，改成名单里的；两人一格的和整名写错的原样留着（后者到「姓名对照表」里指定）。
+   返回改正的格数（0 = 没有要改的；-1 = 服务端没改成）。改过的话再取一次云端台账：本页和本机缓存一起换新，
+   报废·脱节页也就不会拿旧缓存再把云端盖回去 */
 async function autoCleanNames(){
-  if(!DB||!DB.recs||!KQ) return 0;
-  kqIndex();
-  const cand={};
-  Object.values(DB.recs).forEach(r=>{
-    if(!r) return;
-    NM_FIELDS.forEach(([f])=>{
-      const v=r[f]; if(!v||typeof v!=='string') return;
-      const c=clean(v).replace(NM_PUNCT,'');
-      if(c&&c!==v.trim()) cand[v]=c;
-    });
-  });
-  const o={};
-  Object.keys(cand).forEach(v=>{
-    if(nmAliasOf(v)) return;                       // 对照表里已经指定的，由 autoFixBadge 处理
-    const arr=NM_MALL.get(nmAliasOf(cand[v])||nameKey(cand[v]));
-    if(arr&&arr.length===1) o[v]=cand[v];
-  });
-  if(!Object.keys(o).length) return 0;
-  /* 不传 src：syncAliasToBadge 会先取云端最新的一包再改这几格，避免用本页几秒前读到的旧包把别人刚存的格子盖掉 */
-  const n=await syncAliasToBadge(o);
+  let n=-1;
+  try{
+    const r=await fetch('/api/badge/fix-names',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json());
+    if(r&&r.ok) n=r.n||0;
+  }catch(e){return -1;}
+  if(n<=0) return n;
+  try{
+    const br=await fetch('/api/ls/get?keys=badge_v3').then(r=>r.json());
+    const raw=br&&br.data&&br.data.badge_v3&&br.data.badge_v3.v;
+    const b=(typeof raw==='string'&&raw.charAt(0)==='[')?JSON.parse(raw)[0]:(typeof raw==='string'?JSON.parse(raw):raw);
+    if(b&&b.recs){
+      DB=b;
+      /* 本机缓存直接放云端那串原文（不重新拼）：报废·脱节页打开时逐字比较，一样就不会再多刷新一次 */
+      try{localStorage.setItem('badge_v3',typeof raw==='string'?raw:JSON.stringify(b));}catch(e){}
+    }
+  }catch(e){}
   return n;
 }
 function barNote(msg){
@@ -920,9 +875,10 @@ async function saveAlias(){
   if(bad.length){alert('以下姓名不在考勤表中，请从候选项里重新选择：\n'+bad.slice(0,10).join('、')+(bad.length>10?' 等':''));return;}
   try{
     await fetch('/api/ls/put',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:ALIAS_KEY,v:JSON.stringify(o)})});
-    const n=await syncAliasToBadge(o);
+    /* 对照表指定的写法由服务端同一条规则改到台账里（见 autoCleanNames） */
+    const n=await autoCleanNames();
     ALIAS=o;NM_CACHE=new Map();RECON=null;document.getElementById('aliasPanel').classList.remove('on');render();
-    barNote(n>0?('已同步 '+n+' 处姓名到报废·脱节台账'):(n<0?'对照表已保存，台账回写失败，请刷新后重试':'对照表已保存'));
+    barNote(n>0?('已按对照表把 '+n+' 处姓名改到报废·脱节台账'):(n<0?'对照表已保存，台账回写失败，请刷新后重试':'对照表已保存'));
   }catch(e){alert('保存失败，请重试');}
 }
 function personStat(p,maxDay,wk){
