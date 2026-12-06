@@ -1552,6 +1552,19 @@ function nmLoad(){
   });
 }
 window.addEventListener('pgsync:booted',()=>{ nmLoad(); });
+/* 打开页面时服务端自动补了姓名（出勤名单比数字后到）：启动校准结束时提示一次。补完云端包变了会先刷新一次，
+   提示留到刷新以后再出——看到提示时页面上已经是补完的样子。结果由同步层记在 sessionStorage，只用一次，超过 2 分钟的不再提示 */
+window.addEventListener('pgsync:booted',(ev)=>{
+  let s=null;
+  try{ s=JSON.parse(sessionStorage.getItem('pgs_rosterfill_badge_v3')||'null'); }catch(e){}
+  if(!s) return;
+  if(ev&&ev.detail&&(ev.detail.offline||ev.detail.reload)) return;   /* 没连上服务器 / 马上要刷新：留着下次启动再提示 */
+  try{ sessionStorage.removeItem('pgs_rosterfill_badge_v3'); }catch(e){}
+  if(Date.now()-(s.t||0)>120000) return;
+  const parts=(s.shifts||[]).map(x=>String(x.d||'').slice(5).replace('-','月')+'日'+(x.sh==='夜'?'夜班':'早班')+' '+x.cells+' 处');
+  toast('已从出勤名单自动补上 '+s.n+' 处空着的姓名（'+parts.join('、')+'）：只补了空着的，已填的姓名和数字没有动');
+  const t=$('#toast'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('on'),12000);
+});
 /* 工具条上的「姓名待核实 N」：本班姓名格里看着有问题的格数 */
 function paintNameBadge(){
   const el=$('#eNm'); if(!el) return;
@@ -4238,9 +4251,11 @@ window.PG_SYNC_CFG = {
   };
   var booted = false;   /* 启动校准是否已结束（成功、失败、超时都算结束）；没结束之前不轮询、不检测本地变化 */
 
-  /* 启动校准结束时告诉页面本体（成功、失败都算）：页面据此去取「姓名格 → 考勤名单里的人」，把两人一格拆开统计 */
+  /* 启动校准结束时告诉页面本体（成功、失败都算）：页面据此去取「姓名格 → 考勤名单里的人」，把两人一格拆开统计。
+     reload = 云端包变了、马上要刷新页面：页面本体据此把提示留到刷新以后再出 */
+  var bootReload = false;
   function bootDone() {
-    try { window.dispatchEvent(new CustomEvent('pgsync:booted', { detail: { offline: offline } })); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent('pgsync:booted', { detail: { offline: offline, reload: bootReload } })); } catch (e) {}
   }
   /* 打开页面时先把云端台账里写错的姓名按考勤名单改正（规则在服务端一份，见 server.js 的 nmParse；与保存、导入是同一条）。
      放在拉云端包之前：拉下来的就是改过的那份，本机缓存不一样的话照常刷新一次，不会改完又刷新一次。
@@ -4248,12 +4263,22 @@ window.PG_SYNC_CFG = {
   function bootFix() {
     return xhr('POST', '/api/badge/fix-names', {}, false).then(function () { return true; }, function () { return false; });
   }
+  /* 打开页面时：出勤名单已经到了、台账里姓名还空着的「日期 + 班次」，服务端按出勤名单把空格补上（只补空格，数字不动；
+     与 AI 导入的「补人员」是同一份规则，记成一个可整批撤销的批次，见 server.js 的 bdAutoRosterFill）。
+     数字先导进来、名单后到的时候用得上。同样放在拉云端包之前；补了的话把结果记在 sessionStorage，刷新完以后页面本体提示一次 */
+  var RF_KEY = 'pgs_rosterfill_badge_v3';
+  function bootFill() {
+    return xhr('POST', '/api/badge/roster-fill', {}, false).then(function (r) {
+      if (!r || !r.n) return;
+      try { sessionStorage.setItem(RF_KEY, JSON.stringify({ t: Date.now(), n: r.n, shifts: r.shifts || [] })); } catch (e) {}
+    }, function () {});
+  }
 
   /* —— 启动：拉取云端并校准本地缓存（完成之前用户操作被等待罩挡住） —— */
   function bootPull() {
     /* 45 秒还没回来就按「服务器没响应」处理，不让等待罩一直盖着 */
     var p = Promise.race([
-      bootFix().then(function () { return xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false); }),
+      bootFix().then(function () { return bootFill(); }).then(function () { return xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false); }),
       new Promise(function (_, rej) { setTimeout(function () { rej(new Error('启动拉取超时')); }, 45000); })
     ]);
     bootVeil.on();
@@ -4323,7 +4348,7 @@ window.PG_SYNC_CFG = {
     }
     saveSt();
     if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', '#fff1e6', '#c2410c'); return; }
-    if (changed) { setBadge('已载入云端数据，刷新中…', '#fff1e6', '#c2410c'); safeReload(false); }
+    if (changed) { setBadge('已载入云端数据，刷新中…', '#fff1e6', '#c2410c'); bootReload = true; safeReload(false); }
     else setBadge(C.label + ' · 云端已同步', '#e9f7ef', '#0f7a4a');
   }
 
