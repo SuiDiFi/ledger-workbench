@@ -261,7 +261,7 @@ input.cell-film.price:focus{background:#fff;border-style:solid}
 input.cell-film[readonly]{background:#f2f4f8;border-color:#e3e8ef;color:#8a97a8;font-weight:600;cursor:not-allowed}
 /* 录入页单价锁定：只读展示，只能到「规格管理」里修改 */
 .price-lock{display:inline-block;min-width:56px;padding:3px 8px;border-radius:5px;background:#f4f6fa;border:1px solid #e4e9f2;color:#4a5a70;font-weight:600;font-variant-numeric:tabular-nums}
-/* 胶料收进：填了差异总和以后，平均值由系统算，这格变灰只读 */
+/* 胶料收进：录过差异总和的班次（历史数据或导入写入）平均值由系统算，这格变灰只读；每日录入表已不放差异总和输入列 */
 input.inp.sj-auto{background:#f2f4f8;border-color:#e3e8ef;color:#5a6a80;font-weight:700;cursor:default}
 
   .tag{
@@ -9522,14 +9522,14 @@ function sjKpis(agg){
     <div class="kpi k4"><div class="kpi-label">总差异</div><div class="kpi-val"><span style="font-size:23px;color:#c00">${agg.hasZ?n2(agg.zcy,1):'—'}</span><span>kg</span></div><div class="kpi-sub">平均值 ${agg.avg!=null?n2(agg.avg,1):'—'} kg/架 × 总收进${agg.hasS?`<br>${sjSplitText(agg)} kg`:''}</div></div>
     <div class="kpi k5"><div class="kpi-label">补差异金额</div><div class="kpi-val"><span style="font-size:23px;color:#c00">${agg.hasZ?n2(agg.money,2):'—'}</span><span>元</span></div><div class="kpi-sub">总差异 × ${SJ_PRICE} 元/kg</div></div>`;
 }
-function sjShiftAggRow(label,agg){
+function sjShiftAggRow(label,agg,noDsum){
   return `<tr>
     <td><b>${label}</b></td>
     <td class="r">${n2(agg.jin,0)}</td><td class="r">${n2(agg.cz,0)}</td>
     <td class="r">${agg.rate!=null?n2(agg.rate*100,1)+'%':'—'}</td>
     <td class="r"><b style="color:#c00">${agg.diff!=null?n2(agg.diff,0):'—'}</b></td>
     <td class="r" style="color:#c00">${agg.pct!=null?n2(agg.pct*100,1)+'%':'—'}</td>
-    <td class="r ${agg.hasS?sjSignClass(-agg.skg):''}">${agg.hasS?'<b>'+sjSignedText(-agg.skg)+'</b>':'<span class="muted">—</span>'}</td>
+    ${noDsum?'':`<td class="r ${agg.hasS?sjSignClass(-agg.skg):''}">${agg.hasS?'<b>'+sjSignedText(-agg.skg)+'</b>':'<span class="muted">—</span>'}</td>`}
     <td class="r">${agg.avg!=null?n2(agg.avg,1):'—'}</td>
     <td class="r diff-neg"><b>${agg.hasZ?n2(agg.zcy,1):'—'}</b></td>
     <td class="r"><b>${agg.hasZ?n2(agg.money,2):'—'}</b></td></tr>`;
@@ -9539,6 +9539,12 @@ const SJ_TABLE_HEAD = `
   <th class="r" style="color:#c00">差异(架)</th><th class="r" style="color:#c00">差异率</th>
   <th class="r" title="${SJ_DSUM_TITLE}">差异总和(kg)</th>
   <th class="r" title="每架平均少多少（少为正）。填了差异总和的班次由系统自动算；没填的可以手填">平均值(kg/架)</th><th class="r">总差异(kg)</th><th class="r">补差异金额(元)</th>`;
+/* 每日录入表不放「差异总和」输入列（2026-12 按车间要求去掉）：平均值直接手填，总差异和补差异金额照常自动算。
+   数据本身保留：历史录过的差异总和仍在库里，汇总表、导出和 AI 导入口径都不变 */
+const SJ_ENTRY_HEAD = `
+  <th style="width:70px">班次/日期</th><th class="r">总收进(架)</th><th class="r">称重(架)</th><th class="r">称重率</th>
+  <th class="r" style="color:#c00">差异(架)</th><th class="r" style="color:#c00">差异率</th>
+  <th class="r" title="每架平均少多少（少为正），手填即可；总差异和补差异金额会自动算">平均值(kg/架)</th><th class="r">总差异(kg)</th><th class="r">补差异金额(元)</th>`;
 /* 收进模板软刷新：重渲染以更新汇总条/KPI，并把焦点送回原格子 */
 function sjSoftRefresh(el){
   const tr=el?el.closest('tr[data-sh]'):null;
@@ -9561,10 +9567,11 @@ function sjSync(el){
   const tr=el.closest('tr[data-sh]'); if(!tr) return;
   const sh=tr.dataset.sh, date=UI.wDate||todayStr();
   const get=f=>{ const i=tr.querySelector(`.sj-in[data-sj="${f}"]`); return i?i.value.trim():''; };
-  const vals={}; ['jin','cz','dsum','avg'].forEach(f=>vals[f]=get(f));
+  /* 只读行里实际存在的输入框：每日录入已去掉差异总和列，行里没有的格子不当作空值写回，避免把历史差异总和清掉 */
+  const vals={}; ['jin','cz','dsum','avg'].forEach(f=>{ if(tr.querySelector(`.sj-in[data-sj="${f}"]`)) vals[f]=get(f); });
   /* 填了差异总和：平均值不用手填，按 −差异总和 ÷ 称重架数 算（存两位小数；算钱时仍用差异总和的原始精度） */
   const ds=Number(vals.dsum), czn=Number(vals.cz);
-  if(vals.dsum!==''&&!isNaN(ds)) vals.avg=(vals.cz!==''&&!isNaN(czn)&&czn>0)?String(Math.round(-ds/czn*100)/100):'';
+  if(vals.dsum!=null&&vals.dsum!==''&&!isNaN(ds)) vals.avg=(vals.cz!==''&&!isNaN(czn)&&czn>0)?String(Math.round(-ds/czn*100)/100):'';
   const has=Object.keys(vals).some(k=>vals[k]!=='');
   let e=sjGet(T.key,date,sh);
   if(!has){
@@ -9616,9 +9623,7 @@ function renderShoujinDay(host,T,top){
     const c=sjCalc(e);
     const inp=(f,w)=>`<td><input class="inp sj-in" data-sj="${f}" type="text" inputmode="decimal" value="${e&&sjFilled(e,f)?e[f]:''}" autocomplete="off" style="width:${w}px;padding:5px 6px;text-align:right"></td>`;
     const fmt=v=>(v===''||v==null)?'':v;
-    /* 差异总和：手机上的数字小键盘没有负号，所以这格用全键盘 */
-    const dsumIn=`<td><input class="inp sj-in" data-sj="dsum" type="text" inputmode="text" placeholder="少填负" value="${e&&sjFilled(e,'dsum')?e.dsum:''}" autocomplete="off" title="${SJ_DSUM_TITLE}" style="width:92px;padding:5px 6px;text-align:right"></td>`;
-    /* 填了差异总和：平均值由系统算，这格只读；没填才手填 */
+    /* 填了差异总和（历史数据或导入写入）：平均值由系统算，这格只读；没有差异总和就手填 */
     const avgIn=c.dsum!=null
       ? `<td><input class="inp sj-in sj-auto" data-sj="avg" type="text" readonly tabindex="-1" value="${c.avg!=null?n2(c.avg,2):''}" title="由 差异总和 ÷ 称重架数 自动算出，不用手填；要手填请先清空差异总和" style="width:86px;padding:5px 6px;text-align:right"></td>`
       : inp('avg',86);
@@ -9628,17 +9633,17 @@ function renderShoujinDay(host,T,top){
       <td class="c sj-rate">${c.rate!=null?n2(c.rate*100,1)+'%':'<span class="muted">—</span>'}</td>
       <td class="r sj-diff">${c.diff!=null?'<b style="color:#c00">'+n2(c.diff,0)+'</b>':'<span class="muted">—</span>'}</td>
       <td class="c sj-pct">${c.pct!=null?'<span style="color:#c00">'+n2(c.pct*100,1)+'%</span>':'<span class="muted">—</span>'}</td>
-      ${dsumIn}${avgIn}
+      ${avgIn}
       <td class="r sj-zcy">${c.zcy!=null?'<b style="color:#c00">'+n2(c.zcy,1)+'</b>':'<span class="muted">—</span>'}</td>
       <td class="r sj-money">${c.money!=null?'<b>'+n2(c.money,2)+'</b>':'<span class="muted">—</span>'}</td>
     </tr>`;
   }).join('');
-  const totalRow=(g.jin||g.cz||g.n)?sjShiftAggRow('合计',g):'';
+  const totalRow=(g.jin||g.cz||g.n)?sjShiftAggRow('合计',g,true):'';
   host.innerHTML=`${top}
     <div class="card">
       <div class="card-head">
         <div class="card-title">${esc(T.name)} · 每日录入</div>
-        <span class="card-sub">差异总和 = 本班称过重量的架子里「实称 − 手写」的合计，照手写单填、少是负数；填了它平均值和金额自动算</span>
+        <span class="card-sub">平均值(kg/架) 少为正（如 8.81）；总差异 = 平均值 × 总收进架数，补差异金额 = 总差异 × ${SJ_PRICE} 元/kg，都自动算</span>
         <span class="spacer"></span>
         <button class="btn sm danger" data-wact="sj-clear">清空当日</button>
       </div>
@@ -9650,8 +9655,8 @@ function renderShoujinDay(host,T,top){
       </div>
       <div class="tbl-scroll">
         <table>
-          <thead><tr>${SJ_TABLE_HEAD}</tr></thead>
-          <tbody>${rows}${totalRow||`<tr><td colspan="10"><div class="empty"><b>${date} 还没有收进数据</b>在上面表格里填总收进和称重数</div></td></tr>`}</tbody>
+          <thead><tr>${SJ_ENTRY_HEAD}</tr></thead>
+          <tbody>${rows}${totalRow||`<tr><td colspan="9"><div class="empty"><b>${date} 还没有收进数据</b>在上面表格里填总收进和称重数</div></td></tr>`}</tbody>
         </table>
       </div>
     </div>
