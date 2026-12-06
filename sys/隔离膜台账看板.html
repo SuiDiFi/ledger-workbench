@@ -1276,15 +1276,61 @@ window.PG_SYNC_CFG = {
     return j;
   }
 
-  /* —— 启动：同步拉取（在用户可操作前完成本地缓存校准） —— */
-  function bootPull() {
-    var j;
-    try { j = xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, true); }
-    catch (e) {
-      offline = true;
-      setBadge('服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
-      return;
+  /* —— 等待罩：拉云端包期间挡住操作（等数据校准完再让用户动） ——
+     原来下面的启动拉取是「同步 XHR」：请求回来之前整个页面（在工作台里连外壳一起）冻住。服务器出口带宽
+     只有 3Mbps，数据包大的时候要冻好几秒。现在改成异步请求：界面先画出来，上面盖一层半透明等待罩，
+     校准完成再放开；「校准完之前用户改不了数据」这条不变。校准完成前也不跑轮询和本地变化检测。 */
+  var veilOn = false;
+  var VEIL_EV = ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown', 'keypress', 'paste', 'cut', 'drop', 'contextmenu'];
+  /* 只拦真实用户操作（鼠标 / 键盘 / 粘贴）；页面自己或工作台外壳用脚本触发的点击不拦 */
+  var veilBlock = function (e) { if (!e.isTrusted) return; e.preventDefault(); e.stopImmediatePropagation(); };
+  var bootVeil = {
+    on: function () {
+      if (veilOn) return; veilOn = true;
+      try {
+        if (!document.getElementById('__pg_boot_veil')) {
+          var v = document.createElement('div'); v.id = '__pg_boot_veil';
+          v.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:2147483100;background:rgba(248,250,252,.55)';
+          v.innerHTML = '<div id="__pg_boot_veil_txt" style="position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);white-space:nowrap;'
+            + 'font:600 13px/1.5 \'Microsoft YaHei\',sans-serif;color:#1e40af;background:#fff;border:1px solid #bfdbfe;border-radius:999px;'
+            + 'padding:8px 18px;box-shadow:0 6px 20px rgba(15,23,52,.12)">☁ 正在校准云端数据…</div>';
+          (document.body || document.documentElement).appendChild(v);
+        }
+        document.getElementById('__pg_boot_veil').style.display = 'block';
+        VEIL_EV.forEach(function (t) { window.addEventListener(t, veilBlock, true); });
+      } catch (_) {}
+    },
+    text: function (t) { var x = document.getElementById('__pg_boot_veil_txt'); if (x && t) x.textContent = t; },
+    off: function () {
+      if (!veilOn) return; veilOn = false;
+      try {
+        VEIL_EV.forEach(function (t) { window.removeEventListener(t, veilBlock, true); });
+        var v = document.getElementById('__pg_boot_veil'); if (v) v.style.display = 'none';
+      } catch (_) {}
     }
+  };
+  var booted = false;   /* 启动校准是否已结束（成功、失败、超时都算结束）；没结束之前不轮询、不检测本地变化 */
+
+  /* —— 启动：拉取云端并校准本地缓存（完成之前用户操作被等待罩挡住） —— */
+  function bootPull() {
+    /* 45 秒还没回来就按「服务器没响应」处理，不让等待罩一直盖着 */
+    var p = Promise.race([
+      xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false),
+      new Promise(function (_, rej) { setTimeout(function () { rej(new Error('启动拉取超时')); }, 45000); })
+    ]);
+    bootVeil.on();
+    setBadge(C.label + ' · 正在校准云端数据…', '#eef2f8', '#5a6474');
+    p.then(function (j) {
+      try { bootApply(j); }
+      finally { booted = true; bootVeil.off(); }
+    }, function () {
+      offline = true;
+      booted = true;
+      bootVeil.off();
+      setBadge('服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+    });
+  }
+  function bootApply(j) {
     offline = false;
     var changed = false, rescued = 0;
     for (var i = 0; i < KEYS.length; i++) {
@@ -1372,7 +1418,7 @@ window.PG_SYNC_CFG = {
 
   /* —— 轮询（30 秒 / 聚焦） —— */
   function pullPoll() {
-    if (busy) return;
+    if (busy || !booted) return;
     busy = true;
     /* 本地有未推送数据：仍重试推送；但拉取改由下方逐键仲裁，避免旧缓存盖掉云端新数据 */
     if (hasLocalPending()) {
@@ -1412,7 +1458,7 @@ window.PG_SYNC_CFG = {
 
   /* —— 本地变化检测（应用照常写 localStorage，这里轮询差异） —— */
   setInterval(function () {
-    if (!userActed) return;
+    if (!userActed || !booted) return;
     for (var i = 0; i < KEYS.length; i++) {
       var k = KEYS[i], v = LS.getItem(k);
       if (v == null) continue;
