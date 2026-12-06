@@ -922,6 +922,7 @@ const EDITOR_WRITE_PATHS = new Set([
   "/api/kaoqin-warn/import",
   "/api/workhour/settings",
   "/api/workhour/action",
+  "/api/badge/fix-names",
 ]);
 
 /* ================= 工时核对 · 加班管控：统一的出勤人日模型 =================
@@ -1051,6 +1052,189 @@ async function lsJson(key, fallback) {
   const r = await exec(`SELECT value FROM ls_store WHERE key = ${qs(key)}`);
   if (!r.length || !r[0].value) return fallback;
   try { return JSON.parse(r[0].value); } catch (e) { return fallback; }
+}
+
+/* ---------- 半制品台账的姓名格 → 考勤名单里的人 ----------
+   规则只在这里有一份（2026-12-06 与生产确认），以考勤统计的名单为准：
+   - 名字里多了符号、空格（「梁聚平-」「.张苗霞」「何北 峰」），去掉后是名单里的人 → 自动改成名单里的写法
+   - 一头是名单姓名、另一头是多打的字（多打一个字，或者同一个名字打错了一遍：「何刘兴朝」「晨小宾陈小宾」），以及同一个名字写了两遍
+     （「陈小宾陈小宾」）→ 自动改成名单姓名
+   - 在报表「姓名对照表」里指定过的写法 → 改成对照到的名单姓名
+   - 整格是 2～3 个名单姓名（两个人写在一格）：台账原文不动（一台机只有四个姓名格，人多了只能这样记），
+     报表、每日公布、个人查询把它拆成两个人、各记一份
+   - 其余一律不动：整名写错、对不上名单的，到报表的「姓名对照表」里指定是名单里的谁
+   调用方：/api/ls/put 保存 badge_v3 时、AI 导入半制品数据时、页面打开时的 /api/badge/fix-names，
+   以及页面拆分两人一格用的 /api/badge/name-map。
+   记录是哪个月的就用哪个月的考勤名单；那个月还没有名单时（月初）用所有月份的名单 */
+const NM_PUNCT = /^[\s.,，。、;；:：'"“”‘’\-—_+·]+|[\s.,，。、;；:：'"“”‘’\-—_+·]+$/g;
+const NM_SEP = /[\/、,，;；&＆|·]+/;
+const NM_FIELDS = ["o", "a1", "a2", "a3"];
+const nmClean = (s) => String(s == null ? "" : s).replace(/\s/g, "");
+const nmNameKey = (s) => nmClean(s).replace(/[\-—－–·•.,，。、:_+]+$/g, "");
+function nmMakeCtx(rows, alias) {
+  const M = new Map();
+  for (const p of rows || []) {
+    const k = nmNameKey(p.name);
+    if (!k) continue;
+    if (!M.has(k)) M.set(k, []);
+    M.get(k).push({ name: nmClean(p.name), grp: p.grp || "" });
+  }
+  return { M, alias: alias && typeof alias === "object" && !Array.isArray(alias) ? alias : {} };
+}
+function nmAliasOf(c, ctx) { // 对照表里有没有这个写法；有就返回对照到的考勤姓名
+  const n = nmClean(c), k = nmNameKey(c);
+  if (ctx.alias[n] != null) return nmClean(ctx.alias[n]);
+  if (ctx.alias[k] != null) return nmClean(ctx.alias[k]);
+  for (const [a, v] of Object.entries(ctx.alias)) if (nmNameKey(a) === k) return nmClean(v);
+  return null;
+}
+function nmOne(c, ctx) { // 一个片段能不能对应名单里唯一的人；能就返回那个人
+  const a = nmAliasOf(c, ctx) ?? nmNameKey(c), arr = ctx.M.get(a);
+  return arr && arr.length === 1 ? arr[0] : null;
+}
+function nmSeg(s, i, cuts, ctx) { // 把 s 从 i 起切成几个名单姓名（每段 2～4 个字），返回切点；切不开返回 null
+  if (i >= s.length) return cuts.length >= 2 ? cuts.slice() : null;
+  for (let L = 2; L <= 4 && i + L <= s.length; L++) {
+    if (!nmOne(s.slice(i, i + L), ctx)) continue;
+    cuts.push(i + L);
+    const r = nmSeg(s, i + L, cuts, ctx);
+    if (r) return r;
+    cuts.pop();
+  }
+  return null;
+}
+function nmNear(c, anyFirst, ctx) { // 与 c 只差一个字的名单姓名（只用来判断「同一个名字打错了一遍」和给出疑似，不自动认）
+  const out = [];
+  ctx.M.forEach((arr, k) => {
+    if ((!anyFirst && k[0] !== c[0]) || Math.abs(k.length - c.length) > 1) return;
+    let i = 0, j = 0, d = 0;
+    while (i < k.length && j < c.length) {
+      if (k[i] === c[j]) { i++; j++; continue; }
+      if (++d > 1) return;
+      if (k.length === c.length) { i++; j++; } else if (k.length > c.length) i++; else j++;
+    }
+    out.push(k);
+  });
+  return out;
+}
+/* 一个姓名格 → 考勤名单里的人。status：ok / alias（对照表）/ dirty（多了符号或空格）/ compound（两人或多人在同一格）/
+   partial（一头是名单姓名、另一头是对不上的字）/ near（疑似错别字）/ unknown（名单里没有）/ ambiguous（同名歧义）。
+   fix = 应当自动改成的名单姓名；不改就是 null。
+   判定顺序与岗效报表页里的姓名解析（nmParse）一致，两边对全部线上写法逐个核对过 */
+function nmParse(raw, ctx) {
+  const text = String(raw == null ? "" : raw);
+  const s = nmClean(text);
+  const r = { raw: s, text: s, status: "ok", persons: [], left: "", near: [], note: "", fix: null };
+  if (!s) { r.status = "unknown"; r.note = "姓名格是空的"; return r; }
+  /* ①② 精确同名 / 对照表（对照表 = 用户在报表「姓名对照表」里确认过的写法） */
+  const al = nmAliasOf(s, ctx), k0 = nmNameKey(s), c0 = al || k0;
+  let arr = ctx.M.get(c0);
+  if (arr) {
+    if (arr.length > 1) { r.status = "ambiguous"; r.text = c0; r.near = [c0]; r.note = "考勤里有 " + arr.length + " 个「" + c0 + "」，分不清是哪一个"; return r; }
+    r.status = al ? "alias" : (k0 !== s ? "dirty" : "ok"); r.persons = [arr[0]]; r.text = c0;
+    if (r.status === "alias") r.note = "按姓名对照表读成「" + c0 + "」";
+    if (r.status === "dirty") r.note = "名字末尾多了符号，已按「" + c0 + "」读取";
+    r.fix = text.trim() !== c0 ? c0 : null; // 对照表指定的、首尾带符号的、中间带空格的 → 改成名单里的写法
+    return r;
+  }
+  /* ③ 首尾多了符号或空格 */
+  const core = s.replace(NM_PUNCT, "");
+  if (core && core !== s) {
+    const c1 = nmAliasOf(core, ctx) || nmNameKey(core); arr = ctx.M.get(c1);
+    if (arr && arr.length === 1) { r.status = "dirty"; r.persons = [arr[0]]; r.text = c1; r.note = "名字里多了符号或空格（原文「" + s + "」），已按「" + c1 + "」读取"; r.fix = c1; return r; }
+  }
+  /* ④ 两人（或三人）同格：有分隔符的按分隔符拆，没有的按名单姓名切 */
+  const flat = s.replace(/[\/、,，;；&＆|·]+/g, "");
+  let ps = null;
+  const parts = NM_SEP.test(s) ? s.split(NM_SEP).filter(Boolean) : null;
+  if (parts && parts.length >= 2) {
+    ps = parts.map((n) => nmOne(n, ctx));
+    if (ps.some((p) => !p)) ps = null;
+  }
+  if (!ps) {
+    const cuts = nmSeg(flat, 0, [], ctx);
+    if (cuts) { ps = []; let a = 0; cuts.forEach((b) => { ps.push(nmOne(flat.slice(a, b), ctx)); a = b; }); }
+  }
+  if (ps && ps.length >= 2) {
+    /* 同一个人写了两遍（「陈小宾陈小宾」）：不是两个人，按一个人读，并改成一遍 */
+    if (ps.every((p) => p === ps[0])) {
+      r.status = "dirty"; r.persons = [ps[0]]; r.text = ps[0].name; r.fix = ps[0].name;
+      r.note = "这一格把「" + r.text + "」写了两遍，已按一个人读取；已按考勤名单改成一遍";
+      return r;
+    }
+    r.status = "compound"; r.persons = ps; r.text = ps.map((p) => p.name).join(" / ");
+    r.note = "这一格写了 " + ps.length + " 个人：" + r.text + "（一台机只有 操作工＋3 个副手格，人多了就被写进同一格）；台账原文不动，统计时拆成几个人各记一份";
+    return r;
+  }
+  /* ⑤ 一头是名单姓名，另一头是对不上的字（如「何刘兴朝」「王严学中」） */
+  let best = null;
+  for (let i = 1; i < flat.length - 1; i++) {
+    const L = flat.slice(0, i), R = flat.slice(i), pl = nmOne(L, ctx), pr = nmOne(R, ctx);
+    if (pr && !pl && (!best || i < best.len)) best = { p: pr, left: L, len: i };
+    if (pl && !pr && (!best || (flat.length - i) < best.len)) best = { p: pl, left: R, len: flat.length - i };
+  }
+  if (best && best.len <= 3) {
+    r.status = "partial"; r.persons = [best.p]; r.text = best.p.name; r.left = best.left;
+    r.near = best.left.length >= 2 ? nmNear(best.left, true, ctx) : [];
+    const dup = r.near.indexOf(r.text) >= 0;
+    r.note = "这一格原文是「" + s + "」：" + (dup ? "「" + best.left + "」疑似就是「" + r.text + "」打错了（同一个名字打了两遍）" : "「" + best.left + "」在考勤名单里找不到，像是另一个人的名字少打了字");
+    /* 自动改正只认两种：多打了一个字（名单姓名至少三个字，免得把别人的三字姓名当成「多打一个字」），或者同一个名字打错了一遍 */
+    r.fix = (best.len === 1 && best.p.name.length >= 3) || dup ? best.p.name : null;
+    if (r.fix) r.note += "；已按考勤名单改成「" + r.fix + "」";
+    return r;
+  }
+  /* ⑥ 对不上：给出疑似错别字，等人到对照表里指定 */
+  r.near = nmNear(flat, false, ctx);
+  if (!r.near.length && flat.length >= 3) r.near = nmNear(flat, true, ctx);
+  r.status = r.near.length ? "near" : "unknown"; r.text = flat;
+  r.note = r.near.length
+    ? "考勤名单里没有「" + flat + "」，疑似「" + r.near.join("、") + "」——到报表的「姓名对照表」里指定"
+    : "考勤名单里没有「" + flat + "」（不在本月考勤名单里，或写法和名单差得多）——到报表的「姓名对照表」里指定，或到考勤统计页核对";
+  return r;
+}
+/* 读好名单和对照表，返回 resolve(raw, date)：一个姓名格的解析结果（date 用来定用哪个月的名单）。
+   一份考勤名单都没有时返回 null —— 那就什么都不改 */
+async function kqNameResolver() {
+  const [alias, rows] = await Promise.all([lsJson("gangxiao_alias_v1", {}), exec("SELECT month, grp, name FROM kaoqin_people")]);
+  const byMonth = new Map(), seen = new Set(), all = [];
+  for (const p of rows) {
+    if (!p || !nmClean(p.name)) continue;
+    if (!byMonth.has(p.month)) byMonth.set(p.month, []);
+    byMonth.get(p.month).push(p);
+    const u = nmClean(p.name) + "\u0001" + (p.grp || ""); // 跨月去重：同一个人在两个月里各有一行，别当成两个同名的人
+    if (!seen.has(u)) { seen.add(u); all.push(p); }
+  }
+  const cache = new Map();
+  return function resolve(raw, date) {
+    const month = /^\d{4}-\d{2}/.test(String(date || "")) ? String(date).slice(0, 7) : "";
+    let rs = byMonth.get(month);
+    if (!rs || !rs.length) rs = all; // 那个月还没有考勤名单（月初常见）：用所有月份的名单
+    if (!rs.length) return null;
+    const key = rs === all ? "*" : month;
+    if (!cache.has(key)) cache.set(key, nmMakeCtx(rs, alias));
+    return nmParse(raw, cache.get(key));
+  };
+}
+/* 一整包台账里的姓名格按考勤名单改正（只改认得出的，认不出的原样留着）。返回 null = 没有要改的 */
+function badgeFixNamesInDoc(doc, resolve) {
+  if (!doc || typeof doc !== "object" || !doc.recs || typeof doc.recs !== "object" || Array.isArray(doc.recs)) return null;
+  const memo = new Map();
+  let n = 0;
+  const fixes = {};
+  for (const [key, r] of Object.entries(doc.recs)) {
+    if (!r || typeof r !== "object") continue;
+    const date = String(key).split("|")[0];
+    for (const f of NM_FIELDS) {
+      const v = r[f];
+      if (!v || typeof v !== "string" || !v.trim()) continue;
+      const mk = date.slice(0, 7) + "\u0001" + v;
+      if (!memo.has(mk)) memo.set(mk, resolve(v, date));
+      const pr = memo.get(mk);
+      if (!pr || !pr.fix || pr.fix === v) continue;
+      fixes[v] = pr.fix; r[f] = pr.fix; n++;
+    }
+  }
+  return n ? { n, fixes } : null;
 }
 
 // 日期按 UTC 的 YYYY-MM-DD 推算，不受服务器时区影响
@@ -1377,7 +1561,7 @@ const IMPORT_MODULES = {
   /* 半制品报废与脱节：按「日期 + 班次 + 机台」合并进页面的填报表，产量另外同步一份给产量报表（见下方「半制品报废与脱节」一节） */
   badge: {
     label: "半制品报废与脱节", key: "badge_v3", kind: "badge",
-    desc: "半制品报废与脱节页面的「今日填报」：报废、产量按机台逐行填写；实际脱节按小时填，写入时自动 ×60 换算成页面记的分钟；班组报的整道工序合计也用小时导入，换算后写到各机台。操作工、副手、组长姓名可以不写：导入时系统会按日期班次从「每日出勤名单」自动补上还空着的。",
+    desc: "半制品报废与脱节页面的「今日填报」：报废、产量按机台逐行填写；实际脱节按小时填，写入时自动 ×60 换算成页面记的分钟；班组报的整道工序合计也用小时导入，换算后写到各机台。操作工、副手、组长姓名可以不写：导入时系统会按日期班次从「每日出勤名单」自动补上还空着的。姓名以考勤统计的名单为准：多了符号 / 空格、多打了一个字的写法，导入时自动改成名单里的（预览的提醒里逐条列出）。",
     collections: {
       recs: {
         label: "填报记录", kind: "keyed", nk: ["d", "sh", "m"],
@@ -1391,7 +1575,7 @@ const IMPORT_MODULES = {
           sh: BD_SHIFT,
           m: IMP_F("str", "机台", { required: true, maxLen: 24,
             note: "填机台号（B201、C101、D103、BH1），也认「帘布C202」这样的名称和「包布1#」「零度」「三复合201」这些旧写法。组长行填「压出组长」「带束组长」「帘布组长」「钢丝圈组长」，值班长行填「值班长」" }),
-          o: IMP_F("str", "操作工 / 主手姓名", { maxLen: 20, noUncertain: true, note: "可以不写：空着的操作工导入时会自动从「每日出勤名单」补上（只填空格）。副手填在 a1～a3。组长行、值班长行填的是组长、值班长的姓名" }),
+          o: IMP_F("str", "操作工 / 主手姓名", { maxLen: 20, noUncertain: true, note: "可以不写：空着的操作工导入时会自动从「每日出勤名单」补上（只填空格）。副手填在 a1～a3，同样按考勤名单自动改正。两个人写在一格的原样保存，统计时按两个人各记一份。组长行、值班长行填的是组长、值班长的姓名" }),
           a1: IMP_F("str", "副手1", { maxLen: 20, noUncertain: true }),
           a2: IMP_F("str", "副手2", { maxLen: 20, noUncertain: true }),
           a3: IMP_F("str", "副手3", { maxLen: 20, noUncertain: true }),
@@ -2304,6 +2488,7 @@ function impPlanBadge(mod, data, state, opt) {
   // rosterRefs：这次导入涉及的「日期|班次」（用来决定给哪些班补人员）；rosterOnly：「补人员」数据集点名的
   const w = { doc, tpl: doc.tpl, changes, summary, touched: new Set(), tjFromRecs: new Set(), rosterRefs: new Set(), rosterOnly: new Set(), date: "", label: "" };
   const roster = (opt || {}).roster || null;
+  const names = (opt || {}).names || null;   // 姓名解析（kqNameResolver）：导入的姓名按考勤名单自动改正
   const ctx = { specIndex: new Map(), typeKeys: {} };
   const seen = new Map();   // 业务键 → 第一次出现时的行号和字段
   // 固定先处理填报记录、再处理脱节记录：两者写了同一台机的实际脱节时，以班组报为准；「补人员」只点名日期班次，放在最后
@@ -2334,6 +2519,15 @@ function impPlanBadge(mod, data, state, opt) {
         const key = date + "|" + sh + "|" + hit.i;
         const k = date + "|" + hit.i, set = {};
         for (const f of Object.keys(BD_DIFF_LABEL)) if (f in n.row) set[f] = n.row[f];
+        // 姓名按考勤名单自动改正：多了符号 / 空格、多打了字的写法改成名单里的（规则见 nmParse，与页面保存时同一条）；两人一格的原样保留
+        if (names) for (const f of ["o", "a1", "a2", "a3"]) {
+          if (bdEmpty(set[f])) continue;
+          const shown = String(set[f]).trim(), pr = names(shown, date), fixed = pr && pr.fix;
+          if (fixed && fixed !== shown) {
+            warnings.push(where + "：" + BD_DIFF_LABEL[f] + "姓名「" + shown + "」已按考勤名单改成「" + fixed + "」");
+            set[f] = fixed;
+          }
+        }
         // 实际脱节按小时填（AI 抓来的原始单位），写入时 ×60 换算成页面记的分钟：0.65 → 39。只换算本次导入的值，已存的分钟数不动
         if ("tj" in set && !bdEmpty(set.tj)) set.tj = bdRound2(set.tj * 60);
         // 同一台机可以分成几行写（产量一行、报废一行：它们来自不同的原始表）。几行的字段合在一起；同一格填了两个不同的值才算错
@@ -3002,8 +3196,11 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
       if (prev) return json(res, 200, { ok: true, duplicate: true, batch: impBatchView(prev) });
     }
     let out;
-    // 半制品：先把出勤名单模型读好带进事务（事务里不能 await），导入时用它补操作工 / 副手 / 组长；请求里写 fillRoster: false 可关掉
-    const ctx = key === "badge" && body.fillRoster !== false ? { roster: await loadKqRosterModel() } : (key === "badge" ? { roster: null, noRoster: true } : {});
+    // 半制品：先把出勤名单模型读好带进事务（事务里不能 await），导入时用它补操作工 / 副手 / 组长；请求里写 fillRoster: false 可关掉。
+    // 同时读好考勤名单，导入的姓名按它自动改正（规则见 nmParse）
+    const ctx = key === "badge"
+      ? Object.assign(body.fillRoster !== false ? { roster: await loadKqRosterModel() } : { roster: null, noRoster: true }, { names: await kqNameResolver() })
+      : {};
     impTransaction(() => { out = impRun(key, body, !dryRun, user, ip, ctx); });
     if (!dryRun && out.changed) impRemirrorAll(mod);
     return json(res, 200, out);
@@ -3526,11 +3723,21 @@ const server = http.createServer(async (req, res) => {
       if (String(k).startsWith("webpage_") || k === "server_js_b64") {
         return json(res, 400, { ok: false, error: "页面代码已改为 GitHub 管理，禁止写入该键" });
       }
+      /* badge_v3：姓名格按考勤名单自动改正（规则见 nmParse）。不是整包 JSON、解析失败时原样保存，不影响这次保存。
+         nameFixes = 这次改了哪些写法（原文 → 名单姓名），页面据此知道云端和自己手里的有点不一样；
+         改正过程自己出了错时带上 nameFixError（数据照常保存），免得错了还没人知道 */
+      let nameFixes = null, nameFixError = "", val = v;
+      if (k === "badge_v3") {
+        try {
+          const doc = JSON.parse(v), fx = badgeFixNamesInDoc(doc, await kqNameResolver());
+          if (fx) { val = JSON.stringify(doc); nameFixes = fx.fixes; }
+        } catch (e) { nameFixError = String((e && e.message) || e); console.error("[姓名自动改正失败]", nameFixError); }
+      }
       const ts = Date.now();
-      await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES (${qs(k)}, ${qs(v)}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
-      try { await mirrorKey(k, v); } catch (e) { console.error("[镜像失败]", k, e.message); }
+      await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES (${qs(k)}, ${qs(val)}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
+      try { await mirrorKey(k, val); } catch (e) { console.error("[镜像失败]", k, e.message); }
       await exec(`INSERT INTO synclog (sync_time, direction, local_count, cloud_count, pushed_add, pushed_update, pulled_to_local) VALUES (now(), 'pgsync:${k}', 0, 0, 1, 0, 0)`).catch(() => {});
-      json(res, 200, { ok: true, ts });
+      json(res, 200, Object.assign({ ok: true, ts }, nameFixes ? { nameFixes } : {}, nameFixError ? { nameFixError } : {}));
       return;
     }
 
@@ -3983,6 +4190,47 @@ const server = http.createServer(async (req, res) => {
         json(res, 200, { ok: false, error: e.message });
       }
       return;
+    }
+
+    /* 姓名格 → 考勤名单里的人（规则见 nmParse）。页面用 persons 把「两人一格」拆成两个人各记一份；
+       录入时名字离开格子也先问这里（fix = 应当改成的名单姓名）。只读，不改任何数据。
+       names 一次最多 5000 个写法；month 可选（YYYY-MM），给了就用那个月的考勤名单，没给或那个月没有名单就用所有月份的 */
+    if (req.method === "POST" && pathname === "/api/badge/name-map") {
+      try {
+        const b = await readBody(req);
+        const names = Array.isArray(b.names) ? b.names : [];
+        if (names.length > 5000) return json(res, 400, { ok: false, error: "names 一次最多 5000 个" });
+        const month = /^\d{4}-\d{2}$/.test(String(b.month || "")) ? String(b.month) : "";
+        const resolve = await kqNameResolver();
+        const map = {};
+        for (const raw of names) {
+          const s = String(raw == null ? "" : raw).slice(0, 40);
+          if (s in map) continue;
+          const pr = resolve(s, month ? month + "-01" : "");
+          map[s] = pr ? { status: pr.status, persons: pr.persons.map((p) => p.name), text: pr.text, fix: pr.fix } : { status: "unknown", persons: [], text: s, fix: null };
+        }
+        return json(res, 200, { ok: true, month, map });
+      } catch (e) { return json(res, 400, { ok: false, error: String((e && e.message) || e) }); }
+    }
+
+    /* 页面打开时：把云端台账里写错的姓名按考勤名单改正（与保存时同一条规则，见 nmParse）。
+       只改认得出的（多了符号 / 空格、多打了字、对照表指定的），认不出的原样留着；重复调用没有副作用。
+       改动后云端这一包变新，页面照常走同步层载入 */
+    if (req.method === "POST" && pathname === "/api/badge/fix-names") {
+      try {
+        const resolve = await kqNameResolver();
+        const r = await exec("SELECT value FROM ls_store WHERE key = 'badge_v3'");
+        let doc = null;
+        try { doc = r.length && r[0].value != null ? JSON.parse(String(r[0].value)) : null; } catch (e) {}
+        const fx = doc ? badgeFixNamesInDoc(doc, resolve) : null;
+        if (!fx) return json(res, 200, { ok: true, n: 0, fixes: {} });
+        const v = JSON.stringify(doc), ts = Date.now();
+        await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('badge_v3', ${qs(v)}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
+        try { await mirrorKey("badge_v3", v); } catch (e) { console.error("[镜像失败] badge_v3", e.message); }
+        await exec(`INSERT INTO synclog (sync_time, direction, local_count, cloud_count, pushed_add, pushed_update, pulled_to_local) VALUES (now(), 'namefix:badge_v3', 0, 0, 0, ${fx.n}, 0)`).catch(() => {});
+        writeAudit(currentUser, "badge_name_fix", "按考勤名单改正半制品台账姓名 " + fx.n + " 格：" + Object.entries(fx.fixes).map(([a, c]) => a + "→" + c).join("、").slice(0, 300), ip);
+        return json(res, 200, { ok: true, n: fx.n, fixes: fx.fixes, ts });
+      } catch (e) { return json(res, 200, { ok: false, error: String((e && e.message) || e) }); }
     }
 
     /* 某一天某一班的「出勤名单 → 今日填报人员」方案（页面「从出勤名单调取」的预览用；规则见 kqRosterPlan）。

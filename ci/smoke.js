@@ -443,6 +443,91 @@ function checkComposed(name, viewFile, engineFile, body) {
     else fail("import badge roster commit", JSON.stringify({ rc: { ok: rc.ok, sum: rc.summary }, b201: r3[RD + "|" + iB201], bh1: r3[RD + "|" + iBH1], lead: r3[RD + "|" + iLead], leads: P3 && P3.leads, ru, recs4: Object.keys(B4.recs).length, prod4: P4.recs.length, ku2 }).slice(0, 600));
     }
 
+    // 半制品台账的姓名以考勤统计的名单为准（规则只在服务端一份，见 server.js 的 nmParse）：保存（/api/ls/put）、AI 导入、
+    // 页面打开（/api/badge/fix-names）都会把认得出的错写法改成名单里的；两人一格的、对不上的原样留着。
+    // /api/badge/name-map 只读，页面用它把两人一格拆成两个人各记一份
+    {
+    const NMM = "2026-10", NMD = "2026-10-07";
+    const person = (name, banzu) => ({ name, banzu, days: { "1": "Y1" } });
+    const kqNm = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-names", data: { month: NMM, teams: [
+      { grp: "ci甲班", people: ["刘兴朝", "严学中", "陈小宾", "彭凯", "梁聚平", "何北峰", "张苗霞", "马宇涛", "王强", "李伟"].map((n) => person(n, "A")) },
+      { grp: "ci乙班", people: [person("方晨", "B")] }, { grp: "ci丙班", people: [person("方晨", "C")] }] } });
+    const nmq = await jpost("/api/badge/name-map", { month: NMM, names: ["刘兴朝", "何刘兴朝", "王严学中", "晨小宾陈小宾", "陈小宾陈小宾", "彭凯.", "梁聚平-", "何北 峰", ".张苗霞", "，马宇涛",
+      "刘兴朝/李伟", "李伟王强", "赵王强", "王小刘兴朝", "张三", "方晨", "张苗霞"] });
+    const N = nmq.map || {};
+    const st = (s) => (N[s] || {}).status, pn = (s) => ((N[s] || {}).persons || []).join(","), fx = (s) => (N[s] || {}).fix;
+    const nmAll = await jpost("/api/badge/name-map", { names: ["刘兴朝"] });
+    const nmBig = await jpost("/api/badge/name-map", { names: new Array(5001).fill("x") });
+    const nmTok = await fetch(BASE + "/api/badge/name-map", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, bdTok), body: JSON.stringify({ names: ["彭凯."] }) });
+    if (nmq.ok && nmq.month === NMM && st("刘兴朝") === "ok" && fx("刘兴朝") === null
+      && [["何刘兴朝", "partial", "刘兴朝", "刘兴朝"], ["王严学中", "partial", "严学中", "严学中"], ["晨小宾陈小宾", "partial", "陈小宾", "陈小宾"], ["陈小宾陈小宾", "dirty", "陈小宾", "陈小宾"],
+        ["彭凯.", "dirty", "彭凯", "彭凯"], ["梁聚平-", "dirty", "梁聚平", "梁聚平"], ["何北 峰", "ok", "何北峰", "何北峰"], [".张苗霞", "dirty", "张苗霞", "张苗霞"], ["，马宇涛", "dirty", "马宇涛", "马宇涛"],
+        ["刘兴朝/李伟", "compound", "刘兴朝,李伟", null], ["李伟王强", "compound", "李伟,王强", null], ["赵王强", "partial", "王强", null], ["王小刘兴朝", "partial", "刘兴朝", null],
+        ["张三", "unknown", "", null], ["方晨", "ambiguous", "", null]].every(([s, a, b, c]) => st(s) === a && pn(s) === b && fx(s) === c)
+      && nmAll.ok && nmAll.month === "" && ((nmAll.map || {}).刘兴朝 || {}).status === "ok"
+      && nmBig.ok === false && /5000/.test(nmBig.error || "") && nmTok.status === 403)
+      ok("POST /api/badge/name-map（姓名格 → 考勤名单里的人：多了符号 / 空格、多打一个字、同一个名字打错一遍或写了两遍的给出应改成的名单姓名；两人一格给出两个人；对不上的、同名的、两头都对不上的不改；只读、导入令牌调不了）");
+    else fail("badge name-map", JSON.stringify({ nmq: { ok: nmq.ok, err: nmq.error, month: nmq.month }, got: Object.fromEntries(Object.keys(N).map((s) => [s, [st(s), pn(s), fx(s)]])), nmAll: nmAll.ok, nmBig: nmBig.error, nmTok: nmTok.status }).slice(0, 900));
+
+    // 保存：/api/ls/put 存 badge_v3 时顺手改正，响应里的 nameFixes 列出改了哪些写法；两人一格、对不上的原样保存；已经是干净的不带这个字段
+    const D0 = JSON.parse(await lsVal("badge_v3"));
+    const rowOf = (doc, sh, mid) => doc.tpl.findIndex((t) => t.sh === sh && t.rt === "机台" && t.mid === mid);
+    const iA = rowOf(D0, "早", "B201"), iB = rowOf(D0, "早", "B301"), iC = rowOf(D0, "早", "B401");
+    const KA = NMD + "|" + iA, KB = NMD + "|" + iB, KC = NMD + "|" + iC;
+    const put1 = await jpost("/api/ls/put", { k: "badge_v3", v: JSON.stringify(Object.assign({}, D0, { recs: Object.assign({}, D0.recs, { [KA]: { o: "何刘兴朝", a1: "彭凯.", s: 12, d: 30 }, [KB]: { o: "刘兴朝/李伟", a1: "张三", q: 100 } }) })) });
+    const D1 = JSON.parse(await lsVal("badge_v3"));
+    const put2 = await jpost("/api/ls/put", { k: "badge_v3", v: JSON.stringify(D1) });
+    if (put1.ok && !put1.nameFixError && JSON.stringify(put1.nameFixes) === JSON.stringify({ "何刘兴朝": "刘兴朝", "彭凯.": "彭凯" })
+      && JSON.stringify(D1.recs[KA]) === JSON.stringify({ o: "刘兴朝", a1: "彭凯", s: 12, d: 30 }) && JSON.stringify(D1.recs[KB]) === JSON.stringify({ o: "刘兴朝/李伟", a1: "张三", q: 100 })
+      && put2.ok && put2.nameFixes == null)
+      ok("POST /api/ls/put 存半制品台账时姓名按考勤名单改正（响应带 nameFixes；两人一格和对不上的原样保存；干净的不带这个字段）");
+    else fail("badge ls/put name fix", JSON.stringify({ put1, a: D1.recs[KA], b: D1.recs[KB], put2 }).slice(0, 500));
+
+    // 页面打开时的纠正：把一份带错写法的台账直接写进临时库（绕开保存接口的顺手改正），再调 /api/badge/fix-names；重复调用没有副作用
+    const { DatabaseSync } = require("node:sqlite");
+    const rawDb = new DatabaseSync(path.join(tmp, "ledger_ci.db"));
+    try { rawDb.exec("PRAGMA busy_timeout=5000"); } catch (e) {}
+    rawDb.prepare("INSERT INTO ls_store (key, value, updated_at) VALUES ('badge_v3', ?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at")
+      .run(JSON.stringify(Object.assign({}, D1, { recs: Object.assign({}, D1.recs, { [KA]: { o: "何刘兴朝", a1: "彭凯.", s: 12, d: 30 }, [KB]: { o: "王严学中", a1: "梁聚平-", s: 2 }, [KC]: { o: "王小虎", s: 3 } }) })), Date.now() - 1000);
+    rawDb.close();
+    const fx1 = await jpost("/api/badge/fix-names", {});
+    const fx2 = await jpost("/api/badge/fix-names", {});
+    const D2 = JSON.parse(await lsVal("badge_v3"));
+    const au = await jget("/api/admin/audit?limit=30");
+    // 对照表：报表「姓名对照表」里指定的写法（保存到 gangxiao_alias_v1）也由同一条规则改到台账里
+    const alPut = await jpost("/api/ls/put", { k: "gangxiao_alias_v1", v: JSON.stringify({ "王小虎": "王强" }) });
+    const fx3 = await jpost("/api/badge/fix-names", {});
+    const D2b = JSON.parse(await lsVal("badge_v3"));
+    await jpost("/api/ls/put", { k: "gangxiao_alias_v1", v: "{}" });
+    const wantFx = { "何刘兴朝": "刘兴朝", "彭凯.": "彭凯", "王严学中": "严学中", "梁聚平-": "梁聚平" };
+    if (fx1.ok && fx1.n === 4 && JSON.stringify(fx1.fixes) === JSON.stringify(wantFx) && fx2.ok && fx2.n === 0
+      && JSON.stringify(D2.recs[KA]) === JSON.stringify({ o: "刘兴朝", a1: "彭凯", s: 12, d: 30 }) && JSON.stringify(D2.recs[KB]) === JSON.stringify({ o: "严学中", a1: "梁聚平", s: 2 })
+      && JSON.stringify(D2.recs[KC]) === JSON.stringify({ o: "王小虎", s: 3 }) && D2.tpl.length === D1.tpl.length && JSON.stringify(D2.params) === JSON.stringify(D1.params)
+      && au.logs.some((l) => l.action === "badge_name_fix" && /王严学中→严学中/.test(l.detail || ""))
+      && alPut.ok && fx3.ok && fx3.n === 1 && JSON.stringify(fx3.fixes) === JSON.stringify({ "王小虎": "王强" }) && JSON.stringify(D2b.recs[KC]) === JSON.stringify({ o: "王强", s: 3 }))
+      ok("POST /api/badge/fix-names（页面打开时把云端台账里的错写法按考勤名单改正：4 格；对不上的不动；再调一次 0 格；记审计；对照表里指定过的写法也改）");
+    else fail("badge fix-names", JSON.stringify({ fx1: fx1 && { ok: fx1.ok, n: fx1.n, fixes: fx1.fixes, error: fx1.error }, fx2, a: D2.recs[KA], b: D2.recs[KB], c: D2.recs[KC], fx3, c2: D2b.recs[KC], audit: (au.logs || []).filter((l) => l.action === "badge_name_fix").length }).slice(0, 700));
+
+    // AI 导入：填错的姓名按名单改正，预览的提醒里逐条列出；两人一格、对不上的原样导入
+    const iN1 = rowOf(D2, "夜", "B201"), iN2 = rowOf(D2, "夜", "B301");
+    const nmFile = { recs: [{ d: NMD, sh: "夜班", m: "B201", o: "何刘兴朝", a1: "彭凯.", s: 1 }, { d: NMD, sh: "夜班", m: "B301", o: "刘兴朝/李伟", a1: "张三", s: 2 }] };
+    const impPv = await bdPost("/api/import/badge", { dryRun: true, data: nmFile });
+    const got = (r, mid) => (r.changes || []).filter((c) => c.label === "10月7日 夜班 " + mid).flatMap((c) => (c.diff || []).filter((x) => ["o", "a1", "a2", "a3", "s"].includes(x.f)).map((x) => x.f + "=" + x.to)).sort().join(",");
+    const impC = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-names", note: "ci", data: nmFile });
+    const D3 = JSON.parse(await lsVal("badge_v3"));
+    const impU = await bdPost("/api/import/batches/" + ((impC.batch || {}).id) + "/undo", {});
+    const D4 = JSON.parse(await lsVal("badge_v3"));
+    const sameRecs = Object.keys(D2b.recs).sort().every((k) => JSON.stringify(D4.recs[k]) === JSON.stringify(D2b.recs[k])) && Object.keys(D2b.recs).length === Object.keys(D4.recs).length;
+    const restore = await jpost("/api/ls/put", { k: "badge_v3", v: JSON.stringify(D0) });
+    const kqUndo = await tokPost("/api/import/batches/" + ((kqNm.batch || {}).id) + "/undo", {});
+    if (impPv.ok && !(impPv.errors || []).length && got(impPv, "B201") === "a1=彭凯,o=刘兴朝,s=1" && got(impPv, "B301") === "a1=张三,o=刘兴朝/李伟,s=2"
+      && (impPv.warnings || []).some((w) => /操作工姓名「何刘兴朝」已按考勤名单改成「刘兴朝」/.test(w)) && (impPv.warnings || []).some((w) => /副手1姓名「彭凯.」已按考勤名单改成「彭凯」/.test(w))
+      && impC.ok && JSON.stringify(D3.recs[NMD + "|" + iN1]) === JSON.stringify({ o: "刘兴朝", a1: "彭凯", s: 1 }) && JSON.stringify(D3.recs[NMD + "|" + iN2]) === JSON.stringify({ o: "刘兴朝/李伟", a1: "张三", s: 2 })
+      && impU.ok && impU.conflicts === 0 && sameRecs && restore.ok && kqUndo.ok && (await jget("/api/kaoqin/data?m=" + NMM)).teams.length === 0)
+      ok("导入半制品：填错的姓名按考勤名单改正并在提醒里逐条列出（两人一格、对不上的原样导入）；撤销后恢复");
+    else fail("import badge name fix", JSON.stringify({ pv: { ok: impPv.ok, err: impPv.errors, warn: impPv.warnings, g1: got(impPv, "B201"), g2: got(impPv, "B301") }, c: impC && { ok: impC.ok, err: impC.errors }, n1: D3.recs[NMD + "|" + iN1], n2: D3.recs[NMD + "|" + iN2], impU, sameRecs, restore, kqUndo }).slice(0, 900));
+    }
+
     // 镜像表归属：物料收发存推送不再清掉原料称重的胶料收进 / 回丝 / 称重明细
     await jpost("/api/ls/put", { k: "weigh_sys_v1", v: JSON.stringify({ records: [{ id: "a1", m: "compound", s: "JL-001", d: "2099-01-01", k: "plan", qty: 1 }], shoujinEntries: [{ id: "s1", t: "shoujin", d: "2099-01-01", sh: "早班", jin: 1, cz: 1 }], huisiEntries: [{ id: "h1", d: "2099-01-01", sh: "早班", name: "A", price: 1, kg: 1 }] }) });
     await jpost("/api/ls/put", { k: "wms_inout_v3", v: JSON.stringify({ records: [{ id: "b1", m: "compound", s: "JL-002", d: "2099-01-01", k: "plan", qty: 2 }] }) });
@@ -513,7 +598,8 @@ function checkComposed(name, viewFile, engineFile, body) {
     const edH = await loginAs("ci_editor", "ci-editor-pass"), vwH = await loginAs("ci_viewer", "ci-viewer-pass");
     const edUndo = await jpost("/api/import/batches/" + c1.batch.id + "/undo", {}, edH);
     const vwPost = await fetch(BASE + "/api/import/weigh", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: "{}" });
-    if (edUndo.ok === false && vwPost.status === 403) ok("权限边界（录入员不能撤销批次；只读账号不能导入）"); else fail("import permissions", JSON.stringify(edUndo).slice(0, 200) + " viewer=" + vwPost.status);
+    const vwFix = await fetch(BASE + "/api/badge/fix-names", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: "{}" });
+    if (edUndo.ok === false && vwPost.status === 403 && vwFix.status === 403) ok("权限边界（录入员不能撤销批次；只读账号不能导入，也不能触发台账姓名改正）"); else fail("import permissions", JSON.stringify(edUndo).slice(0, 200) + " viewer=" + vwPost.status + " fix=" + vwFix.status);
     await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
     if ((await tokGet("/api/import/schema")).status === 401) ok("吊销令牌后立刻失效（401）"); else fail("token revoke", "status " + (await tokGet("/api/import/schema")).status);
     // 已吊销的令牌不能再改板块；录入员不能改令牌板块（管理接口仅管理员）

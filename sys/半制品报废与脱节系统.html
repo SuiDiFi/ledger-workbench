@@ -909,27 +909,43 @@ function calcDisc(di, dq, P){
   if(dq > di) return round2(-Math.min((dq-di)*P.dHigh, P.dCapHigh));
   return 0;
 }
-/* 单行计算：返回奖惩、状态、行合计 */
-function calcRow(t, r, P){
+/* 单行计算：返回奖惩、状态、行合计
+   一格写了两个人的（见 nmPersons）按两个人算：各记一份整的，行合计也是两个人加起来——与岗效报表同口径。
+   date 用来定按哪个月的考勤名单拆人（不给就按台账当前的统计月份） */
+function calcRow(t, r, P, date){
   const rr = r || {};
   const sa = calcScrap(t.si, num(rr.s), P);
   const da = calcDisc(t.di, num(rr.d), P);
-  const subs = [rr.a1,rr.a2,rr.a3].filter(Boolean);
-  const nSub = subs.length;
-  const auxSa = sa==null ? null : round2(sa*P.aux);
-  const auxDa = da==null ? null : round2(da*P.aux);
+  /* 压延的奖罚只考核主手：副手格不记奖罚，副手那一份也不留 */
+  const onlyMain = t.rt==='机台' && t.pj==='压延';
+  const subs = onlyMain ? [] : [rr.a1,rr.a2,rr.a3].filter(Boolean);
+  const nMain = rr.o ? nmPersons(rr.o,date).length : 0;
+  const nSub = subs.reduce((n,v)=>n+nmPersons(v,date).length,0);
+  const auxSa = (sa==null || onlyMain) ? null : round2(sa*P.aux);
+  const auxDa = (da==null || onlyMain) ? null : round2(da*P.aux);
   let x = 0, any=false;
-  if(sa!=null){ x+=sa; any=true; }
-  if(da!=null){ x+=da; any=true; }
+  if(sa!=null){ x+=sa*Math.max(nMain,1); any=true; }
+  if(da!=null){ x+=da*Math.max(nMain,1); any=true; }
   if(nSub){
     if(da!=null){ x+=auxDa*nSub; any=true; }
     if(sa!=null){ x+=auxSa*nSub; any=true; }
-  } else if(t.rt==='机台' && da!=null){
+  } else if(t.rt==='机台' && da!=null && !onlyMain){
     x += round2(da*P.aux); any=true;
   }
   const sStat = (t.si==null||num(rr.s)==null) ? '' : (num(rr.s)<=t.si ? '达标':'超标');
   const dStat = (t.di==null||num(rr.d)==null) ? '' : (num(rr.d)<=t.di ? '达标':'超标');
-  return {sa,da,auxSa,auxDa,subs,x:any?round2(x):null,sStat,dStat};
+  return {sa,da,auxSa,auxDa,subs,nSub,onlyMain,x:any?round2(x):null,sStat,dStat};
+}
+/* ---------- 姓名格 → 考勤名单里的人 ----------
+   规则在服务端一份（server.js 的 nmParse），这里只取结果：一格写了两个人的（「呼胖胖王晓伟」）拆成两个人，
+   带了符号 / 空格的按考勤名单里的写法归到本人名下。打开页面、云端数据到了以后问一次（nmLoad），
+   录入时每离开一个姓名格再问一次（nmAutoFix）。还没问到（刚打开、断网、旧版服务端）时按老办法：
+   一格算一个人、按原文记 */
+const NM={map:{}};
+function nmPersons(v,date){
+  const s=String(v==null?'':v).trim();
+  const e=NM.map[(date?String(date).slice(0,7):DB.month)+'\u0001'+s]||NM.map[DB.month+'\u0001'+s];
+  return (e&&e.persons&&e.persons.length)?e.persons:[s];
 }
 /* ---------- 抽查机台（组长脱节实际只算这几台） ---------- */
 function pickKey(t){
@@ -1051,7 +1067,7 @@ function dayCalc(date){
     const t=DB.tpl[i];
     if(t.rt!=='机台') continue;
     const r=peekRec(date,i)||{};
-    rows[i]={i,t,r,c:calcRow(t,r,P),q:num(r.q)};
+    rows[i]={i,t,r,c:calcRow(t,r,P,date),q:num(r.q)};
   }
   /* 2. 组长行：报废指标/实际=向前连续机台行之和；脱节实际=抽查机台 */
   const YACHU_SUM_PTS = ['胎面', '胎侧', '内衬'];   /* 压出的三道工序：抽查机台留空时，回退取同工序已填机台 */
@@ -1170,26 +1186,31 @@ function dayCalc(date){
     rows[i]={i,t,r:{},c,si,sq:round2(sq),dq:round2(dq),q:qSum||null};
   }
 
-  /* 5. 按人汇总 */
+  /* 5. 按人汇总：一格写了两个人的拆成两个人、各记一份整的（与岗效报表同口径）；
+        压延机台只记主手，副手格不记奖罚 */
   const pmap = {};
   const P_ = (n)=>{ if(!pmap[n]) pmap[n]={name:n,s:0,dm:0,da:0,t:0,nMain:0,nAux:0,lines:[]}; return pmap[n]; };
   rows.forEach((row,idx)=>{
     if(!row) return;
     const {t,r,c}=row;
-    const subs=[r.a1,r.a2,r.a3].filter(Boolean);
     if(r.o){
-      const p=P_(r.o);
-      if(c.sa!=null){ p.s+=c.sa; }
-      if(c.da!=null){ p.dm+=c.da; }
-      p.nMain++;
-      p.lines.push({row,t,role:'主手',sa:c.sa,da:c.da});
+      nmPersons(r.o,date).forEach((n)=>{
+        const p=P_(n);
+        if(c.sa!=null){ p.s+=c.sa; }
+        if(c.da!=null){ p.dm+=c.da; }
+        p.nMain++;
+        p.lines.push({row,t,role:'主手',sa:c.sa,da:c.da});
+      });
     }
-    subs.forEach((n,k)=>{
-      const p=P_(n);
-      if(c.auxSa!=null) p.s+=c.auxSa;
-      if(c.auxDa!=null) p.da+=c.auxDa;
-      p.nAux++;
-      p.lines.push({row,t,role:'辅助'+(k+1),sa:c.auxSa,da:c.auxDa});
+    if(c.onlyMain) return;
+    [r.a1,r.a2,r.a3].filter(Boolean).forEach((cell,k)=>{
+      nmPersons(cell,date).forEach((n)=>{
+        const p=P_(n);
+        if(c.auxSa!=null) p.s+=c.auxSa;
+        if(c.auxDa!=null) p.da+=c.auxDa;
+        p.nAux++;
+        p.lines.push({row,t,role:'辅助'+(k+1),sa:c.auxSa,da:c.auxDa});
+      });
     });
   });
   Object.values(pmap).forEach(p=>{ p.s=round2(p.s); p.dm=round2(p.dm); p.da=round2(p.da); p.t=round2(p.s+p.dm+p.da); });
@@ -1315,7 +1336,7 @@ function renderEntry(){
     })()}
     <div class="sp"></div>
     <span class="muted mini">已填 <b id="eFill">0</b>/${rows.filter(x=>x.t.rt==='机台').length} 台</span>
-    <span class="tag g3" id="eNm" style="display:none" title="本班有姓名格看着像两个人写在一格，或名字里多了符号——报表和「个人查询」都把一格当成一个人。鼠标放到黄色姓名格上看说明"></span>
+    <span class="tag g3" id="eNm" style="display:none" title="本班有姓名格看着像两个人写在一格，或名字里多了符号。鼠标放到黄色姓名格上看说明；统计时两人一格按两个人各记一份"></span>
     <div class="seg" id="eCols" title="隐藏不常填的列，表格变窄不用左右拖">
       <button data-act="colToggle" data-c="bonus" class="${UI.ecols.bonus?'on':''}" title="隐藏 报废奖惩 / 脱节奖惩 / 行计">奖惩</button>
       <button data-act="colToggle" data-c="helper" class="${UI.ecols.helper?'on':''}" title="隐藏 副手2、副手3">副手2·3</button>
@@ -1452,16 +1473,20 @@ function entryBody(rows,dc,sh){
 }
 /* ---------- 姓名格检查 ----------
    一台机只有 操作工＋副手1/2/3 四个姓名格，人多了容易被写成「呼胖胖王晓伟」两个人一格，或带上多余的符号
-   （「.张苗霞」「梁聚平-」）。报表和「个人查询」都把一格当成一个人：两个人一格，有一个人就拿不到奖罚，
-   带符号的会被当成另一个人。这里不拦着保存（格子真不够时总得先记下来），只当场提醒并把格子标黄。 */
+   （「.张苗霞」「梁聚平-」）。姓名以考勤统计的名单为准（规则在服务端一份，见 nmParse）：
+   - 能对上名单的错写法（多了符号 / 空格、多打了一个字、同一个名字打错了一遍、对照表里指定过的）
+     离开格子时自动改成名单里的写法（nmAutoFix），保存、导入、打开页面时服务端也会顺手改
+   - 两人一格的原样留着（一台机只有四个姓名格，格子真不够）：「个人查询」「每日公布」「岗效报表」拆成两个人、各记一份
+   - 整名写错、对不上名单的，到岗效报表的「姓名对照表」里指定是名单里的谁
+   这里只做当场提醒和标黄，不拦着保存 */
 function nameIssue(v){
   const s=String(v==null?'':v).trim();
   if(!s) return '';
   const core=s.replace(/^[\s.,，。、;；:：'"“”‘’\-—_+·]+|[\s.,，。、;；:：'"“”‘’\-—_+·]+$/g,'');
-  if(core!==s) return '名字前后多了符号：报表和「个人查询」会把它当成另一个人，建议去掉';
-  if(/[\/、,，;；&＆|·]/.test(s)) return '名字里有分隔符，像是两个人写在一格：请把两个人分到两个格子';
-  if(/[\u4e00-\u9fa5]\s+[\u4e00-\u9fa5]/.test(s)) return '名字中间有空格，像是两个人写在一格：请把两个人分到两个格子';
-  if(s.replace(/\s/g,'').length>=5) return '像是一格写了两个人：报表和「个人查询」只把这一格当成一个人，能分开的请分到两个格子';
+  if(core!==s) return '名字里多了符号或空格：对得上考勤名单的，离开格子时会自动改成名单里的写法';
+  if(/[\/、,，;；&＆|·]/.test(s)) return '名字里有分隔符，像是两个人写在一格：统计时按两个人各记一份，能分开的请分到两个格子';
+  if(/[\u4e00-\u9fa5]\s+[\u4e00-\u9fa5]/.test(s)) return '名字中间有空格，像是两个人写在一格：统计时按两个人各记一份，能分开的请分到两个格子';
+  if(s.replace(/\s/g,'').length>=5) return '像是一格写了两个人：统计时按两个人各记一份；其实是一个名字打错的，对得上考勤名单会自动改';
   return '';
 }
 /* 有疑问的姓名格按字数撑宽：两个人的名字写在一格有 5~7 个字，80px 的格子里后半截被挡住，看不出是两个人 */
@@ -1471,6 +1496,62 @@ function nameInput(i,f,v,ph){
   const iss=nameIssue(v), w=nmMinWidth(v);
   return `<input class="cell${iss?' nm-warn':''}" list="dlPeople" data-i="${i}" data-f="${f}" value="${esc(v||'')}"${ph?` placeholder="${ph}"`:''}${iss?` title="${esc(iss)}"`:''}${w?` style="min-width:${w}px"`:''}>`;
 }
+/* 一个姓名格现在的样子：有疑问的标黄（说明放鼠标提示里）、按字数撑宽 */
+function paintNameCell(el,v){
+  const iss=nameIssue(v), w=nmMinWidth(v);
+  el.classList.toggle('nm-warn', !!iss);
+  if(iss) el.title=iss; else el.removeAttribute('title');
+  el.style.minWidth=w?w+'px':'';
+}
+/* 姓名格离开时：按考勤名单自动改正（规则在服务端，见 nmParse；与保存、导入、打开页面时是同一条）。
+   能改的当场改进格子并保存：多了符号 / 空格的、多打了一个字的、同一个名字打错了一遍的、对照表里指定过的。
+   两人一格、整名写错的改不了：只记下它在名单里对应的人（统计时用），格子照旧标黄提醒 */
+function nmAutoFix(el){
+  const i=+el.dataset.i, f=el.dataset.f;
+  if(!Number.isFinite(i)||!/^(o|a1|a2|a3)$/.test(f)) return;
+  const v=String(el.value==null?'':el.value).trim();
+  if(!v) return;
+  const date=UI.ed;
+  nmQuery([v],date).then((e)=>{
+    if(!e) return;
+    if(UI.ed!==date) return;                         // 用户已经换到别的日期：只记名单归属，不动格子
+    const cur=DB.recs[date+'|'+i];
+    if(e.fix&&cur&&String(cur[f]==null?'':cur[f]).trim()===v){   // 离开格子后这一格没再被改过才改
+      cur[f]=e.fix; save();
+      const box=document.querySelector('#eTbl input[data-i="'+i+'"][data-f="'+f+'"]');
+      if(box){ box.value=e.fix; paintNameCell(box,e.fix); }
+      paintEntry();
+      toast('已按考勤名单把「'+v+'」改成「'+e.fix+'」');
+    }
+  });
+}
+/* 向服务端问几个写法在考勤名单里对应谁（结果记进 NM.map）。返回第一个写法的结果；问不到返回 null */
+function nmQuery(names,date){
+  const m=String(date||DB.month).slice(0,7);
+  return fetch('/api/badge/name-map',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({month:m,names})})
+    .then(r=>r.json()).then(j=>{
+      if(!j||!j.ok||!j.map) return null;
+      Object.keys(j.map).forEach(raw=>{ NM.map[m+'\u0001'+raw]=j.map[raw]; });
+      return j.map[names[0]]||null;
+    }).catch(()=>null);
+}
+/* 打开页面、云端数据到了以后：把台账里出现过的每种姓名写法问一遍，按人汇总才知道哪一格是两个人、谁带了这个月的名单里没有的写法 */
+function nmLoad(){
+  const byM={};
+  Object.keys(DB.recs||{}).forEach(k=>{
+    const r=DB.recs[k]; if(!r) return;
+    const m=k.slice(0,7);
+    byM[m]=byM[m]||new Set();
+    ['o','a1','a2','a3'].forEach(f=>{ const v=r[f]; if(v&&typeof v==='string'&&v.trim()) byM[m].add(v.trim()); });
+  });
+  if(!byM[DB.month]) byM[DB.month]=new Set();
+  return Promise.all(Object.keys(byM).filter((m)=>byM[m].size).map((m)=>nmQuery([...byM[m]],m+'-01'))).then(()=>{
+    /* 名单归属到了：按人的几张表重画。今日填报只重画数字（整表重画会把正在填的格子冲掉） */
+    if(UI.v==='entry') paintEntry();
+    else if(UI.v==='bulletin'||UI.v==='person'||UI.v==='month') render();
+  });
+}
+window.addEventListener('pgsync:booted',()=>{ nmLoad(); });
 /* 工具条上的「姓名待核实 N」：本班姓名格里看着有问题的格数 */
 function paintNameBadge(){
   const el=$('#eNm'); if(!el) return;
@@ -1516,10 +1597,11 @@ function afterEntry(dc,sh){
     /* 实际脱节按小时录：离开格子时换算（回车/上下左右/Tab/点别处都会失焦触发） */
     if(el.dataset && el.dataset.f==='d' && el.tagName==='INPUT' && dHourOn()){ dHourCommit(el); return; }
     if(el.tagName==='SELECT' && el.dataset.i!=null) onEntryInput(el);
-    /* 姓名格离开时才提醒（输入过程中每打一个字都会触发，不能那时候弹） */
+    /* 姓名格离开时才提醒（输入过程中每打一个字都会触发，不能那时候弹）；同时按考勤名单自动改正 */
     if(el.tagName==='INPUT' && el.dataset.i!=null && /^(o|a1|a2|a3)$/.test(el.dataset.f||'')){
       const iss=nameIssue(el.value);
       if(iss) toast('「'+el.value.trim()+'」'+iss);
+      nmAutoFix(el);
     }
     /* 手输的新报废原因：自动记入常用项，以后别的机台/日期也能直接选 */
     if(el.dataset && el.dataset.f==='r' && el.tagName==='INPUT'){
@@ -1680,6 +1762,8 @@ function pasteCol(el, text){
     } else {
       box.value=v;
       onEntryInput(box, true);
+      /* 粘贴进来的姓名不会触发「离开格子」，这里补上按考勤名单的自动改正 */
+      if(f==='o'||f==='a1'||f==='a2'||f==='a3') nmAutoFix(box);
     }
     n++; k++;
   });
@@ -1727,13 +1811,8 @@ function onEntryInput(el, bulk){
   } else {
     r[f]=el.value.trim();
   }
-  /* 姓名格：像两个人一格 / 多了符号的当场标黄（说明在鼠标提示里，离开格子时再提醒一句） */
-  if(/^(o|a1|a2|a3)$/.test(f)){
-    const iss=nameIssue(r[f]), w=nmMinWidth(r[f]);
-    el.classList.toggle('nm-warn', !!iss);
-    if(iss) el.title=iss; else el.removeAttribute('title');
-    el.style.minWidth=w?w+'px':'';
-  }
+  /* 姓名格：像两个人一格 / 多了符号的当场标黄（说明在鼠标提示里，离开格子时再提醒一句、能改的自动改） */
+  if(/^(o|a1|a2|a3)$/.test(f)) paintNameCell(el,r[f]);
   if(f==='q'||f==='o'){
     const tt=DB.tpl[i];
     if(tt) syncProdShift(UI.ed, tt.sh);
@@ -1805,7 +1884,7 @@ function renderBulletin(){
   <div class="bb-body">
     <div class="bb-sec">
       <h3>一、当日明细 <span class="n">每台机一行：报废 + 脱节，共 ${dc.filled} 条</span></h3>
-      ${['早','夜'].map(sh=>bbShiftTable(dc,sh)).join('')}
+      ${['早','夜'].map(sh=>bbShiftTable(dc,sh,d)).join('')}
       ${bbDaySum(dc)}
     </div>
     <div class="bb-sec">
@@ -1829,7 +1908,7 @@ function renderBulletin(){
     </div>
   </div>
   <div class="bb-foot">
-    注：① 钢丝圈机台只考核报废，脱节考核到组长；② 奖惩为“正＝奖励、负＝减发”，单位元；③ 脱节“实际”按班组抽查机台统计；④ 明细数据源为每日录入台账，当日录入、次日公布。<br>
+    注：① 钢丝圈机台只考核报废，脱节考核到组长；② 奖惩为“正＝奖励、负＝减发”，单位元；③ 脱节“实际”按班组抽查机台统计；④ 明细数据源为每日录入台账，当日录入、次日公布；⑤ 压延只考核主手，副手不记奖罚；一格写了两个人的，两个人各记一份。<br>
     公布后如有异议，请在公布当日内向班组长提出核对，逾期视为认可。
   </div>
   <div class="bb-sign"><div>车间负责人：____________</div><div>统计员：____________</div><div>公布日期：${dfmt(d)}</div></div>`;
@@ -1862,7 +1941,7 @@ function recentTag(d){
   return dfmt(d).replace(/^\d+年/,'');
 }
 
-function bbShiftTable(dc,sh){
+function bbShiftTable(dc,sh,d){
   const list=dc.rows.filter(r=>r&&r.t.sh===sh);
   if(!list.length) return '';
   let html='', lastPj=null, lastGk=null;
@@ -1887,9 +1966,12 @@ function bbShiftTable(dc,sh){
     /* 分组带：换组时插一条「工序 · 组长 姓名 · N 台」，组长不会再看着像下一道工序的 */
     const gk = grpKeyOf(t, r.i, GRP);
     if(gk !== lastGk){ html += grpBandHtml(dc, gk, t, 16); lastGk = gk; }
-    const subs=[rec.a1,rec.a2,rec.a3];
-    const auxSum=(c.auxSa!=null||c.auxDa!=null)?round2((c.auxSa||0)*(subs.filter(Boolean).length)+(c.auxDa||0)*(subs.filter(Boolean).length)):null;
+    /* 辅助奖＝每个副手一份加起来；一格写了两个人的算两个人（汇总行没有 nSub，按格数算） */
+    const nSub=c.nSub!=null?c.nSub:[rec.a1,rec.a2,rec.a3].filter(Boolean).length;
+    const auxSum=(c.auxSa!=null||c.auxDa!=null)?round2((c.auxSa||0)*nSub+(c.auxDa||0)*nSub):null;
     const isEmpty = c.sa==null && c.da==null && !rec.o && !rec.a1;
+    /* 一格写了两个人的：名字点开写、后面加「各」，看的人才知道是各记一份、不是两个人分 */
+    const each=(v,txt)=>{ const ps=nmPersons(v,d); return ps.length>=2?esc(ps.join('、'))+`<span class="mini" style="color:#b07878;margin-left:3px">${txt}</span>`:esc(v); };
     if(t.rt==='组长'||t.rt==='值班长'){
       html+=`<tr class="sum${(c.sStat==='超标'||c.dStat==='超标')?' bad':''}">
         <td class="idc">${esc(t.mid==='组长'?'组长':t.mid)}</td>
@@ -1910,12 +1992,14 @@ function bbShiftTable(dc,sh){
     } else {
       const subCell=n=>{
         if(!n) return '<span style="color:#d7d7de">—</span>';
-        const v=c.auxDa!=null?auxPart(c,n):null;
-        return esc(n)+`<span class="mini" style="color:#b07878;margin-left:3px">${v==null?'':money(v)}</span>`;
+        const v=(c.auxDa!=null&&!c.onlyMain)?auxPart(c,n):null;
+        const amt=v==null?'':`<span class="mini" style="color:#b07878;margin-left:3px">${money(v)}</span>`;
+        if(c.onlyMain) return esc(n)+'<span class="mini" style="color:#b07878;margin-left:3px">不考核</span>';
+        return (nmPersons(n,d).length>=2?each(n,'各'+(v==null?'一份':money(v))):esc(n)+amt);
       };
       html+=`<tr class="${isEmpty?'zero ':''}${(c.sStat==='超标'||c.dStat==='超标')?'bad':''}">
         <td class="idc">${esc(t.mid)}</td>
-        <td>${esc(rec.o||'')||'<span style="color:#d7d7de">—</span>'}</td>
+        <td>${rec.o?each(rec.o,'一份'):'<span style="color:#d7d7de">—</span>'}</td>
         <td class="r n">${rec.q==null?'—':nf(rec.q,0)}</td>
         <td class="r n">${t.si==null?'—':nf(t.si)}</td>
         <td class="r n">${rec.s==null?'—':nf(rec.s,2)}</td>
@@ -2472,7 +2556,9 @@ function bbText(mode){
         parts.push(`报废 ${rec.s==null?'—':nf(rec.s,2)}/${t.si==null?'—':nf(t.si,0)}kg${rsn?'（'+rsn+'）':''} ${c.sa==null?'':money(c.sa)}`.replace(/\s{2,}/g,' ').trim());
         if(t.di!=null) parts.push(`脱节 ${rec.d==null?'—':nf(rec.d,2)}/${nf(t.di,0)}分 ${c.da==null?'':money(c.da)}`);
         const aux=[rec.a1,rec.a2,rec.a3].filter(Boolean);
-        if(aux.length) parts.push(`辅助 ${aux.join('/')} ${money(round2((c.auxSa||0)*aux.length+(c.auxDa||0)*aux.length))}`);
+        if(aux.length) parts.push(c.onlyMain
+          ? `辅助 ${aux.join('/')}（压延只考核主手，副手不记奖罚）`
+          : `辅助 ${aux.join('/')} ${money(round2((c.auxSa||0)*c.nSub+(c.auxDa||0)*c.nSub))}`);
         L.push(parts.join('｜'));
       });
       L.push('');
@@ -2491,6 +2577,7 @@ function detailRows(dates){
       const {t,c}=r; const rec=r.r||{};
       if(t.rt==='机台' && c.sa==null && c.da==null && !rec.o && !rec.a1) return;
       const subs=[rec.a1,rec.a2,rec.a3].filter(Boolean);
+      const nSub=c.nSub!=null?c.nSub:subs.length;   /* 副手按人算：一格两人的算两个（汇总行没有 nSub，按格数） */
       out.push([d,t.sh,t.pj,t.pt,t.gp,t.mid,t.rt,rec.o||'',rec.q==null?'':rec.q,
         t.rt==='机台'?(t.si==null?'':t.si):(r.si==null?'':r.si),
         t.rt==='机台'?(rec.s==null?'':rec.s):(r.sq==null?'':r.sq),
@@ -2499,7 +2586,7 @@ function detailRows(dates){
         t.rt==='机台'?(rec.d==null?'':rec.d):(r.dq==null?'':r.dq),
         c.da==null?'':c.da,
         rec.a1||'',rec.a2||'',rec.a3||'',
-        subs.length?round2((c.auxSa||0)*subs.length+(c.auxDa||0)*subs.length):'',
+        subs.length&&!c.onlyMain?round2((c.auxSa||0)*nSub+(c.auxDa||0)*nSub):'',
         c.x==null?'':c.x, c.dStat||'']);
     });
   });
@@ -4151,22 +4238,34 @@ window.PG_SYNC_CFG = {
   };
   var booted = false;   /* 启动校准是否已结束（成功、失败、超时都算结束）；没结束之前不轮询、不检测本地变化 */
 
+  /* 启动校准结束时告诉页面本体（成功、失败都算）：页面据此去取「姓名格 → 考勤名单里的人」，把两人一格拆开统计 */
+  function bootDone() {
+    try { window.dispatchEvent(new CustomEvent('pgsync:booted', { detail: { offline: offline } })); } catch (e) {}
+  }
+  /* 打开页面时先把云端台账里写错的姓名按考勤名单改正（规则在服务端一份，见 server.js 的 nmParse；与保存、导入是同一条）。
+     放在拉云端包之前：拉下来的就是改过的那份，本机缓存不一样的话照常刷新一次，不会改完又刷新一次。
+     只读账号 / 旧版服务端会拒绝，失败就跳过，不影响后面的校准 */
+  function bootFix() {
+    return xhr('POST', '/api/badge/fix-names', {}, false).then(function () { return true; }, function () { return false; });
+  }
+
   /* —— 启动：拉取云端并校准本地缓存（完成之前用户操作被等待罩挡住） —— */
   function bootPull() {
     /* 45 秒还没回来就按「服务器没响应」处理，不让等待罩一直盖着 */
     var p = Promise.race([
-      xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false),
+      bootFix().then(function () { return xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false); }),
       new Promise(function (_, rej) { setTimeout(function () { rej(new Error('启动拉取超时')); }, 45000); })
     ]);
     bootVeil.on();
     setBadge(C.label + ' · 正在校准云端数据…', '#eef2f8', '#5a6474');
     p.then(function (j) {
       try { bootApply(j); }
-      finally { booted = true; bootVeil.off(); }
+      finally { booted = true; bootVeil.off(); bootDone(); }
     }, function () {
       offline = true;
       booted = true;
       bootVeil.off();
+      bootDone();
       setBadge('服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
     });
   }
@@ -4326,10 +4425,11 @@ window.PG_SYNC_CFG = {
       new Promise(function (_, rej) { setTimeout(function () { rej(new Error('强制载入超时')); }, 45000); })
     ]).then(function (j) {
       try { forceApply(j); }
-      finally { booted = true; bootVeil.off(); }
+      finally { booted = true; bootVeil.off(); bootDone(); }
     }, function () {
       booted = true;
       bootVeil.off();
+      bootDone();
       setBadge('强制载入失败·服务器未响应', '#fbeaea', '#a33');
     });
   }
