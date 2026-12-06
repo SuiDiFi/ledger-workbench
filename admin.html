@@ -289,7 +289,7 @@
       <div class="card-h">
         <div>
           <div class="card-t">AI 导入令牌</div>
-          <div class="card-d">给 AI 助手 / 脚本用的导入凭据：只能调用导入接口（先预览、确认后写入、可按批次撤销），不能登录页面、不能进管理后台。明文只在生成时显示一次，可随时吊销。接口写法见<a href="/api-docs" target="_blank" rel="noopener">接口文档</a>（免登录）</div>
+          <div class="card-d">给 AI 助手 / 脚本用的导入凭据：只能调用导入接口（先预览、确认后写入、可按批次撤销），不能登录页面、不能进管理后台。明文只在生成时显示一次，可导入的板块随时能改，可随时吊销。接口写法见<a href="/api-docs" target="_blank" rel="noopener">接口文档</a>（免登录）</div>
         </div>
         <div class="ops"><button class="btn ghost sm" onclick="window.open('/api-docs', '_blank')">接口文档</button><button class="btn ghost sm" onclick="loadTokens()">刷新</button></div>
       </div>
@@ -427,6 +427,18 @@
       <button class="btn green" onclick="copyPrompt()">复制接入说明</button>
       <button class="btn ghost" onclick="copyToken()">复制令牌</button>
       <button class="btn" onclick="closeTokenModal()">我已保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="scopeModal">
+  <div class="modal" style="max-width:520px">
+    <h3>修改可导入板块：<span id="sm_name"></span></h3>
+    <div class="fg"><label>可导入的板块（名称与左侧栏一致）</label><div class="chk-group" id="sm_scopes">读取中…</div></div>
+    <p style="font-size:12px;color:var(--ink-3);margin:0 0 4px">保存后立即生效：用它配置的 AI 助手不用重新接入。至少保留一个板块。</p>
+    <div class="acts">
+      <button class="btn ghost" onclick="closeScopeModal()">取消</button>
+      <button class="btn green" id="sm_save" onclick="saveTokenScopes()">保存</button>
     </div>
   </div>
 </div>
@@ -587,7 +599,7 @@ async function delUser(id, name) {
 }
 
 /* ===================== AI 导入令牌 ===================== */
-let tokenModules = [], cachedTokens = [], newTokenValue = "", newPromptValue = "", moduleGroupName = {};
+let tokenModules = [], cachedTokens = [], newTokenValue = "", newPromptValue = "", moduleGroupName = {}, moduleGroupKey = {}, scopeEditId = 0;
 
 /* 可导入的板块以服务端为准（导入接口、导入工具 ledger-import.js 看到的是同一份）：
    勾选项的名字就是操控台左侧栏的板块名，一个板块可含几个导入模块（小字说明里列出） */
@@ -599,6 +611,7 @@ async function loadTokenModules() {
     tokenModules = (d.groups || []).map((g) => ({ key: g.key, label: g.label, mods: g.sets || (g.modules || []).map(labelOf) }));
     // 早期令牌的范围存的是模块名：显示时换成它所属板块的名字
     moduleGroupName = Object.fromEntries(Object.entries(d.modules || {}).map(([k, m]) => [k, m.groupLabel || m.label || k]));
+    moduleGroupKey = Object.fromEntries(Object.entries(d.modules || {}).map(([k, m]) => [k, m.group || k]));
     document.getElementById("tk_scopes").innerHTML = tokenModules.map((g) =>
       `<label><input type="checkbox" value="${esc(g.key)}" checked> <span><b>${esc(g.label)}</b> <span class="sub">含：${esc(g.mods.join(" / "))}</span></span></label>`).join("");
   } catch (e) {
@@ -632,7 +645,7 @@ async function loadTokens() {
         <td class="nowrap">${fmtTs(t.last_used_at)}</td>
         <td class="nowrap">${t.expires_at ? fmtTs(t.expires_at) : "长期"}</td>
         <td>${st}</td>
-        <td class="ops">${t.revoked_at ? '<span class="dim">—</span>' : `<button class="btn sm red" onclick="revokeToken(${t.id})">吊销</button>`}</td>
+        <td class="ops">${t.revoked_at ? '<span class="dim">—</span>' : `<button class="btn ghost sm" onclick="editTokenScopes(${t.id})" title="修改这个令牌能导入的板块（不用换令牌）">改板块</button><button class="btn sm red" onclick="revokeToken(${t.id})">吊销</button>`}</td>
       </tr>`;
     }).join("") : `<tr><td colspan="7" class="empty">还没有生成过令牌</td></tr>`;
   } catch (e) { toast(e.message); }
@@ -716,6 +729,42 @@ async function revokeToken(id) {
     toast("令牌已吊销");
     loadTokens();
   } catch (e) { toast(e.message); }
+}
+
+/* 修改已有令牌的可导入板块：上线了新板块时给旧令牌勾上就行，不用换令牌，用它配置的 AI 助手也不用重新接入 */
+async function editTokenScopes(id) {
+  const t = cachedTokens.find((x) => x.id === id);
+  if (!t) return;
+  await loadTokenModules();
+  if (!tokenModules.length) return;
+  let raw = t.scopes;
+  try { if (typeof raw === "string") raw = JSON.parse(raw); } catch (e) {}
+  // 早期令牌的范围里存的是模块名（如 xldays），勾选时按它所属的板块算
+  const cur = new Set((Array.isArray(raw) ? raw : []).map((k) => moduleGroupKey[k] || k));
+  scopeEditId = id;
+  document.getElementById("sm_name").textContent = t.name;
+  document.getElementById("sm_scopes").innerHTML = tokenModules.map((g) =>
+    `<label><input type="checkbox" value="${esc(g.key)}"${cur.has(g.key) ? " checked" : ""}> <span><b>${esc(g.label)}</b> <span class="sub">含：${esc(g.mods.join(" / "))}</span></span></label>`).join("");
+  document.getElementById("scopeModal").classList.add("show");
+}
+
+function closeScopeModal() { document.getElementById("scopeModal").classList.remove("show"); }
+
+async function saveTokenScopes() {
+  const scopes = Array.from(document.querySelectorAll("#sm_scopes input:checked")).map((x) => x.value);
+  if (!scopes.length) return toast("请至少勾选一个可导入的板块");
+  const btn = document.getElementById("sm_save");
+  btn.disabled = true;
+  try {
+    const d = await api("/api/admin/tokens/scopes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: scopeEditId, scopes }) });
+    // 提示里只说这次变了什么；没有变化时不报错，只说明一下
+    const one = (k) => scopeNames([k]).join("");
+    const what = [(d.added || []).length ? "已加上：" + d.added.map(one).join(" / ") : "", (d.removed || []).length ? "已移除：" + d.removed.map(one).join(" / ") : ""].filter(Boolean).join("；");
+    toast(what || "可导入板块没有变化");
+    closeScopeModal();
+    loadTokens();
+  } catch (e) { toast(e.message); }
+  btn.disabled = false;
 }
 
 /* ===================== AI 导入批次 ===================== */
@@ -1126,7 +1175,7 @@ async function importIncrementalJson() {
   }
 }
 
-const ACTION_LABEL = { login_ok: "登录", login_fail: "登录失败", logout: "退出登录", change_password: "修改密码", user_create: "新增账号", user_update: "修改账号", user_delete: "删除账号", db_backup: "数据备份", db_backup_download: "下载备份", db_restore_staged: "恢复暂存", online_update: "在线更新", online_rollback: "版本回滚", kaoqin_import: "考勤导入", kaoqinwarn_import: "加班预警导入", kpi_import: "KPI 导入", token_create: "生成导入令牌", token_revoke: "吊销导入令牌", import_commit: "AI 导入写入", import_undo: "撤销 AI 导入" };
+const ACTION_LABEL = { login_ok: "登录", login_fail: "登录失败", logout: "退出登录", change_password: "修改密码", user_create: "新增账号", user_update: "修改账号", user_delete: "删除账号", db_backup: "数据备份", db_backup_download: "下载备份", db_restore_staged: "恢复暂存", online_update: "在线更新", online_rollback: "版本回滚", kaoqin_import: "考勤导入", kaoqinwarn_import: "加班预警导入", kpi_import: "KPI 导入", token_create: "生成导入令牌", token_scopes: "修改令牌板块", token_revoke: "吊销导入令牌", import_commit: "AI 导入写入", import_undo: "撤销 AI 导入" };
 async function loadAudit() {
   try {
     const d = await api("/api/admin/audit?limit=150");

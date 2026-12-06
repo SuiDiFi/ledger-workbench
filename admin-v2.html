@@ -2193,6 +2193,15 @@ const Demo = (() => {
       push(now, "admin", "token_revoke", `吊销导入令牌「${t.name}」`);
       return { ok: true };
     }
+    if (K === "POST /api/admin/tokens/scopes") {
+      const t = S.tokens.find((x) => x.id === Number(body.id));
+      if (!t) throw new ApiError("令牌不存在");
+      if (t.revoked_at) throw new ApiError("这个令牌已经吊销，不能再修改");
+      const next = body.scopes || [], old = JSON.parse(t.scopes || "[]");
+      const added = next.filter((k) => !old.includes(k)), removed = old.filter((k) => !next.includes(k));
+      if (added.length || removed.length) { t.scopes = JSON.stringify(next); push(now, "admin", "token_scopes", `修改导入令牌「${t.name}」可导入板块`); }
+      return { ok: true, changed: !!(added.length || removed.length), token: { id: t.id, name: t.name, scopes: next }, added, removed };
+    }
     if (K === "GET /api/admin/system") return system();
     if (K === "GET /api/admin/update/check") return Object.assign({ ok: true }, S.check, { checkedAt: q.get("force") === "1" ? now : S.check.checkedAt });
     if (K === "POST /api/admin/backup") {
@@ -3909,7 +3918,7 @@ function onboardingText(origin, token) {
   ].join("\n");
 }
 function mountTokens(root, query) {
-  let tokens = null, groups = [], modGroupName = {}, loading = true, page = 1, size = 20;
+  let tokens = null, groups = [], modGroupName = {}, modGroupKey = {}, loading = true, page = 1, size = 20;
   const flt = { kw: "", st: "" };
   const stateOf = (t) => (t.revoked_at ? "revoked" : t.expires_at && Number(t.expires_at) < Date.now() ? "expired" : "valid");
   const ST = { valid: ["有效", "ok"], expired: ["已过期", "danger"], revoked: ["已吊销", "neutral"] };
@@ -3917,11 +3926,15 @@ function mountTokens(root, query) {
   /* 令牌的范围 → 板块名：早期令牌的范围存的是模块名，换成它所属板块的名字；同一板块只显示一次 */
   const scopeName = (k) => (groups.find((g) => g.key === k) || {}).label || modGroupName[k] || k;
   const scopeNames = (t) => [...new Set(scopesOf(t).map(scopeName))];
+  /* 这个令牌能导入的板块（键）：早期令牌存的是模块名，换成它所属的板块 */
+  const scopeKeys = (t) => [...new Set(scopesOf(t).map((k) => modGroupKey[k] || k))];
+  /* 板块勾选清单：生成令牌和修改板块共用同一份 */
+  const scopeChecklist = (id, on) => `<div class="check-list m-groove" id="${id}">${groups.map((g) => `<label class="check-row"><span class="checkbox"><input type="checkbox" value="${esc(g.key)}"${on.has(g.key) ? " checked" : ""}><span class="checkbox-box" aria-hidden="true">${icon("check", 12)}</span><span><span class="check-row-title">${esc(g.label)}</span><span class="check-row-sub">含：${esc(g.sets.join(" / "))}</span></span></span></label>`).join("")}</div>`;
   const scopeTags = (t) => { const s = scopeNames(t); return s.length ? `<span class="tag-set">${s.map((n) => tag(n)).join("")}</span>` : '<span class="faint">—</span>'; };
   const filtered = () => { const kw = flt.kw.trim().toLowerCase(); return (tokens || []).filter((t) => (!flt.st || stateOf(t) === flt.st) && (!kw || String(t.name).toLowerCase().includes(kw) || String(t.prefix).toLowerCase().includes(kw))); };
   const load = async () => {
     try {
-      if (!groups.length) { try { const s = await apiGet("/api/import/schema"); groups = (s.groups || []).map((g) => ({ key: g.key, label: g.label, sets: g.sets || (g.modules || []).map((k) => (s.modules[k] || {}).label || k) })); modGroupName = Object.fromEntries(Object.entries(s.modules || {}).map(([k, m]) => [k, m.groupLabel || m.label || k])); } catch (e) { if (e.status === 401) return; } }
+      if (!groups.length) { try { const s = await apiGet("/api/import/schema"); groups = (s.groups || []).map((g) => ({ key: g.key, label: g.label, sets: g.sets || (g.modules || []).map((k) => (s.modules[k] || {}).label || k) })); modGroupName = Object.fromEntries(Object.entries(s.modules || {}).map(([k, m]) => [k, m.groupLabel || m.label || k])); modGroupKey = Object.fromEntries(Object.entries(s.modules || {}).map(([k, m]) => [k, m.group || k])); } catch (e) { if (e.status === 401) return; } }
       const d = await apiGet("/api/admin/tokens");
       if (!root.isConnected) return;
       tokens = d.tokens || [];
@@ -3936,7 +3949,7 @@ function mountTokens(root, query) {
     { key: "used", title: "最近使用", render: (t) => `<span class="tnum ${t.last_used_at ? "soft" : "faint"}">${fmtTs(t.last_used_at)}</span>` },
     { key: "exp", title: "有效期至", render: (t) => `<span class="tnum soft">${t.expires_at ? fmtTs(t.expires_at) : "长期有效"}</span>` },
     { key: "st", title: "状态", render: (t) => { const s = stateOf(t); return tag(ST[s][0], s === "valid" ? "ok" : s === "expired" ? "danger" : "neutral", s === "valid"); } },
-    { key: "act", title: "操作", cls: "col-actions", render: (t) => `<div class="row-actions">${iconBtn("eye", "详情", "detail", { attrs: `data-id="${t.id}"` })}${t.revoked_at ? '<span class="faint" style="display:inline-block;width:30px;text-align:center">—</span>' : iconBtn("ban", "吊销令牌", "revoke", { danger: true, attrs: `data-id="${t.id}"` })}</div>` },
+    { key: "act", title: "操作", cls: "col-actions", render: (t) => `<div class="row-actions">${iconBtn("eye", "详情", "detail", { attrs: `data-id="${t.id}"` })}${t.revoked_at ? '<span class="faint" style="display:inline-block;width:30px;text-align:center">—</span>' : iconBtn("edit", "修改可导入板块", "scopes", { attrs: `data-id="${t.id}"` }) + iconBtn("ban", "吊销令牌", "revoke", { danger: true, attrs: `data-id="${t.id}"` })}</div>` },
   ];
   const render = () => {
     if (!root.isConnected) return;
@@ -3945,7 +3958,7 @@ function mountTokens(root, query) {
     const stat = { valid: 0, expired: 0, revoked: 0, used: 0 };
     all.forEach((t) => { const s = stateOf(t); if (s in stat) stat[s]++; if (t.last_used_at && now - Number(t.last_used_at) < 7 * DAY) stat.used++; });
     root.innerHTML = pageHead({
-      title: "导入令牌", desc: "给 AI 助手或脚本用的导入凭据：只能调用导入接口，不能登录页面或进入管理后台；明文只在生成时显示一次，可随时吊销。",
+      title: "导入令牌", desc: "给 AI 助手或脚本用的导入凭据：只能调用导入接口，不能登录页面或进入管理后台；明文只在生成时显示一次，可导入的板块随时能改，可随时吊销。",
       actions: btn({ label: "接口文档", icon: "external", act: "docs" }) + btn({ label: "生成令牌", variant: "primary", icon: "plus", act: "new" }),
     }) + `<section class="band reveal"><div class="band-head"><h2 class="section-label">概览</h2><span class="bento-meta">${loading ? "读取中" : `共 ${all.length} 个令牌`}</span></div>
         <div class="readout-strip">${metric({ label: "有效令牌", value: tokens ? stat.valid : null, unit: "个", size: "s" })}${metric({ label: "已吊销", value: tokens ? stat.revoked : null, unit: "个", size: "s" })}${metric({ label: "已过期", value: tokens ? stat.expired : null, unit: "个", size: "s", alert: stat.expired > 0 })}${metric({ label: "7 天内使用过", value: tokens ? stat.used : null, unit: "个", size: "s" })}</div></section>
@@ -3960,7 +3973,7 @@ function mountTokens(root, query) {
         ${pageHeadNote()}
       </div>`;
   };
-  const pageHeadNote = () => `<p class="faint" style="font-size:14px;padding:0 4px">令牌相当于只能写数据的钥匙：请让 AI 助手自己保存，不要贴进聊天记录、截图或代码仓库。生成后把「接入说明」原样发给 AI 助手即可——它会自己读<a class="side-link" href="/api-docs" target="_blank" rel="noopener">接口文档${icon("external", 12)}</a>（纯文本版在地址后加 <span class="code-chip">.md</span>）、下载导入工具并完成配置。</p>`;
+  const pageHeadNote = () => `<p class="faint" style="font-size:14px;padding:0 4px">令牌相当于只能写数据的钥匙：请让 AI 助手自己保存，不要贴进聊天记录、截图或代码仓库。生成后把「接入说明」原样发给 AI 助手即可——它会自己读<a class="side-link" href="/api-docs" target="_blank" rel="noopener">接口文档${icon("external", 12)}</a>（纯文本版在地址后加 <span class="code-chip">.md</span>）、下载导入工具并完成配置。上线了新板块时，点令牌行上的「修改可导入板块」给已有令牌勾上即可，不用换令牌。</p>`;
   const createDialog = () => {
     if (!groups.length) return toast("板块列表还没读到，请点「刷新」后重试", "warn");
     const days = [{ value: "30", label: "30 天" }, { value: "90", label: "90 天" }, { value: "365", label: "1 年" }, { value: "0", label: "长期有效" }];
@@ -3968,7 +3981,7 @@ function mountTokens(root, query) {
       title: "生成导入令牌", sub: "明文只显示一次，关掉下一个小窗口后就无法再查看", width: 600, closeOnOverlay: true,
       body: `<form class="form-stack" id="token-form" novalidate>
         ${field({ label: "名称（这台令牌给谁用）", required: true, control: inputShell({ id: "tf-name", placeholder: "如：我的电脑上的 AI 助手", maxlength: 30, attrs: 'autofocus' }) })}
-        ${field({ label: "可导入的板块", required: true, hint: "名称与操控台左侧栏一致；一个板块可包含几类数据", control: `<div class="check-list m-groove" id="tf-scopes">${groups.map((g) => `<label class="check-row"><span class="checkbox"><input type="checkbox" value="${esc(g.key)}" checked><span class="checkbox-box" aria-hidden="true">${icon("check", 12)}</span><span><span class="check-row-title">${esc(g.label)}</span><span class="check-row-sub">含：${esc(g.sets.join(" / "))}</span></span></span></label>`).join("")}</div>` })}
+        ${field({ label: "可导入的板块", required: true, hint: "名称与操控台左侧栏一致；一个板块可包含几类数据；以后可以在列表里改", control: scopeChecklist("tf-scopes", new Set(groups.map((g) => g.key))) })}
         ${field({ label: "有效期", control: `<span id="tf-days"></span>`, hint: "到期后令牌自动失效，需要重新生成" })}
         <p class="login-error" role="alert" hidden>${icon("alert", 15)}<span></span></p>
       </form>`,
@@ -3995,6 +4008,35 @@ function mountTokens(root, query) {
         revealDialog(d.token, d.tokenInfo || { name });
         await load();
       } catch (e2) { if (e2.status === 401) return; $("span:last-child", err).textContent = e2.message; err.hidden = false; sb.disabled = false; sb.innerHTML = "<span>生成令牌</span>"; }
+    });
+  };
+  /* 修改已有令牌的可导入板块：上线了新板块时给旧令牌勾上就行，不用换令牌，用它配置的 AI 助手也不用重新接入 */
+  const editScopes = (t) => {
+    if (!groups.length) return toast("板块列表还没读到，请点「刷新」后重试", "warn");
+    const h = openOverlay({
+      title: "修改可导入板块", sub: esc(t.name), width: 600, closeOnOverlay: true,
+      body: `<form class="form-stack" id="scope-form" novalidate>
+        ${field({ label: "可导入的板块", required: true, hint: "保存后立即生效；用它配置的 AI 助手不用重新接入", control: scopeChecklist("te-scopes", new Set(scopeKeys(t))) })}
+        <p class="login-error" role="alert" hidden>${icon("alert", 15)}<span></span></p>
+      </form>`,
+      foot: btn({ label: "取消", variant: "ghost", attrs: 'data-close="1"' }) + btn({ label: "保存", variant: "primary", type: "submit", attrs: 'form="scope-form" id="te-submit"' }),
+    });
+    $("form", h.el).addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const scopes = $$("#te-scopes input:checked", h.el).map((x) => x.value);
+      const err = $(".login-error", h.el);
+      if (!scopes.length) { $("span:last-child", err).textContent = "请至少勾选一个可导入的板块"; err.hidden = false; return; }
+      err.hidden = true;
+      const sb = $("#te-submit", h.el);
+      sb.disabled = true; sb.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>保存中</span>';
+      try {
+        const d = await apiPost("/api/admin/tokens/scopes", { id: t.id, scopes });
+        h.close();
+        // 提示里只说这次变了什么；没有变化时不报错，只说明一下
+        const what = [(d.added || []).length ? "已加上：" + d.added.map(scopeName).join(" / ") : "", (d.removed || []).length ? "已移除：" + d.removed.map(scopeName).join(" / ") : ""].filter(Boolean).join("；");
+        toast(what || "可导入板块没有变化", what ? "ok" : "info");
+        await load();
+      } catch (e2) { if (e2.status === 401) return; $("span:last-child", err).textContent = e2.message; err.hidden = false; sb.disabled = false; sb.innerHTML = "<span>保存</span>"; }
     });
   };
   /* 明文只在这一个窗口里出现：关掉时把页面上的令牌和含令牌的接入说明一并清空 */
@@ -4038,10 +4080,10 @@ function mountTokens(root, query) {
           <div class="kv span-2"><div class="kv-label">可导入板块</div><div class="kv-value"><span class="tag-set">${scopeNames(t).map((n) => tag(n)).join("") || '<span class="faint">—</span>'}</span></div></div>
           <div class="kv span-2"><div class="kv-label">能做什么</div><div class="kv-value muted">只能调用导入接口：先预览、确认后写入、按批次撤销。不能登录页面、不能浏览台账、不能进入管理后台，也不能撤销账号导入的批次。</div></div>
         </dl></div>`,
-      foot: (t.revoked_at ? "" : btn({ label: "吊销令牌", variant: "secondary", danger: true, icon: "ban", act: "revoke", attrs: `data-id="${t.id}"` })) + btn({ label: "关闭", variant: "primary", attrs: 'data-close="1"' }),
+      foot: (t.revoked_at ? "" : btn({ label: "修改可导入板块", variant: "secondary", icon: "edit", act: "scopes", attrs: `data-id="${t.id}"` }) + btn({ label: "吊销令牌", variant: "secondary", danger: true, icon: "ban", act: "revoke", attrs: `data-id="${t.id}"` })) + btn({ label: "关闭", variant: "primary", attrs: 'data-close="1"' }),
     });
     // 抽屉挂在页面根节点之外，收不到页面级的事件代理，按钮要在这里单独接
-    delegate(h.el, { revoke() { revoke(t); } });
+    delegate(h.el, { revoke() { revoke(t); }, scopes() { h.close(); editScopes(t); } });
   };
   const revoke = async (t) => {
     if (!(await confirmBox({ title: "吊销令牌", danger: true, confirmText: "吊销", html: `确定吊销令牌 <b>${esc(t.name)}</b> 吗？<br>吊销后用它配置的导入工具会立刻失效（返回 401）；已经导入的数据不受影响。需要时再生成一个新的即可。` }))) return;
@@ -4049,7 +4091,7 @@ function mountTokens(root, query) {
     catch (e) { if (e.status !== 401) toast(e.message, "danger"); }
   };
   root.innerHTML = pageHead({
-    title: "导入令牌", desc: "给 AI 助手或脚本用的导入凭据：只能调用导入接口，不能登录页面或进入管理后台；明文只在生成时显示一次，可随时吊销。",
+    title: "导入令牌", desc: "给 AI 助手或脚本用的导入凭据：只能调用导入接口，不能登录页面或进入管理后台；明文只在生成时显示一次，可导入的板块随时能改，可随时吊销。",
     actions: btn({ label: "接口文档", icon: "external", act: "docs" }) + btn({ label: "生成令牌", variant: "primary", icon: "plus", act: "new" }),
   }) + `<div class="stack"><div class="faint" style="padding:40px 0;text-align:center"><span class="spinner" style="display:inline-block;vertical-align:middle;margin-right:10px"></span>读取中</div></div>`;
   delegate(root, {
@@ -4060,6 +4102,7 @@ function mountTokens(root, query) {
     page(el) { const p = el.dataset.page, pages = Math.max(1, Math.ceil(filtered().length / size)); page = Math.min(pages, Math.max(1, p === "prev" ? page - 1 : p === "next" ? page + 1 : Number(p))); render(); },
     detail(el) { const t = (tokens || []).find((x) => x.id === Number(el.dataset.id)); if (t) detail(t); },
     revoke(el) { const t = (tokens || []).find((x) => x.id === Number(el.dataset.id)); if (t) revoke(t); },
+    scopes(el) { const t = (tokens || []).find((x) => x.id === Number(el.dataset.id)); if (t) editScopes(t); },
     export() {
       const rows = filtered();
       downloadCsv(`导入令牌_${new Date().toISOString().slice(0, 10)}.csv`, [
@@ -4607,7 +4650,7 @@ function mountBatches(root) {
    ============================================================ */
 const ACTION_META = {
   login_ok: "登录", login_fail: "登录失败", logout: "退出登录", change_password: "修改密码",
-  user_create: "新增账号", user_update: "修改账号", user_delete: "删除账号", token_create: "生成导入令牌", token_revoke: "吊销导入令牌",
+  user_create: "新增账号", user_update: "修改账号", user_delete: "删除账号", token_create: "生成导入令牌", token_scopes: "修改令牌板块", token_revoke: "吊销导入令牌",
   db_backup: "手动热备份", db_backup_download: "下载备份", db_restore_staged: "恢复暂存", import_commit: "AI 导入写入", import_undo: "撤销 AI 导入",
   kaoqin_import: "考勤导入", kaoqinwarn_import: "出勤名单导入", kpi_import: "KPI 导入", workhour_settings: "工时口径设置", workhour_action: "加班管控处理",
   online_update: "在线更新", online_rollback: "版本回滚",

@@ -3166,6 +3166,29 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      /* 修改已有令牌的可导入板块：新增了板块（或要收回某个板块）时不用换令牌，用它配置的 AI 助手不用重新接入。
+         令牌明文和哈希都不动，只改范围；下一次请求就按新范围校验（每个请求都现读库，没有缓存） */
+      if (req.method === "POST" && pathname === "/api/admin/tokens/scopes") {
+        const { id, scopes } = await readBody(req, 64 * 1024);
+        const t = db.prepare("SELECT id, name, scopes, revoked_at FROM api_tokens WHERE id = ?").get(Number(id));
+        if (!t) return json(res, 404, { ok: false, error: "令牌不存在" });
+        if (t.revoked_at) return json(res, 400, { ok: false, error: "这个令牌已经吊销，不能再修改" });
+        const sc = [...new Set((Array.isArray(scopes) ? scopes : []).map((s) => String(s)))].filter((s) => IMPORT_GROUPS.some((g) => g.key === s));
+        if (!sc.length) return json(res, 400, { ok: false, error: "请至少勾选一个可导入的板块" });
+        // 早期令牌的范围里可能是模块名（如 xldays），比对时先换成它所属的板块
+        const groupKeyOf = (k) => IMPORT_GROUP_OF.get(k) || k;
+        const groupName = (k) => { const g = IMPORT_GROUPS.find((x) => x.key === k); return g ? g.label : k; };
+        let old = [];
+        try { old = JSON.parse(t.scopes) || []; } catch (e) {}
+        const oldKeys = old.map(groupKeyOf), newKeys = sc.map(groupKeyOf);
+        const added = newKeys.filter((k) => !oldKeys.includes(k)), removed = oldKeys.filter((k) => !newKeys.includes(k));
+        if (!added.length && !removed.length) return json(res, 200, { ok: true, changed: false, token: { id: t.id, name: t.name, scopes: sc }, added: [], removed: [] });
+        db.prepare("UPDATE api_tokens SET scopes = ? WHERE id = ?").run(JSON.stringify(sc), t.id);
+        writeAudit(currentUser, "token_scopes", `修改导入令牌「${t.name}」可导入板块: ${sc.map(groupName).join(" / ")}` + (added.length ? `（新增：${added.map(groupName).join(" / ")}）` : "") + (removed.length ? `（移除：${removed.map(groupName).join(" / ")}）` : ""), ip);
+        json(res, 200, { ok: true, changed: true, token: { id: t.id, name: t.name, scopes: sc }, added, removed });
+        return;
+      }
+
       if (req.method === "GET" && pathname === "/api/admin/system") {
         const dbStat = fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH) : null;
         const sqliteVer = db.prepare("SELECT sqlite_version() AS v").get().v;

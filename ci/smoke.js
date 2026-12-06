@@ -239,6 +239,21 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (noScope.ok === false && /板块/.test(noScope.error || "") && denied.ok === false && /物料收发存系统/.test(denied.error || ""))
       ok("令牌范围按板块生效（没勾选的板块 403；一个板块都不勾选不能生成）");
     else fail("import scope by group", JSON.stringify({ noScope, denied }).slice(0, 300));
+    // 修改已有令牌的可导入板块：上线了新板块时给旧令牌勾上就行，不用换令牌（单独建一个令牌，不动上面那个 ci 令牌）
+    const scTk = await jpost("/api/admin/tokens", { name: "ci-scope", scopes: ["wms"], expiresInDays: 0 });
+    const scH = { Authorization: "Bearer " + scTk.token };
+    const scPreview = async () => fetch(BASE + "/api/import/badge", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, scH), body: JSON.stringify({ dryRun: true, note: "ci", data: { tuanjie: [{ d: "2026-10-06", sh: "早班", "胎面": 0.5, "胎侧": 0, "内衬": 0, "帘布": 0, "带束": 0, "钢丝圈": 0 }] } }) });
+    const scBefore = await scPreview();
+    const scUpd = await jpost("/api/admin/tokens/scopes", { id: scTk.tokenInfo.id, scopes: ["wms", "badge"] });
+    const scAfter = await (await scPreview()).json();
+    const scSame = await jpost("/api/admin/tokens/scopes", { id: scTk.tokenInfo.id, scopes: ["badge", "wms"] });
+    const scEmpty = await jpost("/api/admin/tokens/scopes", { id: scTk.tokenInfo.id, scopes: ["nosuch"] });
+    const scNone = await jpost("/api/admin/tokens/scopes", { id: 999999, scopes: ["wms"] });
+    const scMe = await (await fetch(BASE + "/api/auth/me", { headers: scH })).json();
+    if (scBefore.status === 403 && scUpd.ok && scUpd.changed && (scUpd.added || []).join() === "badge" && scAfter.ok === true && scAfter.dryRun === true && (scAfter.changes || []).length > 0
+      && scSame.ok && scSame.changed === false && scEmpty.ok === false && scNone.ok === false && ((scMe.user || {}).scopes || []).includes("badge"))
+      ok("修改令牌的可导入板块（旧令牌补上新板块后同一个令牌立即可用，不用换令牌；无变化、空范围、令牌不存在）");
+    else fail("token scope edit", JSON.stringify({ before: scBefore.status, scUpd, after: { ok: scAfter.ok, err: scAfter.error, n: (scAfter.changes || []).length }, scSame, scEmpty, scNone, me: scMe.user }).slice(0, 400));
     if ((await tokGet("/api/admin/system")).status === 403 && (await tokGet("/weigh")).status === 302) ok("导入令牌只能调用导入接口（管理接口 403、页面 302）");
     else fail("导入令牌权限边界", "admin=" + (await tokGet("/api/admin/system")).status + " page=" + (await tokGet("/weigh")).status);
     if ((await tokGet("/admin-v2")).status === 302) ok("导入令牌不能浏览新版管理后台页面（带令牌访问 /admin-v2 → 302 登录页）");
@@ -446,9 +461,17 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (edUndo.ok === false && vwPost.status === 403) ok("权限边界（录入员不能撤销批次；只读账号不能导入）"); else fail("import permissions", JSON.stringify(edUndo).slice(0, 200) + " viewer=" + vwPost.status);
     await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
     if ((await tokGet("/api/import/schema")).status === 401) ok("吊销令牌后立刻失效（401）"); else fail("token revoke", "status " + (await tokGet("/api/import/schema")).status);
+    // 已吊销的令牌不能再改板块；录入员不能改令牌板块（管理接口仅管理员）
+    const scRevoked = await jpost("/api/admin/tokens/revoke", { id: scTk.tokenInfo.id });
+    const scopeOnRevoked = await jpost("/api/admin/tokens/scopes", { id: scTk.tokenInfo.id, scopes: ["wms"] });
+    const scopeByEditor = await jpost("/api/admin/tokens/scopes", { id: bdTk.tokenInfo.id, scopes: ["wms"] }, edH);
+    if (scopeOnRevoked.ok === false && /吊销/.test(scopeOnRevoked.error || "") && scopeByEditor.ok === false && /无权限/.test(scopeByEditor.error || ""))
+      ok("已吊销的令牌不能再改板块；录入员不能改令牌板块");
+    else fail("token scope edit boundaries", JSON.stringify({ scopeOnRevoked, scopeByEditor }).slice(0, 300));
     const audit = await jget("/api/admin/audit?limit=300");
-    if (["token_create", "import_commit", "import_undo", "token_revoke"].every((a) => audit.logs.some((l) => l.action === a))
-      && audit.logs.some((l) => l.action === "token_create" && /可导入板块: 原料称重管理系统 \/ 考勤统计 · 岗效报表 \/ 工时核对 · 加班管控/.test(l.detail || "")))
+    if (["token_create", "import_commit", "import_undo", "token_revoke", "token_scopes"].every((a) => audit.logs.some((l) => l.action === a))
+      && audit.logs.some((l) => l.action === "token_create" && /可导入板块: 原料称重管理系统 \/ 考勤统计 · 岗效报表 \/ 工时核对 · 加班管控/.test(l.detail || ""))
+      && audit.logs.some((l) => l.action === "token_scopes" && /新增：半制品报废与脱节/.test(l.detail || "")))
       ok("审计日志记录了令牌与导入操作（令牌按板块名记录）"); else fail("audit log", JSON.stringify(audit).slice(0, 200));
   } catch (e) {
     failed++;
