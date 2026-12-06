@@ -113,6 +113,12 @@
   .chip.n{background:#dbe9fb;color:#1d4e9e}
   .chip.x{background:#fff;color:#c0392b;border:1px solid #e6a19a}
   .chip.lim{background:#c0392b;color:#fff}
+  .nmfix{border-bottom:1px dotted #2563eb;cursor:help}
+  .nmsus{color:#b45309;font-weight:600;cursor:help}
+  .tagnew{display:inline-block;padding:0 5px;border-radius:8px;background:#EDE7F6;color:#5b21b6;font-size:11px;line-height:16px;vertical-align:1px}
+  .mname{font-size:11px;color:#9aa4b2;margin-left:5px}
+  td.mconf{color:#c0392b;font-weight:600}
+  select.aliasSel{max-width:110px;font-size:12px;padding:1px 2px}
   .chip sup{font-size:10px;margin-left:1px;font-weight:700}
   .rest{color:#647383;font-size:12px}
   table.mx th,table.mx td{padding:3px 5px}
@@ -237,7 +243,10 @@ const WEEK=['周一','周二','周三','周四','周五','周六','周日'];
 const VIEW_NAME={kpi:'标准工时核对',detail:'超工时明细','kaoqin-warn':'加班管控'};
 const STATE_NAME={normal:'正常',remind:'提醒',rest:'待安排休息',limit:'超限上班'};
 const STATE_RANK={normal:0,remind:1,rest:2,limit:3};
-const ISSUE_NAME={placeholder:'占位行',dup:'重复行',double:'同日双班',variant:'疑似同名异写'};
+const ISSUE_NAME={placeholder:'占位行',dup:'重复行',double:'同日双班',variant:'疑似同名异写',namefix:'姓名已校准',namesus:'姓名对不上名单',badname:'不是姓名',newface:'新员工',munknown:'机台不在表里',mconflict:'一台机多个主手'};
+const ISSUE_RANK={namesus:0,badname:1,newface:2,mconflict:3,munknown:4,placeholder:5,dup:6,double:7,variant:8};
+let SHOW_FIX=false;          // 「姓名已校准」是说明不是问题，默认收起
+let MID_RANK={},MID_NAME={},MULTI_OK=new Set(),AUTO=new Set();   // 机台名称对照（服务端的 KQ_MACHINES）、不算多个主手的机台、系统自动录入考勤统计的新员工
 
 const $=id=>document.getElementById(id);
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -256,6 +265,7 @@ function pRank(p){const i=PROCS.indexOf(p);return i<0?99:i}
 function sRank(s){const i=SHIFTS.indexOf(s);return i<0?99:i}
 function keyCmp(a,b){const x=a.split('|'),y=b.split('|');return pRank(x[0])-pRank(y[0])||sRank(x[1])-sRank(y[1])||x[1].localeCompare(y[1],'zh')||x[0].localeCompare(y[0],'zh')}
 function streakText(p){return (p.truncated?'≥':'')+p.streak}
+function mRank(proc,m){const i=MID_RANK[proc+'|'+m];return i===undefined?999:i}
 function errBox(){return '<div class="box empty">'+esc(M.error||'数据不可用')+'<br><span class="muted">请先导入考勤原始数据（管理后台或 /api/kaoqin-warn/import）</span></div>'}
 function shiftHoursText(){return Object.keys(M.settings.shiftHours).map(s=>esc(s)+' '+M.settings.shiftHours[s]+'h').join('、')}
 
@@ -269,9 +279,42 @@ async function load(){
   if(M.ok){
     REC={};
     for(const r of M.records){const pd=REC[r.n]=REC[r.n]||{};(pd[r.d]=pd[r.d]||[]).push(r)}
+    MID_RANK={};MID_NAME={};MULTI_OK=new Set(M.multiOk||[]);AUTO=new Set(M.people.filter(p=>p.auto).map(p=>p.name));
+    for(const [proc,list] of Object.entries(M.machines||{}))list.forEach(([mid,name],i)=>{MID_RANK[proc+'|'+mid]=i;MID_NAME[mid]=name});
+    enrollCheck();
   }
   initFilters();
   renderAll();
+}
+/* 名单里有考勤统计没有的人：让服务端按规则核对新员工要不要自动录入考勤统计（出勤名单导入后系统也会自己跑，
+   这里补一次，功能上线前的存量名单才过得了）。只读账号调不动，不用管；有变化就重新拉一遍 */
+async function enrollCheck(){
+  if(!M.issues.some(i=>i.t==='newface'&&(!i.enroll||i.enroll.state==='wait')))return;
+  try{
+    const r=await fetch('/api/workhour/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(x=>x.json());
+    if(r&&r.ok&&r.enroll&&(r.enroll.on.length||r.enroll.wait.length||r.enroll.back.length||r.enroll.off.length))load();
+  }catch(e){}
+}
+async function aliasOk(raw,el){
+  const sel=el.parentElement.querySelector('select'),name=sel?sel.value:'';
+  if(!name)return;
+  const r=await fetch('/api/workhour/alias',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw,name})}).then(x=>x.json()).catch(()=>null);
+  if(r&&r.ok){toast('已记入姓名对照表：「'+raw+'」= '+name);load()}
+  else toast('保存失败：'+((r&&r.error)||'服务器没响应'),true);
+}
+async function enrollNow(name){
+  const r=await fetch('/api/workhour/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({force:[name]})}).then(x=>x.json()).catch(()=>null);
+  if(r&&r.ok){toast(r.enroll&&r.enroll.on.includes(name)?'已把「'+name+'」录入考勤统计':(r.enroll&&r.enroll.wait.includes(name)?'当月考勤表还没导入，已记成「等导入」':'没有变化（可能已停止自动录入）'));load()}
+  else toast('操作失败：'+((r&&r.error)||'服务器没响应'),true);
+}
+/* 每日出勤名单里的一个姓名：校准过的标虚线（停上去看原写法），对不上的标黄，考勤统计里没有的标「新」 */
+function nmCell(e){
+  let h=esc(e.name);
+  if(e.nst==='fix'||e.nst==='alias')return '<span class="nmfix" title="名单原写法：'+esc(e.raw)+'（已按考勤名单校准）">'+h+'</span>';
+  if(e.nst==='suspect')return '<span class="nmsus" title="考勤名单里对不上，像是写错了；相近的有：'+esc(e.near.join('、'))+'">⚠ '+h+'</span>';
+  if(e.nst==='new')return h+' <b class="tagnew" title="考勤统计的名单里没有这个人（新员工）">新</b>';
+  if(e.auto)return h+' <b class="tagnew" title="系统从每日出勤名单自动录入考勤统计的新员工">新</b>';
+  return h;
 }
 
 function fillSel(id,opts,cur,onReset){
@@ -550,7 +593,8 @@ function personRows(){
     .sort((b,c)=>STATE_RANK[c.state]-STATE_RANK[b.state]||c.streak-b.streak||b.name.localeCompare(c.name,'zh'));
 }
 function issueRows(){
-  return M.issues.filter(i=>!(F.proc&&i.p&&i.p!==F.proc)&&!(F.q&&!((i.n||'').includes(F.q)||(i.n2||'').includes(F.q))));
+  // 「姓名已校准」默认收起（SHOW_FIX）；其余按 ISSUE_RANK 排，要人处理的排前面
+  return M.issues.filter(i=>(i.t!=='namefix'||SHOW_FIX)&&!(F.proc&&i.p&&i.p!==F.proc)&&!(F.q&&!((i.n||'').includes(F.q)||(i.n2||'').includes(F.q)))).sort((a,b)=>(ISSUE_RANK[a.t]??9)-(ISSUE_RANK[b.t]??9));
 }
 
 function stateCell(p){
@@ -598,7 +642,7 @@ function renderDetail(){
     h+=per.length?'<div class="wrap mid"><table class="exp"><thead><tr><th></th><th class="nm">姓名</th><th>工序</th><th>岗位</th><th>连续出勤</th><th>本周</th><th>本轮工时</th><th>应休息日</th><th>状态</th><th>处理</th></tr></thead><tbody>'
       +per.map(p=>{
         const recs=streakRecs(p),hrs=recs.reduce((s,r)=>s+hoursOf(r.s),0),open=!!EXPAND[p.name];
-        let r='<tr><td><button type="button" class="btn sm ghost" data-act="exp" data-name="'+esc(p.name)+'" aria-expanded="'+open+'">'+(open?'收起':'逐日记录')+'</button></td><td class="nm">'+esc(p.name)+'</td><td>'+esc(p.proc)+'</td><td class="lt" title="'+esc(p.post)+'">'+esc(p.post)+'</td>'
+        let r='<tr><td><button type="button" class="btn sm ghost" data-act="exp" data-name="'+esc(p.name)+'" aria-expanded="'+open+'">'+(open?'收起':'逐日记录')+'</button></td><td class="nm">'+esc(p.name)+(p.raws&&p.raws.length?'<div class="sub">名单原写法：'+esc(p.raws.join('、'))+'</div>':'')+(p.auto?'<div class="sub">系统自动录入考勤统计的新员工</div>':'')+'</td><td>'+esc(p.proc)+'</td><td class="lt" title="'+esc(p.post)+'">'+esc(p.post)+'</td>'
           +'<td class="stk '+p.state+'">'+streakText(p)+' 天'+(p.truncated?'<div class="sub">窗口之前未知</div>':'')+'</td><td>'+p.weekDays+'</td><td>'+int(hrs)+'h</td><td>'+restDue(p)+'</td><td>'+stateCell(p)+'</td><td>'+actionCell(p)+'</td></tr>';
         if(open){
           r+='<tr><td></td><td colspan="9" style="white-space:normal;padding:0">'+recs.map(x=>{const n=diffDays(p.start,x.d)+1;return '<div class="dline"><span>'+x.d+' '+weekday(x.d)+'</span><span class="chip '+(x.s==='白班'?'d':'n')+'">'+esc(x.s.slice(0,1))+'</span><span>'+esc(x.p)+(x.m?' · '+esc(x.m):'')+(x.r?' · '+esc(x.r):'')+'</span><span class="muted">'+hoursOf(x.s)+'h</span><span class="ord'+(n>=S.restDay+1?' lim':'')+'">第 '+n+' 天</span></div>'}).join('')+'</td></tr>';
@@ -609,9 +653,15 @@ function renderDetail(){
       :'<div class="box empty">目前没有人连续出勤达到 '+S.remindDay+' 天</div>';
   }
   if(DTYPE==='all'||DTYPE==='issue'){
-    h+='<div class="sec">数据待核实<span class="meta">只标记，不自动改；占位行不计入人数，重复行按 1 条计，同日双班按 24h 计</span></div>';
+    const nFix=M.issues.filter(i=>i.t==='namefix').length;
+    h+='<div class="sec">数据待核实<span class="meta">只标记，不自动改；占位行、不像姓名的不计入人数，重复行按 1 条计，同日双班按 24h 计'+(nFix?'；<button type="button" class="btn sm ghost" data-act="showFix">'+(SHOW_FIX?'收起':'查看')+'已按考勤名单校准的 '+nFix+' 种写法</button>':'')+'</span></div>';
     h+=iss.length?'<div class="wrap mid"><table class="exp"><thead><tr><th>类型</th><th>日期</th><th class="nm">姓名</th><th>工序 / 班次</th><th>说明</th></tr></thead><tbody>'
-      +iss.map(i=>'<tr><td><span class="tag '+(i.t==='variant'?'rest':'remind')+'">'+ISSUE_NAME[i.t]+'</span></td><td>'+(i.d?md(i.d):'—')+'</td><td class="nm">'+esc(i.n)+'</td><td>'+esc(i.p||'')+(i.s?' / '+esc(i.s):'')+'</td><td class="lt" style="white-space:normal;text-align:left">'+issueText(i)+'</td></tr>').join('')
+      +iss.map(i=>{
+        let act='';
+        if(i.t==='namesus'&&i.near&&i.near.length)act='<div style="margin-top:4px;white-space:nowrap"><select class="aliasSel" aria-label="选择是名单里的谁">'+i.near.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select> <button type="button" class="btn sm" data-act="aliasOk" data-name="'+esc(i.n)+'">确定是他</button></div>';
+        else if(i.t==='newface'&&!i.enroll)act='<div style="margin-top:4px"><button type="button" class="btn sm" data-act="enrollNow" data-name="'+esc(i.n)+'">现在录入考勤统计</button></div>';
+        return '<tr><td><span class="tag '+(i.t==='variant'||i.t==='namesus'||i.t==='newface'||i.t==='namefix'?'rest':'remind')+'">'+ISSUE_NAME[i.t]+'</span></td><td>'+(i.d?md(i.d):'—')+'</td><td class="nm">'+esc(i.n)+(i.n2?' → '+esc(i.n2):'')+'</td><td>'+esc(i.p||'')+(i.s?' / '+esc(i.s):'')+'</td><td class="lt" style="white-space:normal;text-align:left">'+issueText(i)+act+'</td></tr>';
+      }).join('')
       +'</tbody></table></div>'
       :'<div class="box empty">没有发现需要核实的记录</div>';
   }
@@ -621,7 +671,26 @@ function issueText(i){
   if(i.t==='placeholder')return '「'+esc(i.n)+'」不是人名，是名单里的机台状态标记，已从人数和工时中剔除';
   if(i.t==='dup')return '同一人同一班次出现多条记录，按 1 条计';
   if(i.t==='double')return '同一天 '+esc((i.shifts||[]).join(' 和 '))+' 都有记录，按 '+int((i.shifts||[]).reduce((s,x)=>s+hoursOf(x),0))+'h 计，请核实是双班还是录入重复';
-  return '「'+esc(i.n)+'」和「'+esc(i.n2)+'」只差一个字且从未同一天出现，可能是同一个人写错；如确认是同一人，请在原始名单里统一写法';
+  if(i.t==='variant')return '「'+esc(i.n)+'」和「'+esc(i.n2)+'」只差一个字且从未同一天出现，可能是同一个人写错；如确认是同一人，请在原始名单里统一写法';
+  return issueText2(i);
+}
+/* 服务端按考勤名单校准出勤名单后的几类待核实项（规则见 server.js 的 kqCalOne） */
+function issueText2(i){
+  if(i.t==='namefix')return '名单里写的是「'+esc(i.n)+'」，按考勤统计的名单读作「'+esc(i.n2)+'」（'+i.c+' 次）';
+  if(i.t==='namesus')return '「'+esc(i.n)+'」在考勤统计的名单里对不上，像是写错了'+(i.c>1?'（'+i.c+' 次）':'')+(i.why?'；'+esc(i.why):'')+'。下面选他是名单里的谁，记入「姓名对照表」，以后都按这个人读（岗效报表里也认）';
+  if(i.t==='badname')return '「'+esc(i.n)+'」'+esc(i.why||'不像姓名')+'（'+i.c+' 次），没有算进人数。如果其实是个人，先在考勤统计里添加，再到这里用对照表指定';
+  if(i.t==='newface'){
+    const e=i.enroll;
+    let s='考勤统计的名单里没有「'+esc(i.n)+'」：出现 '+i.days+' 天 '+i.c+' 次，'+esc(i.p)+(i.r?' · '+esc(i.r):'');
+    if(!e)s+='。出现还不满两天，先不录入';
+    else if(e.state==='wait')s+='。'+esc(e.month)+' 的考勤表还没导入，导入后自动录入「新员」队伍';
+    else if(e.state==='on')s+='。已自动录入 '+esc(e.month)+' 考勤统计'+(e.grp?'的「'+esc(e.grp)+'」队伍':'')+'，请核对班组 / 工程 / 岗位';
+    else if(e.state==='off')s+='。已停止自动录入';
+    return s;
+  }
+  if(i.t==='munknown')return '「'+esc(i.m)+'」不在机台名称对照表里（'+esc(i.p)+' '+i.c+' 行，如 '+esc(i.n)+'），请核对群里的原话';
+  if(i.t==='mconflict')return i.list.map(x=>esc(x.m)+' 有 '+x.ns.length+' 个主手：'+esc(x.ns.join('、'))+(x.sib.length?'；挨着的 '+esc(x.sib.join('、'))+' 这一班没有主手，可能是机台号写错了':'')).join('。');
+  return '';
 }
 
 // 每日出勤名单：沿用原 KPI 页的版式 —— 工序卡片（实际 / 定员）+ 按 Excel 样板排的岗位明细
@@ -630,7 +699,7 @@ function dayView(){
   if(!date)return '<div class="box empty">没有日期数据</div>';
   const a=aggRange(date,date);
   // 搜索只影响名单里显示哪些人，卡片上的实际人数仍按全部名单算
-  const rows=Object.keys(a).sort(keyCmp).map(k=>({x:a[k],entries:(a[k].days[date]?a[k].days[date].recs:[]).map(r=>({name:r.n,role:r.r,machine:r.m}))}));
+  const rows=Object.keys(a).sort(keyCmp).map(k=>({x:a[k],entries:(a[k].days[date]?a[k].days[date].recs:[]).map(r=>({name:r.n,role:r.r,machine:r.m,nst:r.nst||'',raw:r.raw||r.n,near:r.near||[],auto:AUTO.has(r.n)}))}));
   const shown=rows.map(r=>({x:r.x,entries:r.entries.filter(e=>hitRec({n:e.name,r:e.role,m:e.machine}))}));
   let h='<div class="bar" style="background:#fff;border:1px solid #e2e7ee;border-radius:10px;padding:10px 14px;margin-bottom:12px"><label>日期 <select id="daySel" onchange="F.day=this.value;renderDetail()">'+M.dates.map(d=>'<option value="'+d+'"'+(d===date?' selected':'')+'>'+d+' '+weekday(d)+'</option>').join('')+'</select></label><span class="meta">'+date+' '+weekday(date)+' · 共 '+rows.length+' 个工序班次</span></div>';
   if(!rows.length)return h+'<div class="box empty">该日期在当前筛选条件下没有出勤数据</div>';
@@ -685,13 +754,21 @@ function dayView(){
     }
     const machines=[];
     for(const [m,es] of gm)if(es.length)machines.push({machine:m,es:byRoleOrder(es)});
+    machines.sort((u,v)=>mRank(r.x.p,u.machine)-mRank(r.x.p,v.machine)||u.machine.localeCompare(v.machine,'en'));   // 按机台名称对照表的顺序排，对不上的排最后
     if(!machines.length&&!aux.length)continue;
     blocks.push({x:r.x,leader:leaders[keyOf(r.x)]||'',machines,aux:byRoleOrder(aux)});
   }
   let maxCols=0;
   for(const b of blocks){for(const g of b.machines)maxCols=Math.max(maxCols,g.es.length);maxCols=Math.max(maxCols,b.aux.length)}
   const nPeople=rows.reduce((s,r)=>s+r.entries.length,0);
-  h+='<div class="sec">出勤人员岗位明细<span class="meta">'+blocks.length+' 个工序班次 · '+blocks.reduce((s,b)=>s+b.machines.length,0)+' 个机台 · '+nPeople+' 人 · 机台行岗位顺序：主手 → 供料 → 卷曲 → 其余（名单原顺序）</span></div>';
+  const ent=rows.flatMap(r=>r.entries);
+  const nFix=ent.filter(e=>e.nst==='fix'||e.nst==='alias').length,nSus=ent.filter(e=>e.nst==='suspect').length,nNew=ent.filter(e=>e.nst==='new'||e.auto).length;
+  h+='<div class="sec">出勤人员岗位明细<span class="meta">'+blocks.length+' 个工序班次 · '+blocks.reduce((s,b)=>s+b.machines.length,0)+' 个机台 · '+nPeople+' 人 · 机台按机台名称对照表排，行内岗位顺序：主手 → 供料 → 卷曲 → 其余（名单原顺序）</span></div>';
+  if(nFix||nSus||nNew)h+='<div class="note" style="margin:0 0 8px;padding:6px 10px;font-size:12px;line-height:1.7;background:#F5F8FF;border:1px solid #dbe3ee;border-radius:8px">这一天名单里的姓名已按<b>考勤统计的名单</b>校准：'
+    +'<span class="nmfix">虚线下划线</span> '+nFix+' 处（鼠标停上去看名单原写法）'
+    +(nSus?'；<span class="nmsus">⚠ 黄色</span> '+nSus+' 处考勤名单里对不上，要在「超工时明细 › 数据待核实」里指定':'')
+    +(nNew?'；<b class="tagnew">新</b> '+nNew+' 处考勤统计里没有这个人（新员工）':'')
+    +'；<span style="color:#c0392b">⚠</span> 标在机台上 = 这台机这一班有多个主手，可能是机台号写错了</div>';
   let t='<thead><tr><th>工序</th><th>类别</th><th>岗位</th><th class="nm">姓名</th>';
   for(let i=1;i<maxCols;i++)t+='<th>岗位</th><th class="nm">姓名</th>';
   t+='<th>备注</th></tr></thead><tbody>';
@@ -700,13 +777,19 @@ function dayView(){
     const rest=maxCols>1?'<td colspan="'+(2*(maxCols-1))+'"></td>':'';
     t+='<tr style="background:#fff8e6;border-top:2px solid #d6b656"><td>'+tag+'</td><td>组长</td><td>—</td><td class="nm">'+esc(b.leader||'—')+'</td>'+rest+'<td></td></tr>';
     for(const g of b.machines){
-      const notes=g.es.filter(e=>APPR.includes(e.role)).map(e=>e.role+'：'+esc(e.name));
-      t+='<tr><td>'+tag+'</td><td>'+esc(g.machine)+'</td>';
+      const notes=g.es.filter(e=>APPR.includes(e.role)).map(e=>e.role+'：'+nmCell(e));
+      const mains=[...new Set(g.es.filter(e=>e.role==='主手').map(e=>e.name))];
+      const conflict=mains.length>1&&!MULTI_OK.has(g.machine)&&g.machine!=='—';          // 一台机几个主手：多半是机台号写错了，只提示
+      const unknown=g.machine!=='—'&&MID_RANK[b.x.p+'|'+g.machine]===undefined;          // 不在机台名称对照表里的写法
+      t+='<tr><td>'+tag+'</td><td'+(conflict?' class="mconf"':'')+'>'+esc(g.machine)
+        +(MID_NAME[g.machine]&&MID_NAME[g.machine]!==g.machine?'<span class="mname">'+esc(MID_NAME[g.machine])+'</span>':'')
+        +(conflict?' <span title="这台机这一班有 '+mains.length+' 个主手：'+esc(mains.join('、'))+'，可能是机台号写错了" style="color:#c0392b;cursor:help">⚠</span>':'')
+        +(unknown?' <span title="这个写法不在机台名称对照表里" style="color:#c0392b;cursor:help">?</span>':'')+'</td>';
       for(let i=0;i<maxCols;i++){
         const e=g.es[i];
         if(e){
           const ap=APPR.includes(e.role);
-          t+='<td'+(ap?' style="color:#c0392b;font-weight:600"':'')+'>'+esc(e.role)+'</td><td class="nm">'+esc(e.name)+'</td>';
+          t+='<td'+(ap?' style="color:#c0392b;font-weight:600"':'')+'>'+esc(e.role)+'</td><td class="nm">'+nmCell(e)+'</td>';
         }else t+='<td></td><td></td>';
       }
       t+='<td>'+notes.join('；')+'</td></tr>';
@@ -715,7 +798,7 @@ function dayView(){
       t+='<tr style="background:#f4f7fb"><td>'+tag+'</td><td>辅助</td>';
       for(let i=0;i<maxCols;i++){
         const e=b.aux[i];
-        if(e)t+='<td>'+esc(e.role)+'</td><td class="nm">'+esc(e.name)+'</td>';
+        if(e)t+='<td>'+esc(e.role)+'</td><td class="nm">'+nmCell(e)+'</td>';
         else t+='<td></td><td></td>';
       }
       t+='<td></td></tr>';
@@ -898,6 +981,9 @@ document.addEventListener('click',e=>{
   else if(act==='dtype'){DTYPE=el.dataset.v;renderDetail()}
   else if(act==='cfilt'){CFILT=el.dataset.v;renderControl()}
   else if(act==='clearDrill')clearDrill();
+  else if(act==='showFix'){SHOW_FIX=!SHOW_FIX;renderDetail()}
+  else if(act==='aliasOk')aliasOk(name,el);
+  else if(act==='enrollNow')enrollNow(name);
 });
 // 标准工时核对表里的定员输入框（每日出勤名单里的用 onchange 直接保存）
 document.addEventListener('change',e=>{

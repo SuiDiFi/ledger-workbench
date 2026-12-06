@@ -203,6 +203,11 @@ const LS_DDL = [
     month TEXT, grp TEXT, name TEXT, d INT, code TEXT,
     PRIMARY KEY (month, grp, name, d)
   )`,
+  `CREATE TABLE IF NOT EXISTS kaoqin_enroll (
+    month TEXT, name TEXT, state TEXT, grp TEXT, banzu TEXT, gongcheng TEXT, gangwei TEXT,
+    first_seen TEXT, last_seen TEXT, n INTEGER, note TEXT, updated_at BIGINT,
+    PRIMARY KEY (month, name)
+  )`,
   `CREATE TABLE IF NOT EXISTS weigh_records (id TEXT PRIMARY KEY, m TEXT, s TEXT, d TEXT, k TEXT, qty REAL, doc TEXT, party TEXT, sh TEXT, rm TEXT, ts REAL)`,
   `CREATE TABLE IF NOT EXISTS weigh_entries (id TEXT PRIMARY KEY, t TEXT, d TEXT, sh TEXT, m TEXT, v REAL, rm TEXT, ts REAL)`,
   `CREATE TABLE IF NOT EXISTS shoujin_entries (id TEXT PRIMARY KEY, t TEXT, d TEXT, sh TEXT, jin REAL, cz TEXT, sn REAL, skg REAL, mn REAL, mkg REAL, avg REAL, ts REAL)`,
@@ -923,6 +928,8 @@ const EDITOR_WRITE_PATHS = new Set([
   "/api/workhour/settings",
   "/api/workhour/action",
   "/api/badge/fix-names",
+  "/api/workhour/enroll",
+  "/api/workhour/alias",
 ]);
 
 /* ================= 工时核对 · 加班管控：统一的出勤人日模型 =================
@@ -946,23 +953,57 @@ const WORKHOUR_DEFAULTS = { shiftHours: { "白班": 12, "夜班": 12 }, remindDa
    12-02 出勤写的就是卧贴206，且那两天 D206 再无别的主手，故 D506→D206。
    注意：别名表在正则转换之后还要再查一遍（本函数末尾），否则「卧贴506」这类转换后才出现的
    别名键会漏掉。若领导另有说法，改 KQ_MID_CANON 里的这一条即可。 */
+/* 机台名称对照（用户 2026-12-06 整理的「名称与编号」，顺序也是用户排的）：出勤名单「类别」列的各种写法都归到这里的机台号；
+   每日出勤名单页按这个顺序排机台，不在表里的写法在「数据待核实」里列出来。
+   另有几台不在用户那张表里、但系统里一直在用的：B300 薄通（出勤名单里写 B303 的那台）、C105 零度、
+   A1（用户表里叫 C601；出勤名单里写 C601 时归到报废页的 A1） */
+const KQ_MACHINES = {
+  "压出": [["B201", "胎面"], ["B202", "胎面"], ["B203", "胎面"], ["B301", "胎侧"], ["B302", "胎侧"], ["B401", "内衬"], ["B402", "内衬"], ["B403", "内衬"], ["B303", "垫胶"], ["B300", "薄通"]],
+  "带束": [["C101", ""], ["C102", ""], ["C103", ""], ["C104", ""], ["C105", "零度"]],
+  "帘布": [["C201", ""], ["C202", ""], ["C203", ""], ["C204", ""], ["C205", ""], ["C401", ""], ["C402", ""], ["C501", ""], ["C502", ""], ["A1", "C601"]],
+  "钢丝圈": [["D101", "裸钢圈101"], ["D102", "裸钢圈102"], ["D103", "裸钢圈103"], ["D210", "立贴210"], ["D211", "立贴211"], ["D212", "立贴212"],
+    ["D205", "卧贴205"], ["D206", "卧贴206"], ["D207", "卧贴207"], ["D201", "三复合201"], ["D202", "三复合202"], ["D203", "三复合203"], ["D204", "三复合204"],
+    ["BH1", "包布1#"], ["BH2", "包布2#"], ["BH3", "包布3#"], ["BH4", "包布4#"], ["BH5", "包布5#"], ["BH6", "包布6#"], ["BH7", "包布7#"]],
+  "钢丝压延": [["B101", "钢丝压延"]],
+  "纤维压延": [["B102", "纤维压延"]],
+  "剥胶": [["剥胶", "剥胶"]],
+};
+const KQ_MID_NAME = {}, KQ_MID_RANK = {};   // 机台号 → 名称；工序 + 机台号 → 在表里的顺序
+for (const [proc, list] of Object.entries(KQ_MACHINES)) list.forEach(([mid, name], i) => { KQ_MID_NAME[mid] = name; KQ_MID_RANK[proc + "\u0001" + mid] = i; });
+const kqMachKnown = (proc, mid) => Object.prototype.hasOwnProperty.call(KQ_MID_RANK, proc + "\u0001" + mid);
+/* 这台机同一班有多个主手不算异常：C402 是出勤名单里每天自带的一行（C401 一个主手 + C402 一到三个主手），
+   用户 2026-12-06 确认车间只有 C401，保持现状，不提示 */
+const KQ_MID_MULTI_OK = new Set(["C402"]);
+/* 类别列先过一遍：全角转半角、去空格、转大写，去掉「号机台 / 号机 / 机台 / 号 / 机」这些尾巴；
+   有数字的写法里打成的字母 O / I / l 当成 0 / 1（「21O机台」= 210） */
+function kqMachTidy(m) {
+  let s = String(m == null ? "" : m).trim().replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\s+/g, "").toUpperCase();
+  s = s.replace(/(?:号机台|号机|机台|号|机)$/g, "");
+  if (/\d/.test(s)) s = s.replace(/[O〇]/g, "0").replace(/[IL|]/g, "1");
+  return s;
+}
 const KQ_MID_CANON = { "零度": "C105", "C105零度": "C105", "D506": "D206", "包布1#": "BH1", "包布2#": "BH2", "包布3#": "BH3", "包布4#": "BH4", "包布5#": "BH5", "包布6#": "BH6", "包布7#": "BH7" };
 const KQ_MID_KQ_ONLY = { "B303": "B300", "C601": "A1" };
+/* 2026-12-06 起按用户整理的机台名称对照（KQ_MACHINES）认写法：名称 + 编号（胎面201 / 立贴210 / 三复合201 / 包布1#）、纯数字
+   （钢丝圈 210 → D210、101 → D101、301 → BH1）、字母打错的编号（21O → 210）都归得到；全角 / 小写 / 带「机台」尾巴的也认 */
 function normKqMachineBase(proc, m) {
-  m = String(m == null ? "" : m).trim();
+  m = kqMachTidy(m);
   if (!m) return m;
   let x, out;
   if ((x = m.match(/^(.+?)斜裁$/))) m = x[1].trim();                 /* 斜裁是工艺后缀，归到本机台 */
   if (KQ_MID_CANON[m]) out = KQ_MID_CANON[m];
-  else if ((x = m.match(/^三复合(\d{3})$/))) out = "D" + x[1];
-  else if ((x = m.match(/^[卧立]贴(\d{3})$/))) out = "D" + x[1];
-  else if ((x = m.match(/^裸钢圈(\d{3})$/))) out = "D" + x[1];
+  else if ((x = m.match(/^(?:三复合|卧贴|立贴|裸钢圈)[\-－]?(\d{3})$/))) out = "D" + x[1];
   else if ((x = m.match(/^包布30([1-7])$/))) out = "BH" + x[1];
-  else if ((x = m.match(/^B\d{3}/))) out = x[0];                          /* B201胎面 / B402内衬 → B201 / B402 */
-  else if ((x = m.match(/^(\d{3})(?:胎面|胎侧|内衬)$/))) out = "B" + x[1]; /* 403内衬 → B403 */
+  else if ((x = m.match(/^包布[\-－]?(\d{1,2})[#号]?$/))) out = "BH" + x[1];   /* 包布1# / 包布1 → BH1 */
+  else if ((x = m.match(/^(?:小冠带|大冠带)[\-－]?(\d{3})$/))) out = "C" + x[1];
+  else if ((x = m.match(/^(?:胎面|胎侧|内衬|垫胶|薄通)[\-－]?(\d{3})$/))) out = "B" + x[1];   /* 胎面201 → B201 */
+  else if ((x = m.match(/^B(\d{3})/))) out = "B" + x[1];                          /* B201胎面 / B402内衬 → B201 / B402 */
+  else if ((x = m.match(/^(\d{3})(?:胎面|胎侧|内衬|垫胶)$/))) out = "B" + x[1]; /* 403内衬 → B403 */
+  else if ((x = m.match(/^(?:带束|帘布)[\-－]?C?(\d{3})$/))) out = "C" + x[1];        /* 帘布203 / 帘布C203 → C203 */
   else if (proc === "带束" && (x = m.match(/^C?(1\d{2})$/))) out = "C" + x[1];   /* 101 / C101 → C101 */
   else if (proc === "帘布" && (x = m.match(/^(\d{3})$/))) out = "C" + x[1];      /* 帘布名单偶省 C 前缀：203 → C203（2026-12-05 线上实例） */
   else if (proc === "压出" && (x = m.match(/^(\d{3})$/))) out = "B" + x[1];      /* 压出同理：403 → B403 */
+  else if (proc === "钢丝圈" && (x = m.match(/^(\d{3})$/))) out = x[1].charAt(0) === "3" ? "BH" + Number(x[1].slice(1)) : "D" + x[1];   /* 钢丝圈：210 → D210（立贴）、101 → D101（裸钢圈）、301 → BH1（包布） */
   else out = m;
   return KQ_MID_CANON[out] || out;   /* 转换结果再过一遍别名表：卧贴506 → D506 → D206（别名值都是不动点，不会循环） */
 }
@@ -1054,6 +1095,343 @@ async function lsJson(key, fallback) {
   try { return JSON.parse(r[0].value); } catch (e) { return fallback; }
 }
 
+/* ---------- 每日出勤名单的姓名 → 考勤名单里的人 ----------
+   出勤名单是 workbuddy 从钉钉群里抓的，班组长打字常有错别字（2026-12-06 线上 307 种写法里 56 种对不上考勤名单：
+   廖云祥 / 廖云翔、齐双城 / 齐双成 …）。以考勤统计的名单为准，读取时就地校准，存着的那份原文不动 ——
+   考勤名单更新后（新月份导入、对照表里指定了写法）下一次读取自动按新名单重算。
+   规则只在这里一份：工时核对页、KPI 页、半制品的「从出勤名单调取」和导入自动补人员用的都是校准后的姓名。
+   - 对照表（gangxiao_alias_v1，与岗效报表的「姓名对照表」同一份）里指定过的写法 → 指定的人
+   - 与名单里某个人只差一个字（替换 / 多字 / 少字），且这个人唯一 → 改成名单写法
+     三个字以上的写法有好几个候选时，依次用 同工程、写法是名单姓名的一部分（晟全 → 刘晟全）、岗位对得上 来缩小；
+     缩小不了的不改，列为「疑似写错」。两个字的写法候选一多就不猜（王钢：王刚 / 王豹 / 王娟 …）
+     同一天同一班次里已经有这个人另外一条记录的候选不算 —— 那是另一个人（同一台机上的 王钢 / 王杰）
+   - 只写了名字后两个字：考勤名单里同工程恰好一个人以它结尾 → 那个人；名单里别的写法恰好一种以它结尾（且那种写法已校准）→ 跟着那个人
+   - 不像姓名（带数字 / 字母、以「工」开头的三个字、含工序或岗位用词：离职张、号压出、钢丝压）→ 不改，列为待核实
+   - 其余：考勤统计（所有月份）里都没有 → 新员工，由 kqEnrollRun 判断要不要自动录入 */
+const KQ_NEW_TEAM = "新员";
+const KQ_PROC_GC = { "压出": "压出", "钢丝圈": "钢丝圈", "带束": "钢裁", "帘布": "帘裁", "钢丝压延": "压延", "纤维压延": "压延", "剥胶": "钢裁" };
+const KQ_POST_GW = { "剥胶": "剥胶工", "学徒": "培训生", "徒弟": "培训生", "新员工": "培训生" };
+const kqGcNorm = (g) => { const s = String(g || "").trim(); return s === "帘布" ? "帘裁" : s === "带束" ? "钢裁" : s; };
+/* 新员工的岗位怎么记：出勤名单的岗位照记（剥胶 → 剥胶工、学徒 → 培训生）；压出带上机台名（胎面卷取、内衬供料），与考勤表里的写法一致 */
+function kqGangweiOf(proc, post, mid) {
+  const p = String(post || "").trim();
+  if (KQ_POST_GW[p]) return KQ_POST_GW[p];
+  const kind = proc === "压出" ? KQ_MID_NAME[mid] || "" : "";
+  return kind && /^(?:主手|副手|供料|卷曲|卷取)$/.test(p) ? kind + (p === "卷曲" ? "卷取" : p) : p;
+}
+
+/* 考勤名单（所有月份）+ 对照表 + 自动录入记录 → 一个索引。一份考勤名单都没有时返回 null（不校准） */
+async function kqNameIndex() {
+  const [alias, rows] = await Promise.all([lsJson("gangxiao_alias_v1", {}), exec("SELECT month, grp, name, banzu, gongcheng, gangwei FROM kaoqin_people")]);
+  if (!rows.length) return null;
+  const byBase = new Map(), latest = new Map();
+  for (const p of rows) {
+    const b = kqSplitName(p.name).base;
+    if (!b) continue;
+    if (!byBase.has(b)) byBase.set(b, []);
+    byBase.get(b).push(p);
+    if (!latest.has(b) || String(latest.get(b).month) <= String(p.month)) latest.set(b, p);
+  }
+  const enrolledOn = new Set(), off = new Set(), enroll = new Map();
+  for (const e of kqEnrollRows()) {
+    enroll.set(e.month + "\u0001" + e.name, e);
+    if (e.state === "on") enrolledOn.add(e.month + "\u0001" + e.name);
+    if (e.state === "off") off.add(e.name);
+  }
+  const idx = { alias: alias && typeof alias === "object" && !Array.isArray(alias) ? alias : {}, rows, byBase, latest, names: [...byBase.keys()], enroll, enrolledOn, off };
+  idx.cal = kqCalMake(idx);
+  return idx;
+}
+
+/* cal(原文, 工序, 岗位, 这一天这一班的键, 这一天这一班里已是名单姓名的人, 不像姓名的用词) → { raw, st, name, near, why }
+   st：ok 名单里就有 / alias 对照表指定 / fix 改成了名单写法 / suspect 疑似写错（near = 候选）/ bad 不像姓名 / new 新员工 / empty 空 */
+function kqCalMake(idx) {
+  const memo = new Map();
+  const half = (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
+  return (raw, proc, post, dayKey, dayNames, badWords, postWords) => {
+    const s = String(raw == null ? "" : raw).trim().replace(/[\uFF01-\uFF5E]/g, half).replace(/\s+/g, "");
+    const key = [s, proc, post, dayKey].join("\u0001");
+    if (memo.has(key)) return memo.get(key);
+    const r = kqCalOne(idx, s, String(proc || ""), String(post || "").trim(), dayNames, badWords || [], postWords || []);
+    memo.set(key, r);
+    return r;
+  };
+}
+function kqCalOne(idx, s, proc, post, dayNames, badWords, postWords) {
+  const r = { raw: s, st: "empty", name: "", near: [], why: "" };
+  if (!s) return r;
+  const hit = idx.byBase.has(s);
+  const al = hit ? "" : String(idx.alias[s] == null ? "" : idx.alias[s]).trim();
+  if (al && idx.byBase.has(al)) { r.st = "alias"; r.name = al; return r; }
+  if (hit) { r.st = "ok"; r.name = s; return r; }
+  r.name = s;
+  if (!/^[\u4e00-\u9fa5]{2,4}$/.test(s) || (s.length === 3 && s.charAt(0) === "工")) { r.st = "bad"; r.why = "不像完整的姓名"; return r; }
+  /* 含工序 / 机台名 / 固定用词的，或者整个就是岗位名、岗位名 + 一个字（主手张）的：不是姓名。
+     岗位词不按「包含」判 ——「王主手」这种姓 + 岗位的写法留给人看（会列为新员工） */
+  if (badWords.some((w) => w.length >= 2 && (s.includes(w) || w.includes(s))) || (postWords || []).some((w) => w.length >= 2 && (s === w || (s.length === w.length + 1 && s.startsWith(w))))) { r.st = "bad"; r.why = "像是工序 / 岗位用词，不是姓名"; return r; }
+  const gc = KQ_PROC_GC[proc] || "";
+  const inGc = (n) => !!gc && idx.byBase.get(n).some((p) => kqGcNorm(p.gongcheng) === gc);
+  const near = idx.names.filter((n) => n !== s && whEdit1(s, n));
+  if (near.length) {
+    const alone = near.filter((n) => !(dayNames && dayNames.has(n)) || n.includes(s));   // 写法是候选姓名的一部分（晟全 / 刘晟全）时不排除：同班里另有这个人，多半是同一个人写了两遍
+    if (alone.length === 1) { r.st = "fix"; r.name = alone[0]; return r; }
+    if (alone.length > 1) {
+      let pick = s.length >= 3 ? alone.filter(inGc) : [];   // 两个字的写法候选一多，同工程这条不够硬，不拿来缩小
+      if (pick.length !== 1) {
+        const sub = alone.filter((n) => n.includes(s));
+        pick = sub.length === 1 ? sub : (s.length >= 3 && post ? alone.filter((n) => idx.byBase.get(n).some((p) => String(p.gangwei || "").includes(post))) : []);
+      }
+      if (pick.length === 1) { r.st = "fix"; r.name = pick[0]; return r; }
+    }
+    r.st = "suspect"; r.near = alone.length ? alone : near;
+    if (!alone.length) r.why = "像的人在这一天的名单里另有记录";
+    return r;
+  }
+  if (s.length === 2) {
+    const frag = idx.names.filter((n) => n.length >= 3 && n.endsWith(s) && inGc(n));
+    if (frag.length === 1) { r.st = "fix"; r.name = frag[0]; return r; }
+    if (frag.length > 1) { r.st = "suspect"; r.near = frag; return r; }
+  }
+  r.st = "new";
+  return r;
+}
+
+/* 一份出勤名单（loadWorkhourSource 的候选）按考勤名单校准：entries 里的 name 换成校准后的姓名，
+   原文留在 raw、结论留在 nst；cand.cal.list 汇总每种写法（给「数据待核实」和自动录入用） */
+async function kqCalSource(cand) {
+  let idx = null;
+  try { idx = await kqNameIndex(); } catch (e) { console.error("[出勤名单姓名校准] 读考勤名单失败", e.message); }
+  if (!idx) return;
+  const badWords = new Set(["离职", "辞职", "旷离", "停机", "调岗", "请假", "胎面", "胎侧", "内衬", "垫胶", "冠带", "包布", "立贴", "卧贴", "三复合", "裸钢圈", "零度", "薄通"]);
+  const postWords = new Set();
+  const dayNames = new Map();
+  for (const d of cand.days) {
+    const dk = d.date + "\u0001" + d.shift;          // 这一天这一班（所有工序合在一起，d 是按工序分组的）
+    let set = dayNames.get(dk);
+    if (!set) { set = new Set(); dayNames.set(dk, set); }
+    for (const e of d.entries) { const n = String(e.name || "").trim(); if (n && idx.byBase.has(n)) set.add(n); }
+    badWords.add(String(d.process || "").trim());
+    for (const e of d.entries) postWords.add(String(e.role || "").trim());
+  }
+  for (const w of [...badWords, ...postWords]) if (w.length < 2 || idx.byBase.has(w)) { badWords.delete(w); postWords.delete(w); }   // 岗位列里要是写成了人名，那个人不能因此被判成「不是姓名」
+  const bw = [...badWords], pw = [...postWords];
+  const tally = new Map();
+  for (const d of cand.days) {
+    const dk = d.date + "\u0001" + d.shift;
+    for (const e of d.entries) {
+      const role = String(e.role || "").trim();
+      const r = idx.cal(e.name, d.process, role, dk, dayNames.get(dk), bw, pw);
+      e.raw = r.raw; e.nst = r.st === "ok" ? "" : r.st;
+      if (r.near.length) e.near = r.near;
+      e.name = r.name;
+      if (r.st === "ok" || r.st === "empty") continue;
+      let t = tally.get(r.raw);
+      if (!t) {
+        t = { raw: r.raw, st: r.st, name: r.name, near: r.near, why: r.why, n: 0, days: new Set(), procs: new Set(), posts: new Set(), mids: new Set(), first: d.date, last: d.date };
+        tally.set(r.raw, t);
+      }
+      if (t.st === "suspect" && r.st === "fix") { t.st = "fix"; t.name = r.name; t.near = []; t.why = ""; }
+      t.n++;
+      t.days.add(d.date);
+      if (d.date < t.first) t.first = d.date;
+      if (d.date > t.last) t.last = d.date;
+      t.procs.add(String(d.process || ""));
+      if (role) t.posts.add(role);
+      if (e.machine) t.mids.add(normKqMachine(d.process, e.machine));
+    }
+  }
+  /* 第二遍：只写了名字后两个字的（智领 → 艾智领 → 艾智玲、鹏云 → 陈鹏云 → 陈朋云）——
+     同一工序里恰好有一种三个字以上的写法以它结尾，就跟着那个人读 */
+  const long = new Map();          // 工序 + 写法 → 校准后的姓名
+  for (const t of tally.values()) if (t.raw.length >= 3 && t.name && t.name !== t.raw) for (const p of t.procs) long.set(p + "\u0001" + t.raw, t.name);
+  for (const t of tally.values()) {
+    if (t.st !== "new" || t.raw.length !== 2) continue;
+    const cands = new Set();
+    for (const p of t.procs) for (const [k, name] of long) if (k.startsWith(p + "\u0001") && k.endsWith(t.raw)) cands.add(name);
+    if (cands.size !== 1) continue;
+    const name = [...cands][0];
+    t.st = "fix"; t.name = name;
+    for (const d of cand.days) for (const e of d.entries) if (e.raw === t.raw && e.nst === "new") { e.nst = "fix"; e.name = name; }
+  }
+  cand.cal = { idx, list: [...tally.values()] };
+}
+
+/* ---------- 新员工自动录入考勤统计 ----------
+   每日出勤名单里出现了考勤统计（所有月份）都没有的人，就是全新员工。用户 2026-12-06 定：自动录入考勤统计，
+   班组 / 工程 / 岗位按导入信息判断，队伍认不出来就先归到「新员」队伍。
+   - 名字要像姓名，且在名单里出现满 2 个不同的日期（只出现一次的先不动，留在待核实里）；以前自动录入过的（别的月份）不受这条限制
+   - 工程 = 出勤名单的工序（带束 → 钢裁、帘布 → 帘裁、钢丝压延 / 纤维压延 → 压延、剥胶 → 钢裁），岗位见 kqGangweiOf
+   - 队伍 / 班组：这个人所在机台的同班同事（考勤统计里有名单的）队伍一致就跟着记；不一致队伍记「新员」、班组留空
+   - 那个月的考勤统计还没有导入（月初常见）：先记成「等导入」，不单独造一个只有新员工的月份（报表、操控台都会把它当成最新月份）；
+     这个月第一次有了考勤数据（导入 Excel、添加人员）时再自动录进去；导入被撤销、名单删光后只剩系统自动录入的人时同样不算，
+     自动录入的撤掉、回到「等导入」
+   - 以后每个月：上个月自动录入过的人，这个月还在出勤名单里、建了考勤表而表里没有他 → 接着带进去；表里有了他的、用户删过的不再带
+   - 在考勤页删掉这个人的，以后不再自动录入；考勤表里有了的，自动录入的那条让位；改名的，原写法进「姓名对照表」
+   记录在 kaoqin_enroll（month + name 为主键）：on 已录入 / wait 等这个月的考勤表 / off 不再自动录入 */
+function kqEnrollRows() {
+  try { return db.prepare("SELECT month, name, state, grp, banzu, gongcheng, gangwei, first_seen, last_seen, n, note FROM kaoqin_enroll").all(); } catch (e) { return []; }
+}
+function kqEnrollPut(r) {
+  db.prepare(`INSERT INTO kaoqin_enroll (month, name, state, grp, banzu, gongcheng, gangwei, first_seen, last_seen, n, note, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (month, name) DO UPDATE SET state = EXCLUDED.state, grp = EXCLUDED.grp, banzu = EXCLUDED.banzu, gongcheng = EXCLUDED.gongcheng,
+      gangwei = EXCLUDED.gangwei, first_seen = EXCLUDED.first_seen, last_seen = EXCLUDED.last_seen, n = EXCLUDED.n, note = EXCLUDED.note, updated_at = EXCLUDED.updated_at`)
+    .run(r.month, r.name, r.state, r.grp || "", r.banzu || "", r.gongcheng || "", r.gangwei || "", r.first_seen || "", r.last_seen || "", Number(r.n) || 0, String(r.note || "").slice(0, 200), Date.now());
+}
+/* 从这个人自己的出勤记录推断 工程 / 岗位 / 队伍 / 班组 */
+function kqInferFields(src, idx, name) {
+  const crew = new Map();          // 日期 班次 工序 机台 → 这一班的同机台人员
+  for (const d of src.days) for (const e of d.entries) {
+    if (!e.machine) continue;
+    const k = [d.date, d.shift, d.process, normKqMachine(d.process, e.machine)].join("\u0001");
+    if (!crew.has(k)) crew.set(k, []);
+    crew.get(k).push(e);
+  }
+  const jobs = new Map(), mids = new Map(), grpVotes = new Set(), bzVotes = new Set();
+  for (const d of src.days) for (const e of d.entries) {
+    if (e.name !== name) continue;
+    const role = String(e.role || "").trim();
+    jobs.set(d.process + "|" + role, (jobs.get(d.process + "|" + role) || 0) + 1);
+    if (!e.machine) continue;
+    const mid = normKqMachine(d.process, e.machine);
+    mids.set(mid, (mids.get(mid) || 0) + 1);
+    (crew.get([d.date, d.shift, d.process, mid].join("\u0001")) || []).forEach((m) => {
+      if (m.name === name || !idx.byBase.has(m.name)) return;
+      const p = idx.latest.get(m.name);
+      grpVotes.add(String(p.grp || ""));
+      bzVotes.add(String(p.banzu || ""));
+    });
+  }
+  const top = [...jobs.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "zh"))[0];
+  const proc = top ? top[0].split("|")[0] : "";
+  const mid = [...mids.entries()].sort((a, b) => b[1] - a[1])[0];
+  const grp = grpVotes.size === 1 ? [...grpVotes][0] : "";
+  return { gongcheng: KQ_PROC_GC[proc] || proc, gangwei: kqGangweiOf(proc, top ? top[0].split("|")[1] : "", mid ? mid[0] : ""), grp: grp || KQ_NEW_TEAM, banzu: bzVotes.size === 1 ? [...bzVotes][0] : "" };
+}
+/* 跑一遍：名单里的新员工录入考勤统计；已记录的核对一遍状态。出勤名单导入后、考勤月表写入后调用；重复调用没有副作用。
+   返回 { on 刚录入的, wait 记成等导入的, back 补回的, off 让位的 }；没有变化时各项为空 */
+async function kqEnrollRun(force) {
+  const src = await loadWorkhourSource();
+  if (!src || !src.cal) return null;
+  const idx = src.cal.idx;
+  const base = (n) => kqSplitName(n).base;
+  const people = await exec("SELECT month, grp, name FROM kaoqin_people");
+  const isAuto = (p) => idx.enrolledOn.has(p.month + "\u0001" + base(p.name));
+  /* 有了考勤数据的月份：只剩系统自动录入的新员工的月份不算（考勤导入被撤销、或别的名单都删了），
+     免得一个只有新员工的月份被报表、操控台当成最新月份 */
+  const monthsWith = new Set(people.filter((p) => !isAuto(p)).map((p) => p.month));
+  const normalNames = new Set(people.filter((p) => !isAuto(p)).map((p) => base(p.name)));
+  const rowsOf = new Map();        // month → [{ grp, name }]（名字去掉同名后缀）
+  people.forEach((p) => { if (!rowsOf.has(p.month)) rowsOf.set(p.month, []); rowsOf.get(p.month).push({ grp: p.grp, name: base(p.name) }); });
+  const out = { on: [], wait: [], back: [], off: [] };
+  const addPerson = (month, e) => {
+    db.prepare("INSERT INTO kaoqin_people (month, grp, name, bh, banzu, gongcheng, gangwei) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(month, e.grp, e.name, "", e.banzu || "", e.gongcheng || "", e.gangwei || "");
+    rowsOf.get(month).push({ grp: e.grp, name: e.name });
+  };
+  const same = (a, b) => a && a.state === b.state && a.grp === (b.grp || "") && a.banzu === (b.banzu || "") && a.gongcheng === (b.gongcheng || "") && a.gangwei === (b.gangwei || "");
+  /* 出勤名单里每个人出现在哪几个月；curMonth = 名单最后一天所在的月（新员工录进这个月，不回头改已经做完的月份） */
+  const seen = new Map();
+  let lastDay = "";
+  for (const d of src.days) {
+    if (d.date > lastDay) lastDay = d.date;
+    for (const e of d.entries) { if (!seen.has(e.name)) seen.set(e.name, new Set()); seen.get(e.name).add(d.date.slice(0, 7)); }
+  }
+  const curMonth = lastDay.slice(0, 7);
+  /* 1. 名单里考勤统计没有的人 */
+  for (const t of src.cal.list) {
+    if (t.st !== "new" || idx.off.has(t.name) || normalNames.has(t.name)) continue;
+    const month = curMonth, key = month + "\u0001" + t.name;
+    const before = [...idx.enroll.values()].some((e) => e.name === t.name && e.state !== "off");
+    if (t.days.size < 2 && !before && !(force || []).includes(t.name)) continue;   // 页面「现在录入」（force）不看「满两天」这条
+    const inf = kqInferFields(src, idx, t.name);
+    if (!monthsWith.has(month)) {
+      if (!same(idx.enroll.get(key), Object.assign({ state: "wait" }, inf))) {
+        kqEnrollPut(Object.assign({ month, name: t.name, state: "wait", first_seen: t.first, last_seen: t.last, n: t.n, note: "等 " + month + " 的考勤表导入后自动录入" }, inf));
+        out.wait.push(t.name);
+      }
+      continue;
+    }
+    if (!(rowsOf.get(month) || []).some((p) => p.name === t.name)) { addPerson(month, Object.assign({ name: t.name }, inf)); out.on.push(t.name); }
+    if (!same(idx.enroll.get(key), Object.assign({ state: "on" }, inf)) || !idx.enrolledOn.has(key)) {
+      kqEnrollPut(Object.assign({ month, name: t.name, state: "on", first_seen: t.first, last_seen: t.last, n: t.n, note: "" }, inf));
+      idx.enrolledOn.add(key);
+    }
+  }
+  /* 2. 已经记着的：等导入的这会儿有了考勤数据就录进去；被整组替换冲掉的补回「新员」；考勤表里有了的让位 */
+  const dropAuto = (e, ownOnly) => {   // 撤掉这个月里系统给这个人录的那条（ownOnly：只撤 enroll 记录里那个队伍的，考勤表里别的队伍里同名的不动）
+    const victim = (rowsOf.get(e.month) || []).filter((p) => p.name === e.name && (!ownOnly || p.grp === e.grp));
+    for (const p of victim) {
+      db.prepare("DELETE FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ?").run(e.month, p.grp, e.name);
+      db.prepare("DELETE FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").run(e.month, p.grp, e.name);
+    }
+    rowsOf.set(e.month, (rowsOf.get(e.month) || []).filter((p) => !victim.includes(p)));
+  };
+  for (const e of [...idx.enroll.values()]) {
+    if (e.state === "off") continue;
+    const key = e.month + "\u0001" + e.name;
+    if (!monthsWith.has(e.month)) {
+      /* 这个月只剩下系统自动录入的人：不算有了考勤表，撤掉自动录入的，回到「等导入」 */
+      if (e.state === "on") {
+        dropAuto(e);
+        kqEnrollPut(Object.assign({}, e, { state: "wait", note: "这个月的考勤表没有了（导入被撤销或名单删光了），等重新导入" }));
+        idx.enrolledOn.delete(key);
+        out.wait.push(e.name);
+      }
+      continue;
+    }
+    const mine = (rowsOf.get(e.month) || []).filter((p) => p.name === e.name);
+    const own = mine.filter((p) => p.grp === e.grp);
+    if (mine.length > own.length || (mine.length && e.state === "wait" && !own.length)) {
+      /* 这个月里考勤表（或用户手动添加）已经有了这个人：自动录入的那条让位 */
+      if (own.length) dropAuto(e, true);
+      kqEnrollPut(Object.assign({}, e, { state: "off", note: "考勤表里已有这个人，自动录入的让位" }));
+      idx.enrolledOn.delete(key);
+      out.off.push(e.month + " " + e.name);
+      continue;
+    }
+    if (own.length) {
+      if (e.state === "wait") { kqEnrollPut(Object.assign({}, e, { state: "on", note: "" })); idx.enrolledOn.add(key); out.on.push(e.name); }
+      continue;
+    }
+    if (normalNames.has(e.name)) {   // 考勤统计里本来就有这个人（别的月份）：不需要自动录入
+      kqEnrollPut(Object.assign({}, e, { state: "off", note: "考勤统计里已有这个人，不再自动录入" }));
+      out.off.push(e.month + " " + e.name);
+      continue;
+    }
+    const wasWait = e.state === "wait";   // 等导入的这会儿录进去算「录入」；被整组替换冲掉的算「补回」
+    addPerson(e.month, Object.assign({}, e, { grp: e.grp || KQ_NEW_TEAM }));
+    kqEnrollPut(Object.assign({}, e, { state: "on", grp: e.grp || KQ_NEW_TEAM, note: wasWait ? "这个月的考勤表导入后已自动录入" : "导入考勤表时被整组替换冲掉，已补回" }));
+    idx.enrolledOn.add(key);
+    if (wasWait) out.on.push(e.name); else out.back.push(e.month + " " + e.name);
+  }
+  /* 3. 以前自动录入过的新员工：后面的月份有了考勤表、他这个月还在出勤名单里、表里却没有他 → 接着带进去（队伍 / 班组 / 工程 / 岗位照上个月）。
+     表里已经有他（考勤表里补上了）就记一笔不用再录；用户在这个月删过他的，那个月留着「已删」的记录，不再带 */
+  const carried = new Set();   // 这一轮里已经处理过的「月份 + 姓名」
+  for (const e of kqEnrollRows()) {
+    if (e.state !== "on") continue;
+    for (const m2 of [...(seen.get(e.name) || [])].filter((x) => x > e.month && monthsWith.has(x)).sort()) {
+      const key2 = m2 + "\u0001" + e.name;
+      if (idx.enroll.has(key2) || carried.has(key2)) continue;
+      carried.add(key2);
+      if ((rowsOf.get(m2) || []).some((p) => p.name === e.name)) {
+        kqEnrollPut(Object.assign({}, e, { month: m2, state: "off", note: "考勤表里已有这个人，不用自动录入" }));
+        continue;
+      }
+      addPerson(m2, Object.assign({}, e, { month: m2 }));
+      kqEnrollPut(Object.assign({}, e, { month: m2, state: "on", first_seen: "", last_seen: "", n: 0, note: "上个月是系统自动录入的，这个月建表时接着带过来" }));
+      idx.enrolledOn.add(key2);
+      out.on.push(e.name);
+    }
+  }
+  out.on = [...new Set(out.on)];
+  return out;
+}
+function kqEnrollAudit(user, ip, r, why) {
+  if (!r || !(r.on.length + r.wait.length + r.back.length + r.off.length)) return;
+  const txt = [r.on.length && "录入 " + r.on.join("、"), r.wait.length && "等导入 " + r.wait.join("、"), r.back.length && "补回 " + r.back.join("、"), r.off.length && "让位 " + r.off.join("、")].filter(Boolean).join("；");
+  writeAudit(user, "kaoqin_auto_enroll", why + "：" + txt, ip);
+}
 /* ---------- 半制品台账的姓名格 → 考勤名单里的人 ----------
    规则只在这里有一份（2026-12-06 与生产确认），以考勤统计的名单为准：
    - 名字里多了符号、空格（「梁聚平-」「.张苗霞」「何北 峰」），去掉后是名单里的人 → 自动改成名单里的写法
@@ -1269,9 +1647,13 @@ async function loadWorkhourSource() {
           }
           g.entries.push({ name: String(name), role: String(role || ""), machine: String(machine || "") });
         }
-        if (groups.size) cand.push({ days: [...groups.values()], meta: warn, generated: warn.generated || null, source: "kaoqinwarn" });
+        if (groups.size) {
+          const one = { days: [...groups.values()], meta: warn, generated: warn.generated || null, source: "kaoqinwarn" };
+          await kqCalSource(one);   /* 姓名按考勤名单校准（规则见 kqCalOne）；存着的原文不动 */
+          cand.push(one);
+        }
       }
-    } catch (e) {}
+    } catch (e) { console.error("[出勤名单读取失败]", (e && e.stack) || e); }
   }
   if (!cand.length) return null;
   cand.forEach((c) => { c.last = c.days.reduce((m, d) => (d.date && d.date > m ? d.date : m), ""); });
@@ -1308,11 +1690,12 @@ function buildWorkhourModel(src, settings, quotas, actions) {
       const name = String(e.name || "").trim();
       if (!name || !d.date || leave.has(name)) continue;
       if (placeholders.has(name)) { issues.push({ t: "placeholder", d: d.date, s: d.shift || "", p: d.process || "", n: name }); continue; }
+      if (e.nst === "bad") continue;   // 不像姓名的写法（离职张、号压出…）不当作人：已列在「数据待核实」里，等人用对照表指定
       const s = String(d.shift || ""), p = String(d.process || "");
       const k = name + "\u0001" + d.date + "\u0001" + s;
       if (seen.has(k)) { issues.push({ t: "dup", d: d.date, s, p, n: name }); continue; }
       seen.add(k);
-      records.push({ d: d.date, s, p, m: normKqMachine(p, e.machine), r: String(e.role || ""), n: name });
+      records.push({ d: d.date, s, p, m: normKqMachine(p, e.machine), r: String(e.role || ""), n: name, raw: e.raw != null ? String(e.raw) : name, nst: e.nst || "", near: e.nst === "suspect" ? e.near || [] : undefined });   // near 只在对不上时带（页面停上去看候选）
       const pk = name + "\u0001" + d.date;
       if (!personDay.has(pk)) personDay.set(pk, new Set());
       personDay.get(pk).add(s);
@@ -1335,10 +1718,12 @@ function buildWorkhourModel(src, settings, quotas, actions) {
     return typeof h === "number" && h > 0 ? h : 12;
   };
   const byName = new Map();
+  const autoNames = new Set(src.cal ? [...src.cal.idx.enrolledOn].map((k) => k.slice(k.indexOf("\u0001") + 1)) : []);   // 系统自动录入考勤统计的新员工
   for (const r of records) {
     let o = byName.get(r.n);
-    if (!o) { o = { days: new Set(), recs: [], hours: 0, procs: new Map(), posts: new Map() }; byName.set(r.n, o); }
+    if (!o) { o = { days: new Set(), recs: [], hours: 0, procs: new Map(), posts: new Map(), raws: new Set() }; byName.set(r.n, o); }
     o.days.add(r.d); o.recs.push(r); o.hours += hoursOf(r.s);
+    if (r.nst && r.raw !== r.n) o.raws.add(r.raw);   // 名单里的原写法（已按考勤名单校准的）
     o.procs.set(r.p, (o.procs.get(r.p) || 0) + 1);
     if (r.r) { const key = [r.m, r.r].filter(Boolean).join(" "); o.posts.set(key, (o.posts.get(key) || 0) + 1); }
   }
@@ -1367,6 +1752,8 @@ function buildWorkhourModel(src, settings, quotas, actions) {
     const dayList = [...o.days].sort();
     people.push({
       name,
+      raws: [...o.raws],
+      auto: autoNames.has(name),
       proc: m && m.proc ? String(m.proc) : (top(o.procs)[0] || ""),
       post: m && m.post ? String(m.post) : top(o.posts).slice(0, 3).join("、"),
       days: dayList, streak, start: streak ? start : "", truncated, state, handled: handled || null, pending,
@@ -1391,6 +1778,55 @@ function buildWorkhourModel(src, settings, quotas, actions) {
     }
   }
 
+  /* 出勤名单按考勤名单校准的结果（规则见 kqCalOne）：已校准的列出来备查，对不上的要人核实 */
+  if (src.cal) for (const t of src.cal.list) {
+    const p0 = [...t.procs][0] || "";
+    if (t.st === "fix" || t.st === "alias") issues.push({ t: "namefix", n: t.raw, n2: t.name, c: t.n, d: t.last, p: p0 });
+    else if (t.st === "suspect") issues.push({ t: "namesus", n: t.raw, near: t.near, c: t.n, d: t.last, p: p0, why: t.why || "" });
+    else if (t.st === "bad") issues.push({ t: "badname", n: t.raw, c: t.n, d: t.last, p: p0, why: t.why || "" });
+    else if (t.st === "new") {
+      const mon = String(src.last || t.last).slice(0, 7), en = src.cal.idx.enroll.get(mon + "\u0001" + t.name);   // 月份口径与 kqEnrollRun 一致：名单最后一天所在的月
+      const state = en ? en.state : (src.cal.idx.off.has(t.name) ? "off" : "");
+      issues.push({ t: "newface", n: t.name, c: t.n, days: t.days.size, d: t.last, p: p0, r: [...t.posts][0] || "", enroll: state ? { state, month: mon, grp: en ? en.grp || "" : "", banzu: en ? en.banzu || "" : "", gongcheng: en ? en.gongcheng || "" : "", gangwei: en ? en.gangwei || "" : "", note: en ? en.note || "" : "已停止自动录入" } : null });
+    }
+  }
+  /* 类别列对不上机台表的写法（KQ_MACHINES） */
+  const unk = new Map();
+  for (const r of records) {
+    if (!r.m || kqMachKnown(r.p, r.m)) continue;
+    const k = r.p + "\u0001" + r.m;
+    if (!unk.has(k)) unk.set(k, { t: "munknown", p: r.p, m: r.m, n: r.n, c: 0 });
+    unk.get(k).c++;
+  }
+  issues.push(...unk.values());
+  /* 同一班次里同一台机有两个以上的主手：多半是机台号打错了（2026-12-01 线上实例：21O → 211，210 的主手被记到了 211 上）。
+     只提示，不自动改 —— 谁在哪台机要以名单为准。挨着的机台（编号差 1）这一班没有主手时一并指出来。
+     一个班次一条；C402 不算（出勤名单里每天自带的一行，车间只有 C401，用户 2026-12-06 定保持现状） */
+  const mains = new Map();
+  for (const r of records) {
+    if (!r.m || r.r !== "主手" || KQ_MID_MULTI_OK.has(r.m)) continue;
+    const k = [r.d, r.s, r.p, r.m].join("\u0001");
+    if (!mains.has(k)) mains.set(k, new Set());
+    mains.get(k).add(r.n);
+  }
+  const conf = new Map();
+  for (const [k, set] of mains) {
+    if (set.size < 2) continue;
+    const [d, s, p, m] = k.split("\u0001");
+    const num = Number((/(\d{3})$/.exec(m) || [])[1]);
+    const sib = [];
+    if (num) for (const dn of [1, -1]) {
+      const sm = m.replace(/\d{3}$/, String(num + dn).padStart(3, "0"));
+      if (kqMachKnown(p, sm) && !mains.has([d, s, p, sm].join("\u0001"))) sib.push(sm);
+    }
+    const ck = [d, s, p].join("\u0001");
+    if (!conf.has(ck)) conf.set(ck, []);
+    conf.get(ck).push({ m, ns: [...set], sib });
+  }
+  for (const [ck, list] of conf) {
+    const [d, s, p] = ck.split("\u0001");
+    issues.push({ t: "mconflict", d, s, p, list });
+  }
   const summary = { remind: 0, rest: 0, limit: 0, people: people.length, maxStreak: 0 };
   for (const p of people) {
     if (p.streak > summary.maxStreak) summary.maxStreak = p.streak;
@@ -1546,12 +1982,12 @@ const IMPORT_MODULES = {
   },
   kaoqinwarn: {
     label: "每日出勤名单", key: "kaoqinwarn_data_v1", kind: "replace",
-    desc: "工时核对 · 加班管控页的数据源，整份替换。每行 7 列：[日期, 星期, 班次, 工序, 机台, 岗位, 姓名]。",
+    desc: "工时核对 · 加班管控页的数据源，整份替换。每行 7 列：[日期, 星期, 班次, 工序, 机台, 岗位, 姓名]。机台尽量写机台号（见接口文档 8.1 的机台名称对照），胎面201 / 立贴210 / 三复合201 / 包布1# 这些名称写法和纯数字也认。姓名照群里的原文写，不用自己纠错：系统按考勤统计的名单自动校准错别字。考勤统计里没有的新员工，出现满两天后系统自动录入考勤统计（队伍认不出来的先记「新员」）；自动录入过的人，下个月建考勤表时系统接着带进去。",
     example: { dates: ["2026-12-03"], detail: [["2026-12-03", "周三", "白班", "压出", "", "供料", "张三"]] },
   },
   kaoqin: {
     label: "考勤统计", kind: "kaoqin",
-    desc: "整月考勤：文件里出现的班组整组替换（与页面导入 Excel 相同），不在文件里的班组保持原样。同一班组里同名的人照原表填，系统按「姓名(班组)」区分。",
+    desc: "整月考勤：文件里出现的班组整组替换（与页面导入 Excel 相同），不在文件里的班组保持原样。同一班组里同名的人照原表填，系统按「姓名(班组)」区分。导入后系统顺带核对「每日出勤名单」里的新员工并自动录入（见接口文档 8.2），结果写在返回的 warnings 里。",
     example: { month: "2026-12", teams: [{ grp: "坛丰劳务", people: [
       { name: "徐甫寿", bh: "1", banzu: "A", gongcheng: "压出", gangwei: "内衬供料", days: { "1": "Y1", "2": "Y3", "3": "休" } },
       { name: "方晨", bh: "6", banzu: "A", gongcheng: "压出", gangwei: "胎侧卷取", days: { "1": "Y1", "2": "休" } },
@@ -3152,10 +3588,21 @@ function docBadgeMachines() {
   return html + "</tbody></table>";
 }
 
+/* 每日出勤名单的机台名称对照（KQ_MACHINES）：给导入方（钉钉群消息的抽取）和核对用 */
+function docKqMachines() {
+  const also = { "压出": "胎面201 / 201胎面 / 201、403内衬", "带束": "101 / C101", "帘布": "203 / 帘布203 / 小冠带501", "钢丝圈": "立贴210 / 卧贴205 / 三复合201 / 裸钢圈101 / 包布1# / 包布301，以及纯数字 210、101、301" };
+  let html = '<table class="ftable"><thead><tr><th class="nw">工序</th><th>机台（<code>机台</code> 列建议写机台号）</th><th>也认的写法</th></tr></thead><tbody>';
+  for (const [proc, list] of Object.entries(KQ_MACHINES)) {
+    html += '<tr><td class="nw">' + docEsc(proc) + '</td><td>' + list.map(([mid, name]) => docEsc(mid) + (name && name !== mid ? "（" + docEsc(name) + "）" : "")).join("、") + '</td><td>' + docEsc(also[proc] || "") + "</td></tr>";
+  }
+  return html + "</tbody></table>";
+}
+
 function docGen(name) {
   if (name === "version") return docEsc(VERSION_LABEL);
   if (name === "groups") return docGroupTable();
   if (name === "badge-machines") return docBadgeMachines();
+  if (name === "kq-machines") return docKqMachines();
   const mf = /^fields:([a-z]+)\.([A-Za-z]+)$/.exec(name);
   if (mf) return docFieldTable(IMPORT_MODULES[mf[1]].collections[mf[2]]);
   const me = /^example:([a-z]+)(?:\.([A-Za-z]+))?$/.exec(name);
@@ -3290,6 +3737,10 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
       writeAudit(user, "import_undo", `撤销批次 #${b.id} ${mod.label}${b.note ? " · " + b.note : ""}：恢复 ${out.undone} 处${out.conflicts ? "，" + out.conflicts + " 处因后来改过而保留" : ""}`, ip);
     });
     impRemirrorAll(mod);
+    if (mod.kind === "kaoqin" && out.undone) {
+      /* 撤销后这个月可能只剩系统自动录入的新员工：按规则再核对一遍（kqEnrollRun），该回到「等导入」的回去 */
+      try { kqEnrollAudit(user, ip, await kqEnrollRun(), "撤销考勤导入后自动核对"); } catch (e) { console.error("[新员工自动录入失败]", e.message); }
+    }
     return json(res, 200, { ok: true, undone: out.undone, conflicts: out.conflicts });
   }
 
@@ -3316,6 +3767,22 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
       : {};
     impTransaction(() => { out = impRun(key, body, !dryRun, user, ip, ctx); });
     if (!dryRun && out.changed) impRemirrorAll(mod);
+    if (!dryRun && out.changed && (key === "kaoqinwarn" || key === "kaoqin")) {
+      /* 出勤名单导入后 / 考勤月表写入后：新员工自动录入考勤统计（规则见 kqEnrollRun）。失败不影响已导入的数据 */
+      try {
+        const en = await kqEnrollRun();
+        kqEnrollAudit(user, ip, en, "AI 导入" + mod.label + "后自动核对");
+        if (en && (en.on.length || en.wait.length || en.back.length || en.off.length)) {
+          out.enroll = en;
+          out.warnings = (out.warnings || []).concat([
+            en.on.length && "新员工已自动录入考勤统计（队伍认不出来的记在「新员」）：" + en.on.join("、"),
+            en.wait.length && "名单里有考勤统计里没有的新员工 " + en.wait.join("、") + "：当月考勤表还没导入，导入后自动录入「新员」队伍",
+            en.back.length && "新员工被整组替换冲掉，已补回「新员」队伍：" + en.back.join("、"),
+            en.off.length && "考勤表里已有、自动录入的那条已让位：" + en.off.join("、"),
+          ].filter(Boolean));
+        }
+      } catch (e) { console.error("[新员工自动录入失败]", e.message); out.enrollError = String((e && e.message) || e); }
+    }
     return json(res, 200, out);
   }
 
@@ -4019,7 +4486,13 @@ const server = http.createServer(async (req, res) => {
       const ts = Date.now();
       await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('kaoqinwarn_data_v1', ${qs(b64)}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
       writeAudit(currentUser, "kaoqinwarn_import", `${payload.length} bytes`, ip);
-      json(res, 200, { ok: true, ts });
+      let enrollOut = null, enrollErr = "";
+      try {
+        const en = await kqEnrollRun();   /* 名单里考勤统计没有的新员工自动录入（规则见 kqEnrollRun） */
+        kqEnrollAudit(currentUser, ip, en, "导入出勤名单后自动核对");
+        enrollOut = en;
+      } catch (e) { enrollErr = String((e && e.message) || e); console.error("[新员工自动录入失败]", enrollErr); }
+      json(res, 200, Object.assign({ ok: true, ts }, enrollOut ? { enroll: enrollOut } : {}, enrollErr ? { enrollError: enrollErr } : {}));
       return;
     }
 
@@ -4046,7 +4519,11 @@ const server = http.createServer(async (req, res) => {
       }
       const teams = {};
       for (const p of people) (teams[p.grp] = teams[p.grp] || []).push(byKey[p.grp + "\u0001" + p.name]);
-      json(res, 200, { ok: true, month: m, teams: Object.entries(teams).map(([grp, arr]) => ({ grp, people: arr })) });
+      /* 自动录入的新员工（kqEnrollRun）：auto = 这个月已录入的（页面上标出来，请核对队伍 / 班组 / 工程 / 岗位）；
+         pending = 等这个月的考勤表导入后自动录入的（这个月还没有考勤数据时页面据此提示） */
+      const enr = await exec("SELECT name, state, grp, banzu, gongcheng, gangwei, first_seen, last_seen, n, note FROM kaoqin_enroll WHERE month = " + qs(m));
+      const pick = (st) => enr.filter((e) => e.state === st).map((e) => ({ name: e.name, grp: e.grp || "", banzu: e.banzu || "", gongcheng: e.gongcheng || "", gangwei: e.gangwei || "", firstSeen: e.first_seen || "", lastSeen: e.last_seen || "", n: e.n || 0, note: e.note || "" }));
+      json(res, 200, { ok: true, month: m, teams: Object.entries(teams).map(([grp, arr]) => ({ grp, people: arr })), auto: pick("on"), pending: pick("wait") });
       return;
     }
 
@@ -4091,6 +4568,14 @@ const server = http.createServer(async (req, res) => {
         if (dup.length) return json(res, 400, { ok: false, error: `${grp} 里已有「${nn}」` });
         await exec(`UPDATE kaoqin_people SET name=${qs(nn)} WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
         await exec(`UPDATE kaoqin_days SET name=${qs(nn)} WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
+        /* 这个人要是系统自动录入的新员工：记录跟着改名（各月份的记录是同一个人），原写法进「姓名对照表」（名单里再出现这个写法就知道是他） */
+        if ((await exec("SELECT 1 FROM kaoqin_enroll WHERE name = " + qs(kqSplitName(name).base) + " AND state <> 'off'")).length) {
+          try { await exec("UPDATE kaoqin_enroll SET name = " + qs(kqSplitName(nn).base) + ", updated_at = " + Date.now() + " WHERE name = " + qs(kqSplitName(name).base)); }
+          catch (err) { await exec("UPDATE kaoqin_enroll SET name = " + qs(kqSplitName(nn).base) + ", updated_at = " + Date.now() + " WHERE month = " + qs(m) + " AND name = " + qs(kqSplitName(name).base)); }
+          const cur = (await lsJson("gangxiao_alias_v1", {})) || {};
+          cur[kqSplitName(name).base] = kqSplitName(nn).base;
+          await exec("INSERT INTO ls_store (key, value, updated_at) VALUES ('gangxiao_alias_v1', " + qs(JSON.stringify(cur)) + ", " + Date.now() + ") ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at");
+        }
         json(res, 200, { ok: true });
         return;
       }
@@ -4098,10 +4583,18 @@ const server = http.createServer(async (req, res) => {
         const dup = await exec(`SELECT 1 FROM kaoqin_people WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
         if (dup.length) return json(res, 400, { ok: false, error: `${grp} 里已有「${name}」` });
         await exec(`INSERT INTO kaoqin_people (month, grp, name, bh, banzu, gongcheng, gangwei) VALUES (${qs(m)}, ${qs(grp)}, ${qs(name)}, ${qs(bh || "")}, ${qs(banzu || "")}, ${qs(gongcheng || "")}, ${qs(gangwei || "")})`);
-        json(res, 200, { ok: true });
+        /* 这个月第一次有了考勤数据：等导入的新员工这时录进来。页面据 enroll 判断要不要整页重新拉（多出来的人不在本次添加里） */
+        let enr = null;
+        try { enr = await kqEnrollRun(); kqEnrollAudit(currentUser, ip, enr, "考勤页添加人员后自动核对"); } catch (e) { console.error("[新员工自动录入失败]", e.message); }
+        json(res, 200, Object.assign({ ok: true }, enr && (enr.on.length + enr.back.length + enr.off.length) ? { enroll: { on: enr.on, back: enr.back, off: enr.off } } : {}));
         return;
       }
       if (action === "del") {
+        /* 自动录入的新员工被删掉：以后不再自动录入。以前（别的月份）自动录入过的，这个月也记一笔「已删」，建表时不再把他带进这个月 */
+        const nm = kqSplitName(name).base;
+        const had = (await exec("SELECT 1 FROM kaoqin_enroll WHERE name = " + qs(nm) + " AND state <> 'off'")).length;
+        await exec("UPDATE kaoqin_enroll SET state = 'off', note = '用户删除，不再自动录入', updated_at = " + Date.now() + " WHERE month = " + qs(m) + " AND name = " + qs(nm) + " AND state <> 'off'");
+        if (had) db.prepare("INSERT OR IGNORE INTO kaoqin_enroll (month, name, state, note, updated_at) VALUES (?, ?, 'off', '用户删除，不再自动录入', ?)").run(m, nm, Date.now());
         await exec(`DELETE FROM kaoqin_days WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
         await exec(`DELETE FROM kaoqin_people WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
         json(res, 200, { ok: true });
@@ -4166,6 +4659,11 @@ const server = http.createServer(async (req, res) => {
       });
       const { nPeople, nDays } = counts;
       writeAudit(currentUser, "kaoqin_import", `${month} ${nPeople}人/${nDays}条`, ip);
+      try {   /* 这个月有了考勤数据（或名单被整组替换）：自动录入的新员工这时核对一遍 */
+        const en = await kqEnrollRun();
+        kqEnrollAudit(currentUser, ip, en, "导入考勤月表后自动核对");
+        if (en) for (const [k, txt] of [["on", "新员工已自动录入考勤统计："], ["back", "新员工被整组替换冲掉，已补回「新员」队伍："], ["off", "考勤表里已有、自动录入的那条已让位："]]) if (en[k].length) warnings.push(txt + en[k].join("、"));
+      } catch (e) { console.error("[新员工自动录入失败]", e.message); warnings.push("新员工自动录入核对失败：" + e.message); }
       json(res, 200, { ok: true, teams: teams.map((t) => ({ grp: t.grp, people: t.people.length })), nPeople, nDays, warnings });
       return;
     }
@@ -4297,7 +4795,7 @@ const server = http.createServer(async (req, res) => {
         json(res, 200, Object.assign({
           ok: true, source: src.source, generated: src.generated,
           window: { from: model.dates[0] || "", to: model.dates[model.dates.length - 1] || "", days: model.dates.length },
-          settings, quotas: quotas || {},
+          settings, quotas: quotas || {}, machines: KQ_MACHINES, multiOk: [...KQ_MID_MULTI_OK],
         }, model));
       } catch (e) {
         json(res, 200, { ok: false, error: e.message });
@@ -4370,6 +4868,36 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    /* 手动跑一遍「新员工自动录入考勤统计」（规则见 kqEnrollRun）。出勤名单导入后系统会自己跑，
+       这个接口给工时核对页打开时补调用（功能上线前的存量名单也要过一遍）。要录入权限 */
+    if (req.method === "POST" && pathname === "/api/workhour/enroll") {
+      try {
+        let b = {};
+        try { b = (await readBody(req)) || {}; } catch (e) {}
+        const force = Array.isArray(b.force) ? b.force.map((x) => String(x == null ? "" : x).trim().slice(0, 20)).filter(Boolean).slice(0, 50) : [];   // 页面「现在录入」：不看「满两天」那条
+        const en = await kqEnrollRun(force);
+        kqEnrollAudit(currentUser, ip, en, force.length ? "页面手动录入新员工" : "工时核对页打开时自动核对");
+        return json(res, 200, Object.assign({ ok: true }, en ? { enroll: en } : {}));
+      } catch (e) { return json(res, 200, { ok: false, error: String((e && e.message) || e) }); }
+    }
+
+    /* 「姓名对照表」加一条：出勤名单里的某个写法就是考勤名单里的某人（规则见 kqCalOne）。
+       与岗效报表的「姓名对照表」是同一份（gangxiao_alias_v1），两边的台账姓名、出勤名单都按它认 */
+    if (req.method === "POST" && pathname === "/api/workhour/alias") {
+      try {
+        const b = await readBody(req);
+        const raw = String(b.raw == null ? "" : b.raw).trim().replace(/\s+/g, ""), name = String(b.name == null ? "" : b.name).trim();
+        if (!raw || raw.length > 20 || !name || name.length > 20) return json(res, 400, { ok: false, error: "raw（名单里的写法）和 name（考勤名单里的姓名）都要填" });
+        const hit = await exec("SELECT 1 FROM kaoqin_people WHERE name = " + qs(name) + " OR name LIKE " + qs(name + "(%") + " LIMIT 1");
+        if (!hit.length) return json(res, 400, { ok: false, error: "考勤统计的名单里没有「" + name + "」" });
+        const cur = (await lsJson("gangxiao_alias_v1", {})) || {};
+        cur[raw] = name;
+        const ts = Date.now();
+        await exec("INSERT INTO ls_store (key, value, updated_at) VALUES ('gangxiao_alias_v1', " + qs(JSON.stringify(cur)) + ", " + ts + ") ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at");
+        writeAudit(currentUser, "kq_alias", "出勤名单写法「" + raw + "」= " + name, ip);
+        return json(res, 200, { ok: true, raw, name });
+      } catch (e) { return json(res, 400, { ok: false, error: String((e && e.message) || e) }); }
+    }
     if (req.method === "POST" && pathname === "/api/workhour/settings") {
       const b = await readBody(req);
       const num = (v) => (v === null || v === undefined || (typeof v === "string" && !v.trim()) ? NaN : Number(v));
