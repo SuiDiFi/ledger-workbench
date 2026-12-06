@@ -57,8 +57,13 @@
   .kq-tools button:hover { background:#e8f2ec; border-color:#2e9e5b; }
   .kq-tools button:disabled { opacity:.45; cursor:default; }
   .kq-tools input { padding:4px 8px; border:1px solid #d6dde6; border-radius:6px; width:78px; font-size:12.5px; }
-  .kq-tools .selinfo { font-weight:600; color:#1c2b3a; min-width:96px; }
-  .kq-tools .msg { color:#2e7d4f; }
+  /* 选中提示定宽：姓名有长有短，宽度一变就可能把右端那一组挤到下一行（放不下显示省略号，鼠标放上去看全文） */
+  .kq-tools .selinfo { flex:0 0 120px; width:120px; font-weight:600; color:#1c2b3a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  /* 工具条右端（阅读模式 / 全屏表格 / 提示语）绑成一组：这一行剩下的宽度放不下「两个按钮 + 约 180px 的提示语」就整组换到下一行，提示语永远有自己的位置。
+     以前提示语一出现就把工具条挤换行 → 下面的整张表跟着跳一行；现在工具条是几行只由窗口宽度决定，提示语出没、长短、选中了谁都不影响
+     （实测：窗口 ≥1280 宽是一行，更窄是两行）。提示语放不下时显示省略号，鼠标放上去看全文（setMsg 同时写了 title） */
+  .kq-tools .kq-right { display:flex; align-items:center; gap:8px; flex:1 1 0; min-width:404px; }
+  .kq-tools .msg { color:#2e7d4f; flex:1 1 0; min-width:96px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .muted { color:#8a9aad; font-size:12.5px; }
   #imp { display:none; }
   .modal { position:fixed; inset:0; background:rgba(20,30,45,.55); display:none; align-items:center; justify-content:center; z-index:50; }
@@ -114,6 +119,19 @@
     html.kq-fs .tbl th, html.kq-fs .tbl td { padding:2px 4px; }
     html.kq-fs .tbl td.cell { min-width:28px; padding-left:1px; padding-right:1px; }
   }
+  /* 快捷选码条（#pk）：鼠标停在格子上停一会儿、或右键格子时弹出，点一个代码就写进这个格子 / 选区。
+     弹出位置优先在格子上方并隔开一行——录入时下一步更可能点下方、右边的格子，不挡它们；蓝框标出要写入的那一格 */
+  #pk { position:fixed; z-index:40; display:none; padding:5px 7px 7px; background:#fff; border:1px solid #c5d0dd; border-radius:10px; box-shadow:0 8px 24px rgba(20,30,45,.24); user-select:none; }
+  #pk .pk-cap { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:0 3px 4px; font-size:12px; line-height:18px; color:#44576b; white-space:nowrap; }
+  #pk .pk-cap b { color:#1c2b3a; }
+  #pk .pk-hov { font:inherit; font-size:12px; line-height:18px; padding:0 6px; border:1px solid transparent; border-radius:5px; background:none; color:#8a9aad; cursor:pointer; white-space:nowrap; }
+  #pk .pk-hov:hover { color:#1c2b3a; border-color:#c5d0dd; background:#f3f6fa; }
+  #pk .pk-row + .pk-row { margin-top:4px; }
+  #pk .pk-chip { display:inline-block; min-width:30px; margin:0 2px; padding:3px 6px; border:1px solid rgba(0,0,0,.1); border-radius:6px; font:inherit; font-size:13px; font-weight:700; line-height:18px; text-align:center; cursor:pointer; vertical-align:top; }
+  #pk .pk-chip:hover { border-color:#1c2b3a; box-shadow:0 2px 6px rgba(20,30,45,.3); }
+  #pk .pk-chip.pk-cur { border-color:#1a60c0; box-shadow:inset 0 0 0 1px #1a60c0; }
+  #pk .pk-chip.pk-del { background:#fff; color:#c62828; border:1px dashed #efb9b9; font-weight:600; }
+  #kqTbl td.cell.pk, #kqTbl.rm-on td.cell.pk { outline:2px solid #1a60c0; outline-offset:-2px; box-shadow:inset 0 0 0 3px rgba(26,96,192,.3); }
   button.dangerbtn { background:#c62828; color:#fff; border:none; padding:6px 14px; border-radius:6px; cursor:pointer; font-size:13px; }
   button.dangerbtn:hover { filter:brightness(1.1); }
   .dp-item { display:flex; gap:8px; align-items:center; padding:4px 6px; border-bottom:1px solid #f0f3f7; font-size:13px; cursor:pointer; }
@@ -175,14 +193,17 @@
     <button onclick="fillRange()">刷满选区 Ctrl+D</button>
     <button onclick="selectAllCells()">全选 Ctrl+A</button>
     <button id="kqUndo" onclick="undoBatch()" disabled>撤销 Ctrl+Z</button>
-    <button id="rmBtn" onclick="toggleReadMode()" title="像 WPS「阅读模式」：选中格子时用细线标出所在行和列，防止输错行列（默认关）">阅读模式：关</button>
-    <button id="fsBtn" onclick="toggleFullTable()" title="一键铺满整个屏幕看表：不再受浏览器窗口宽度限制，宽屏下整月表格一屏看全、不用左右拉（Esc 或再点一次退出）">全屏表格</button>
-    <span class="msg" id="kqMsg"></span>
+    <span class="kq-right" id="kqRight">
+      <button id="rmBtn" onclick="toggleReadMode()" title="像 WPS「阅读模式」：选中格子时用细线标出所在行和列，防止输错行列（默认关）">阅读模式：关</button>
+      <button id="fsBtn" onclick="toggleFullTable()" title="一键铺满整个屏幕看表：不再受浏览器窗口宽度限制，宽屏下整月表格一屏看全、不用左右拉（Esc 或再点一次退出）">全屏表格</button>
+      <span class="msg" id="kqMsg"></span>
+    </span>
   </div>
   <div class="card" id="content"></div>
 </main>
 
 <div class="modal" id="modal"><div class="box" id="mbox"></div></div>
+<div id="pk" aria-label="快捷选码"></div>
 <textarea id="kqClip" aria-hidden="true" tabindex="-1" style="position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0"></textarea>
 
 <script>
@@ -268,6 +289,7 @@ function setView(v) {
   document.getElementById("v-anom").className = v === "anom" ? "on" : "";
   document.getElementById("v-sum").className = v === "sum" ? "on" : "";
   document.getElementById("anom-bar").style.display = v === "anom" ? "flex" : "none";
+  document.getElementById("anom-cnt").style.display = "none"; // 异常统计卡片只属于异常视图：切回录入 / 汇总时收起（异常视图里显示什么由 renderAnom 决定）
   document.getElementById("kqTools").style.display = v === "in" ? "flex" : "none";
   render();
 }
@@ -282,6 +304,7 @@ function isWeekend(d) { const [y, mo] = MON.split("-").map(Number); const w = ne
 
 function render() {
   flushEdit();
+  closePicker(); // 表格重画后格子的位置 / 内容都变了，快捷选码条先收起
   const ps = peopleOf();
   if (VIEW === "in") renderIn(ps); else if (VIEW === "anom") renderAnom(ps); else renderSum(ps);
   applyRowFilter(); // 渲染后按搜索词隐藏行（搜索框本身不再触发整表重绘）
@@ -353,7 +376,7 @@ function renderIn(ps) {
     const s = sum(arr);
     body += `<tr class="sub" data-sub="${esc(g)}"><td colspan="5">${esc(g)} 小计（${arr.length}人）</td><td>${fmt2(s.days)}</td><td>${fmt2(s.rest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">白12:${s.w12} 夜12:${s.n12} 中12:${s.m12} 8h:${s.h8} 4h:${s.h4}</td></tr>`;
   }
-  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次清理多名离职/异动人员。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
+  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉；<b>鼠标停在格子上停一会儿、或右键格子</b>会弹出代码条，点一下代码即写入（框选一片后点＝刷满整片，点错按 Ctrl+Z 撤销；不想悬停就弹，点代码条右上角的「悬停弹出」关掉，之后右键格子仍能弹出）。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次清理多名离职/异动人员。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
   restoreRange();
   paintReadMode();
 }
@@ -547,6 +570,7 @@ function handleInput(inp) {
 }
 function pickCell(td) {
   if (!td || !td.classList.contains("cell")) return;
+  if (PK.open && PK.td !== td) closePicker();            // 选中格换了地方（键盘移动等），代码条跟着收起
   flushEdit();
   RNG = null; ANCHOR = null;
   document.querySelectorAll("#kqTbl td.cell.rng").forEach((x) => x.classList.remove("rng"));
@@ -710,8 +734,11 @@ function restoreRange() {
 function updateToolbar() {
   const el = document.getElementById("kqSelInfo");
   if (!el) return;
-  if (!SEL) { el.textContent = "未选中格子"; return; }
-  el.textContent = RNG ? `已选 ${rangeCells().length} 格（活动格 ${SEL.n} ${SEL.d}日）` : `${SEL.n} · ${SEL.d} 日`;
+  if (!SEL) { el.textContent = "未选中格子"; el.title = ""; return; }
+  // 多格选区只写格数（活动格放在鼠标悬停提示里）；提示定宽，姓名长了显示省略号、悬停看全文
+  const n = RNG ? rangeCells().length : 0;
+  el.textContent = n > 1 ? `已选 ${n} 格` : `${SEL.n} · ${SEL.d} 日`;
+  el.title = n > 1 ? `活动格：${SEL.n} ${SEL.d} 日` : (el.scrollWidth > el.clientWidth + 1 ? el.textContent : "");
   syncUndoBtn();
 }
 /* 工具条「撤销」：有普通批量操作可撤销，或者最近有一次「清空本月考勤」可撤销时可用 */
@@ -722,9 +749,10 @@ function setMsg(s) {
   const el = document.getElementById("kqMsg");
   if (!el) return;
   el.textContent = s;
+  el.title = s;                                            // 放不下被截断时，鼠标放上去能看到全文
   el.style.color = (s.indexOf("失败") >= 0 || s.indexOf("⚠") >= 0) ? "#c62828" : "#2e7d4f";
   if (MSGT) clearTimeout(MSGT);
-  MSGT = setTimeout(() => { el.textContent = ""; }, 6000);
+  MSGT = setTimeout(() => { el.textContent = ""; el.title = ""; }, 6000);
 }
 function focusClip() {
   const c = document.getElementById("kqClip");
@@ -734,12 +762,19 @@ function focusClip() {
 function cellDown(e, td) {
   if (e.button !== 0 || !td || !td.classList.contains("cell")) return;
   e.preventDefault();
+  // 换了目标（点了别的格 / Shift 扩选 / 双击 / 代码条原本对着一片选区）就收起快捷选码条；点的还是它自己那格则留着，可以接着点代码
+  if (PK.open && (PK.td !== td || e.shiftKey || e.detail >= 2 || PK.cells.length > 1)) closePicker();
   if (e.detail >= 2) { openSelect(td); return; }
   flushEdit();
   const pos = posOf(td);
   if (pos.ri < 0) return;
-  if (e.shiftKey && ANCHOR) {
-    setRange(ANCHOR.r, ANCHOR.d, pos.ri, pos.d);
+  let anc = ANCHOR;
+  if (e.shiftKey && !anc && SEL) {                          // 单击进入输入框时选区起点会被清掉：拿当前选中格当起点，「点一格 → Shift+点另一格」才能框选
+    const c0 = cellOf(SEL.g, SEL.n, SEL.d), sp = c0 ? posOf(c0) : { ri: -1, d: 0 };
+    if (sp.ri >= 0) anc = ANCHOR = { r: sp.ri, d: sp.d };
+  }
+  if (e.shiftKey && anc) {
+    setRange(anc.r, anc.d, pos.ri, pos.d);
   } else {
     ANCHOR = { r: pos.ri, d: pos.d };
     setRange(pos.ri, pos.d, pos.ri, pos.d);
@@ -759,7 +794,7 @@ function selectAllCells() {
   SEL = { g: rows[0].dataset.g, n: rows[0].dataset.n, d: 1 };
   paintRange();
   focusClip();
-  setMsg(`已全选 ${rows.length} 人 × ${NDAY} 天（${rows.length * NDAY} 格）；Delete 清空前会再让你确认`);
+  setMsg(`已全选 ${rows.length * NDAY} 格；按 Delete 清空前会再确认`);
 }
 /* Shift+方向键扩选 */
 function extendRange(dr, dc) {
@@ -815,7 +850,7 @@ function copyRange() {
   CLIP = { matrix: m };
   writeClipboard(text).then((ok) => setMsg(ok
     ? `已复制 ${m.length} 行 × ${(r.d1 - r.d0 + 1)} 列，到目标位置按 Ctrl+V 或点「粘贴」`
-    : "写入系统剪贴板失败（页面需要焦点），请保持页面在前台再按 Ctrl+C"));
+    : "写入剪贴板失败：请保持页面在前台，再按 Ctrl+C"));
 }
 /* ---------- 粘贴（支持从 Excel 复制的 TSV 文本；1 格贴进大选区=刷满） ---------- */
 function parseClip(text) {
@@ -985,7 +1020,7 @@ async function clearMonthShifts() {
     else render();
     if (xl.length) await lsPut(XL_KEY, JSON.stringify(XLDAYS));
     renderClearUndoBtn();
-    SAVEQ.then(() => setMsg(`已清空 ${who}的 ${cells.length} 格班次${xl.length ? "和出勤天数" : ""}，备份已存云端（7 天内可撤销）：点「撤销清空」恢复`));
+    SAVEQ.then(() => setMsg(`已清空 ${who}的 ${cells.length} 格班次${xl.length ? "和出勤天数" : ""}：点「撤销清空」可恢复（7 天内）`));
   } catch (e) {
     setMsg("⚠ 班次已清空，但出勤天数没存上；可点「撤销清空」恢复后重试");
   } finally { CLEAR_BUSY = false; hint.textContent = oldHint; }
@@ -1039,9 +1074,9 @@ async function undoClearMonth() {
   let msg;
   if (changes.length || xlBack) {
     msg = "已恢复" + (changes.length ? ` ${changes.length} 格班次` : "") + (xlBack ? `${changes.length ? "、" : " "}${xlBack} 人的出勤天数` : "");
+    if (changes.length) msg += "（点「撤销」可再清掉）";          // 「怎么再撤销」排在前面：窗口窄时提示语后面会被省略
     if (kept) msg += `，另有 ${kept} 格已有新内容、没有覆盖`;
     if (gone) msg += `，${gone} 格的人员已不在名单里`;
-    msg += changes.length ? "（点「撤销」可再清掉）" : "";
   } else {
     msg = `这次清空的 ${u.n} 格现在都已经有内容了，没有需要恢复的`;
   }
@@ -1149,6 +1184,173 @@ function openSelect(td) {
   sel.onblur = () => done(false);
   sel.onkeydown = (e) => { if (e.key === "Escape") { closed = true; pickCell(td); } };
 }
+
+/* ============ 快捷选码条：不用打字，点一下代码就写入 ============
+   弹出：① 鼠标停在格子上停住 PK_DWELL 毫秒（扫过表格时不弹；代码条右上角「悬停弹出」可关，只记在本机浏览器）② 任何时候右键格子。
+   写入范围：光标所在格在多格选区里 = 整个选区（等于「刷满选区」），否则只是这一个格子——蓝框和首行文字都会标明是哪一格。
+   保存走 applyBatch：和粘贴 / 刷满一样可以 Ctrl+Z 撤销；单格写完选中格跳到右边一格，和打字录入一致。
+   位置：优先放在格子上方并隔开一行（录入时下一步更可能点下方、右边的格子，不挡它们）；指针离开「格子 + 代码条」就收起。 */
+const PK_DWELL = 350, PK_LEAVE = 160, PK_BIG = 62;          // 停住多久弹出 / 离开多久收起 / 选区超过多少格要先确认
+const PK_ROWS = [["Y1","Y3","Y2","1","H/2","E","+"], ["M","休","0","？","离职","调岗",""]];   // 顺序同页首图例；"" = 清空
+const PK_NAMES = { "Y1":"白班 12h","Y3":"夜班 12h","Y2":"中班 12h","1":"白班 8h","H/2":"4 小时·计 1 天","E":"事假","+":"病假","M":"年休","休":"休息","0":"旷工","？":"待确认","离职":"离职标记","调岗":"调岗标记","":"清空（留空 = 休息）" };
+let PK_HOVER = true;                                        // 悬停弹出开关
+try { PK_HOVER = localStorage.getItem("kq_pick_hover") !== "0"; } catch (e) {}
+let PK = { open:false, td:null, cells:[], hover:null, tried:true, tDwell:null, tLeave:null, x:-1, y:-1 }; // tried = 这一格的停留已经用过（弹过或在打字），换格才重新计
+function pkEl() { return document.getElementById("pk"); }
+function pkCan() { return VIEW === "in" && !!DATA && !(DRAG && DRAG.active) && document.getElementById("modal").style.display !== "flex"; }
+function pkCodeOf(c) { const p = findPerson(c.g, c.n); return p ? (p.days[String(c.d)] || "") : ""; }
+/* 光标所在格在多格选区里 → 整个选区的格子；否则 null */
+function pkRange(td) {
+  if (!RNG || (RNG.r0 === RNG.r1 && RNG.d0 === RNG.d1)) return null;
+  const pos = posOf(td);
+  if (pos.ri < RNG.r0 || pos.ri > RNG.r1 || pos.d < RNG.d0 || pos.d > RNG.d1) return null;
+  return rangeCells().map((c) => ({ g: c.g, n: c.n, d: c.d }));
+}
+function pkArm(td) {                                        // 指针停在 td 上：停满 PK_DWELL 才弹
+  clearTimeout(PK.tDwell); PK.tDwell = null;
+  if (!td || !PK_HOVER || !pkCan()) return;
+  PK.tDwell = setTimeout(() => { PK.tDwell = null; PK.tried = true; openPicker(td); }, PK_DWELL);
+}
+function openPicker(td) {
+  pkStop();
+  if (!td || !td.isConnected || !td.classList.contains("cell") || !pkCan()) return;
+  const rng = pkRange(td);
+  PK.open = true; PK.td = td;
+  PK.cells = rng || [{ g: td.dataset.g, n: td.dataset.n, d: Number(td.dataset.d) }];
+  PK.hover = td; PK.tried = true;
+  if (!rng) td.classList.add("pk");                           // 只写这一格时加蓝框；写整个选区时选区本身就有底色
+  const cur = rng ? null : (pkCodeOf(PK.cells[0]) || null); // 这一格现在的代码：在代码条上描个边
+  pkEl().querySelectorAll(".pk-chip").forEach((b) => b.classList.toggle("pk-cur", b.dataset.code === cur));
+  const persons = new Set(PK.cells.map((c) => c.g + "\u0001" + c.n)).size;
+  document.getElementById("pkCap").innerHTML = rng
+    ? `选区 <b>${PK.cells.length}</b> 格（${persons} 人 × ${RNG.d1 - RNG.d0 + 1} 天）`
+    : `<b>${esc(td.dataset.n)}</b> · ${td.dataset.d} 日`;
+  pkEl().style.display = "block";
+  pkPlace(td);
+}
+function closePicker() {                                      // 只收代码条，不动正在计的停留（指针可能已经停在别的格子上）
+  clearTimeout(PK.tLeave); PK.tLeave = null;
+  if (!PK.open) return;
+  PK.open = false; PK.cells = [];
+  if (PK.td) PK.td.classList.remove("pk");
+  PK.td = null;
+  pkEl().style.display = "none";
+}
+function pkStop() { clearTimeout(PK.tDwell); PK.tDwell = null; closePicker(); }   // 停留计时和代码条一起清掉
+/* 定位：优先格子正上方隔一行 → 放不下放正下方 → 都放不下哪边空多用哪边；左右居中，不出表格卡片可见范围 */
+function pkPlace(td) {
+  const el = pkEl(), r = td.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+  const box = document.getElementById("content"), c = box.getBoundingClientRect();
+  const top = Math.max(c.top, document.querySelector("header").getBoundingClientRect().bottom) + 6;
+  const bottom = Math.min(c.bottom, window.innerHeight) - 6;
+  const left = c.left + box.clientLeft, right = left + box.clientWidth;
+  const gap = Math.max(16, Math.round(r.height));           // 和格子隔开一行：紧挨着的那一格照常能点
+  let y;
+  if (r.top - gap - h >= top) y = r.top - gap - h;
+  else if (r.bottom + gap + h <= bottom) y = r.bottom + gap;
+  else y = Math.max(top, Math.min(r.top - top >= bottom - r.bottom ? r.top - gap - h : r.bottom + gap, bottom - h));
+  const x = Math.max(left + 6, Math.min(r.left + r.width / 2 - w / 2, right - w - 6));
+  el.style.left = Math.round(x) + "px"; el.style.top = Math.round(y) + "px";
+}
+function pkApply(code) {
+  const cells = PK.cells, c0 = cells[0];
+  closePicker();
+  if (!cells.length) return;
+  const label = code ? "选码 " + code : "清空";
+  if (cells.length === 1) {
+    RNG = null; ANCHOR = null;                              // 写完选中格跳到右边一格，和打字录入一致
+    SEL = { g: c0.g, n: c0.n, d: Math.min(NDAY, c0.d + 1) };
+    if (pkCodeOf(c0) === code) { render(); focusClip(); return; }   // 本来就是这个代码：只移动选中格
+    applyBatch([{ g: c0.g, n: c0.n, d: c0.d, code }], label);
+    focusClip();                                            // 键盘焦点放回表格：本页嵌在工作台里时，后面的 Ctrl+Z / 打字才落得到这页
+    return;
+  }
+  const dirty = cells.filter((c) => pkCodeOf(c) !== code);
+  if (!dirty.length) { setMsg("选区内容没有变化"); return; }
+  if (code ? cells.length > PK_BIG : dirty.length > 1) {    // 一大片选区、或者要清空多格：先问一句（都能 Ctrl+Z 撤销）
+    const q = code ? `把选中的 ${cells.length} 格都填成「${code}」？` : `清空选中的 ${dirty.length} 格班次？（可用 Ctrl+Z 撤销）`;
+    if (!confirm(q)) return;
+  }
+  applyBatch(cells.map((c) => ({ g: c.g, n: c.n, d: c.d, code })), label);
+  focusClip();
+}
+function togglePickHover() {
+  PK_HOVER = !PK_HOVER;
+  try { localStorage.setItem("kq_pick_hover", PK_HOVER ? "1" : "0"); } catch (e) {}
+  syncPickBtn();
+  if (!PK_HOVER) { pkStop(); PK.tried = true; }
+  setMsg(PK_HOVER ? "悬停弹出已开：停在格子上稍候即弹出" : "悬停弹出已关：需要时右键格子");
+}
+function syncPickBtn() { const b = document.getElementById("pkHov"); if (b) b.textContent = "悬停弹出：" + (PK_HOVER ? "开" : "关"); }
+(function pkInit() {
+  const el = pkEl();
+  el.innerHTML = `<div class="pk-cap"><span id="pkCap"></span><button type="button" class="pk-hov" id="pkHov" tabindex="-1" title="开：鼠标停在格子上停一会儿就弹出代码条。不想它自己弹就点这里关掉，之后右键格子仍能弹出">悬停弹出：开</button></div>` +
+    PK_ROWS.map((row) => `<div class="pk-row">${row.map((c) => `<button type="button" class="pk-chip ${c ? CODES[c].cls : "pk-del"}" tabindex="-1" data-code="${c}" title="${esc(PK_NAMES[c])}（点错按 Ctrl+Z 撤销）">${c ? esc(c) : "清空"}</button>`).join("")}</div>`).join("");
+  el.addEventListener("click", (e) => {
+    if (e.target.closest(".pk-hov")) { togglePickHover(); return; }   // 右上角的开关（关掉时连代码条一起收起）
+    const b = e.target.closest(".pk-chip");
+    if (b && PK.open) pkApply(b.dataset.code);
+  });
+  el.addEventListener("wheel", (e) => {                                // 滚轮落在代码条上照常滚表格（表格一滚，代码条自己收起）
+    e.preventDefault();
+    const box = document.getElementById("content");
+    box.scrollTop += e.deltaY; box.scrollLeft += e.deltaX;
+  }, { passive: false });
+  syncPickBtn();
+})();
+/* 指针停留：换了一格才重新计；同一格里每动一下重新计时（= 停住不动 PK_DWELL 才弹）。
+   页面重画后浏览器会对格子底下的指针补发「原地不动」的 mousemove，不算移动。 */
+document.addEventListener("mousemove", (e) => {
+  const t = e.target, td = t && t.closest ? t.closest("#kqTbl td.cell") : null;
+  if (PK.open) {   // 指针离开「光标格 + 代码条」超过 PK_LEAVE 毫秒就收起（隔开的那一行是过渡区，穿过去不收）
+    const inside = td === PK.td || !!(t && t.closest && t.closest("#pk"));
+    if (inside) { clearTimeout(PK.tLeave); PK.tLeave = null; }
+    else if (!PK.tLeave) PK.tLeave = setTimeout(closePicker, PK_LEAVE);
+  }
+  const moved = e.clientX !== PK.x || e.clientY !== PK.y;
+  PK.x = e.clientX; PK.y = e.clientY;
+  if (!moved) return;
+  if (td !== PK.hover) { PK.hover = td; PK.tried = false; }
+  if (td && !PK.tried && !(PK.open && td === PK.td)) pkArm(td);
+  else { clearTimeout(PK.tDwell); PK.tDwell = null; }
+});
+/* 右键格子：立刻弹出（不等停留）；在多格选区里 = 写整个选区，否则先像点了一下那样选中它。表格以外保留浏览器自己的菜单 */
+document.addEventListener("contextmenu", (e) => {
+  const t = e.target, td = t && t.closest ? t.closest("#kqTbl td.cell") : null;
+  if (!td || !pkCan()) return;
+  e.preventDefault();
+  flushEdit();
+  if (!pkRange(td)) {
+    const pos = posOf(td);
+    if (pos.ri < 0) return;
+    ANCHOR = { r: pos.ri, d: pos.d };
+    setRange(pos.ri, pos.d, pos.ri, pos.d);
+    SEL = { g: td.dataset.g, n: td.dataset.n, d: pos.d };
+    paintRange();
+  }
+  openPicker(td);
+});
+/* 在打字就不弹（免得抢注意力）；代码条开着时任何按键都先收起它，第一下 Esc 只收代码条 */
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Shift" || e.key === "Control" || e.key === "Alt" || e.key === "Meta") return;
+  clearTimeout(PK.tDwell); PK.tDwell = null; PK.tried = true;
+  if (!PK.open) return;
+  closePicker();
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); }
+}, true);
+/* 表格一滚，格子就挪了地方：锚点格还在指针底下（比如点了贴边的格子，页面自己把表格挪了几像素）就跟着挪，
+   真离开了指针才连停留计时一起清。窗口大小一变、指针整个移出页面：同样清 */
+function pkScrolled() {
+  const el = document.elementFromPoint(PK.x, PK.y);
+  const td = el && el.closest ? el.closest("#kqTbl td.cell") : null;
+  if (td && (td === PK.td || td === PK.hover)) { if (PK.open) pkPlace(PK.td); return; }   // 格子还在指针底下：代码条跟着挪 / 停留照常计
+  pkStop();
+}
+window.addEventListener("scroll", pkScrolled, true);
+window.addEventListener("resize", pkStop);
+window.addEventListener("blur", pkStop);
+document.addEventListener("fullscreenchange", pkStop);
+document.documentElement.addEventListener("mouseleave", () => { if (PK.open && !PK.tLeave) PK.tLeave = setTimeout(closePicker, PK_LEAVE); });
 
 document.getElementById("imp").addEventListener("change", async (e) => {
   const f = e.target.files[0];
@@ -1440,6 +1642,9 @@ document.addEventListener("mouseup", (e) => {
     if (td && !EDIT) pickCell(td);
   }
   if (drag) drag.single = false;
+  // 左键松开后鼠标停在格子上没再动（点了一下 / 拖选完）：也算停留，停一会儿就弹快捷选码条
+  const pkTd = e.button === 0 && e.target.closest ? e.target.closest("#kqTbl td.cell") : null;
+  if (pkTd && !PK.open) { PK.hover = pkTd; PK.tried = false; pkArm(pkTd); }
 });
 
 /* ============ 一键导出 Excel（纯前端生成 .xlsx，不改服务端、不用重启） ============ */
