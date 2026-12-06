@@ -371,7 +371,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     const bd = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge", note: "ci", data: bdFile });
     const B1 = JSON.parse((await lsVal("badge_v3")) || "null"), P1 = JSON.parse((await lsVal("prod_stat_v1")) || "null");
     const r1 = B1 ? B1.recs : {};
-    const bdBad = await bdPost("/api/import/badge", { dryRun: true, data: { recs: [{ d: BD, sh: "早班", m: "包布机全机台", s: 45 }, { d: BD, sh: "早班", m: "C101", o: "张三?" }] } });
+    const bdBad = await bdPost("/api/import/badge", { dryRun: true, data: { recs: [{ d: BD, sh: "早班", m: "C101", o: "张三?" }, { d: BD, sh: "早班", m: "包布机全机台", s: 45, q: 100 }] } });
     const bu = await bdPost("/api/import/batches/" + ((bd.batch || {}).id) + "/undo", {});
     const B2 = JSON.parse((await lsVal("badge_v3")) || "null"), P2 = JSON.parse((await lsVal("prod_stat_v1")) || "null");
     const bdLeadRow = B1 ? B1.tpl.findIndex((t) => t.sh === "夜" && t.rt === "组长" && t.pt === "压出") : -1;
@@ -383,8 +383,8 @@ function checkComposed(name, viewFile, engineFile, body) {
       && P1.recs.length === 2 && P1.recs.every((x) => x.note === "badge") && P1.recs.some((x) => x.m === "C202" && x.sh === "白班" && x.p === "张三" && x.q === 11360))
       ok("导入半制品填报记录（按机台合并；实际脱节按小时导入自动 ×60 换成分；班组报脱节写到机台和组长行；产量同步到产量报表；没有勾选这个板块的令牌被拒）");
     else fail("import badge", JSON.stringify({ bdNoScope, bdPv: bdPv && bdPv.errors, bd: bd && { ok: bd.ok, summary: bd.summary, errors: bd.errors }, r19: r1[BD + "|19"], r10: r1[BD + "|10"], prod: P1 && P1.recs.length }).slice(0, 600));
-    if (bdBad.ok === false && /合计数/.test((bdBad.errors || []).join("|")) && /没看清/.test((bdBad.errors || []).join("|")))
-      ok("导入半制品：几台机的合计数、带问号的姓名都被拦下并说明原因"); else fail("import badge validation", JSON.stringify(bdBad).slice(0, 300));
+    if (bdBad.ok === false && /合计数/.test((bdBad.errors || []).join("|")) && /只能填实际报废/.test((bdBad.errors || []).join("|")) && /没看清/.test((bdBad.errors || []).join("|")))
+      ok("导入半制品：合计行里夹带了产量、带问号的姓名都被拦下并说明原因"); else fail("import badge validation", JSON.stringify(bdBad).slice(0, 300));
     if (bu.ok && bu.conflicts === 0 && Object.keys(B2.recs).length === 0 && P2.recs.length === 0)
       ok("撤销半制品批次（填报记录和产量报表同步的行一起恢复）"); else fail("import badge undo", JSON.stringify({ bu, recs: Object.keys(B2.recs).length, prod: P2.recs.length }).slice(0, 300));
 
@@ -526,6 +526,90 @@ function checkComposed(name, viewFile, engineFile, body) {
       && impU.ok && impU.conflicts === 0 && sameRecs && restore.ok && kqUndo.ok && (await jget("/api/kaoqin/data?m=" + NMM)).teams.length === 0)
       ok("导入半制品：填错的姓名按考勤名单改正并在提醒里逐条列出（两人一格、对不上的原样导入）；撤销后恢复");
     else fail("import badge name fix", JSON.stringify({ pv: { ok: impPv.ok, err: impPv.errors, warn: impPv.warnings, g1: got(impPv, "B201"), g2: got(impPv, "B301") }, c: impC && { ok: impC.ok, err: impC.errors }, n1: D3.recs[NMD + "|" + iN1], n2: D3.recs[NMD + "|" + iN2], impU, sameRecs, restore, kqUndo }).slice(0, 900));
+    }
+
+    // 半制品：几台机一起称的合计数（包布机全机台 / 三复合全机台）由系统平均分到各机台。
+    // 三复合 = 这一班的全部 4 台；包布 = 开动的机台（这一班有产量 → 只看产量；产量没到 → 出勤名单 / 已有姓名；都没有 → 按全部并提醒）；
+    // 替换而不是相加：同一份重复导入不累加，产量到了再导一次按产量重分；同一班既报单机又报合计、同一组报两行合计的都拦下；撤销一起恢复
+    {
+    const B0 = JSON.parse((await lsVal("badge_v3")) || "null");
+    const ix = (sh, mid) => B0.tpl.findIndex((t) => t.sh === sh && t.rt === "机台" && t.mid === mid);
+    const BH = ["BH1", "BH2", "BH3", "BH4", "BH5", "BH6", "BH7"].map((m) => ix("早", m)), SF = ["D201", "D202", "D203", "D204"].map((m) => ix("早", m));
+    const vals = (recs, date, idxs) => idxs.map((i) => (i >= 0 && recs[date + "|" + i] ? recs[date + "|" + i].s : undefined));
+    const LD = "2026-10-07", LR = "2026-10-08", LQ = "2026-10-09";
+    const lumpFile = { recs: [{ d: LD, sh: "早班", m: "包布机全机台", s: 21 }, { d: LD, sh: "早班", m: "三复合全机台", s: 10 }] };
+    const lp = await bdPost("/api/import/badge", { dryRun: true, data: lumpFile });
+    const lc = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-lump", note: "ci", data: lumpFile });
+    const BL = JSON.parse((await lsVal("badge_v3")) || "null"), PL = JSON.parse((await lsVal("prod_stat_v1")) || "null");
+    const lp2 = await bdPost("/api/import/badge", { dryRun: true, data: lumpFile });
+    const lp3 = await bdPost("/api/import/badge", { dryRun: true, data: { recs: [{ d: LD, sh: "早班", m: "包布机台", s: 24.5 }] } });
+    if (lp.ok && lp.changes.length === 11 && lp.summary.add === 11 && (lp.warnings || []).some((x) => /已平均分到全部 7 台/.test(x) && /没能判断哪些机台开着/.test(x)) && (lp.warnings || []).some((x) => /已平均分到全部 4 台/.test(x))
+      && lc.ok && lc.changed && BH.every((i) => BL.recs[LD + "|" + i].s === 3) && SF.every((i) => BL.recs[LD + "|" + i].s === 2.5)
+      && lp2.ok && lp2.changes.length === 0 && lp3.ok && lp3.changes.length === 7 && lp3.changes.every((c) => c.diff.length === 1 && c.diff[0].f === "s" && c.diff[0].to === 3.5))
+      ok("合计数平均分到各机台（包布按全部 7 台、三复合按全部 4 台，判断不出哪些机台开着时提醒；同一份重复导入没有变化，合计数改了按新数重分）");
+    else fail("import badge lump", JSON.stringify({ lp: lp && { ok: lp.ok, n: (lp.changes || []).length, warn: lp.warnings, err: lp.errors }, lc: lc && { ok: lc.ok, err: lc.errors }, bh: vals(BL.recs, LD, BH), sf: vals(BL.recs, LD, SF), lp2: lp2 && { ok: lp2.ok, n: (lp2.changes || []).length }, lp3: lp3 && { ok: lp3.ok, n: (lp3.changes || []).length, err: lp3.errors } }).slice(0, 700));
+    const kw3 = { dates: [LR], detail: [
+      ["包布302", "乙2"], ["包布303", "乙3"], ["包布304", "乙4"], ["包布305", "乙5"], ["包布306", "乙6"], ["包布307", "乙7"],
+    ].map(([m, n]) => [LR, "周三", "白班", "钢丝圈", m, "主手", n]).concat([[LR, "周三", "白班", "压出", "B201", "主手", "乙主"]]) };
+    const kc3 = await tokPost("/api/import/kaoqinwarn", { dryRun: false, data: kw3 });
+    const LRf = { recs: [{ d: LR, sh: "早班", m: "包布机台", s: 21 }, { d: LR, sh: "早班", m: "B201", q: 100 }, { d: LR, sh: "早班", m: "B201", tj: 0.5 }] };
+    const rp3 = await bdPost("/api/import/badge", { dryRun: true, data: LRf });
+    const lc3 = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-lump-roster", note: "ci", data: LRf });
+    const BR = JSON.parse((await lsVal("badge_v3")) || "null");
+    const iB201 = ix("早", "B201");
+    if (rp3.ok && (rp3.warnings || []).some((x) => /已平均分到开动的 6 台/.test(x) && !/没能判断/.test(x)) && rp3.changes.filter((c) => /BH[2-7]$/.test(c.label)).every((c) => c.diff.some((d) => d.f === "s" && d.to === 3.5) && c.diff.some((d) => d.f === "o"))
+      && lc3.ok && lc3.changed && BR.recs[LR + "|" + BH[0]] === undefined && BH.slice(1).every((i, j) => BR.recs[LR + "|" + i].s === 3.5 && BR.recs[LR + "|" + i].o === "乙" + (j + 2))
+      && BR.recs[LR + "|" + iB201] && BR.recs[LR + "|" + iB201].q === 100 && BR.recs[LR + "|" + iB201].d === 30 && BR.recs[LR + "|" + iB201].o === "乙主")
+      ok("包布的合计数只分给出勤名单里有主手的机台（BH2～BH7 各 3.5，没开的 BH1 不分），姓名同时补上；同一台机分成两行写的并成一行");
+    else fail("import badge lump roster", JSON.stringify({ rp3: rp3 && { ok: rp3.ok, warn: rp3.warnings, err: rp3.errors, ch: (rp3.changes || []).map((c) => c.label + ":" + c.diff.map((d) => d.f + "=" + d.to).join(",")) }, lc3: lc3 && { ok: lc3.ok, err: lc3.errors }, bh: vals(BR.recs, LR, BH), b201: BR.recs[LR + "|" + iB201] }).slice(0, 700));
+    const lqp = await bdPost("/api/import/badge", { dryRun: true, fillRoster: false, data: { recs: [{ d: LQ, sh: "早班", m: "BH1", q: 500 }, { d: LQ, sh: "早班", m: "BH3", q: 600 }, { d: LQ, sh: "早班", m: "包布全机台", s: 14 }] } });
+    const lq = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-lump-q", note: "ci", fillRoster: false, data: { recs: [{ d: LQ, sh: "早班", m: "BH1", q: 500 }, { d: LQ, sh: "早班", m: "BH3", q: 600 }, { d: LQ, sh: "早班", m: "包布全机台", s: 14 }] } });
+    const BQ = JSON.parse((await lsVal("badge_v3")) || "null");
+    const lBad = await bdPost("/api/import/badge", { dryRun: true, data: { recs: [{ d: "2026-10-10", sh: "早班", m: "BH3", s: 5 }, { d: "2026-10-10", sh: "早班", m: "包布机全机台", s: 21 }] } });
+    const lDup = await bdPost("/api/import/badge", { dryRun: true, data: { recs: [{ d: "2026-10-10", sh: "早班", m: "全钢机台", s: 4 }, { d: "2026-10-10", sh: "早班", m: "三复合机台", s: 8 }] } });
+    const lNoS = await bdPost("/api/import/badge", { dryRun: true, data: { recs: [{ d: "2026-10-10", sh: "早班", m: "包布机台" }] } });
+    if (lqp.ok && lqp.changes.length === 2 && (lqp.warnings || []).some((x) => /已平均分到开动的 2 台/.test(x)) && lq.ok && lq.changed && lq.summary.add === 2 && BQ.recs[LQ + "|" + BH[0]].q === 500 && BQ.recs[LQ + "|" + BH[0]].s === 7 && BQ.recs[LQ + "|" + BH[2]].s === 7 && BH.filter((i) => i !== BH[0] && i !== BH[2]).every((i) => BQ.recs[LQ + "|" + i] === undefined)
+      && lBad.ok === false && /既按单机报了实际报废/.test((lBad.errors || []).join("|")) && lDup.ok === false && /同一班同一组的合计数/.test((lDup.errors || []).join("|")) && lNoS.ok === false && /实际报废 s 要填合计数/.test((lNoS.errors || []).join("|")))
+      ok("没有出勤名单时，这一班有产量的算开动（BH1、BH3 各 7，一行里产量和分到的报废并成一条）；同一班既报单机又报合计、同一组报两行合计、合计行不填数都被拦下");
+    else fail("import badge lump running/limits", JSON.stringify({ lqp: lqp && { ok: lqp.ok, n: (lqp.changes || []).length, warn: lqp.warnings, err: lqp.errors }, lq: lq && { ok: lq.ok, sum: lq.summary, err: lq.errors }, bh: vals(BQ.recs, LQ, BH), lBad: lBad.errors, lDup: lDup.errors, lNoS: lNoS.errors }).slice(0, 600));
+    // 产量到了以后把同样的合计数再导一次：按产量重新分，之前分给没开的机台上的报废数清掉（只剩报废数的整行去掉，有姓名的只去掉报废数）
+    const rs1 = { recs: [{ d: LD, sh: "早班", m: "包布机全机台", s: 21 }].concat(["BH2", "BH3", "BH4", "BH5", "BH6", "BH7"].map((m) => ({ d: LD, sh: "早班", m, q: 1000 }))) };
+    const rs1p = await bdPost("/api/import/badge", { dryRun: true, data: rs1 });
+    const rs1c = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-lump-resplit", note: "ci", data: rs1 });
+    const BA = JSON.parse((await lsVal("badge_v3")) || "null");
+    const rs2 = { recs: [{ d: LR, sh: "早班", m: "包布机全机台", s: 21 }].concat(["BH2", "BH3", "BH4"].map((m) => ({ d: LR, sh: "早班", m, q: 1000 }))) };
+    const rs2p = await bdPost("/api/import/badge", { dryRun: true, data: rs2 });
+    const rs2c = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-lump-resplit2", note: "ci", data: rs2 });
+    const BB = JSON.parse((await lsVal("badge_v3")) || "null");
+    if (rs1p.ok && rs1p.changes.length === 7 && (rs1p.warnings || []).some((x) => /已平均分到开动的 6 台/.test(x) && /按这一班的产量判断/.test(x) && /BH1 3 kg/.test(x) && /已清掉/.test(x))
+      && rs1c.ok && BA.recs[LD + "|" + BH[0]] === undefined && BH.slice(1).every((i) => BA.recs[LD + "|" + i].s === 3.5 && BA.recs[LD + "|" + i].q === 1000)
+      && rs2p.ok && rs2p.changes.length === 6 && (rs2p.warnings || []).some((x) => /已平均分到开动的 3 台/.test(x) && /BH5 3\.5 kg、BH6 3\.5 kg、BH7 3\.5 kg/.test(x))
+      && rs2c.ok && [1, 2, 3].every((j) => BB.recs[LR + "|" + BH[j]].s === 7 && BB.recs[LR + "|" + BH[j]].q === 1000) && [4, 5, 6].every((j) => BB.recs[LR + "|" + BH[j]] && BB.recs[LR + "|" + BH[j]].s === null && BB.recs[LR + "|" + BH[j]].o === "乙" + (j + 1)))
+      ok("产量到了以后把同样的合计数再导一次：按产量重新分（按全部分过一次的 7 台 × 3 → 6 台 × 3.5；按名单分过一次的 6 台 × 3.5 → 3 台 × 7），没开的机台上原来的报废数清掉，姓名不动");
+    else fail("import badge lump resplit", JSON.stringify({ rs1p: rs1p && { ok: rs1p.ok, n: (rs1p.changes || []).length, warn: rs1p.warnings, err: rs1p.errors }, rs1c: rs1c && { ok: rs1c.ok, err: rs1c.errors }, ld: vals(BA.recs, LD, BH), rs2p: rs2p && { ok: rs2p.ok, n: (rs2p.changes || []).length, warn: rs2p.warnings, err: rs2p.errors }, rs2c: rs2c && { ok: rs2c.ok, err: rs2c.errors }, lr: [1, 2, 3, 4, 5, 6].map((j) => JSON.stringify(BB.recs[LR + "|" + BH[j]])) }).slice(0, 900));
+    // 产量同步一次移除多行（操作工改了名 → 原来的产量行对不上）后撤销：几行回到原来的位置，不跟后面的行交错；没变的行也不挪位置
+    const LX = "2026-10-11";
+    const x1 = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-prod-order-1", note: "ci", fillRoster: false, data: { recs: ["BH1", "BH2", "BH3"].map((m) => ({ d: LX, sh: "早班", m, q: 10 })) } });
+    const x1b = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-prod-order-1b", note: "ci", fillRoster: false, data: { recs: [{ d: LX, sh: "早班", m: "B201", q: 10 }] } });   // 排在后面的行
+    const PX1 = JSON.parse((await lsVal("prod_stat_v1")) || "null");
+    const x2 = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-prod-order-2", note: "ci", fillRoster: false, data: { recs: ["BH1", "BH2", "BH3"].map((m, j) => ({ d: LX, sh: "早班", m, o: "丙" + (j + 1) })) } });
+    const PX2 = JSON.parse((await lsVal("prod_stat_v1")) || "null");
+    const ux2 = await bdPost("/api/import/batches/" + ((x2.batch || {}).id) + "/undo", {});
+    const PX3 = JSON.parse((await lsVal("prod_stat_v1")) || "null");
+    const ux1b = await bdPost("/api/import/batches/" + ((x1b.batch || {}).id) + "/undo", {});
+    const ux1 = await bdPost("/api/import/batches/" + ((x1.batch || {}).id) + "/undo", {});
+    const idsOf = (P) => P.recs.map((r) => r.id);
+    if (x1.ok && x1b.ok && x2.ok && PX2.recs.length === PX1.recs.length && idsOf(PX2).slice(0, -4).join() === idsOf(PX1).slice(0, -4).join() && idsOf(PX1).slice(-4).join() === "bd20261011白班BH1,bd20261011白班BH2,bd20261011白班BH3,bd20261011白班B201"
+      && ux2.ok && ux2.conflicts === 0 && idsOf(PX3).join() === idsOf(PX1).join() && ux1b.ok && ux1.ok)
+      ok("产量同步一次移除多行后撤销：几行回到原来的位置，不跟后面的行交错；没变的产量行不挪位置");
+    else fail("import badge prod order", JSON.stringify({ x1: x1 && { ok: x1.ok, err: x1.errors }, x1b: x1b && { ok: x1b.ok, err: x1b.errors }, x2: x2 && { ok: x2.ok, err: x2.errors }, n: [PX1.recs.length, PX2.recs.length], same: idsOf(PX3).join() === idsOf(PX1).join(), ux2, ux1, ids: [idsOf(PX1), idsOf(PX2), idsOf(PX3)] }).slice(0, 1200));
+    const undos = [];
+    for (const b of [rs2c, rs1c, lq, lc3, lc]) undos.push(await bdPost("/api/import/batches/" + ((b.batch || {}).id) + "/undo", {}));
+    const BZ = JSON.parse((await lsVal("badge_v3")) || "null"), PZ = JSON.parse((await lsVal("prod_stat_v1")) || "null");
+    const ku3 = await tokPost("/api/import/batches/" + ((kc3.batch || {}).id) + "/undo", {});
+    if (undos.every((u) => u.ok && u.conflicts === 0) && Object.keys(BZ.recs).length === 0 && PZ.recs.length === 0 && JSON.stringify(PZ.leads || {}) === "{}" && ku3.ok)
+      ok("撤销合计分摊的批次（分到各机台的数、补的姓名、同步的产量行一起恢复；同一台机分成两行写再补姓名的也干净撤销）");
+    else fail("import badge lump undo", JSON.stringify({ undos, recs: Object.keys(BZ.recs).length, prod: PZ.recs.length, leads: PZ.leads, ku3 }).slice(0, 500));
     }
 
     // 镜像表归属：物料收发存推送不再清掉原料称重的胶料收进 / 回丝 / 称重明细
