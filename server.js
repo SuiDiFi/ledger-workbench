@@ -928,6 +928,7 @@ const EDITOR_WRITE_PATHS = new Set([
   "/api/workhour/settings",
   "/api/workhour/action",
   "/api/badge/fix-names",
+  "/api/badge/roster-fill",
   "/api/workhour/enroll",
   "/api/workhour/alias",
 ]);
@@ -1019,7 +1020,8 @@ function normKqDetail(detail) {
 }
 
 /* ---------- 出勤名单 → 半制品「今日填报」的人员对应 ----------
-   规则只在这里有一份：页面的「从出勤名单调取」（/api/workhour/roster-plan）和 AI 导入半制品数据时自动补人员，用的都是它。
+   规则只在这里有一份：页面的「从出勤名单调取」（/api/workhour/roster-plan）、AI 导入半制品数据时自动补人员、
+   报废页打开时自动补人员（bdAutoRosterFill），用的都是它。
    规则（2026-12-06 与生产确认）：
    - 操作工 ← 该机台岗位「主手」（名单里有多个主手时取第一个）；组长行 ← 同工序岗位「组长」
    - 副手1/2/3 ← 按 供料 → 卷曲/卷取 → 副手 → 学徒 的顺序取前 3 人（同岗位保持名单原顺序）
@@ -1997,7 +1999,7 @@ const IMPORT_MODULES = {
   /* 半制品报废与脱节：按「日期 + 班次 + 机台」合并进页面的填报表，产量另外同步一份给产量报表（见下方「半制品报废与脱节」一节） */
   badge: {
     label: "半制品报废与脱节", key: "badge_v3", kind: "badge",
-    desc: "半制品报废与脱节页面的「今日填报」：报废、产量按机台逐行填写；实际脱节按小时填，写入时自动 ×60 换算成页面记的分钟；班组报的整道工序合计也用小时导入，换算后写到各机台。操作工、副手、组长姓名可以不写：导入时系统会按日期班次从「每日出勤名单」自动补上还空着的。姓名以考勤统计的名单为准：多了符号 / 空格、多打了一个字的写法，导入时自动改成名单里的（预览的提醒里逐条列出）。废料称重登记表里几台机一起称的合计数（包布机全机台、三复合全机台）照原样报，系统自动平均分到各机台。",
+    desc: "半制品报废与脱节页面的「今日填报」：报废、产量按机台逐行填写；实际脱节按小时填，写入时自动 ×60 换算成页面记的分钟；班组报的整道工序合计也用小时导入，换算后写到各机台。操作工、副手、组长姓名可以不写：导入时系统会按日期班次从「每日出勤名单」自动补上还空着的；名单比数字晚到的话，之后有人打开页面时系统会自动补上，不用再导一次。姓名以考勤统计的名单为准：多了符号 / 空格、多打了一个字的写法，导入时自动改成名单里的（预览的提醒里逐条列出）。废料称重登记表里几台机一起称的合计数（包布机全机台、三复合全机台）照原样报，系统自动平均分到各机台。",
     collections: {
       recs: {
         label: "填报记录", kind: "keyed", nk: ["d", "sh", "m"],
@@ -2852,6 +2854,17 @@ function bdRecDiff(before, after, t) {
   return out;
 }
 
+/* 这一行按出勤名单该补哪几格姓名：只补空着的（名单里有、这一格里还没有）；没有要补的返回 null。
+   导入自动补人员（impPlanBadge）和报废页打开时自动补（bdAutoRosterFill）都从这里算 */
+function bdRosterSet(p, cur) {
+  const set = {};
+  [["o", p.o], ["a1", p.a[0]], ["a2", p.a[1]], ["a3", p.a[2]]].forEach(([f, v]) => {
+    const s = String(v == null ? "" : v).trim();
+    if (s && !String(cur && cur[f] != null ? cur[f] : "").trim()) set[f] = s;
+  });
+  return Object.keys(set).length ? set : null;
+}
+
 /* 写一格：合并字段，并记下改动前后的样子（撤销按它逐格恢复）。diffOf 给出这一格的差异清单 */
 function bdPut(w, c, k, name, set, diffOf) {
   const t = w.doc.tpl[Number(k.split("|")[1])];
@@ -3144,7 +3157,7 @@ function impPlanBadge(mod, data, state, opt) {
     const what = bdLabel(dk.slice(0, 10), dk.endsWith("|夜") ? "夜" : "早");
     const why = roster ? "出勤名单里没有这一天的数据（现有 " + (roster.window ? roster.window.from + " ~ " + roster.window.to : "无数据") + "）" : "出勤名单数据暂时读不到";
     if (w.rosterOnly.has(dk)) errors.push("补人员（出勤名单）" + what + "：" + why + "，人员没有补成。请先导入当天的出勤名单再补");
-    else warnings.push(what + "：" + why + "，操作工 / 副手 / 组长没有补上。名单到了以后在页面上点「从出勤名单调取」，或用「补人员」数据集再导一次");
+    else warnings.push(what + "：" + why + "，操作工 / 副手 / 组长没有补上。名单到了以后，有人打开「半制品报废与脱节」页面时系统会自动补上；也可以在页面上点「从出勤名单调取」，或用「补人员」数据集再导一次");
   }
   if (errors.length) return { errors, warnings, changes, summary };
   const nameCells = { n: 0, shifts: [] };
@@ -3154,13 +3167,9 @@ function impPlanBadge(mod, data, state, opt) {
     const plan = kqRosterPlan(roster, date, sh, w.tpl, w.doc.recs);
     let cells = 0;
     for (const p of plan.rows) {
-      const k = date + "|" + p.i, cur = w.doc.recs[k];
-      const set = {};
-      [["o", p.o], ["a1", p.a[0]], ["a2", p.a[1]], ["a3", p.a[2]]].forEach(([f, v]) => {
-        const s = String(v == null ? "" : v).trim();
-        if (s && !String(cur && cur[f] != null ? cur[f] : "").trim()) set[f] = s;
-      });
-      if (!Object.keys(set).length) continue;
+      const k = date + "|" + p.i;
+      const set = bdRosterSet(p, w.doc.recs[k]);
+      if (!set) continue;
       // 这一格本次导入已经写过（比如写了脱节）：并进同一条改动——预览里一行看全，撤销也只记一次（见 bdAmend）
       const moved = bdAmend(w, "roster", k, set, bdLabel(date, sh) + " " + (p.kind === "leader" ? p.label.replace("组长 · ", "") + "组长" : w.tpl[p.i].mid));
       if (moved) cells += Object.keys(set).length;
@@ -3511,6 +3520,47 @@ function impRemirrorAll(mod) {
       } catch (e) { console.error("[镜像失败]", key, e.message); }
     });
   }
+}
+
+/* 报废页打开时自动补人员（用户 2026-12-07 定）：某天某班的出勤名单已经到了、台账里姓名还空着的，按出勤名单补上。
+   数字先到、名单后到的时候用得上。规则和范围与 AI 导入的「补人员」数据集完全一样（kqRosterPlan + bdRosterSet：只填空格，数字不动）——
+   这里就是替打开页面的人点名了一次「补人员」，所以走导入那条路：记成一个批次（管理后台能整批撤销），没有可补的就不留批次。
+   重复调用没有副作用（第二次已经没有空格可补）。要录入权限（只读账号在 EDITOR_WRITE_PATHS 那里被拦） */
+async function bdAutoRosterFill(user, ip) {
+  const none = () => ({ ok: true, n: 0, shifts: [] });
+  const roster = await loadKqRosterModel();
+  if (!roster) return none();
+  const mod = IMPORT_MODULES.badge;
+  // 先只读半制品这一包数一遍（多数时候没有要补的：名单比数字先到的话，导入时已经补过了），有要补的才走导入那条路
+  let doc = null;
+  try { const r = db.prepare("SELECT value FROM ls_store WHERE key = ?").get(mod.key); doc = r && r.value != null ? JSON.parse(String(r.value)) : null; } catch (e) { doc = null; }
+  if (!doc || !Array.isArray(doc.tpl) || !doc.recs || typeof doc.recs !== "object") return none();
+  const empty = (v) => bdEmpty(v) || !String(v).trim();
+  const want = new Set();   // 有填报记录、姓名还空着的「日期|班次」，只看出勤名单里有的日期
+  for (const k of Object.keys(doc.recs)) {
+    const t = doc.tpl[Number(k.slice(11))], cur = doc.recs[k];
+    if (!t || !cur || (t.rt !== "机台" && t.rt !== "组长") || !roster.dates.includes(k.slice(0, 10))) continue;
+    if (empty(cur.o) || (t.rt === "机台" && (empty(cur.a1) || empty(cur.a2) || empty(cur.a3)))) want.add(k.slice(0, 10) + "|" + t.sh);
+  }
+  if (!want.size) return none();
+  // 数一遍名单里确实有可补的（与导入时同一个算法）；这里的数就是返回给页面的「补了几处」
+  const shifts = [];
+  for (const dk of [...want].sort((a, b) => bdTouchedOrder(a) - bdTouchedOrder(b))) {
+    const date = dk.slice(0, 10), sh = dk.endsWith("|夜") ? "夜" : "早";
+    let cells = 0;
+    for (const p of kqRosterPlan(roster, date, sh, doc.tpl, doc.recs).rows) {
+      const set = bdRosterSet(p, doc.recs[date + "|" + p.i]);
+      if (set) cells += Object.keys(set).length;
+    }
+    if (cells) shifts.push({ d: date, sh, cells });
+  }
+  if (!shifts.length) return none();
+  const body = { data: { roster: shifts.map((x) => ({ d: x.d, sh: x.sh === "夜" ? "夜班" : "早班" })) }, note: "报废页打开时自动补人员" };
+  let out;
+  impTransaction(() => { out = impRun("badge", body, true, user, ip, { roster }); });
+  if (!out.changed) return none();
+  impRemirrorAll(mod);
+  return { ok: true, n: shifts.reduce((s, x) => s + x.cells, 0), shifts, batch: out.batch.id, warnings: out.warnings };
 }
 
 /* ================= 接口文档页 /api-docs（免登录只读） =================
@@ -4842,6 +4892,13 @@ const server = http.createServer(async (req, res) => {
         writeAudit(currentUser, "badge_name_fix", "按考勤名单改正半制品台账姓名 " + fx.n + " 格：" + Object.entries(fx.fixes).map(([a, c]) => a + "→" + c).join("、").slice(0, 300), ip);
         return json(res, 200, { ok: true, n: fx.n, fixes: fx.fixes, ts });
       } catch (e) { return json(res, 200, { ok: false, error: String((e && e.message) || e) }); }
+    }
+
+    /* 报废页打开时：出勤名单已经到了、台账里姓名还空着的，按出勤名单补上（只填空格；与导入的「补人员」是同一份规则，见 bdAutoRosterFill）。
+       补了的话记成一个批次（管理后台可整批撤销），没有可补的什么都不留。要录入权限（只读账号在 EDITOR_WRITE_PATHS 那里被拦） */
+    if (req.method === "POST" && pathname === "/api/badge/roster-fill") {
+      try { return json(res, 200, await bdAutoRosterFill(currentUser, ip)); }
+      catch (e) { console.error("[报废页自动补人员]", (currentUser && currentUser.username) || "-", e && e.message); return json(res, 200, { ok: false, error: String((e && e.message) || e) }); }
     }
 
     /* 某一天某一班的「出勤名单 → 今日填报人员」方案（页面「从出勤名单调取」的预览用；规则见 kqRosterPlan）。

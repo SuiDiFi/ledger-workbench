@@ -443,6 +443,57 @@ function checkComposed(name, viewFile, engineFile, body) {
     else fail("import badge roster commit", JSON.stringify({ rc: { ok: rc.ok, sum: rc.summary }, b201: r3[RD + "|" + iB201], bh1: r3[RD + "|" + iBH1], lead: r3[RD + "|" + iLead], leads: P3 && P3.leads, ru, recs4: Object.keys(B4.recs).length, prod4: P4.recs.length, ku2 }).slice(0, 600));
     }
 
+    // 报废页打开时自动补人员（POST /api/badge/roster-fill）：某天某班的出勤名单已经到了、台账里姓名还空着的，服务端按出勤名单补上
+    // （只填空格，数字不动）。规则与 AI 导入的「补人员」数据集是同一份（kqRosterPlan + bdRosterSet）；记成一个批次可整批撤销；没有可补的什么都不留。
+    // 按真实顺序走一遍：数字先导进来（那时还没有名单）→ 名单到了 → 有人打开页面
+    {
+    const RD = "2026-10-08", RD2 = "2026-10-09";
+    const tj3 = (d) => ({ d, sh: "早班", "胎面": 0.5, "胎侧": 0, "内衬": 1.99, "帘布": 0.36, "带束": 0.44, "钢丝圈": 0 });
+    const nums = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-autofill-nums", data: { tuanjie: [tj3(RD), tj3(RD2)] } });
+    const f0 = await jpost("/api/badge/roster-fill", {});
+    const kw3 = { dates: [RD], detail: [
+      [RD, "周四", "白班", "压出", "B201胎面", "主手", "王主手"], [RD, "周四", "白班", "压出", "B201", "供料", "赵供料"], [RD, "周四", "白班", "压出", "403", "卷取", "钱卷取"],
+      [RD, "周四", "白班", "压出", "", "组长", "孙组长"], [RD, "周四", "白班", "帘布", "203", "主手", "李主手"], [RD, "周四", "白班", "钢丝圈", "包布301", "学徒", "周学徒"],
+    ] };
+    const kc3 = await tokPost("/api/import/kaoqinwarn", { dryRun: false, data: kw3 });
+    const B5 = JSON.parse(await lsVal("badge_v3"));
+    const rowOf = (d, sh, pred) => { const i = B5.tpl.findIndex((t) => t.sh === sh && pred(t)); return i < 0 ? null : d + "|" + i; };
+    const k201 = rowOf(RD, "早", (t) => t.rt === "机台" && t.mid === "B201"), k403 = rowOf(RD, "早", (t) => t.rt === "机台" && t.mid === "B403"), kbh1 = rowOf(RD, "早", (t) => t.rt === "机台" && t.mid === "BH1");
+    const klead = rowOf(RD, "早", (t) => t.rt === "组长" && t.pt === "压出"), k203 = rowOf(RD, "早", (t) => t.rt === "机台" && t.mid === "C203"), k201b = rowOf(RD2, "早", (t) => t.rt === "机台" && t.mid === "B201");
+    const NM = ["o", "a1", "a2", "a3"];
+    const sorted = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));           // 键按字母序，记录里字段的先后不影响比较
+    const nonNames = (recs) => sorted(Object.fromEntries(Object.keys(recs).sort().map((k) => [k, Object.fromEntries(Object.entries(recs[k]).filter(([f]) => !NM.includes(f)))]).filter((e) => Object.keys(e[1]).length)));   // 只补了姓名的新行不算数字
+    const bl = async () => (await jget("/api/import/batches?module=badge&limit=100")).batches || [];
+    const bl1 = await bl();
+    const f1 = await jpost("/api/badge/roster-fill", {});
+    const B6 = JSON.parse(await lsVal("badge_v3")), P6 = JSON.parse(await lsVal("prod_stat_v1")), r6 = B6.recs;
+    const f2 = await jpost("/api/badge/roster-fill", {});
+    const bl2 = await bl();
+    const au2 = await jget("/api/admin/audit?limit=200");
+    const bt = bl2.find((b) => b.id === f1.batch);
+    const afTokUndo = await bdPost("/api/import/batches/" + f1.batch + "/undo", {});   // 这是打开页面的人（账号）的批次，导入令牌不能撤
+    const afUndo = await jpost("/api/import/batches/" + f1.batch + "/undo", {});
+    const B7 = JSON.parse(await lsVal("badge_v3")), P7 = JSON.parse(await lsVal("prod_stat_v1")), r7 = B7.recs;
+    const numUndo = await bdPost("/api/import/batches/" + ((nums.batch || {}).id) + "/undo", {});
+    const ku3 = await tokPost("/api/import/batches/" + ((kc3.batch || {}).id) + "/undo", {});
+    const empty = (v) => v === undefined || v === null || v === "";
+    const namesKept = Object.keys(B5.recs).every((k) => NM.every((f) => empty(B5.recs[k][f]) || B5.recs[k][f] === r6[k][f]));
+    const undoAudit = (au2.logs || []).filter((l) => l.action === "import_commit" && /报废页打开时自动补人员/.test(l.detail || "")).length;
+    if (nums.ok && f0.ok && f0.n === 0 && !(f0.shifts || []).length && !bl1.some((b) => b.note === "报废页打开时自动补人员")
+      && kc3.ok && f1.ok && f1.n === 6 && JSON.stringify(f1.shifts) === JSON.stringify([{ d: RD, sh: "早", cells: 6 }]) && Number.isInteger(f1.batch)
+      && r6[k201].o === "王主手" && r6[k201].a1 === "赵供料" && r6[k403].o !== "钱卷取" && empty(r6[k403].o) && r6[k403].a1 === "钱卷取"
+      && r6[kbh1] && r6[kbh1].a1 === "周学徒" && empty(r6[kbh1].o) && r6[klead].o === "孙组长" && r6[k203].o === "李主手" && empty(r6[k201b].o)
+      && namesKept && nonNames(B5.recs) === nonNames(r6) && (P6.leads || {})[RD + "|白班|压出"] === "孙组长"
+      && bt && bt.note === "报废页打开时自动补人员" && bt.by === USER && !bt.undoneAt && bt.module === "badge" && undoAudit === 1
+      && f2.ok && f2.n === 0 && !f2.batch && bl2.length === bl1.length + 1)
+      ok("POST /api/badge/roster-fill（打开报废页时自动补人员：名单没到不补、不留批次；名单到了补 6 处空格、数字不动、名单里没有的日期不补；记成批次 + 审计；再调一次 0 处、不留新批次）");
+    else fail("badge roster-fill", JSON.stringify({ nums: nums.ok, f0, kc: kc3.ok, f1, f2, b201: r6[k201], b403: r6[k403], bh1: r6[kbh1], lead: r6[klead], c203: r6[k203], b201b: r6[k201b], namesKept, numsSame: nonNames(B5.recs) === nonNames(r6), bt, undoAudit, n: [bl1.length, bl2.length] }).slice(0, 800));
+    if (afUndo.ok && afUndo.conflicts === 0 && afTokUndo.ok === false && empty(r7[k201].o) && empty(r7[k201].a1) && empty(r7[k403].a1) && r7[kbh1] === undefined && empty(r7[klead].o) && empty(r7[k203].o)
+      && nonNames(r7) === nonNames(B5.recs) && !((RD + "|白班|压出") in (P7.leads || {})) && numUndo.ok && ku3.ok)
+      ok("撤销「自动补人员」批次（管理员账号）：补上的姓名撤掉、只补了姓名的新行删掉、数字与产量报表的组长表一起恢复；导入令牌撤不了别人的批次");
+    else fail("badge roster-fill undo", JSON.stringify({ afUndo, afTokUndo, b201: r7[k201], b403: r7[k403], bh1: r7[kbh1], lead: r7[klead], numsSame: nonNames(r7) === nonNames(B5.recs), numUndo: numUndo.ok, ku3: ku3.ok }).slice(0, 600));
+    }
+
     // 半制品台账的姓名以考勤统计的名单为准（规则只在服务端一份，见 server.js 的 nmParse）：保存（/api/ls/put）、AI 导入、
     // 页面打开（/api/badge/fix-names）都会把认得出的错写法改成名单里的；两人一格的、对不上的原样留着。
     // /api/badge/name-map 只读，页面用它把两人一格拆成两个人各记一份
@@ -683,7 +734,8 @@ function checkComposed(name, viewFile, engineFile, body) {
     const edUndo = await jpost("/api/import/batches/" + c1.batch.id + "/undo", {}, edH);
     const vwPost = await fetch(BASE + "/api/import/weigh", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: "{}" });
     const vwFix = await fetch(BASE + "/api/badge/fix-names", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: "{}" });
-    if (edUndo.ok === false && vwPost.status === 403 && vwFix.status === 403) ok("权限边界（录入员不能撤销批次；只读账号不能导入，也不能触发台账姓名改正）"); else fail("import permissions", JSON.stringify(edUndo).slice(0, 200) + " viewer=" + vwPost.status + " fix=" + vwFix.status);
+    const vwFill = await fetch(BASE + "/api/badge/roster-fill", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: "{}" });
+    if (edUndo.ok === false && vwPost.status === 403 && vwFix.status === 403 && vwFill.status === 403) ok("权限边界（录入员不能撤销批次；只读账号不能导入，也不能触发台账姓名改正和自动补人员）"); else fail("import permissions", JSON.stringify(edUndo).slice(0, 200) + " viewer=" + vwPost.status + " fix=" + vwFix.status + " fill=" + vwFill.status);
     // 每日出勤名单：机台按「机台名称对照」认写法、姓名按考勤统计的名单校准、新员工自动录入考勤统计
     // （规则只在服务端一份：normKqMachineBase / kqCalOne / kqEnrollRun）。月份用 2098，避开上面的数据
     {
