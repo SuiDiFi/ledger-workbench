@@ -1561,7 +1561,7 @@ const IMPORT_MODULES = {
   /* 半制品报废与脱节：按「日期 + 班次 + 机台」合并进页面的填报表，产量另外同步一份给产量报表（见下方「半制品报废与脱节」一节） */
   badge: {
     label: "半制品报废与脱节", key: "badge_v3", kind: "badge",
-    desc: "半制品报废与脱节页面的「今日填报」：报废、产量按机台逐行填写；实际脱节按小时填，写入时自动 ×60 换算成页面记的分钟；班组报的整道工序合计也用小时导入，换算后写到各机台。操作工、副手、组长姓名可以不写：导入时系统会按日期班次从「每日出勤名单」自动补上还空着的。姓名以考勤统计的名单为准：多了符号 / 空格、多打了一个字的写法，导入时自动改成名单里的（预览的提醒里逐条列出）。",
+    desc: "半制品报废与脱节页面的「今日填报」：报废、产量按机台逐行填写；实际脱节按小时填，写入时自动 ×60 换算成页面记的分钟；班组报的整道工序合计也用小时导入，换算后写到各机台。操作工、副手、组长姓名可以不写：导入时系统会按日期班次从「每日出勤名单」自动补上还空着的。姓名以考勤统计的名单为准：多了符号 / 空格、多打了一个字的写法，导入时自动改成名单里的（预览的提醒里逐条列出）。废料称重登记表里几台机一起称的合计数（包布机全机台、三复合全机台）照原样报，系统自动平均分到各机台。",
     collections: {
       recs: {
         label: "填报记录", kind: "keyed", nk: ["d", "sh", "m"],
@@ -1569,12 +1569,13 @@ const IMPORT_MODULES = {
           { d: "2026-12-01", sh: "早班", m: "B201", o: "马德磊", q: 12840, s: 1, r: "机头料", tj: 0.65 },
           { d: "2026-12-01", sh: "早班", m: "帘布C202", o: "谢尹", a1: "姚杨", q: 11360, s: 848 },
           { d: "2026-12-01", sh: "夜班", m: "压出组长", o: "张校军", s: 6.5 },
+          { d: "2026-12-01", sh: "早班", m: "包布机全机台", s: 21 },
         ],
         fields: {
           d: IMP_F("date", "日期"),
           sh: BD_SHIFT,
           m: IMP_F("str", "机台", { required: true, maxLen: 24,
-            note: "填机台号（B201、C101、D103、BH1），也认「帘布C202」这样的名称和「包布1#」「零度」「三复合201」这些旧写法。组长行填「压出组长」「带束组长」「帘布组长」「钢丝圈组长」，值班长行填「值班长」" }),
+            note: "填机台号（B201、C101、D103、BH1），也认「帘布C202」这样的名称和「包布1#」「零度」「三复合201」这些旧写法。组长行填「压出组长」「带束组长」「帘布组长」「钢丝圈组长」，值班长行填「值班长」。登记表里几台机一起称的合计数照原样填：「包布机全机台」「包布机台」= 包布 BH1～BH7，「三复合全机台」「全钢机台」= 三复合 D201～D204，实际报废 s 填合计数，系统自动平均分到各机台" }),
           o: IMP_F("str", "操作工 / 主手姓名", { maxLen: 20, noUncertain: true, note: "可以不写：空着的操作工导入时会自动从「每日出勤名单」补上（只填空格）。副手填在 a1～a3，同样按考勤名单自动改正。两个人写在一格的原样保存，统计时按两个人各记一份。组长行、值班长行填的是组长、值班长的姓名" }),
           a1: IMP_F("str", "副手1", { maxLen: 20, noUncertain: true }),
           a2: IMP_F("str", "副手2", { maxLen: 20, noUncertain: true }),
@@ -2277,8 +2278,19 @@ const BD_TJ_GROUPS = [["压出组长", ["胎面", "胎侧", "内衬"]], ["带束
 /* 产量报表用的机台号：页面模板已把 包布1#~7#、零度 改名为 BH1~BH7、C105（与产量报表一致，走 || 兜底直接命中）；
    旧键保留给过渡期——部署后云端模板要等有人打开报废页才会改名，这期间导入仍要能把旧名换算成产量报表的机台号 */
 const BD_QTY_MID = { "包布1#": "BH1", "包布2#": "BH2", "包布3#": "BH3", "包布4#": "BH4", "包布5#": "BH5", "包布6#": "BH6", "包布7#": "BH7", 零度: "C105", A1: "CB45" };
-/* 废料称重登记表里还在用的旧机台名：页面上已经没有这一行（机台模板升级时并进了组长行） */
-const BD_LEGACY = { 全钢机台: "三复合卧贴 D201～D204", 三复合全机台: "三复合卧贴 D201～D204", 包布机台: "包布 BH1～BH7", 包布机全机台: "包布 BH1～BH7" };
+/* 废料称重登记表里的「合计名」：几台机一起称的报废，页面上没有这一行。
+   2026-12-06 与生产确认：合计数由系统平均分到各机台——页面上现在就是这么手工分的（11 月中旬起包布 7 台每天 3×7 / 4×7 / 5×7），
+   组长行留空才会按本组机台自动相加；记到组长行手填的合计上，会把组长合计定死（手填的数不再跟机台变）。
+   - 三复合：平均分给这一班的全部 4 台（D201～D204）
+   - 包布：平均分给这一班里开动的机台（BH1～BH7；白班的包布1# 常常不开），怎么算「开动」见 bdLumpSplit */
+const BD_LUMPS = [
+  { key: "三复合", names: ["全钢机台", "三复合全机台", "三复合机台"], mids: ["D201", "D202", "D203", "D204"], running: false },
+  { key: "包布", names: ["包布机全机台", "包布机台", "包布全机台"], mids: ["BH1", "BH2", "BH3", "BH4", "BH5", "BH6", "BH7"], running: true },
+];
+function bdLumpOf(input) {
+  const s = bdNormName(input);
+  return BD_LUMPS.find((l) => l.names.includes(s)) || null;
+}
 /* 接口字段在记录里的名字（实际脱节在页面里记作 d）和预览里的叫法 */
 const BD_DIFF_LABEL = { o: "操作工", a1: "副手1", a2: "副手2", a3: "副手3", q: "产量", s: "实际报废 kg", r: "报废原因", tj: "实际脱节 分" };
 const bdRecKey = (f) => (f === "tj" ? "d" : f);
@@ -2369,7 +2381,8 @@ function bdResolve(tpl, sh, input, where, errors) {
   const byPt = rows.filter((x) => bdNormName(x.t.pt) === s);
   if (byPt.length === 1) return { i: byPt[0].i, t: byPt[0].t, leader: "" };
   if (byPt.length > 1) { errors.push(where + "：「" + shown + "」是 " + byPt.length + " 台机（" + byPt.map((x) => x.t.mid).join("、") + "）的统称，请写具体机台号"); return null; }
-  if (BD_LEGACY[s]) { errors.push(where + "：「" + shown + "」是几台机（" + BD_LEGACY[s] + "）的合计数，页面上没有这一行：请按机台分别填写，或把合计数填到组长行（m 填「钢丝圈组长」）的实际报废里"); return null; }
+  const lump = bdLumpOf(s);
+  if (lump) { errors.push(where + "：「" + shown + "」是几台机一起称的合计数，只能作为填报记录的一行、实际报废填合计数（" + lump.mids.join("、") + " 由系统自动平均分）"); return null; }
   errors.push(where + "：这个班次的机台里没有「" + shown + "」，请按接口文档机台表里的机台号填写");
   return null;
 }
@@ -2388,10 +2401,11 @@ function bdMergeRec(recs, k, set, t) {
   return { before, after: rec, same: !!before && impSameRow(before, rec) };
 }
 
-/* 一行记录改动前后的差异。报废原因页面不存等于机台默认值的值，这里按页面的显示效果来比 */
+/* 一行记录改动前后的差异。报废原因页面不存等于机台默认值的值，这里按页面的显示效果来比
+   （还没有记录的新行，页面上显示的也是这台机的默认原因——否则只补了姓名的新行会多列一条「报废原因 → 默认原因」） */
 function bdRecDiff(before, after, t) {
   const out = [];
-  const rVal = (rec) => (rec ? (bdEmpty(rec.r) ? (t.r || "") : rec.r) : undefined);
+  const rVal = (rec) => (bdEmpty(rec ? rec.r : "") ? (t.r || "") : rec.r);
   for (const [f, label] of Object.entries(BD_DIFF_LABEL)) {
     const k = bdRecKey(f);
     const from = f === "r" ? rVal(before) : before ? before[k] : undefined;
@@ -2414,6 +2428,94 @@ function bdPut(w, c, k, name, set, diffOf) {
   if (t.rt === "机台" || t.rt === "组长") w.touched.add(w.date + "|" + t.sh);
 }
 
+/* 把几个字段并进一行的现有记录（本次导入前面的步骤已经写过这一行时，接着它的结果写）。
+   这一行已经有改动时并进它的最后一条：预览里一行看全，撤销链条保持连贯（每一条的「改后」仍是下一条的「改前」——
+   只改第一条的话，同一台机分成两行写时撤销会把这一行误判成「后来被改过」）。
+   set 里的报废原因按页面的规矩：等于这台机的默认原因时不落记录。返回这一行有没有变化 */
+function bdAmend(w, c, k, set, label) {
+  const t = w.doc.tpl[Number(k.split("|")[1])];
+  const m = bdMergeRec(w.doc.recs, k, set, t);
+  if (m.same) return false;
+  let last = null;
+  for (let j = w.changes.length - 1; j >= 0; j--) if (w.changes[j].k === k) { last = w.changes[j]; break; }
+  const add = bdRecDiff(last ? last.after : m.before, m.after, t);   // 只算这一次新添的差异：已有的那条保留它自己的叫法（比如「胎面脱节 分」）
+  if (!add.length) return false;   // 页面上看不出变化（比如删掉一行本来就空着的记录）
+  if (m.after) w.doc.recs[k] = m.after; else delete w.doc.recs[k];
+  if (last) { last.diff = last.diff.concat(add); last.after = m.after; }
+  else {
+    w.changes.push({ c, op: m.before ? "upd" : "add", k, before: m.before, after: m.after, label, diff: add });
+    if (m.before) w.summary.upd++; else w.summary.add++;
+  }
+  if (t.rt === "机台" || t.rt === "组长") w.touched.add(k.slice(0, 10) + "|" + t.sh);
+  return true;
+}
+
+/* 合计行 → 平均分到各机台的实际报废（BD_LUMPS）。
+   - 写法是「替换」不是「相加」：这几台机这一班的报废就以合计数为准，同一份重复导入不会越加越多；
+     判断为没开的机台上原有的报废数清掉（不清合计会对不上）。
+     登记表是按机台分开称的那天，就照常按机台报、不要再报合计（同一班既报单机又报合计的，拦下来让 AI 来问）
+   - 分给谁：三复合 = 这一班的全部 4 台；包布 = 这一班里开动的机台，按顺序取第一个判断得出的：
+       ① 这一组里有产量 → 有产量的算开动（线上数据里开动的机台都有产量，没开的机台产量是空的；出勤名单只能当参考——
+          11-28 白班包布4# 名单上有主手，实际没开）；
+       ② 产量还没导入 → 出勤名单里有它的人、或者页面上这一行已经有姓名 / 报废 / 脱节的算开动；
+       ③ 都没有 → 按全部机台分并提醒。
+     ①②③ 都是按导入当时的数据分的；产量或名单到了以后把同样的数据再导一次，会按新情况重新分
+   - 除不尽时余数放在最后一台。组长行不动：留空就是按本组机台自动相加 */
+function bdLumpSplit(w, L, env, errors, warnings) {
+  const { date, sh, row, where, label, no } = L, def = L.lump;
+  const extra = ["o", "a1", "a2", "a3", "q", "tj"].filter((f) => f in row);
+  if (extra.length) { errors.push(where + "：「" + row.m + "」是几台机一起称的合计数，只能填实际报废 s（可带报废原因 r），不能填 " + extra.map((f) => BD_DIFF_LABEL[f] + "（" + f + "）").join("、")); return; }
+  if (!("s" in row) || bdEmpty(row.s)) { errors.push(where + "：「" + row.m + "」是几台机一起称的合计数，实际报废 s 要填合计数"); return; }
+  const want = new Set(def.mids);
+  const rows = w.tpl.map((t, i) => ({ t, i, mid: normKqMachineBase("", t.mid) })).filter((x) => x.t.sh === sh && x.t.rt === "机台" && want.has(x.mid));
+  if (!rows.length) { errors.push(where + "：机台模板的" + row.sh + "里没有「" + def.key + "」这一组机台（" + def.mids.join("、") + "），合计数没有地方可分"); return; }
+  const gk = date + "|" + sh + "|" + def.key;
+  const prev = env.seen.get(gk);
+  if (prev) { errors.push(where + "：与第 " + prev.no + " 行是同一班同一组的合计数（" + label + " " + def.key + "），请核对后只保留一行"); return; }
+  env.seen.set(gk, { no, set: {} });
+  const clash = rows.filter((x) => env.ownScrap.has(date + "|" + x.i));
+  if (clash.length) {
+    errors.push(where + "：同一班的「" + def.key + "」既按单机报了实际报废（" + clash.map((x) => x.t.mid).join("、") + "），又报了合计数「" + row.m + "」，只能选一种——登记表是分开称的就按机台报，不要再报合计");
+    return;
+  }
+  let targets = rows, how = "全部 " + rows.length + " 台", byQ = false, blind = false;
+  if (def.running) {
+    const recOf = (x) => w.doc.recs[date + "|" + x.i] || {};
+    const withQ = rows.filter((x) => (bdNum(recOf(x).q) || 0) > 0);
+    const kqShift = sh === "早" ? "白班" : "夜班";
+    const onRoster = new Set((((env.roster || {}).records) || []).filter((r) => r.d === date && r.s === kqShift && r.m).map((r) => r.m));
+    const on = rows.filter((x) => onRoster.has(x.mid) || [recOf(x).o, recOf(x).a1, recOf(x).a2, recOf(x).a3].some((v) => String(v == null ? "" : v).trim()) || !bdEmpty(recOf(x).s) || !bdEmpty(recOf(x).d));
+    if (withQ.length) { targets = withQ; how = "开动的 " + withQ.length + " 台"; byQ = true; }
+    else if (on.length) { targets = on; how = "开动的 " + on.length + " 台"; }
+    else blind = true;
+  }
+  const n = targets.length, total = bdRound2(bdNum(row.s));
+  const share = Math.floor(total / n * 100 + 1e-9) / 100;
+  let used = 0, lastV = share;
+  targets.forEach((x, j) => {
+    const v = j === n - 1 ? bdRound2(total - used) : share;
+    if (j === n - 1) lastV = v;
+    used = bdRound2(used + v);
+    const set = { s: v };
+    if ("r" in row) set.r = row.r;
+    bdAmend(w, "recs", date + "|" + x.i, set, label + " " + x.t.mid);
+  });
+  // 没参与分摊的机台上原有的报废数清掉（只在「有产量」时会有这种机台：②③ 里有机台上已经有报废数的都算开动）
+  const cleared = [];
+  rows.forEach((x) => {
+    if (targets.includes(x)) return;
+    const cur = w.doc.recs[date + "|" + x.i];
+    if (cur && !bdEmpty(cur.s) && bdAmend(w, "recs", date + "|" + x.i, { s: "" }, label + " " + x.t.mid)) cleared.push(x.t.mid + " " + impShow(cur.s) + " kg");
+  });
+  warnings.push("合计分摊：「" + row.m + "」" + total + " kg（" + label + "）已平均分到" + how + "（" + targets.map((x) => x.t.mid).join("、") + "），每台 " + share + " kg"
+    + (lastV !== share ? "，最后一台 " + lastV + " kg" : "")
+    + (byQ ? "（按这一班的产量判断哪些机台开着）" : "")
+    + (def.running && !byQ && !blind ? "（这一班还没有产量，按出勤名单和页面上已有的姓名判断哪些机台开着；产量到了以后把同样的数据再导一次，会按产量重新分）" : "")
+    + "。组长行不用填，留空就是按本组机台自动相加"
+    + (cleared.length ? "。" + cleared.join("、") + "：这一班没有产量、判断为没开，没有参与分摊，原来的报废数已清掉（这几台机的报废以这一行的合计数为准）" : "")
+    + (blind ? "。提醒：这一班还没有产量、出勤名单里也没有「" + def.key + "」的人，没能判断哪些机台开着，所以按全部分；产量或出勤名单到了以后，把同样的数据再导一次会按开动的机台重新分" : ""));
+}
+
 /* 与页面 syncProdShift 同一口径：用填报记录重建「这一天这一班」由报废表产生的产量记录（备注以 badge 开头的那几行）。
    产量报表里手工录的行不动；手工行的日期 / 班次 / 机台 / 姓名都对得上时，只更新它的产量。每一处增删改都记进 ops */
 function bdProdSync(prodDoc, doc, date, sh, ops) {
@@ -2425,13 +2527,16 @@ function bdProdSync(prodDoc, doc, date, sh, ops) {
   const slotOfMid = new Map();      // 产量报表里的机台号 → 填报记录的格子，撤销时产量行跟着它所属的那一格走
   const rebuilt = [];
   doc.tpl.forEach((t, i) => {
-    if (t.sh !== sh || t.rt !== "机台" || !/^(B\d{3}|C\d{3}|D\d{3}|BH\d|CB45)$/.test(t.mid)) return;
+    // 云端模板可能还是旧写法（包布1# / 零度：页面一打开才会就地改名并推上去）：先换算成产量报表的机台号再筛，
+    // 否则这几台机的产量行会被当成「没有再重建出来」而移除（2026-12-06 在旧模板的数据副本上实测：导入一次移除 7 行）
+    const mid = BD_QTY_MID[t.mid] || t.mid;
+    if (t.sh !== sh || t.rt !== "机台" || !/^(B\d{3}|C\d{3}|D\d{3}|BH\d|CB45)$/.test(mid)) return;
     const src = date + "|" + i;
-    slotOfMid.set(BD_QTY_MID[t.mid] || t.mid, src);
+    slotOfMid.set(mid, src);
     const r = doc.recs[src] || {};
     const q = bdNum(r.q);
     if (q == null || q <= 0) return;
-    const x = { mid: BD_QTY_MID[t.mid] || t.mid, p: String(r.o || "").trim(), q };
+    const x = { mid, p: String(r.o || "").trim(), q };
     const j = keep.findIndex((s) => s && s.d === date && s.sh === psh && s.m === x.mid && s.p === x.p);
     if (j >= 0) {
       if (impValEq(keep[j].q, x.q)) return;
@@ -2453,8 +2558,19 @@ function bdProdSync(prodDoc, doc, date, sh, ops) {
     ops.push({ op: "upd", id: row.id, before: o, after: row, src });
     return row;
   });
-  gone.forEach((r) => ops.push({ op: "remove", id: r.id, before: r, at: recs.indexOf(r), src: slotOfMid.get(r.m) }));
-  prodDoc.recs = keep.concat(fresh);
+  // 移除的行记下「这一班同步完之后」它应在的位置（原来的位置减去排在它前面、同样被移除的行数）：撤销是倒着做的，
+  // 按原来的位置倒序插回会跟后面的行交错（2026-12-06 在真实数据副本上实测：一次移除 7 行，撤销后 7 行跟后面的行一行隔一行）
+  [...gone].forEach((r, n) => ops.push({ op: "remove", id: r.id, before: r, at: recs.indexOf(r) - n, src: slotOfMid.get(r.m) }));
+  // 行的先后：原来就有的行留在原来的位置，只有新重建出来的行排在最后。页面保存时是把这一班的行删掉再追加到末尾，
+  // 导入这边如果也挪位置，撤销就没法回到导入前的样子（内容一样、行序不同）
+  const freshById = new Map(fresh.map((r) => [r.id, r])), placed = new Set(), out = [];
+  let j = 0;
+  recs.forEach((r) => {
+    if (mine(r)) { const f = freshById.get(r.id); if (f && !placed.has(f)) { placed.add(f); out.push(f); } }
+    else out.push(keep[j++]);
+  });
+  fresh.forEach((r) => { if (!placed.has(r)) out.push(r); });
+  prodDoc.recs = out;
   // 组长姓名同步到产量报表的组长表（键 = 日期|班次|工序，组长产量汇总用）
   const leadsBefore = prodDoc.leads && typeof prodDoc.leads === "object" && !Array.isArray(prodDoc.leads) ? prodDoc.leads : {};
   const leads = Object.assign({}, leadsBefore);
@@ -2491,6 +2607,8 @@ function impPlanBadge(mod, data, state, opt) {
   const names = (opt || {}).names || null;   // 姓名解析（kqNameResolver）：导入的姓名按考勤名单自动改正
   const ctx = { specIndex: new Map(), typeKeys: {} };
   const seen = new Map();   // 业务键 → 第一次出现时的行号和字段
+  const lumps = [];         // 填报记录里的合计行（包布机全机台、三复合全机台…）：其它行都写完后统一平摊，才能拿这一班的产量判断哪些机台开着
+  const ownScrap = new Set();   // 本次导入里按单机报了实际报废的行（「日期|行号」）：同一班同一组又报了合计的要拦下
   // 固定先处理填报记录、再处理脱节记录：两者写了同一台机的实际脱节时，以班组报为准；「补人员」只点名日期班次，放在最后
   for (const name of ["recs", "tuanjie", "roster"]) {
     const rawRows = data[name];
@@ -2511,6 +2629,8 @@ function impPlanBadge(mod, data, state, opt) {
       w.label = bdLabel(date, sh);
       if (name === "roster") { w.rosterOnly.add(date + "|" + sh); return; }
       if (name === "recs") {
+        const lump = bdLumpOf(n.row.m);
+        if (lump) { w.rosterRefs.add(date + "|" + sh); lumps.push({ lump, row: n.row, date, sh, where, label: w.label, no: i + 1 }); return; }
         const hit = bdResolve(w.tpl, sh, n.row.m, where, errors);
         if (!hit) return;
         if (hit.t.rt === "机台" || hit.t.rt === "组长") w.rosterRefs.add(date + "|" + sh);
@@ -2541,6 +2661,7 @@ function impPlanBadge(mod, data, state, opt) {
           for (const f of Object.keys(set)) if (!(f in prev.set) || bdEmpty(prev.set[f])) prev.set[f] = set[f];
         } else seen.set(key, { no: i + 1, set });
         if ("tj" in set) w.tjFromRecs.add(k);
+        if (!bdEmpty(set.s) && hit.t.rt === "机台") ownScrap.add(k);
         bdPut(w, "recs", k, hit.leader || hit.t.mid, set, (before, after) => bdRecDiff(before, after, hit.t));
         return;
       }
@@ -2572,6 +2693,8 @@ function impPlanBadge(mod, data, state, opt) {
       }
     });
   }
+  // 合计数平均分到各机台（放在最后：这一班的产量已经写进去了，判断「开动的机台」用得上）
+  for (const L of lumps) bdLumpSplit(w, L, { roster, ownScrap, seen }, errors, warnings);
   if (errors.length) return { errors, warnings, changes, summary };
   // 人员：从「每日出勤名单」补上空着的操作工 / 副手 / 组长（规则见 kqRosterPlan，与页面「从出勤名单调取」同一份）。
   // 只填空格：已填的姓名和所有数字都不动。范围 = 这次导入涉及的每一个「日期 + 班次」，外加「补人员」数据集点名的。
@@ -2602,19 +2725,9 @@ function impPlanBadge(mod, data, state, opt) {
         if (s && !String(cur && cur[f] != null ? cur[f] : "").trim()) set[f] = s;
       });
       if (!Object.keys(set).length) continue;
-      const before = cur && typeof cur === "object" ? cur : null;
-      const after = Object.assign({}, before || {}, set);
-      const diff = Object.keys(set).map((f) => ({ f, label: BD_DIFF_LABEL[f], from: impShow(before ? before[f] : undefined), to: impShow(set[f]) }));
-      // 这一格本次导入已经写过（比如写了脱节）：并进同一条改动——预览里一行看全，撤销也只记一次
-      const ex = changes.find((ch) => ch.k === k);
-      if (ex) { ex.after = after; ex.diff = ex.diff.concat(diff); }
-      else {
-        changes.push({ c: "roster", op: before ? "upd" : "add", k, before, after, diff,
-          label: bdLabel(date, sh) + " " + (p.kind === "leader" ? p.label.replace("组长 · ", "") + "组长" : w.tpl[p.i].mid) });
-        if (before) summary.upd++; else summary.add++;
-      }
-      w.doc.recs[k] = after;
-      cells += Object.keys(set).length;
+      // 这一格本次导入已经写过（比如写了脱节）：并进同一条改动——预览里一行看全，撤销也只记一次（见 bdAmend）
+      const moved = bdAmend(w, "roster", k, set, bdLabel(date, sh) + " " + (p.kind === "leader" ? p.label.replace("组长 · ", "") + "组长" : w.tpl[p.i].mid));
+      if (moved) cells += Object.keys(set).length;
     }
     if (cells) { nameCells.n += cells; nameCells.shifts.push(bdLabel(date, sh) + " " + cells + " 处"); w.touched.add(dk); }
   }
