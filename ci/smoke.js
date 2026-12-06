@@ -388,6 +388,61 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (bu.ok && bu.conflicts === 0 && Object.keys(B2.recs).length === 0 && P2.recs.length === 0)
       ok("撤销半制品批次（填报记录和产量报表同步的行一起恢复）"); else fail("import badge undo", JSON.stringify({ bu, recs: Object.keys(B2.recs).length, prod: P2.recs.length }).slice(0, 300));
 
+    // 半制品导入自动补人员：按「日期 + 班次」从每日出勤名单补上空着的操作工 / 副手 / 组长（只填空格）。
+    // 对应规则只在服务端有一份（kqRosterPlan），页面「从出勤名单调取」走 /api/workhour/roster-plan，用的也是它
+    {
+    const RD = "2026-10-06";
+    const kw2 = { dates: [RD], detail: [
+      [RD, "周二", "白班", "压出", "B201胎面", "主手", "王主手"], [RD, "周二", "白班", "压出", "B201", "供料", "赵供料"], [RD, "周二", "白班", "压出", "403", "卷取", "钱卷取"],
+      [RD, "周二", "白班", "压出", "", "组长", "孙组长"], [RD, "周二", "白班", "帘布", "203", "主手", "李主手"], [RD, "周二", "白班", "钢丝圈", "包布301", "学徒", "周学徒"],
+      [RD, "周二", "白班", "带束", "C402", "主手", "吴多余"],
+    ] };
+    const kc2 = await tokPost("/api/import/kaoqinwarn", { dryRun: false, data: kw2 });
+    const rp = await (await fetch(BASE + "/api/workhour/roster-plan?date=" + RD + "&shift=" + encodeURIComponent("早"), { headers: hdr })).json();
+    const rpRow = (mid) => ((rp.plan || {}).rows || []).find((x) => x.label === mid);
+    const rpLead = ((rp.plan || {}).rows || []).find((x) => x.kind === "leader");
+    if (rp.ok && (rp.plan.rows || []).length === 5 && rpRow("B201") && rpRow("B201").o === "王主手" && rpRow("B201").a.join() === "赵供料" && rpRow("B201").raws.join() === "B201"
+      && rpRow("B403") && rpRow("B403").o === "" && rpRow("B403").a.join() === "钱卷取" && rpRow("C203") && rpRow("C203").o === "李主手" && rpRow("BH1") && rpRow("BH1").a.join() === "周学徒"
+      && rpLead && rpLead.o === "孙组长" && rpLead.label === "组长 · 压出" && (rp.plan.unmatchedMids || []).join() === "C402" && rp.plan.nPeople === 7)
+      ok("GET /api/workhour/roster-plan（出勤名单 → 填报人员方案：主手 / 副手 / 组长、机台号归一化、对不上的列出来）");
+    else fail("workhour roster-plan", JSON.stringify(rp).slice(0, 500));
+    const B0 = JSON.parse((await lsVal("badge_v3")) || "null");
+    const iB201 = B0 ? B0.tpl.findIndex((t) => t.sh === "早" && t.rt === "机台" && t.mid === "B201") : -1;
+    const iB403 = B0 ? B0.tpl.findIndex((t) => t.sh === "早" && t.rt === "机台" && t.mid === "B403") : -1;
+    const iBH1 = B0 ? B0.tpl.findIndex((t) => t.sh === "早" && t.rt === "机台" && t.mid === "BH1") : -1;       // 出勤名单里的「包布301」归一化成 BH1（云端模板还是旧写法「包布1#」时也对得上，见本地 roster-equiv 测试）
+    const iLead = B0 ? B0.tpl.findIndex((t) => t.sh === "早" && t.rt === "组长" && t.pt === "压出") : -1;
+    const iC203 = B0 ? B0.tpl.findIndex((t) => t.sh === "早" && t.rt === "机台" && t.mid === "C203") : -1;
+    const nameDiffs = (r) => (r.changes || []).flatMap((c) => (c.diff || []).filter((x) => ["o", "a1", "a2", "a3"].includes(x.f)).map((x) => [c.label, x.f, x.to, c.coll]));
+    const tj2 = { d: RD, sh: "早班", "胎面": 0.5, "胎侧": 0, "内衬": 1.99, "帘布": 0.36, "带束": 0.44, "钢丝圈": 0 };
+    const rpv = await bdPost("/api/import/badge", { dryRun: true, data: { tuanjie: [tj2] } });
+    const nd = nameDiffs(rpv);
+    if (rpv.ok && !(rpv.errors || []).length && nd.length === 6 && nd.some((x) => x[0].endsWith("B201") && x[1] === "o" && x[2] === "王主手" && x[3] === "tuanjie")
+      && nd.some((x) => x[0].endsWith("B201") && x[1] === "a1" && x[2] === "赵供料") && nd.some((x) => x[0].endsWith("B403") && x[1] === "a1" && x[2] === "钱卷取")
+      && nd.some((x) => x[0].endsWith("压出组长") && x[1] === "o" && x[2] === "孙组长") && nd.some((x) => x[0].endsWith("C203") && x[1] === "o" && x[2] === "李主手")
+      && nd.some((x) => x[0].endsWith("BH1") && x[1] === "a1" && x[2] === "周学徒" && x[3] === "roster") && (rpv.warnings || []).some((w) => /人员：已从出勤名单补上 6 处/.test(w)))
+      ok("导入半制品数据时自动从出勤名单补人员（只填空格；同一行既写脱节又补姓名的在预览里并成一条）");
+    else fail("import badge roster", JSON.stringify({ err: rpv.errors, warn: rpv.warnings, nd }).slice(0, 600));
+    const rOff = await bdPost("/api/import/badge", { dryRun: true, fillRoster: false, data: { tuanjie: [tj2] } });
+    const rOnlyNight = await bdPost("/api/import/badge", { dryRun: true, data: { roster: [{ d: RD, sh: "夜班" }] } });
+    const rOnlyMiss = await bdPost("/api/import/badge", { dryRun: true, data: { roster: [{ d: "2026-10-05", sh: "早班" }] } });
+    const rNumMiss = await bdPost("/api/import/badge", { dryRun: true, data: { tuanjie: [{ d: "2026-10-05", sh: "早班", "胎面": 0.1, "胎侧": 0, "内衬": 0, "帘布": 0, "带束": 0, "钢丝圈": 0 }] } });
+    if (rOff.ok && nameDiffs(rOff).length === 0 && !(rOff.warnings || []).some((w) => /出勤名单|人员/.test(w)) && rOnlyNight.ok && (rOnlyNight.changes || []).length === 0
+      && rOnlyMiss.ok === false && /出勤名单里没有这一天的数据/.test((rOnlyMiss.errors || []).join("|")) && rNumMiss.ok && rNumMiss.changes.length > 0 && nameDiffs(rNumMiss).length === 0 && (rNumMiss.warnings || []).some((w) => /没有补上/.test(w)))
+      ok("补人员的边界（fillRoster:false 不补也不提醒；名单里没有的班次没有可补；「补人员」点名名单里没有的日期算校验不通过，只导数字则照常导入并提醒）");
+    else fail("import badge roster boundaries", JSON.stringify({ off: rOff.warnings, night: { ok: rOnlyNight.ok, n: (rOnlyNight.changes || []).length }, miss: rOnlyMiss.errors, num: { ok: rNumMiss.ok, warn: rNumMiss.warnings } }).slice(0, 500));
+    const rc = await bdPost("/api/import/badge", { dryRun: false, batchKey: "ci-badge-roster", note: "ci", data: { tuanjie: [tj2] } });
+    const B3 = JSON.parse((await lsVal("badge_v3")) || "null"), P3 = JSON.parse((await lsVal("prod_stat_v1")) || "null");
+    const r3 = B3.recs;
+    const ru = await bdPost("/api/import/batches/" + ((rc.batch || {}).id) + "/undo", {});
+    const B4 = JSON.parse((await lsVal("badge_v3")) || "null"), P4 = JSON.parse((await lsVal("prod_stat_v1")) || "null");
+    const ku2 = await tokPost("/api/import/batches/" + ((kc2.batch || {}).id) + "/undo", {});
+    if (rc.ok && rc.changed && iB201 >= 0 && r3[RD + "|" + iB201] && r3[RD + "|" + iB201].o === "王主手" && r3[RD + "|" + iB201].a1 === "赵供料" && r3[RD + "|" + iB201].d === 30 && r3[RD + "|" + iB403].a1 === "钱卷取" && r3[RD + "|" + iBH1] && r3[RD + "|" + iBH1].a1 === "周学徒"
+      && r3[RD + "|" + iLead].o === "孙组长" && r3[RD + "|" + iC203].o === "李主手" && (P3.leads || {})[RD + "|白班|压出"] === "孙组长" && !(RD + "|白班|帘布" in (P3.leads || {}))
+      && ru.ok && ru.conflicts === 0 && Object.keys(B4.recs).length === 0 && P4.recs.length === 0 && JSON.stringify(P4.leads || {}) === "{}" && ku2.ok)
+      ok("写入后姓名落在对应行、组长进产量报表的组长表；撤销时随批次一起撤掉");
+    else fail("import badge roster commit", JSON.stringify({ rc: { ok: rc.ok, sum: rc.summary }, b201: r3[RD + "|" + iB201], bh1: r3[RD + "|" + iBH1], lead: r3[RD + "|" + iLead], leads: P3 && P3.leads, ru, recs4: Object.keys(B4.recs).length, prod4: P4.recs.length, ku2 }).slice(0, 600));
+    }
+
     // 镜像表归属：物料收发存推送不再清掉原料称重的胶料收进 / 回丝 / 称重明细
     await jpost("/api/ls/put", { k: "weigh_sys_v1", v: JSON.stringify({ records: [{ id: "a1", m: "compound", s: "JL-001", d: "2099-01-01", k: "plan", qty: 1 }], shoujinEntries: [{ id: "s1", t: "shoujin", d: "2099-01-01", sh: "早班", jin: 1, cz: 1 }], huisiEntries: [{ id: "h1", d: "2099-01-01", sh: "早班", name: "A", price: 1, kg: 1 }] }) });
     await jpost("/api/ls/put", { k: "wms_inout_v3", v: JSON.stringify({ records: [{ id: "b1", m: "compound", s: "JL-002", d: "2099-01-01", k: "plan", qty: 2 }] }) });
