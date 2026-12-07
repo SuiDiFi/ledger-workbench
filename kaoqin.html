@@ -199,6 +199,8 @@
   .rvtag { background:#FFF1E0; color:#b4530a; font-weight:700; }
   .caltag { background:#E3F2FD; color:#1565c0; }
   .mvtag { background:#F3E5F5; color:#6a1b9a; }
+  .dp-team { padding:2px 9px; border:1px solid #d6dde6; background:#fff; border-radius:12px; cursor:pointer; font:inherit; font-size:12.5px; color:#44576b; white-space:nowrap; }
+  .dp-team:hover { border-color:#1a60c0; color:#1a60c0; }
   /* 入口横条：有识别存疑 / 队伍班组变了的人才出现（平时不占位置）；逐处校准时变成进度条 */
   .rv-bar { display:none; gap:10px; align-items:center; flex-wrap:wrap; background:#fff8ee; border:1px solid #f6cf94; border-radius:10px; padding:7px 12px; margin-bottom:12px; font-size:13px; color:#5a4a2f; }
   .rv-bar b.n { color:#c62828; font-size:16px; margin:0 2px; }
@@ -282,9 +284,11 @@
     <button id="v-anom" onclick="setView('anom')">异常出勤查询</button>
     <button id="v-sum" onclick="setView('sum')">出勤汇总</button>
     <button onclick="addPerson()">＋ 添加人员</button>
-    <button onclick="openDelPanel()" style="color:#c62828;border-color:#efb9b9">－ 删除人员（离职清理）</button>
+    <button onclick="openDelPanel()" style="color:#c62828;border-color:#efb9b9" title="一次删多名人员：在名单里勾选（可以全选、按队伍选、只选带离职 / 调岗标记的人）。删除前自动在云端留一份备份，7 天内可以撤销">－ 删除人员（可多选）</button>
+    <button onclick="tmOpen()" title="队伍可以改名、并入另一个队伍、整队删除（删除前自动备份，7 天内可以撤销）。要新建队伍用「＋ 添加人员」">队伍管理</button>
     <button id="clearMonBtn" onclick="clearMonthShifts()" style="color:#c62828;border-color:#efb9b9" title="清空当前页签（全部 / 某个队伍）所有人本月的班次格和 Excel 确认的出勤天数，人员名单保留。清空前先在云端留一份备份，7 天内可以撤销">清空本月考勤</button>
     <button id="undoClearBtn" onclick="undoClearMonth()" style="display:none;color:#1b5e20;border-color:#a5d6a7;background:#f1f8f3"></button>
+    <button id="undoDelBtn" onclick="undoDelete()" style="display:none;color:#1b5e20;border-color:#a5d6a7;background:#f1f8f3"></button>
     <input class="search" id="kw" placeholder="搜索姓名/班组…" oninput="filterRowsOnly()">
   </div>
   <div class="rv-bar" id="rvBar"></div>
@@ -444,7 +448,7 @@ function renderTabs() {
   const el = document.getElementById("tabs");
   const ts = DATA ? DATA.teams.map((t) => t.grp) : [];
   el.innerHTML = [`<button class="${TEAM === "__all" ? "on" : ""}" onclick="setTeam('__all')">全部 (${allPeople().length}人)</button>`]
-    .concat(ts.map((g) => { const n = DATA.teams.find((t) => t.grp === g).people.length; return `<button class="${TEAM === g ? "on" : ""}" onclick="setTeam('${esc(g)}')">${esc(g)} (${n}人)${newTeamTag(g)}</button>`; })).join("");
+    .concat(ts.map((g) => { const n = DATA.teams.find((t) => t.grp === g).people.length; return `<button class="${TEAM === g ? "on" : ""}" data-g="${esc(g)}" onclick="setTeam(this.dataset.g)">${esc(g)} (${n}人)${newTeamTag(g)}</button>`; })).join("");
 }
 /* 队伍名在更早的考勤里没出现过：页签上打个「新队伍」。队伍基本是固定的（用户 2026-12-08），多半是导入时把队伍、工程、班组合成了一个名字 */
 function newTeamTag(g) {
@@ -562,7 +566,7 @@ function renderIn(ps) {
     const s = sum(arr);
     body += `<tr class="sub" data-sub="${esc(g)}"><td colspan="5">${esc(g)} 小计（${arr.length}人）</td><td>${fmt2(s.days)}</td><td>${fmt2(s.rest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">${mixText(s)}</td></tr>`;
   }
-  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / H / 2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉；<b>鼠标停在格子上停一会儿、或右键格子</b>会弹出代码条，点一下代码即写入（框选一片后点＝刷满整片，点错按 Ctrl+Z 撤销；不想悬停就弹，点代码条右上角的「悬停弹出」关掉，之后右键格子仍能弹出）。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次清理多名离职/异动人员。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>橙色框的「？」格</b>是 AI 识别手写考勤表时拿不准的，带着原图：点一下就弹出原图和候选值，点候选值即校准（表格上方有「逐处校准」，一处一处来）。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
+  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / H / 2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉；<b>鼠标停在格子上停一会儿、或右键格子</b>会弹出代码条，点一下代码即写入（框选一片后点＝刷满整片，点错按 Ctrl+Z 撤销；不想悬停就弹，点代码条右上角的「悬停弹出」关掉，之后右键格子仍能弹出）。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次勾选删除多名人员（可以按队伍选、只选离职 / 异动人员），删除前自动在云端留备份，7 天内可点「撤销删除」恢复。<b>队伍管理</b> 给队伍改名、并入别的队伍、删除整队（删除整队同样可撤销）。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>橙色框的「？」格</b>是 AI 识别手写考勤表时拿不准的，带着原图：点一下就弹出原图和候选值，点候选值即校准（表格上方有「逐处校准」，一处一处来）。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
   restoreRange();
   paintReadMode();
 }
@@ -1825,7 +1829,7 @@ document.documentElement.addEventListener("mouseleave", () => { if (PK.open && !
          确实看不清的「维持「？」」。记录什么时候删、日志怎么记都在服务端（kqReviewAfterWrite），页面只跟着更新
    姓名：名字带「存疑」标记的，点名字弹出姓名卡：原图 + 候选的人（AI 给的 + 历史考勤里写法相近的，还能搜）→ 是已有的某个人 / 名字没错 / 改成别的名字
    逐处校准：按顺序一处一处来（姓名先、格子后），改完一处自动跳到下一处 */
-let RV = { items: [], auto: [], moves: [], newTeams: [], teamsBefore: null, by: new Map(), queue: null, qi: 0, cur: null, done: false };
+let RV = { items: [], auto: [], moves: [], newTeams: [], teamsBefore: null, delUndo: [], by: new Map(), queue: null, qi: 0, cur: null, done: false };
 const rvKey = (g, n, d) => g + "\u0001" + n + "\u0001" + d;
 const rvItKey = (it) => rvKey(it.grp, it.name, it.kind === "name" ? "n" : it.d);
 const kqBase = (n) => { const m = /^(.*)\(([^()]*)\)$/.exec(String(n || "")); return m && m[1] ? m[1] : String(n || ""); };
@@ -1835,6 +1839,8 @@ function rvSet(v) {
   RV.moves = v && Array.isArray(v.moves) ? v.moves : [];
   RV.newTeams = v && Array.isArray(v.newTeams) ? v.newTeams : [];       // 这个队伍名在更早的考勤里没出现过（队伍基本固定：多半是写法不对）
   RV.teamsBefore = v && v.teamsBefore && Array.isArray(v.teamsBefore.teams) ? v.teamsBefore : null;
+  RV.delUndo = v && Array.isArray(v.delUndo) ? v.delUndo : [];           // 这个月还能撤销的删除（服务端存的备份清单）
+  renderDelUndoBtn();
   RV.by = new Map(RV.items.map((it) => [rvItKey(it), it]));
   RV.queue = null; RV.qi = 0; RV.cur = null; RV.done = false;
   RV.crops = new Map();                                             // 取过的原图留在页面里（清单接口不带图）
@@ -2129,8 +2135,8 @@ function rvMovesRender() {
     return;
   }
   box.innerHTML = `<h3>这个月队伍 / 班组和以前不一样的人（${list.length}）</h3>
-    <p class="muted" style="margin-bottom:8px">和每个人以前最后一次出现时比。AI 识别手写表时也可能把队伍认错。「没错」= 这个班不用再列；「改回去」= 挪回以前的队伍 / 班组（工程、岗位也照以前）。</p>
-    ${RVM.all && list.length > 1 ? `<p style="margin-bottom:8px"><button type="button" class="rvn-more" onclick="rvMoveAllOk()">全部没错</button></p>` : ""}
+    <p class="muted" style="margin-bottom:8px">和每个人以前最后一次出现时比。AI 识别手写表时也可能把队伍认错。「没错」= 这个人不用再列；「改回去」= 挪回以前的队伍 / 班组（工程、岗位也照以前）。队伍基本是固定的，如果是因为导入时队伍名的写法和以前不一样，直接点「全部改回去」。</p>
+    ${RVM.all && list.length > 1 ? `<p style="margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="rvn-more" onclick="rvMoveAllBack()" title="把这些人都挪回以前的队伍 / 班组（工程、岗位也照以前）">全部改回去</button><button type="button" class="rvn-more" onclick="rvMoveAllOk()">全部没错</button></p>` : ""}
     ${list.map((m, i) => `<div class="rvn-row"><b>${esc(m.name)}</b><span class="meta">${esc(m.from.month)} 是 ${esc(m.from.grp)}${m.from.banzu ? " / " + esc(m.from.banzu) : ""} → 现在 ${esc(m.grp)}${m.banzu ? " / " + esc(m.banzu) : ""}</span><button type="button" onclick="rvMoveOk(${i})">没错</button><button type="button" onclick="rvMoveBack(${i})">改回去</button></div>`).join("")}
     <div class="rvn-acts"><button type="button" onclick="rvMovesClose()">关闭</button></div>`;
   document.getElementById("modal").style.display = "flex";
@@ -2142,6 +2148,7 @@ async function rvMoveDo(body, i, label) {
   RV.moves = RV.moves.filter((x) => !(x.grp === m.grp && x.name === m.name && x.banzu === m.banzu));
   RVM.list.splice(i, 1);
   RVM.needSync = true;
+  if (body.action === "move" && body.toGrp && body.toGrp !== body.grp) sideKeysMove([[body.grp, body.name, body.toGrp]]);   // 换了队伍：出勤天数、核对 / 备注跟着走
   rvMovesRender(); renderRv();
   setMsg(label + (r.merged ? "（那边已有一行，并了进去）" : ""));
   return true;
@@ -2149,6 +2156,16 @@ async function rvMoveDo(body, i, label) {
 function rvMoveOk(i) { const m = RVM.list[i]; return rvMoveDo({ m: MON, grp: m.grp, name: m.name, action: "move", confirm: true }, i, `${m.name}：队伍班组没错`); }
 function rvMoveBack(i) { const m = RVM.list[i]; return rvMoveDo({ m: MON, grp: m.grp, name: m.name, action: "move", toGrp: m.from.grp, banzu: m.from.banzu, gongcheng: m.from.gongcheng, gangwei: m.from.gangwei }, i, `${m.name}：已改回 ${m.from.grp}${m.from.banzu ? " / " + m.from.banzu : ""}`); }
 async function rvMoveAllOk() { if (!confirm(`剩下 ${RVM.list.length} 人的队伍 / 班组都没错？`)) return; while (RVM.list.length) { if (!(await rvMoveOk(0))) break; } }
+/* 全部改回去：服务端一次做完（每个人挪回以前的队伍 / 班组 / 工程 / 岗位，和一个人一个人点「改回去」结果一样） */
+async function rvMoveAllBack() {
+  if (!confirm(`把这 ${RVM.list.length} 人都改回以前的队伍 / 班组（工程、岗位也照以前）？`)) return;
+  const r = await rvPost("/api/kaoqin/review/moves", { m: MON, action: "back" });
+  if (!r.ok) { alert(r.error || "操作失败"); return; }
+  sideKeysMove(RVM.list.filter((x) => !r.failed.includes(x.name)).map((x) => [x.grp, x.name, x.from.grp]));
+  RVM.list = []; RVM.needSync = true;
+  rvMovesRender(); renderRv();
+  setMsg(`已把 ${r.n - r.failed.length} 人改回以前的队伍 / 班组${r.merged ? `（其中 ${r.merged} 人那边已有一行，并了进去）` : ""}${r.failed.length ? `，${r.failed.length} 人没成功：${r.failed.slice(0, 5).join("、")}` : ""}`);
+}
 function rvMovesClose() { const sync = RVM && RVM.needSync; RVM = null; closeModal(); renderRv(); if (sync) rvResync(); }
 
 /* 改名 / 并入 / 换队伍之后：名单和存疑清单重新拉一份（逐处校准的进度留着） */
@@ -2162,12 +2179,143 @@ async function rvResync() {
     if (!r.ok) return;
     const keep = { queue: RV.queue, qi: RV.qi, cur: RV.cur, done: RV.done };
     DATA = r;
+    if (TEAM !== "__all" && !DATA.teams.some((t) => t.grp === TEAM)) TEAM = "__all";   // 队伍被改名 / 并入 / 删掉了：回到「全部」
     rvSet(rr && rr.ok ? rr : null);
     Object.assign(RV, keep);
     SEL = null; EDIT = null; RNG = null; ANCHOR = null;
     renderTabs(); render(); renderRv();
     document.getElementById("hint").textContent = hintText();
   } catch (e) {}
+}
+
+/* ---------- 队伍管理：改名 / 并入 / 删除整队；撤销删除 ----------
+   用户 2026-12-08：「队伍可以新建但是没法删除和修改，已导入人员只有逐个删除功能」。
+   删除（整队或勾选的人）由服务端在同一个事务里先存备份再删，7 天内可以撤销；名单和备份清单改完后重新拉一份（rvResync） */
+let TM = null;                                      // 队伍管理对话框的状态 { ren: 正在改名的队伍名 }
+function renderDelUndoBtn() {
+  const b = document.getElementById("undoDelBtn");
+  if (!b) return;
+  const u = RV.delUndo && RV.delUndo[0];
+  b.style.display = u ? "" : "none";
+  if (u) {
+    b.textContent = `↩ 撤销删除（${clearAt(u.at)}）`;
+    b.title = `撤销 ${clearAt(u.at)} 的一次删除：${u.label || "人员"}（${u.n} 人${u.cells ? "、" + u.cells + " 格班次" : ""}${u.review ? "、" + u.review + " 处识别存疑" : ""}${u.noReview ? "；这次的识别存疑记录太多，没有备份" : ""}）。只补回现在还缺的人和还空着的格子，不会盖掉之后新填的内容（备份保留 7 天）`;
+  }
+}
+async function afterRosterChange(msg) {            // 名单变了（删了人 / 改了队伍）：重新拉一份，撤销按钮跟着更新
+  await rvResync();
+  renderDelUndoBtn();
+  if (msg) setMsg(msg);
+}
+async function undoDelete() {
+  const u = RV.delUndo && RV.delUndo[0];
+  if (!u) return;
+  flushEdit();
+  const r = await rvPost("/api/kaoqin/restore", { m: MON, id: u.id });
+  if (!r.ok) { alert(r.error || "撤销失败"); await afterRosterChange(); return; }
+  await afterRosterChange(`已撤销删除：补回 ${r.people} 人${r.cells ? `、${r.cells} 格班次` : ""}${r.review ? `、${r.review} 处识别存疑` : ""}（之后新填的内容没有动）`);
+}
+function tmOpen() {
+  flushEdit();
+  if (!DATA || !DATA.teams || !DATA.teams.length) { alert(`${MON} 还没有考勤数据`); return; }
+  TM = { ren: null };
+  tmRender();
+}
+function tmClose() { TM = null; closeModal(); renderRv(); }
+function tmRender() {
+  const box = document.getElementById("mbox");
+  const teams = DATA.teams.map((t) => ({ grp: t.grp, n: t.people.length }));
+  const hist = RV.teamsBefore, ren = TM.ren, g = ren ? teams.find((t) => t.grp === ren) : null;
+  const others = teams.filter((t) => t.grp !== ren).map((t) => t.grp);
+  const histOnly = hist ? hist.teams.filter((x) => !teams.some((t) => t.grp === x)) : [];   // 以前有、这个月还没有的队伍名
+  const val = (id) => { const e = document.getElementById(id); return e ? e.value : ""; };
+  const dlVals = (f) => [...new Set(allPeople().map((p) => String(p[f] || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh"));
+  const dl = (id, f) => `<datalist id="${id}">${dlVals(f).map((v) => `<option value="${esc(v)}">`).join("")}</datalist>`;
+  box.innerHTML = `<h3>队伍管理（${MON}）</h3>
+    ${hist ? `<p class="muted" style="margin-bottom:8px">${esc(hist.month)} 的队伍：${hist.teams.map((x) => `<b>${esc(x)}</b>`).join("、")}。队伍基本是固定的，这个月多出来的队伍名多半是导入时写法不对：可以改名，或并进已有的队伍。</p>` : ""}
+    <div style="max-height:44vh;overflow:auto">
+    ${teams.map((t) => `<div class="rvn-row"><b style="min-width:150px;flex:0 0 auto;text-align:left">${esc(t.grp)}${newTeamTag(t.grp)}</b><span class="meta">${t.n} 人</span>
+        <button type="button" data-tm="ren" data-g="${esc(t.grp)}">改名 / 并入</button><button type="button" data-tm="del" data-g="${esc(t.grp)}" style="border-color:#e0a0a0;color:#c62828">删除整队</button></div>`).join("")}
+    </div>
+    ${ren ? (g ? `<div style="margin-top:12px;padding:10px;border:1px solid #f0b07a;border-radius:8px;background:#fffaf3">
+        <div style="font-weight:700;margin-bottom:8px">「${esc(ren)}」改成哪个队伍（${g.n} 人一起过去）</div>
+        <div class="frow"><label>队伍名</label><input id="tm-to" list="tm-teams" value="${esc(val("tm-to"))}" placeholder="填已有的队伍名 = 并进去；填新名字 = 整队改名" maxlength="40">
+          <datalist id="tm-teams">${[...others, ...histOnly].map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
+        <div class="frow"><label>整队统一</label><input id="tm-banzu" list="tm-dl-bz" value="${esc(val("tm-banzu"))}" placeholder="班组（留空 = 不改）" maxlength="10"><input id="tm-gongcheng" list="tm-dl-gc" value="${esc(val("tm-gongcheng"))}" placeholder="工程（留空 = 不改）" maxlength="20"><input id="tm-gangwei" list="tm-dl-gw" value="${esc(val("tm-gangwei"))}" placeholder="岗位（留空 = 不改）" maxlength="20"></div>
+        ${dl("tm-dl-bz", "banzu")}${dl("tm-dl-gc", "gongcheng")}${dl("tm-dl-gw", "gangwei")}
+        <p class="muted" style="margin:4px 0 8px">「整队统一」会把这一队所有人的 班组 / 工程 / 岗位 设成一样的。这一队的人其实来自不同队伍时不要用它：关掉这里，去「队伍 / 班组要确认的人」里点「全部改回去」。</p>
+        <button type="button" data-tm="do" style="background:#2e9e5b;color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer">确定</button> <button type="button" data-tm="cancel">取消</button>
+      </div>` : "") : ""}
+    <div class="rvn-acts"><button type="button" onclick="tmMoves()">队伍 / 班组要确认的人（${RV.moves.length}）</button><button type="button" onclick="tmClose()">关闭</button></div>`;
+  document.getElementById("modal").style.display = "flex";
+}
+/* 对话框里的按钮：按 data-tm 分发（队伍名走 data-g，不拼进 onclick） */
+document.getElementById("modal").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tm]");
+  if (!b || !TM) return;
+  const g = b.dataset.g;
+  if (b.dataset.tm === "ren") { TM.ren = g; tmRender(); const x = document.getElementById("tm-to"); if (x) x.focus(); }
+  else if (b.dataset.tm === "del") tmDelete(g);
+  else if (b.dataset.tm === "do") tmRenameDo();
+  else if (b.dataset.tm === "cancel") { TM.ren = null; tmRender(); }
+});
+document.getElementById("modal").addEventListener("click", (e) => { if (e.target === e.currentTarget && TM) tmClose(); });   // 点遮罩 = 关闭
+function tmMoves() { TM = null; closeModal(); rvMovesOpen(); }     // 从队伍管理跳到清单：清单关掉后自己会重新拉名单
+function tmDelete(g) {
+  const t = DATA.teams.find((x) => x.grp === g);
+  if (!t) return;
+  const cells = t.people.reduce((a, p) => a + Object.keys(p.days || {}).length, 0);
+  if (!confirm(`删除 ${MON} 的「${g}」整队？\n\n· 这 ${t.people.length} 个人和他们的 ${cells} 格班次一起删除\n· 删除前自动在云端留一份备份，7 天内可以点「撤销删除」恢复\n· 系统自动录入的新员工删掉后，以后不再自动录入`)) return;
+  rvPost("/api/kaoqin/team", { m: MON, grp: g, action: "delete" }).then(async (r) => {
+    if (!r.ok) { alert(r.error || "删除失败"); return; }
+    if (TEAM === g) TEAM = "__all";
+    TM = null; closeModal();
+    await afterRosterChange(`已删除「${g}」整队 ${r.people} 人：点「撤销删除」可恢复（7 天内）`);
+  });
+}
+function tmRenameDo() {
+  const g = TM.ren, t = DATA.teams.find((x) => x.grp === g);
+  if (!t) { TM.ren = null; tmRender(); return; }
+  const to = document.getElementById("tm-to").value.trim();
+  if (!to) { alert("请填写队伍名：填已有的队伍名就是并进去，填新名字就是整队改名"); return; }
+  const info = { banzu: document.getElementById("tm-banzu").value.trim(), gongcheng: document.getElementById("tm-gongcheng").value.trim(), gangwei: document.getElementById("tm-gangwei").value.trim() };
+  const flat = Object.values(info).some(Boolean);
+  const into = DATA.teams.some((x) => x.grp === to);
+  if (!confirm(`${into ? `把「${g}」的 ${t.people.length} 人并进「${to}」？` : `把「${g}」改名为「${to}」（${t.people.length} 人）？`}${flat ? `\n\n这一队所有人的 ${Object.keys(info).filter((k) => info[k]).map((k) => ({ banzu: "班组", gongcheng: "工程", gangwei: "岗位" })[k]).join(" / ")}会统一设成：${Object.values(info).filter(Boolean).join(" / ")}` : ""}`)) return;
+  rvPost("/api/kaoqin/team", Object.assign({ m: MON, grp: g, action: "rename", to }, flat ? info : {})).then(async (r) => {
+    if (!r.ok) { alert(r.error || "改名失败"); return; }
+    // Excel 确认的出勤天数、异常查询的核对 / 备注按「队伍|姓名」存在页面自己的云端键里：跟着队伍名走
+    const names = t.people.map((p) => p.name);
+    sideKeysMove(names.map((nm) => [g, nm, to]));
+    if (TEAM === g) TEAM = to;
+    TM = null; closeModal();
+    await afterRosterChange(into ? `已把「${g}」并进「${to}」（${names.length} 人）` : `已把「${g}」改名为「${to}」（${names.length} 人）`);
+  });
+}
+async function xlKeysMove(moves) {                 // 换了队伍的人：Excel 确认的出勤天数（按「队伍|姓名」存）跟着走，那边已有的不覆盖
+  const mm = XLDAYS[MON];
+  let n = 0;
+  if (mm) for (const [g, nm, g2] of moves) {
+    const a = g + "|" + nm, b = g2 + "|" + nm;
+    if (mm[a] == null) continue;
+    if (mm[b] == null) mm[b] = mm[a];
+    delete mm[a]; n++;
+  }
+  if (n) await lsPut(XL_KEY, JSON.stringify(XLDAYS));
+  return n;
+}
+/* 换了队伍的人：按「队伍|姓名」存在页面自己云端键里的两样东西跟着走——Excel 确认的出勤天数、异常查询的核对 / 备注 */
+function sideKeysMove(moves) { return xlKeysMove(moves).then(() => anMoveMany(moves)); }
+function anMoveMany(moves) {                        // 队伍改名 / 并入后，这些人的核对 / 备注跟着走（按「队伍|姓名」存）
+  for (const [g, name, g2] of moves) for (const f of ["c", "r"]) { const k = anK(g, name, f); if (AN_DIRTY[k] !== undefined) { AN_DIRTY[anK(g2, name, f)] = AN_DIRTY[k]; delete AN_DIRTY[k]; } }
+  anQueue(async () => {
+    const doc = await anPull(), mm = doc[MON];
+    if (!mm || typeof mm !== "object") return 0;
+    let n = 0;
+    for (const [g, name, g2] of moves) { const a = g + "|" + name, b = g2 + "|" + name; if (mm[a] && !mm[b]) { mm[b] = mm[a]; n++; } if (mm[a]) { delete mm[a]; n++; } }
+    if (n) { await lsPut(AN_KEY, JSON.stringify(doc)); ANOTES = doc; }
+    return n;
+  });
 }
 document.getElementById("imp").addEventListener("change", async (e) => {
   const f = e.target.files[0];
@@ -2262,14 +2410,13 @@ async function delPerson(a) {
   const g = a.dataset.g, n = a.dataset.n;
   const p = allPeople().find((p) => p.grp === g && p.name === n);
   const ndays = p ? Object.keys(p.days).length : 0;
-  if (!confirm(`删除 ${g} 的「${n}」？该人 ${MON} 的全部班次记录（${ndays} 条）将一并删除。`)) return;
-  const r = await personPost({ m:MON, grp:g, name:n, action:"del" });
-  if (r.ok) {
-    const t = DATA.teams.find((t) => t.grp === g);
-    if (t) t.people = t.people.filter((p) => p.name !== n);
-    renderTabs(); render();
-    document.getElementById("hint").textContent = hintText();
-  }
+  if (!confirm(`删除 ${g} 的「${n}」？该人 ${MON} 的全部班次记录（${ndays} 条）将一并删除。\n\n删除前自动在云端留一份备份，7 天内可以点「撤销删除」恢复`)) return;
+  flushEdit();
+  // 和「删除人员」对话框走同一个接口：服务端先存备份再删
+  const r = await rvPost("/api/kaoqin/people/delete", { m: MON, people: [{ grp: g, name: n }] });
+  if (!r.ok) { alert(r.error || "删除失败"); return; }
+  SEL = null; RNG = null; ANCHOR = null;
+  await afterRosterChange(`已删除「${n}」：点「撤销删除」可恢复（7 天内）`);
 }
 /* ============ 删除人员：逐行 × + 离职/异动批量清理 ============ */
 const MOB_CODES = ["离职","辞职","旷离","调岗","无考勤","旷工"];
@@ -2311,35 +2458,32 @@ function openDelPanel() {
   if (!DATA || !DATA.teams) { alert("请先导入 Excel 考勤表"); return; }
   const mob = mobPeople();
   const box = document.getElementById("mbox");
-  box.innerHTML = `<h3>删除人员（离职 / 异动清理）</h3>
-    <p class="muted" style="margin-bottom:10px">已自动标出 <b style="color:#c62828">${mob.length}</b> 名带「离职 / 旷离 / 辞职 / 调岗 / 无考勤」标记的人员（淡红底）。勾选后删除会连同该人本月全部班次记录一并移除，请核对后再删。</p>
+  const chips = DATA.teams.map((t) => `<button type="button" class="dp-team" onclick="dpTeam(this)" data-g="${esc(t.grp)}" title="勾选「${esc(t.grp)}」的全部 ${t.people.length} 人（搜出来的才算）">${esc(t.grp)} (${t.people.length})</button>`).join("");
+  box.innerHTML = `<h3>删除人员（可多选）</h3>
+    <p class="muted" style="margin-bottom:10px">已自动标出 <b style="color:#c62828">${mob.length}</b> 名带「离职 / 旷离 / 辞职 / 调岗 / 无考勤」标记的人员（淡红底）。勾选后一起删除，连同各人本月全部班次记录。<b>删除前自动在云端留一份备份，7 天内可以点「撤销删除」恢复。</b>要删整个队伍、给队伍改名，用「队伍管理」。</p>
+    <div class="frow"><label>按队伍选</label>${chips}</div>
     <div class="frow"><label>搜索</label><input id="dp-kw" placeholder="姓名或队伍" oninput="filterDelList()"></div>
     <div class="frow"><button onclick="dpCheck(true)">全选当前列表</button><button onclick="dpCheck(false)">全不选</button><button onclick="dpCheckMob()">只选异动人员</button></div>
-    <div id="dp-list" style="max-height:46vh;overflow:auto;border:1px solid #e2e7ee;border-radius:8px;padding:4px 8px"></div>
+    <div id="dp-list" style="max-height:42vh;overflow:auto;border:1px solid #e2e7ee;border-radius:8px;padding:4px 8px"></div>
     <p style="margin-top:12px;text-align:right"><button onclick="closeModal()">取消</button> <button class="dangerbtn" onclick="doDelSelected()">删除选中人员</button></p>`;
   renderDelList(mob.map((p) => pkey(p.grp, p.name)));
   document.getElementById("modal").style.display = "flex";
 }
+function dpTeam(btn) {        // 按队伍选：这一队（搜出来的）人全勾上
+  const g = btn.dataset.g;
+  document.querySelectorAll("#dp-list input[type=checkbox]").forEach((i) => { if (i.dataset.g === g) i.checked = true; });
+}
 async function doDelSelected() {
-  const list = [...document.querySelectorAll("#dp-list input:checked")].map((i) => ({ g: i.dataset.g, n: i.dataset.n }));
+  const list = [...document.querySelectorAll("#dp-list input:checked")].map((i) => ({ grp: i.dataset.g, name: i.dataset.n }));
   if (!list.length) { alert("请先勾选要删除的人员"); return; }
-  if (!confirm(`确定删除这 ${list.length} 人？将连同各自本月全部班次记录一并删除，且不可撤销。`)) return;
-  let ok = 0, fail = 0;
-  for (const it of list) {
-    try {
-      const r = await personPost({ m: MON, grp: it.g, name: it.n, action: "del" });
-      if (r.ok) {
-        ok++;
-        const t = DATA.teams.find((x) => x.grp === it.g);
-        if (t) t.people = t.people.filter((p) => p.name !== it.n);
-      } else fail++;
-    } catch (e) { fail++; }
-  }
+  const cells = allPeople().filter((p) => list.some((x) => x.grp === p.grp && x.name === p.name)).reduce((a, p) => a + Object.keys(p.days || {}).length, 0);
+  if (!confirm(`确定删除这 ${list.length} 人（${cells} 格班次）？\n\n· 删除前自动在云端留一份备份，7 天内可以点「撤销删除」恢复\n· 系统自动录入的新员工删掉后，以后不再自动录入`)) return;
+  // 整批一个事务，服务端先存备份再删（以前是页面一个人一个人调、删了就找不回来）
+  const r = await rvPost("/api/kaoqin/people/delete", { m: MON, people: list });
+  if (!r.ok) { alert(r.error || "删除失败"); return; }
   closeModal();
   SEL = null; RNG = null; ANCHOR = null; UNDO = null;
-  renderTabs(); render();
-  document.getElementById("hint").textContent = hintText();
-  setMsg(`已删除 ${ok} 人${fail ? "，" + fail + " 人失败（可点「刷新」核对）" : " ✓"}`);
+  await afterRosterChange(`已删除 ${r.people} 人：点「撤销删除」可恢复（7 天内）`);
 }
 
 function addPerson() {

@@ -1029,6 +1029,10 @@ const EDITOR_WRITE_PATHS = new Set([
   "/api/kaoqin/import",
   "/api/kaoqin/review/keep",
   "/api/kaoqin/review/name",
+  "/api/kaoqin/review/moves",
+  "/api/kaoqin/team",
+  "/api/kaoqin/people/delete",
+  "/api/kaoqin/restore",
   "/api/kpi/quota",
   "/api/kpi/import",
   "/api/kaoqin-warn/import",
@@ -2739,7 +2743,7 @@ function kqReviewView(month) {
   // 这个月的哪些队伍名在更早的考勤里没出现过（队伍基本固定——用户 2026-12-08）：页签上打「新队伍」标记
   const before = kqTeamsBefore(month);
   const newTeams = before ? db.prepare("SELECT DISTINCT grp FROM kaoqin_people WHERE month = ?").all(month).map((r) => r.grp).filter((g) => !before.teams.includes(g)) : [];
-  return { items, auto, moves: kqMovesOf(month), teamsBefore: before, newTeams };
+  return { items, auto, moves: kqMovesOf(month), teamsBefore: before, newTeams, delUndo: kqDelList(month) };   // delUndo = 这个月还能撤销的删除
 }
 
 /* 把这个人（这一月的这一行）改成 toGrp / toName。目标那里已经有人 → 两行并成一行：目标已有的格子保留，空着的格子用搬过来的填；
@@ -2766,6 +2770,120 @@ function kqPersonMove(month, grp, name, toGrp, toName) {
   db.prepare("UPDATE kaoqin_days SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ?").run(toGrp, toName, month, grp, name);
   db.prepare("UPDATE kaoqin_review SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ?").run(toGrp, toName, month, grp, name);
   return { merged: false, moved: 0, dropped: 0 };
+}
+
+/* ---------- 队伍这一级：改名 / 并入 / 删除；删人的云端备份和撤销 ----------
+   用户 2026-12-08：「队伍可以新建但是没法删除和修改，已导入人员只有逐个删除功能」。
+   · 删人（一个队，或者勾选的若干人）：考勤格、识别存疑记录一起删；系统自动录入的新员工记成「已删，不再自动录入」。
+     删之前在同一个事务里把删掉的内容存进 ls_store（清单 kaoqin_del_undo_<月份>，每次一条数据），7 天内可以撤销（/api/kaoqin/restore）——
+     备份和删除要么都成、要么都没发生。撤销只补回现在还缺的人和还空着的格子，不会盖掉之后新填的内容
+   · 队伍改名：新名字这个月还没有队伍 = 整队改名；已经有了 = 并进去（那边有同名的人时拒绝：两个人并成一行会丢考勤，让人先处理）
+     人员一行一行走的还是 kqPersonMove（考勤格、识别存疑记录跟着人走） */
+const KQ_DEL_KEEP = 7 * 24 * 3600 * 1000, KQ_DEL_MAX = 5;
+const kqDelMetaKey = (m) => "kaoqin_del_undo_" + m;
+const kqDelDataKey = (m, id) => "kaoqin_del_undo_" + m + "_" + id;
+const kqLsGet = (key) => { const r = db.prepare("SELECT value FROM ls_store WHERE key = ?").get(key); return r && r.value != null ? String(r.value) : null; };
+const kqLsSet = (key, val) => db.prepare("INSERT INTO ls_store (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at").run(key, val, Date.now());
+const kqLsDel = (key) => db.prepare("DELETE FROM ls_store WHERE key = ?").run(key);
+/* 这个月还能撤销的删除，新的在前；过了 7 天的连数据一起清掉 */
+function kqDelList(m) {
+  let list = [];
+  try { list = JSON.parse(kqLsGet(kqDelMetaKey(m)) || "{}").list || []; } catch (e) { list = []; }
+  const keep = list.filter((x) => x && x.id && x.at > Date.now() - KQ_DEL_KEEP);
+  if (keep.length !== list.length) {
+    for (const x of list) if (!keep.includes(x)) kqLsDel(kqDelDataKey(m, x.id));
+    kqLsSet(kqDelMetaKey(m), JSON.stringify({ list: keep }));
+  }
+  return keep;
+}
+/* 系统自动录入的新员工被删掉：以后不再自动录入。以前（别的月份）自动录入过的，这个月也记一笔「已删」，建表时不再把他带进这个月 */
+function kqEnrollOff(month, name) {
+  const nm = kqSplitName(name).base;
+  const had = db.prepare("SELECT 1 FROM kaoqin_enroll WHERE name = ? AND state <> 'off'").get(nm);
+  db.prepare("UPDATE kaoqin_enroll SET state = 'off', note = '用户删除，不再自动录入', updated_at = ? WHERE month = ? AND name = ? AND state <> 'off'").run(Date.now(), month, nm);
+  if (had) db.prepare("INSERT OR IGNORE INTO kaoqin_enroll (month, name, state, note, updated_at) VALUES (?, ?, 'off', '用户删除，不再自动录入', ?)").run(month, nm, Date.now());
+}
+/* 删人并备份。list = [[队伍, 姓名], …]；label = 撤销按钮上显示的字。返回 { people, cells, review }
+   备份里带着这个人的识别存疑记录（连同原图裁片）；一份备份超过 8MB（原图太多）时不带存疑记录，只备份人和班次格 */
+function kqPeopleDelete(month, list, label) {
+  return impTransaction(() => {
+    const snap = { people: [], cells: 0, enr: [], review: [] };
+    const hasP = db.prepare("SELECT bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?");
+    const rvRows = db.prepare("SELECT d, kind, src, suggest, note, crop, box, page, state FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ?");
+    const seen = new Set();
+    for (const [grp0, name0] of list) {
+      const grp = String(grp0 == null ? "" : grp0), name = String(name0 == null ? "" : name0), k = grp + "\u0001" + name;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const r = hasP.get(month, grp, name);
+      if (!r) continue;
+      const days = {};
+      for (const c of db.prepare("SELECT d, code FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ?").all(month, grp, name)) days[String(c.d)] = c.code;
+      snap.cells += Object.keys(days).length;
+      snap.people.push(Object.assign({ grp, name }, r, { days }));
+      for (const v of rvRows.all(month, grp, name)) snap.review.push(Object.assign({ grp, name }, v));
+      const nm = kqSplitName(name).base;
+      const e = db.prepare("SELECT state, grp, note FROM kaoqin_enroll WHERE month = ? AND name = ?").get(month, nm);
+      snap.enr.push({ name: nm, had: !!e, state: e ? e.state || "" : "", grp: e ? e.grp || "" : "", note: e ? e.note || "" : "" });
+      kqEnrollOff(month, name);
+      db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+      db.prepare("DELETE FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+      db.prepare("DELETE FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+    }
+    if (snap.people.length) {
+      let body = JSON.stringify(snap);
+      const entry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), label: String(label || "").slice(0, 60), n: snap.people.length, cells: snap.cells };
+      if (body.length > 8e6) { snap.review = []; entry.noReview = true; body = JSON.stringify(snap); }   // 原图太多：这份备份不带识别存疑记录
+      entry.review = snap.review.length;
+      const all = [entry, ...kqDelList(month)], keep = all.slice(0, KQ_DEL_MAX);   // 最多留 5 次，最旧的连数据一起清掉
+      for (const x of all.slice(KQ_DEL_MAX)) kqLsDel(kqDelDataKey(month, x.id));
+      kqLsSet(kqDelDataKey(month, entry.id), body);
+      kqLsSet(kqDelMetaKey(month), JSON.stringify({ list: keep }));
+    }
+    return { people: snap.people.length, cells: snap.cells, review: snap.review.length };
+  });
+}
+/* 撤销删除：按备份补回来——人（这个月这个队里）已经有的不重复加，格子只填还空着的，新员工记录恢复成删之前的状态，
+   识别存疑记录补回删之前还有效的（同一处已经有了的不重复加；格子已经不是「？」的，读清单时会自己清掉）。返回 { people, cells, review } */
+function kqPeopleRestore(month, id) {
+  if (!kqDelList(month).some((x) => x.id === id)) return null;
+  let snap;
+  try { snap = JSON.parse(kqLsGet(kqDelDataKey(month, id)) || "null"); } catch (e) { snap = null; }
+  if (!snap || !Array.isArray(snap.people)) return null;
+  const out = impTransaction(() => {
+    const nd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+    const hasP = db.prepare("SELECT 1 FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?");
+    const insP = db.prepare("INSERT INTO kaoqin_people (month, grp, name, bh, banzu, gongcheng, gangwei) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    const hasD = db.prepare("SELECT 1 FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ? AND d = ?");
+    const insD = db.prepare("INSERT INTO kaoqin_days (month, grp, name, d, code) VALUES (?, ?, ?, ?, ?)");
+    let people = 0, cells = 0, review = 0;
+    for (const p of snap.people) {
+      const grp = String((p && p.grp) || ""), name = String((p && p.name) || "");
+      if (!grp || !name || grp.length > 40 || name.length > 20 || name.includes("\uFFFD")) continue;
+      if (!hasP.get(month, grp, name)) { insP.run(month, grp, name, String(p.bh || ""), String(p.banzu || ""), String(p.gongcheng || ""), String(p.gangwei || "")); people++; }
+      for (const [d, code] of Object.entries((p && p.days) || {})) {
+        const dn = Number(d);
+        if (!(dn >= 1 && dn <= nd) || code == null || code === "" || hasD.get(month, grp, name, dn)) continue;
+        insD.run(month, grp, name, dn, String(code)); cells++;
+      }
+    }
+    const hasR = db.prepare("SELECT 1 FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ?");   // 主键：(月份, 队伍, 姓名, 几号)
+    const insR = db.prepare("INSERT OR IGNORE INTO kaoqin_review (month, grp, name, d, kind, src, suggest, note, crop, box, page, state, batch_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    for (const r of snap.review || []) {
+      const grp = String((r && r.grp) || ""), name = String((r && r.name) || ""), dn = Number(r && r.d);
+      if (!grp || !name || !(dn >= 0 && dn <= nd) || hasR.get(month, grp, name, dn)) continue;
+      insR.run(month, grp, name, dn, r.kind || "cell", String(r.src || ""), typeof r.suggest === "string" ? r.suggest : JSON.stringify(r.suggest || []), String(r.note || ""), String(r.crop || ""), String(r.box || ""), String(r.page || ""), r.state || "pending", null, Date.now()); review++;
+    }
+    for (const e of snap.enr || []) {
+      if (!e || !e.name) continue;
+      if (e.had) db.prepare("UPDATE kaoqin_enroll SET state = ?, grp = ?, note = ?, updated_at = ? WHERE month = ? AND name = ?").run(e.state, e.grp, e.note, Date.now(), month, e.name);
+      else db.prepare("DELETE FROM kaoqin_enroll WHERE month = ? AND name = ? AND state = 'off' AND note = '用户删除，不再自动录入'").run(month, e.name);
+    }
+    kqLsDel(kqDelDataKey(month, id));
+    kqLsSet(kqDelMetaKey(month), JSON.stringify({ list: kqDelList(month).filter((x) => x.id !== id) }));
+    return { people, cells, review };
+  });
+  return Object.assign({ ok: true }, out);
 }
 
 /* ---------- 考勤月表：文件里出现的班组整组替换 ----------
@@ -5395,15 +5513,10 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       if (action === "del") {
-        /* 自动录入的新员工被删掉：以后不再自动录入。以前（别的月份）自动录入过的，这个月也记一笔「已删」，建表时不再把他带进这个月 */
-        const nm = kqSplitName(name).base;
-        const had = (await exec("SELECT 1 FROM kaoqin_enroll WHERE name = " + qs(nm) + " AND state <> 'off'")).length;
-        await exec("UPDATE kaoqin_enroll SET state = 'off', note = '用户删除，不再自动录入', updated_at = " + Date.now() + " WHERE month = " + qs(m) + " AND name = " + qs(nm) + " AND state <> 'off'");
-        if (had) db.prepare("INSERT OR IGNORE INTO kaoqin_enroll (month, name, state, note, updated_at) VALUES (?, ?, 'off', '用户删除，不再自动录入', ?)").run(m, nm, Date.now());
-        await exec(`DELETE FROM kaoqin_days WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
-        await exec(`DELETE FROM kaoqin_review WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
-        await exec(`DELETE FROM kaoqin_people WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
-        json(res, 200, { ok: true });
+        /* 和「删除人员」对话框同一个接口（kqPeopleDelete）：先存备份再删，7 天内可以撤销（/api/kaoqin/restore） */
+        const out = kqPeopleDelete(m, [[grp, name]], `人员「${name}」`);
+        writeAudit(currentUser, "kaoqin_people_del", `${m} ${grp}/${name}（${out.cells} 格；可撤销）`, ip);
+        json(res, 200, Object.assign({ ok: true }, out));
         return;
       }
       if (action === "info") {
@@ -5495,6 +5608,97 @@ const server = http.createServer(async (req, res) => {
       kqCalLog({ month: m, kind: "name", grp, name: toName, raw: name, suggest: sug, result: toName, how: sug.map((s) => kqSplitName(s).base).includes(kqSplitName(toName).base) ? "suggest" : "manual", by: who });
       writeAudit(currentUser, "kq_review_name", `${m} ${grp}/${name} → ${toGrp}/${toName}` + (out.merged ? `（并入已有的一行：搬过去 ${out.moved} 格` + (out.dropped ? `，${out.dropped} 格那边已有内容、没有覆盖` : "") + "）" : ""), ip);
       return json(res, 200, Object.assign({ ok: true }, out));
+    }
+
+    if (req.method === "POST" && pathname === "/api/kaoqin/review/moves") {
+      /* 「队伍 / 班组和以前不一样」整批处理。back = 全部改回去：每个人挪回以前的队伍，班组 / 工程 / 岗位也照以前
+         （用户 2026-12-08：队伍基本固定，以历史为准——12 月被写入 AI 并成的队伍名就这样一次改回）；
+         keep = 全部没错。一个人一个人做的结果和 /api/kaoqin/review/name（action = move）一样 */
+      const b = await readBody(req);
+      const m = String(b.m || ""), action = String(b.action || ""), who = currentUser.username;
+      if (!/^\d{4}-\d{2}$/.test(m) || (action !== "back" && action !== "keep")) return json(res, 400, { ok: false, error: "bad request" });
+      const list = kqMovesOf(m);
+      const out = { ok: true, n: list.length, merged: 0, failed: [] };
+      for (const p of list) {
+        try {
+          const raw = [p.grp, p.banzu].join("|");
+          if (action === "keep") {
+            kqCalLog({ month: m, kind: "move", grp: p.grp, name: p.name, raw, suggest: [], result: p.grp + "|" + p.banzu, how: "keep", by: who });
+            continue;
+          }
+          const f = p.from, tg = f.grp;
+          const o = impTransaction(() => {
+            const o = kqPersonMove(m, p.grp, p.name, tg, p.name);
+            db.prepare("UPDATE kaoqin_people SET banzu = ?, gongcheng = ?, gangwei = ? WHERE month = ? AND grp = ? AND name = ?").run(String(f.banzu || ""), String(f.gongcheng || ""), String(f.gangwei || ""), m, tg, p.name);
+            return o;
+          });
+          if (o.merged) out.merged++;
+          const after = db.prepare("SELECT banzu FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").get(m, tg, p.name) || {};
+          kqCalLog({ month: m, kind: "move", grp: p.grp, name: p.name, raw, suggest: [], result: tg + "|" + (after.banzu == null ? "" : after.banzu), how: "manual", by: who });
+        } catch (e) { out.failed.push(p.name); }
+      }
+      writeAudit(currentUser, "kq_review_moves", `${m} ${action === "keep" ? "队伍班组都没错" : "全部改回以前的队伍班组"}（${list.length} 人${out.merged ? "，并入已有的一行 " + out.merged : ""}${out.failed.length ? "，失败 " + out.failed.length : ""}）`, ip);
+      return json(res, 200, out);
+    }
+
+    if (req.method === "POST" && pathname === "/api/kaoqin/team") {
+      /* 队伍这一级：改名（新名字这个月已经有队伍 = 并进去）/ 删除整队（先备份，7 天内可撤销）。
+         Excel 确认的出勤天数、异常查询的核对 / 备注按「队伍|姓名」存在页面自己的云端键里，由页面跟着改 */
+      const b = await readBody(req);
+      const m = String(b.m || ""), grp = String(b.grp || "").trim(), action = String(b.action || "");
+      if (!/^\d{4}-\d{2}$/.test(m) || !grp || !action) return json(res, 400, { ok: false, error: "bad request" });
+      const rows = db.prepare("SELECT name FROM kaoqin_people WHERE month = ? AND grp = ? ORDER BY rowid").all(m, grp);
+      if (!rows.length) return json(res, 404, { ok: false, error: `${m} 没有「${grp}」这个队伍（页面可能需要刷新）` });
+      if (action === "delete") {
+        const out = kqPeopleDelete(m, rows.map((r) => [grp, r.name]), `队伍「${grp}」`);
+        writeAudit(currentUser, "kaoqin_team_del", `${m} ${grp}（${out.people} 人 / ${out.cells} 格${out.review ? " / " + out.review + " 处识别存疑" : ""}；可撤销）`, ip);
+        return json(res, 200, Object.assign({ ok: true }, out));
+      }
+      if (action === "rename") {
+        const to = String(b.to || "").trim();
+        // 队伍名会进页面自己的云端键（「队伍|姓名」）和页签：不要控制字符和竖线
+        if (!to || to.length > 40 || /[\u0000-\u001f\u007f\uFFFD|]/.test(to)) return json(res, 400, { ok: false, error: "新的队伍名不能为空、不超过 40 个字、不带竖线「|」" });
+        if (to === grp) return json(res, 400, { ok: false, error: "新名字和现在一样" });
+        const hasT = db.prepare("SELECT 1 FROM kaoqin_people WHERE month = ? AND grp = ? LIMIT 1").get(m, to);
+        if (hasT) {   // 并入：那边已经有同名的一个人 → 不动，让人先处理（两个人并成一行会丢考勤）
+          const hasP = db.prepare("SELECT 1 FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?");
+          const dup = rows.filter((r) => hasP.get(m, to, r.name)).map((r) => r.name);
+          if (dup.length) return json(res, 409, { ok: false, error: `「${to}」里已经有同名的 ${dup.length} 人：${dup.slice(0, 6).join("、")}${dup.length > 6 ? " 等" : ""}。并进去会把两个人的考勤混在一起，先把这几个人处理掉（改名或删除其中一行）再并入`, dup });
+        }
+        const sets = [], vals = [];
+        for (const f of ["banzu", "gongcheng", "gangwei"]) if (b[f] !== undefined && String(b[f] ?? "").trim() !== "") { sets.push(f + " = ?"); vals.push(String(b[f]).trim()); }
+        impTransaction(() => {
+          for (const r of rows) kqPersonMove(m, grp, r.name, to, r.name);
+          if (sets.length) db.prepare(`UPDATE kaoqin_people SET ${sets.join(", ")} WHERE month = ? AND grp = ?`).run(...vals, m, to);
+          db.prepare("UPDATE kaoqin_cal_log SET grp = ? WHERE month = ? AND grp = ?").run(to, m, grp);   // 这个月记过的校准日志跟着队伍名走
+          try { db.prepare("UPDATE kaoqin_enroll SET grp = ? WHERE month = ? AND grp = ? AND state <> 'off'").run(to, m, grp); } catch (e) {}
+        });
+        writeAudit(currentUser, "kaoqin_team_rename", `${m} ${grp} → ${to}（${rows.length} 人${hasT ? "，并入已有的队伍" : ""}${sets.length ? "；" + sets.map((s, i) => s.split(" ")[0] + "=" + vals[i]).join(" ") : ""}）`, ip);
+        return json(res, 200, { ok: true, people: rows.length, merged: !!hasT });
+      }
+      return json(res, 400, { ok: false, error: "unknown action" });
+    }
+
+    if (req.method === "POST" && pathname === "/api/kaoqin/people/delete") {
+      /* 删勾选的若干人（整批、一个事务；先备份，7 天内可撤销）。以前是页面一个人一个人调 /api/kaoqin/person，删了就找不回来 */
+      const b = await readBody(req);
+      const m = String(b.m || "");
+      if (!/^\d{4}-\d{2}$/.test(m) || !Array.isArray(b.people) || !b.people.length) return json(res, 400, { ok: false, error: "bad request" });
+      const list = b.people.slice(0, 2000).map((p) => [String((p && p.grp) || ""), String((p && p.name) || "")]).filter((x) => x[0] && x[1]);
+      const out = kqPeopleDelete(m, list, list.length === 1 ? `人员「${list[0][1]}」` : "勾选的人员");   // 撤销按钮上的字：一个人写名字（编号列的 ×），多个写「勾选的人员」
+      writeAudit(currentUser, "kaoqin_people_del", `${m} ${out.people} 人 / ${out.cells} 格${out.review ? " / " + out.review + " 处识别存疑" : ""}（可撤销）：` + list.slice(0, 20).map((x) => x[0] + "/" + x[1]).join("、") + (list.length > 20 ? ` 等 ${list.length} 人` : ""), ip);
+      return json(res, 200, Object.assign({ ok: true }, out));
+    }
+
+    if (req.method === "POST" && pathname === "/api/kaoqin/restore") {
+      /* 撤销删除（7 天内）：按备份补回还缺的人、还空着的格子、删掉的识别存疑记录 */
+      const b = await readBody(req);
+      const m = String(b.m || ""), id = String(b.id || "");
+      if (!/^\d{4}-\d{2}$/.test(m) || !/^[\w-]{4,40}$/.test(id)) return json(res, 400, { ok: false, error: "bad request" });
+      const out = kqPeopleRestore(m, id);
+      if (!out) return json(res, 404, { ok: false, error: "这次删除的备份已经不在了（超过 7 天，或者已经撤销过）" });
+      writeAudit(currentUser, "kaoqin_restore", `${m} 撤销删除：补回 ${out.people} 人 / ${out.cells} 格${out.review ? " / " + out.review + " 处识别存疑" : ""}`, ip);
+      return json(res, 200, out);
     }
 
     if (req.method === "POST" && pathname === "/api/kaoqin/import") {
