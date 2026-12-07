@@ -674,7 +674,7 @@ body.wv-legacy-view { background: #f1f4f9; }
     return html + "</tbody></table>";
   }
 
-  /** 表 3-A：按类别汇总（一行一类别；进仓数可点开看该类别各胶种） */
+  /** 表 3-A：按类别汇总（一行一类别；进仓数可点开看该类别各胶种；类别顺序用引擎里的 JL_CAT_ORDER） */
   function boardProcTable(arr) {
     const map = new Map();
     arr.forEach((r) => {
@@ -683,7 +683,7 @@ body.wv-legacy-view { background: #f1f4f9; }
       if (!g) { g = { p: k, cnt: 0, pl: 0, en: 0, us: 0 }; map.set(k, g); }
       g.cnt++; g.pl += r.pl || 0; g.en += r.en || 0; g.us += r.us || 0;
     });
-    const rows = Array.from(map.values()).sort((a, b) => b.en - a.en || String(a.p).localeCompare(String(b.p), "zh"));
+    const rows = Array.from(map.values()).sort((a, b) => jlCatRank(a.p) - jlCatRank(b.p) || b.en - a.en || String(a.p).localeCompare(String(b.p), "zh"));
     const total = rows.reduce((a, g) => a + g.en, 0);
     const maxEn = rows.reduce((a, g) => Math.max(a, g.en), 0);
     let html = `<table class="wv-tbl"><thead><tr><th class="idx">#</th><th style="width:16%">类别</th><th class="n" style="width:9%">胶种数</th><th class="n" style="width:12%">进仓数（吨）</th><th style="width:24%">各类别进仓占比</th><th class="n" style="width:11%">计划量</th><th class="n" style="width:14%">差异（进仓−计划）</th></tr></thead><tbody>`;
@@ -710,6 +710,7 @@ body.wv-legacy-view { background: #f1f4f9; }
       if (!g) { g = { p: r.p, rows: [] }; gmap.set(r.p, g); groups.push(g); }
       g.rows.push(r);
     });
+    groups.sort((a, b) => jlCatRank(a.p) - jlCatRank(b.p));   // 类别按固定顺序；同一类别里的胶种保持原来的顺序
     const maxEn = arr.reduce((a, r) => Math.max(a, r.en || 0), 0);
     let html = `<table class="wv-tbl"><thead><tr><th style="width:16%">类别</th><th style="width:34%">胶名</th><th class="n" style="width:14%">进仓数（吨）</th><th style="width:36%">占比（占全部进仓）</th></tr></thead><tbody>`;
     groups.forEach((g) => {

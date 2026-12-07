@@ -4470,7 +4470,11 @@ function jlDiffTable(arr){
   return html;
 }
 function jlPctCls(v){ return v>=20 ? '#7c3aed' : (v>=5 ? '#8b5cf6' : '#a78bfa'); }
-/** 卡片3-A：按类别汇总（一行一类别 → 进仓数 / 占比条 / 计划 / 差异，横向一次看全） */
+/* 「各类别进仓数」里类别的固定顺序（用户 2026-12-07 定）：全钢 → 垫胶 → 半钢 → 压延 → 钢丝圈 → 带束。
+   不在表里的类别（含没归类的「—」）排在最后；/wms-v2 的新版看板也用这一份（引擎脚本原样拼进 wms-v2.html） */
+const JL_CAT_ORDER = ['全钢内衬','全钢胎面','全钢胎侧','垫胶','半钢胎面','半钢胎侧','半钢内衬','压延','钢丝圈','带束'];
+function jlCatRank(p){ const i = JL_CAT_ORDER.indexOf(p||''); return i<0 ? JL_CAT_ORDER.length : i; }
+/** 卡片3-A：按类别汇总（一行一类别 → 进仓数 / 占比条 / 计划 / 差异，横向一次看全；类别按 JL_CAT_ORDER 排） */
 function jlProcSumTable(arr){
   const map = new Map();
   arr.forEach(r=>{
@@ -4479,7 +4483,7 @@ function jlProcSumTable(arr){
     if(!g){ g = { p:k, cnt:0, pl:0, en:0, us:0 }; map.set(k,g); }
     g.cnt++; g.pl += r.pl||0; g.en += r.en||0; g.us += r.us||0;
   });
-  const rows = Array.from(map.values()).sort((a,b)=> b.en-a.en || String(a.p).localeCompare(String(b.p),'zh'));
+  const rows = Array.from(map.values()).sort((a,b)=> jlCatRank(a.p)-jlCatRank(b.p) || b.en-a.en || String(a.p).localeCompare(String(b.p),'zh'));
   const total = rows.reduce((a,g)=>a+g.en,0);
   const maxEn = rows.reduce((a,g)=>Math.max(a,g.en),0);
   let html = `<div class="tbl-scroll" style="max-height:640px"><table class="jl-proc-tbl">
@@ -4524,6 +4528,7 @@ function jlUseTable(arr){
     if(!g){ g = { p:r.p, rows:[] }; gmap.set(r.p,g); groups.push(g); }
     g.rows.push(r);
   });
+  groups.sort((a,b)=> jlCatRank(a.p)-jlCatRank(b.p));   // 类别按固定顺序；同一类别里的胶种保持原来的顺序
   let html = `<div class="tbl-scroll" style="max-height:600px"><table class="jl-proc-tbl">
     <thead><tr><th style="width:130px">类别</th><th>胶名</th>
       <th class="r" style="width:110px">进仓数(吨)</th><th style="width:230px">占比(占全部进仓)</th></tr></thead><tbody>`;
