@@ -257,7 +257,7 @@
 <body>
 <header>
   <h1>考勤统计系统 <small id="kqver" style="font-size:12px;font-weight:400;color:#c8d6e5;margin-left:8px">v5.1 防误删版</small></h1>
-  <input type="month" id="mon" value="2026-11">
+  <input type="month" id="mon" title="默认是当前月份（每次打开都跟着日历走）；要看别的月份在这里选">
   <button onclick="load()">刷新</button>
   <button class="primary" onclick="document.getElementById('imp').click()">导入 Excel 考勤表</button>
   <input type="file" id="imp" accept=".xlsx">
@@ -367,7 +367,10 @@ const COUNT = {"Y1":"w12","Y":"w12","Y11":"w12","Y3":"n12","3":"n12","Y3Y":"n12"
   "2":"m12","H":"ot8","Ø":"late","ø":"late","X":"late","x":"late","⊕":"late"}; // oth = 出勤汇总里的「其他假」一栏；ot8 = 加班 8 小时；late = 迟到早退
 for (const s of OT_SHIFTS) for (const n of [1, 2, 3]) COUNT[`${s}-${n}`] = COUNT[s];
 const NIGHT = new Set(["Y3","3","Y3Y","3Y", "3-1","3-2","3-3","Y3-1","Y3-2","Y3-3"]);   // 夜班加班也是夜班（连续夜班的筛查要算上）
-let DATA = null, MON = "2026-11", NDAY = 30, TEAM = "__all", VIEW = "in";
+/* 默认看当前月份，每次打开都跟着日历走（用户 2026-12-08：以前写死 2026-11，到了 12 月每次打开都要手选） */
+const curMonth = () => { const n = new Date(); return n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0"); };
+let DATA = null, MON = curMonth(), NDAY = ndaysOf(MON), TEAM = "__all", VIEW = "in";
+document.getElementById("mon").value = MON;
 let XLDAYS = {}; // Excel 表确认的「在岗天数」（用户核对过，优先于代码实算）
 const XL_KEY = "kaoqin_xldays_v1";
 /* 官方记法「休息」那一行里原来不认识的几种（用户 2026-12-07 给的）：现在代码表里都认（CODES），都算休息天数。
