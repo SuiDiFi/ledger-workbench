@@ -236,6 +236,21 @@ function checkComposed(name, viewFile, engineFile, body) {
       const shellKeys = [...shell.matchAll(/\{ v: "([a-z]+)", name:/g)].map((m) => m[1]).sort().join(",");
       if (!missing.length && !left.length && adminKeys && adminKeys === shellKeys && /v: "dashboard", name: "系统运行"/.test(shell) && /IN_SHELL \? "系统运行" : "工作台"/.test(admin)) ok("新版工作台外壳：与演示模式同一个结构，没有标签栏 / 视图条 / 首页面板；左侧栏的管理页面清单与管理页一致（" + adminKeys + "）");
       else fail("新版工作台外壳结构", JSON.stringify({ missing, left, adminKeys, shellKeys }));
+      // 新版工作台没有二级视图条：带自己导航的页面（报废页侧栏、工时核对的页签条、二合一页的切换条）在这里必须由页面自己显示导航。
+      // 靠的是根节点上的 data-ledger-page-nav —— 桥接脚本见到它就不隐藏页面导航；旧版操控台没有这个标记，照旧由视图条接管
+      {
+        const bridge = fs.readFileSync(path.join(ROOT, "assets", "shell-bridge.js"), "utf8");
+        const old = fs.readFileSync(path.join(ROOT, "console.html"), "utf8");
+        const v2Root = (shell.match(/<html[^>]*>/) || [""])[0], oldRoot = (old.match(/<html[^>]*>/) || [""])[0];
+        const bad = [];
+        if (!/data-ledger-shell/.test(v2Root) || !/data-ledger-page-nav="1"/.test(v2Root)) bad.push("console-v2 根节点缺 data-ledger-shell / data-ledger-page-nav");
+        if (!/data-ledger-shell/.test(oldRoot) || /data-ledger-page-nav/.test(oldRoot)) bad.push("console.html 根节点标记不对（应只有 data-ledger-shell）");
+        if (!/hasAttribute\("data-ledger-page-nav"\)/.test(bridge)) bad.push("shell-bridge.js 没有读 data-ledger-page-nav");
+        if (!/const subnav = STRIP_TAKES_NAV \? SUBCONF : null;/.test(bridge)) bad.push("shell-bridge.js 隐藏页面导航的条件不对");
+        if (/querySelectorAll\(subnav\.items\)/.test(bridge)) bad.push("shell-bridge.js 切视图还在用 subnav.items（页面自己显示导航时会取不到）");
+        if (!bad.length) ok("页面自己的导航：新版工作台里由页面自己显示，旧版操控台里由视图条接管");
+        else fail("页面自己的导航由谁显示", bad.join("；"));
+      }
       if (!themeMiss.length) ok("共用主题里有外壳样式（舞台 / 外框 / 导航轨 / 顶栏 / 内容区 / 图标按钮 / 颗粒层）");
       else fail("共用主题缺外壳样式", themeMiss.join(" "));
       if (!/is-panel|renderPanel|ledger:resize|SHELL_MODE === "panel"/.test(admin)) ok("管理页里不留「首页面板」形态");
