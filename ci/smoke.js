@@ -528,6 +528,9 @@ function checkComposed(name, viewFile, engineFile, body) {
     const attOf = (o) => Object.keys(o).filter((c) => o[c] === 1 || (o[c] && o[c].day === 1)).sort();
     const pa = attOf(pageCODES), sa = attOf(srvDAY), ga = attOf(gxWORK);
     const need = ["2", "H", "Ø", "X", "⊕", "1-1", "Y3-2"];
+    // 考勤页默认月份 = 当前月份（用户 2026-12-08）：页面里不再写死某个月，打开时按日历算（真实浏览器里的核对在 cdp-codes.js）
+    if (!/id="mon"[^>]*value="\d{4}-\d{2}"/.test(pageSrc) && /let DATA = null, MON = curMonth\(\), NDAY = ndaysOf\(MON\)/.test(pageSrc) && /document\.getElementById\("mon"\)\.value = MON;/.test(pageSrc) && !/MON = "\d{4}-\d{2}"/.test(pageSrc))
+      ok("考勤页默认月份跟着当前月份走（页面里没有写死的月份）"); else fail("kaoqin default month", "");
     const colsOk = pa.every((c) => ["w12", "n12", "m12", "h8", "h4", "ot8", "late"].includes(pageCOUNT[c]));
     if (!tblErr && pa.length >= 30 && need.every((c) => pa.includes(c)) && JSON.stringify(pa) === JSON.stringify(sa) && JSON.stringify(sa) === JSON.stringify(ga) && colsOk &&
         pageSrc.includes('"⊕":"E1BEE7"') && pageSrc.includes("for (const c of OT_CODES) EXP_COLORS[c]"))
