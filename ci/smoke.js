@@ -501,6 +501,39 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (kc2.ok && kd2["1"] === "Y1" && kd2["2"] === "Y3" && kd2["3"] === "A" && kd2["4"] === "休" && kd2["5"] === "E" && kd2["6"] === "？" && kd2["7"] === "S" && kd2["8"] === "婚" && kd2["9"] === "*" && kd2["10"] === "Z" &&
         kunk.length === 1 && /代码\[Z\]系统不认识，已原样保存/.test(kunk[0]) && kbad.ok === false && /乱码/.test((kbad.errors || [])[0] || ""))
       ok("导入考勤月表：代码错写归正、产假 A / 婚假 婚 / 工伤 * 等假别都认（不提醒）、不认识的代码原样保存并提醒、乱码姓名报错"); else fail("import kaoqin codes", JSON.stringify({ kc2, kd2, kbad }).slice(0, 500));
+    // 出勤侧的记法（用户 2026-12-07 定：都算出勤 1 天，迟到早退不进奖罚）：中班 2、加班 H、「班次-小时」1-1 / Y3-2、迟到 ø、早退 x、迟到早退 ⊕——
+    // 导入不再提醒「不认识」、出勤天数各算 1 天（Excel 自带的在岗天数 = 7 和系统算的对得上）；真正不认识的（Z、把 Y 认成 H 的 H1）照样提醒。
+    // 规则有三份（考勤页 CODES、服务端 KAOQIN_CODE_DAY、岗效报表 WORK），出勤代码必须一致；考勤页每个出勤代码都要归进出勤汇总的某一栏、导出要有颜色
+    const NEWC = { month: "2099-03", teams: [{ grp: "ci出勤侧", people: [{ name: "丙", days: { "1": "2", "2": "H", "3": "1-1", "4": "Y3-2", "5": "ø", "6": "x", "7": "⊕", "8": "Z", "9": "H1" }, xl_days: 7 }] }] };
+    const kcA = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-att", data: NEWC });
+    const kd3 = (((await jget("/api/kaoqin/data?m=2099-03")).teams.find((t) => t.grp === "ci出勤侧") || { people: [{}] }).people[0].days || {});
+    const wA = (kcA.warnings || []).join("|");
+    const unkA = (kcA.warnings || []).filter((w) => /系统不认识/.test(w));
+    const gotA = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => kd3[String(d)]).join(",");
+    if (kcA.ok && gotA === "2,H,1-1,Y3-2,Ø,X,⊕,Z,H1" && unkA.length === 2 && /代码\[Z\]系统不认识/.test(unkA[0]) && /代码\[H1\]系统不认识/.test(unkA[1]) && !/Excel出勤/.test(wA))
+      ok("导入考勤月表：中班 2、加班 H、班次-小时（1-1 / Y3-2）、迟到 ø、早退 x、迟到早退 ⊕ 都认（不提醒）、各算 1 天出勤；Z 和 H1 照样提醒"); else fail("import kaoqin attendance codes", JSON.stringify({ kcA, gotA, unkA }).slice(0, 500));
+    const pageSrc = fs.readFileSync(path.join(ROOT, "kaoqin.html"), "utf8"), srvSrc = fs.readFileSync(path.join(ROOT, "server.js"), "utf8"), gxSrc = fs.readFileSync(path.join(ROOT, "sys", "半制品岗效报表.html"), "utf8");
+    const between = (s, a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i); return i < 0 || j < 0 ? "" : s.slice(i, j); };
+    let tblErr = "";
+    let pageCODES = {}, pageCOUNT = {}, srvDAY = {}, gxWORK = {};
+    try {
+      const pageTbl = new Function(between(pageSrc, "const CODES = {", "const NIGHT = new Set") + "\nreturn { CODES, COUNT };")();   // 页面的代码表 +「班次-小时」生成 + 归栏
+      pageCODES = pageTbl.CODES; pageCOUNT = pageTbl.COUNT;
+      srvDAY = new Function("return " + (/const KAOQIN_CODE_DAY = (\{[^\n]*\});/.exec(srvSrc) || [])[1])();
+      const otRe = eval((/const KAOQIN_OT_RE = (\/[^\n]*\/);/.exec(srvSrc) || [])[1]);
+      const otAll = ["1", "2", "3", "Y1", "Y2", "Y3"].flatMap((s) => [1, 2, 3].map((n) => s + "-" + n));
+      srvDAY = Object.assign({}, srvDAY, Object.fromEntries(otAll.filter((c) => otRe.test(c)).map((c) => [c, 1])));
+      gxWORK = new Function("const WORK = " + (/const WORK=(\{[^\n]*\});/.exec(gxSrc) || [])[1] + "; " + (/for\(const s of \[[^\n]*WORK\[s\+'-'\+n\]=1;/.exec(gxSrc) || [])[0] + "return WORK;")();
+    } catch (e) { tblErr = String(e && e.message || e); }
+    const attOf = (o) => Object.keys(o).filter((c) => o[c] === 1 || (o[c] && o[c].day === 1)).sort();
+    const pa = attOf(pageCODES), sa = attOf(srvDAY), ga = attOf(gxWORK);
+    const need = ["2", "H", "Ø", "X", "⊕", "1-1", "Y3-2"];
+    const colsOk = pa.every((c) => ["w12", "n12", "m12", "h8", "h4", "ot8", "late"].includes(pageCOUNT[c]));
+    if (!tblErr && pa.length >= 30 && need.every((c) => pa.includes(c)) && JSON.stringify(pa) === JSON.stringify(sa) && JSON.stringify(sa) === JSON.stringify(ga) && colsOk &&
+        pageSrc.includes('"⊕":"E1BEE7"') && pageSrc.includes("for (const c of OT_CODES) EXP_COLORS[c]"))
+      ok("考勤代码表：考勤页、服务端、岗效报表三处的出勤代码一致（" + pa.length + " 个），考勤页每个出勤代码都归进出勤汇总的某一栏、导出都有颜色"); else fail("kaoqin code tables", JSON.stringify({ tblErr, pa, sa, ga, colsOk }).slice(0, 600));
+    const docAtt = await (await fetch(BASE + "/api-docs.md")).text();
+    if (/班次-小时/.test(docAtt) && /ø/.test(docAtt) && /迟到早退/.test(docAtt) && /各算 1 天出勤/.test(docAtt)) ok("接口文档 7.1：代码表和出勤 / 休息天数的说明带上了出勤侧的记法"); else fail("api-docs attendance codes", docAtt.length);
     // 在岗天数：名单里有同名的人时用列表写法带上班组，服务端按考勤统计里的名字认人；两条指向同一个人要报错；对象写法里写错的名字给提醒
     const xl1 = await tokPost("/api/import/xldays", { dryRun: true, data: { "2099-02": [{ grp: "ci同名", name: "方晨", banzu: "B", days: 20 }, { grp: "ci同名", name: "方晨", days: 21 }] } });
     const xl2 = await tokPost("/api/import/xldays", { dryRun: true, data: { "2099-02": [{ grp: "ci同名", name: "方晨", days: 1 }, { grp: "ci同名", name: "方晨", days: 2 }] } });
@@ -509,7 +542,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (xl1.ok && xl1.summary.add === 2 && xlGot["2099-02 ci同名|方晨(B)"] === 20 && xlGot["2099-02 ci同名|方晨"] === 21 &&
         xl2.ok === false && /同一个人/.test((xl2.errors || [])[0] || "") && xl3.ok && xl3.warnings.length === 1 && /ci同名\|方dd/.test(xl3.warnings[0]))
       ok("导入在岗天数：列表写法认得出同名的人；对象写法里找不到的人给提醒"); else fail("import xldays same name", JSON.stringify({ xl1, xl2, xl3 }).slice(0, 500));
-    for (const b of [d1.batch, kc2.batch]) if (b && b.id) await tokPost("/api/import/batches/" + b.id + "/undo", {});
+    for (const b of [d1.batch, kc2.batch, kcA.batch]) if (b && b.id) await tokPost("/api/import/batches/" + b.id + "/undo", {});
 
     // 半制品报废与脱节：按「日期 + 班次 + 机台」合并进页面的填报表；云端还没有这份数据时用页面内置的机台模板建第一份；
     // 填报记录的实际脱节按小时导入、写入时 ×60（0.65 → 39 分）；班组报的脱节小时数换算成分写到各机台和组长行；产量同步到产量报表，撤销时一起恢复
