@@ -103,6 +103,8 @@
   .nav-item.opened .open-dot { display: block; }
   /* 新版本提示：GitHub 上有尚未更新到线上的提交时，在「系统管理与在线更新」入口上标红 */
   .nav-new { flex: none; background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; line-height: 1; padding: 3px 5px; border-radius: 999px; }
+  /* 意见反馈入口上的待办数字（待确认 / 待验收 / 待处理）：同一个红胶囊，数字要看得清，字放大一点 */
+  .nav-new.nav-count { min-width: 20px; padding: 2px 6px; font-size: 12px; line-height: 1.2; text-align: center; font-variant-numeric: tabular-nums; }
   .shell.collapsed .nav-item.has-new::after {
     content: ""; position: absolute; top: 6px; right: 12px; width: 8px; height: 8px; border-radius: 50%;
     background: var(--danger); box-shadow: 0 0 0 2px var(--side-bg);
@@ -703,6 +705,7 @@ const ICONS = {
   grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  message: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="11" y2="13"/></svg>',
 };
 
 const GROUPS = [
@@ -733,6 +736,8 @@ const GROUPS = [
     items: [
       { id: "kaoqin-gangxiao", path: "/kaoqin-gangxiao", name: "考勤统计 · 岗效报表", desc: "班组考勤录入与岗效工时、人员产出分析（二合一）", icon: "calendar", kw: "kaoqin kq 考勤 统计 班次 gangxiao gx 岗效 报表 二合一" },
       { id: "panel", path: "/panel", name: "综合录入看板", desc: "五模块统一录入、明细查询与趋势", icon: "grid", kw: "panel zonghe 综合 看板 趋势" },
+      // 意见反馈：提想法、报问题；口头说的需求在这里记成文字（提的人确认、上线后验收），见 server.js「意见反馈」一节
+      { id: "feedback", path: "/feedback", name: "意见反馈", desc: "提想法、报问题、看处理进度", icon: "message", kw: "feedback yijian fankui 意见 反馈 建议 需求 问题 想法 bug" },
     ]
   },
   {
@@ -773,6 +778,16 @@ function visibleModules() { return ALL_MODULES.filter(m => !m.adminOnly || isAdm
 /* ===== 新版本提示 =====
    管理员打开操控台时向服务端询问 GitHub 上是否有尚未更新到线上的提交（服务端检查后缓存 5 分钟，之后每 30 分钟再问一次） */
 let updateAvailable = null;   // null = 未知
+/* 意见反馈的待办数（左侧栏「意见反馈」入口上的红数字）：提出人看「待确认 + 待验收」，管理员看「还没写确认卡的新意见 + 已确认待开发」。
+   打开工作台时、之后每 5 分钟、切回这个标签页时各问一次；意见页里有变化时也会发消息过来（ledger:feedback-changed） */
+let feedbackTodo = 0;
+async function refreshFeedbackCount() {
+  try {
+    const r = await getJson("/api/feedback/count");
+    const n = Number(r && r.todo) || 0;
+    if (n !== feedbackTodo) { feedbackTodo = n; renderSidebar(); }
+  } catch (e) {}
+}
 async function refreshUpdateHint() {
   if (!isAdmin()) return;
   try {
@@ -800,11 +815,13 @@ function renderSidebar() {
           const isAct = activeId === it.id;
           const isOpen = openTabs.some(t => t.id === it.id && t.id !== "home");
           const isNew = it.id === "admin" && updateAvailable === true;
-        return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}${isNew ? " has-new" : ""}" data-id="${it.id}" title="${esc(it.name)}"${it.step ? ` aria-label="第 ${it.step} 步，${esc(it.name)}"` : ""} onclick="openModule('${it.path}')">
+          const fbN = it.id === "feedback" ? feedbackTodo : 0;
+        return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}${isNew || fbN ? " has-new" : ""}" data-id="${it.id}" title="${esc(it.name)}"${it.step ? ` aria-label="第 ${it.step} 步，${esc(it.name)}"` : ""} onclick="openModule('${it.path}')">
             <span class="step" aria-hidden="true">${it.step || ""}</span>
             ${ICONS[it.icon] || ICONS.grid}
             <span class="lbl">${esc(it.name)}</span>
             ${isNew ? '<span class="nav-new" title="有新版本可更新">新</span>' : ""}
+            ${fbN ? `<span class="nav-new nav-count" title="意见反馈里有 ${fbN} 条等你处理">${fbN}</span>` : ""}
             <i class="open-dot"></i>
           </button>`;
         }).join("");
@@ -1187,6 +1204,7 @@ window.addEventListener("message", e => {
     applyUpdateHint();
     if (d.version && typeof d.version === "object") applyVersionDisplay(d.version);
   }
+  else if (d.type === "ledger:feedback-changed") refreshFeedbackCount();   // 意见页里有新意见 / 状态变了：左侧栏的待办数字重新问一次
   else if (d.type === "ledger:ready") {
     // 子页已就绪：补发之前因未就绪而暂存的视图切换请求（合并页按旧地址打开时使用）
     const tab = openTabs.find(t => {
@@ -1511,6 +1529,9 @@ function applyVersionDisplay(vinfo) {
   loadDashboardMetrics();
   refreshUpdateHint();
   setInterval(refreshUpdateHint, 30 * 60 * 1000);
+  refreshFeedbackCount();
+  setInterval(refreshFeedbackCount, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFeedbackCount(); });
 
   // 支持 URL Hash 直达具体模块（如 /#/kaoqin 或 /#/weigh?view=registry）
   const initHash = location.hash ? location.hash.slice(1) : "";

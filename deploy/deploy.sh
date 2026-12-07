@@ -105,10 +105,19 @@ git -C "$REPO_DIR" reset --hard "$BEST_COMMIT"
 COMMIT=$(git -C "$REPO_DIR" rev-parse HEAD)
 SHORT_COMMIT=$(git -C "$REPO_DIR" rev-parse --short HEAD)
 COMMIT_MSG=$(git -C "$REPO_DIR" log -1 --pretty=%s)
+# 日志里的版本说明 = PR 标题：合并提交的标题是「Merge pull request #N from …」，看不出改了什么；
+# GitHub 把 PR 标题写在合并提交的正文第一行。（version.json 里照旧存提交标题，页面显示时由服务端读成 PR 标题）
+LOG_MSG="$COMMIT_MSG"
+case "$COMMIT_MSG" in
+  "Merge pull request #"*)
+    PR_TITLE=$(git -C "$REPO_DIR" log -1 --pretty=%b | grep -m1 -v '^[[:space:]]*$' || true)
+    if [ -n "$PR_TITLE" ]; then LOG_MSG="$PR_TITLE"; fi
+    ;;
+esac
 REL_NAME="$(date '+%Y%m%d_%H%M%S')_${SHORT_COMMIT}"
 REL_DIR="$RELEASES_DIR/$REL_NAME"
 
-echo "      目标提交: $SHORT_COMMIT | $COMMIT_MSG"
+echo "      目标提交: $SHORT_COMMIT | $LOG_MSG"
 
 # 2. 导出到不可变发布目录（绝不覆盖运行中目录，不碰 /opt/ledger/data）
 echo "[2/6] 构建发布目录 $REL_NAME ..."

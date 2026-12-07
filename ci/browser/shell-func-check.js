@@ -76,7 +76,7 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   // 1. 结构
   check("结构：没有标签栏、没有二级视图条，内容区一次只有一个页面（首屏是「工作台」）", !s.tabbar && !s.subnav && s.active === "pane-home" && s.hash === "" && s.railActive === "home" && s.back === false, s);
   check("结构：左侧栏分组 = 工作台 › 业务板块（默认展开）› 账号与接入 › 版本与发布 › 数据与审计", s.groups === "工作台 > 业务板块 > 账号与接入 > 版本与发布 > 数据与审计", s.groups);
-  check("结构：管理页面逐项列出（8 项），业务板块 9 项带序号", s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel,admin:users,admin:tokens,admin:update,admin:dashboard,admin:backups,admin:batches,admin:loginlog,admin:operlog", s.items);
+  check("结构：管理页面逐项列出（8 项），业务板块 10 项（7 项带序号 + 考勤统计 · 岗效报表 / 综合录入看板 / 意见反馈）", s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel,feedback,admin:users,admin:tokens,admin:update,admin:dashboard,admin:backups,admin:batches,admin:loginlog,admin:operlog", s.items);
   check("结构：舞台 → 悬浮圆角外框 → 导航轨 + 工作区（顶栏 + 内容区），与演示模式同一套类名", await A.ev(`(() => { const st = document.querySelector("body > .stage"), fr = st && st.querySelector(":scope > .app-frame#frame"), rail = fr && fr.querySelector(":scope > .rail.m-rail"), ws = fr && fr.querySelector(":scope > .workspace#workspace"); return !!(st && fr && rail && ws && ws.querySelector(":scope > .topbar") && ws.querySelector(":scope > .content#stage") && fr.querySelector(".rail-brand .brand-mark") && document.getElementById("navThumb")); })()`));
   check("首页：问候 + 今日工作流 + 4 张指标卡；没有板块卡片、最近访问、系统运行栏", await A.ev(`(() => { const h = document.getElementById("pane-home"); const n = (sel) => h.querySelectorAll(sel).length; return n("#flowCard") === 1 && n(".kpi-card") === 4 && n("#heroGreeting") === 1 && !h.querySelector("#domainGrid, #recentSection, #sysBand, #sysFrame"); })()`));
   check("首页：面包屑只有「工作台」，品牌区带 V2.0，页面无横向溢出", s.crumbs === "|none|工作台" && (await A.ev(`document.querySelector(".brand-ver").textContent`)) === "V2.0" && s.docScrollW <= s.vw, s.crumbs);
@@ -194,7 +194,7 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   check("准备：切换成录入员", (await login(A, edUser, edPass)) === 200);
   await A.go(base + "/console-v2", 5500);
   s = await A.ev(S);
-  check("录入员：左侧栏只有「工作台」和「业务板块」，没有管理页面", s.groups === "工作台 > 业务板块" && s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel", { groups: s.groups, items: s.items });
+  check("录入员：左侧栏只有「工作台」和「业务板块」，没有管理页面（意见反馈在业务板块最后）", s.groups === "工作台 > 业务板块" && s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel,feedback", { groups: s.groups, items: s.items });
   await A.ev(`openModule("/admin-v2?view=users")`); await sleep(500);
   s = await A.ev(S);
   check("录入员：直接输管理页地址进不去（提示无权限，仍停在「工作台」）", s.active === "pane-home" && dialogs.length === 1 && /无权限/.test(dialogs[0]), { active: s.active, dialogs: dialogs.slice() });

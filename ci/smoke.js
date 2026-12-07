@@ -91,7 +91,8 @@ function checkComposed(name, viewFile, engineFile, body) {
       env: Object.assign({}, process.env, {
         PORT: String(PORT), HOST: "127.0.0.1",
         DB_PATH: path.join(tmp, "ledger_ci.db"), BACKUP_DIR: path.join(tmp, "backups"),
-        GIT_REPO_DIR: path.join(tmp, "no-repo"),
+        // 代码仓库与发布目录启动时都还不存在（更新检查应报「不支持」、历史版本为空）；下面「版本说明」一段会现造出来
+        GIT_REPO_DIR: path.join(tmp, "repo"), RELEASES_DIR: path.join(tmp, "releases"),
         AUTH_SECRET: "ci-smoke-secret-not-for-production",
         INIT_ADMIN_USER: USER, INIT_ADMIN_PASS: PASS,
       }),
@@ -200,7 +201,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (r.status === 200 && /text\/css/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && themeBody === themeDisk)
       ok("GET /assets/v2-theme.css（新版外观共用主题；与仓库文件一致，不缓存）");
     else fail("GET /assets/v2-theme.css", "status " + r.status + " 一致=" + (themeBody === themeDisk));
-    const THEME_PAGES = ["admin-v2.html", "console-v2.html", "wms-v2.html"];
+    const THEME_PAGES = ["admin-v2.html", "console-v2.html", "wms-v2.html", "feedback.html"];
     for (const f of THEME_PAGES) {
       const n = (fs.readFileSync(path.join(ROOT, f), "utf8").match(/<link rel="stylesheet" href="\/assets\/v2-theme\.css">/g) || []).length;
       if (n === 1) ok(f + " 引用共用主题（一处）"); else fail(f + " 引用共用主题", "找到 " + n + " 处");
@@ -217,7 +218,7 @@ function checkComposed(name, viewFile, engineFile, body) {
         for (const m of s.matchAll(/var\(\s*(--[a-z0-9-]+)/g)) if (!here.has(m[1])) bad.push(f + " → " + m[1]);
       }
       if (bad.length) fail("主题取值都有定义", [...new Set(bad)].slice(0, 8).join("，"));
-      else ok("主题取值都有定义（三个页面用到的变量都有出处）");
+      else ok("主题取值都有定义（" + THEME_PAGES.length + " 个页面用到的变量都有出处）");
     }
     // 新版工作台的外壳与演示模式的管理后台是同一个（单页切换）：结构上必须是
     //   .stage > .app-frame > [.rail（#railNav + #navThumb）+ .workspace（.topbar + .content#stage）]
@@ -321,6 +322,44 @@ function checkComposed(name, viewFile, engineFile, body) {
     const chk = await (await fetch(BASE + "/api/admin/update/check", { headers: hdr })).json();
     if (chk.ok && chk.supported === false) ok("GET /api/admin/update/check（无代码仓库 → supported=false）");
       else fail("GET /api/admin/update/check", JSON.stringify(chk).slice(0, 200));
+
+    // 版本说明 = PR 标题：合并提交的标题是「Merge pull request #N from …」，看不出改了什么；GitHub 把 PR 标题写在合并提交的正文第一行。
+    // 现造一个小仓库（一次「合并进主线」+ 一次直接提交）和两个发布目录，核对历史版本读出来的说明：
+    // 合并提交 → PR 标题 + PR 号；普通提交 → 提交标题照旧。部署脚本更新日志里的那一行同样读成 PR 标题。
+    {
+      const repo = path.join(tmp, "repo");
+      const git = (...a) => {
+        const r = spawnSync("git", ["-C", repo, "-c", "user.name=ci", "-c", "user.email=ci@example.com", "-c", "commit.gpgsign=false"].concat(a), { encoding: "utf8" });
+        if (r.status !== 0) throw new Error("git " + a.join(" ") + " 失败：" + String(r.stderr || "").slice(0, 200));
+        return r.stdout.trim();
+      };
+      fs.mkdirSync(repo, { recursive: true });
+      git("init", "-q");
+      git("commit", "-q", "--allow-empty", "-m", "init");
+      const mainBranch = git("rev-parse", "--abbrev-ref", "HEAD");   // 默认分支名各机器不同（main / master），按实际的来
+      git("checkout", "-q", "-b", "feat-x");
+      git("commit", "-q", "--allow-empty", "-m", "feat(ci): 功能提交（不单独出现在版本说明里）");
+      git("checkout", "-q", mainBranch);
+      const PR_TITLE = "测试 PR 标题：历史版本的提交说明读成这一行";
+      git("merge", "--no-ff", "--no-edit", "-q", "feat-x", "-m", "Merge pull request #12 from ci/feat-x", "-m", PR_TITLE);
+      const mergeSha = git("rev-parse", "HEAD");   // -q 下 commit / merge 不回显提交号，单独取
+      const DIRECT_MSG = "fix(ci): 直接推主线的提交，说明照旧用提交标题";
+      git("commit", "-q", "--allow-empty", "-m", DIRECT_MSG);
+      const directSha = git("rev-parse", "HEAD");
+      const mkRel = (name, commit, message) => {
+        fs.mkdirSync(path.join(tmp, "releases", name), { recursive: true });
+        fs.writeFileSync(path.join(tmp, "releases", name, "version.json"), JSON.stringify({ commit, branch: "main", message, release: name, deployedAt: new Date().toISOString() }));
+      };
+      mkRel("20991230_090000_" + mergeSha.slice(0, 7), mergeSha, "Merge pull request #12 from ci/feat-x");
+      mkRel("20991231_090000_" + directSha.slice(0, 7), directSha, DIRECT_MSG);
+      const rels = ((await (await fetch(BASE + "/api/admin/system", { headers: hdr })).json()).releases) || [];
+      const rm = rels.find((x) => x.commit === mergeSha), rd = rels.find((x) => x.commit === directSha);
+      const deploySh = fs.readFileSync(path.join(ROOT, "deploy", "deploy.sh"), "utf8");
+      if (rm && rm.message === PR_TITLE && rm.pr === 12 && rm.label === "v2099.12.30-0900" && rd && rd.message === DIRECT_MSG && rd.pr === 0 && rels.length === 2
+        && /"Merge pull request #"\*\)/.test(deploySh) && /目标提交: \$SHORT_COMMIT \| \$LOG_MSG/.test(deploySh))
+        ok("版本说明 = PR 标题（历史版本：合并提交读成 PR 标题并带 PR 号，直接推主线的照旧；部署日志的目标提交一行同样读成 PR 标题）");
+      else fail("版本说明 = PR 标题", JSON.stringify({ rm, rd, n: rels.length }).slice(0, 400));
+    }
     // 工时核对 · 加班管控：空库时应返回 ok=false 并带提示，而不是报错
     const wh = await (await fetch(BASE + "/api/workhour/data", { headers: hdr })).json();
     if (wh && wh.ok === false && wh.error) ok("GET /api/workhour/data（空库返回 ok=false 并带提示）");
@@ -971,6 +1010,144 @@ function checkComposed(name, viewFile, engineFile, body) {
     const docHtml = await (await fetch(BASE + "/api-docs")).text();
     if (/### 8\.1 机台名称对照/.test(docMd) && /裸钢圈101/.test(docMd) && /立贴210/.test(docMd) && /包布1#/.test(docMd) && /### 8\.2 姓名自动校准与新员工/.test(docMd) && /<!-- gen:kq-machines --><table/.test(docHtml) && /裸钢圈101/.test(docHtml))
       ok("接口文档 8.1 机台名称对照、8.2 姓名校准与新员工（网页版和纯文本版都有，机台表由代码生成）"); else fail("kq docs", docMd.slice(docMd.indexOf("8 · 工时核对"), docMd.indexOf("8 · 工时核对") + 600));
+    }
+
+    /* ===== 意见反馈：提交 → 写确认卡 → 提出人确认 → 做 → 上线 → 验收；谁能看到、截图、待办数 =====
+       三个账号各提交一条（同一个人连着提交会被节流，单独验）：只读账号 ci_viewer、录入员 ci_editor、管理员替录入员提交一条 */
+    {
+      const call = async (p, b, h, method) => {
+        const r = await fetch(BASE + p, { method: method || (b === undefined ? "GET" : "POST"), headers: Object.assign({ "Content-Type": "application/json" }, h === undefined ? hdr : h), body: b === undefined ? undefined : JSON.stringify(b), redirect: "manual" });
+        let j = null; try { j = await r.json(); } catch (e) {}
+        return { s: r.status, j, r };
+      };
+      const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+      const img = (over) => Object.assign({ name: "a.png", mime: "image/png", data: "data:image/png;base64," + PNG.toString("base64") }, over || {});
+      const ids = (x) => ((x.j && x.j.items) || []).map((i) => i.id);
+      const sorted = (a) => a.slice().sort((x, y) => x - y);
+      const lastSys = (x) => { const a = (x.notes || []).filter((n) => n.kind === "sys"); return a.length ? a[a.length - 1].body : ""; };
+
+      // 「板块」下拉的名称只有服务端一份，必须和两个工作台左侧栏里的板块名逐个对得上（和导入令牌的可导入范围同一条规矩）
+      const meta = await call("/api/feedback/meta", undefined, vwH);
+      const fbSrc = (/const FB_MODULES = \[([\s\S]*?)\];/.exec(fs.readFileSync(path.join(ROOT, "server.js"), "utf8")) || [,""])[1];
+      const fbNames = [...fbSrc.matchAll(/\["[^"]*", "([^"]*)"\]/g)].map((m) => m[1]).filter((n) => n !== "整个工作台 / 其他");
+      const namesOf = (f) => [...fs.readFileSync(path.join(ROOT, f), "utf8").matchAll(/\{ id: "[^"]+", (?:step: \d+, )?path: "[^"]+", name: "([^"]+)"/g)].map((m) => m[1]);
+      const v1Names = namesOf("console.html"), v2Names = namesOf("console-v2.html"), metaNames = ((meta.j && meta.j.modules) || []).map((m) => m.label);
+      const entry = (f) => new RegExp('\\{ id: "feedback", path: "/feedback", name: "意见反馈"').test(fs.readFileSync(path.join(ROOT, f), "utf8"));
+      if (meta.s === 200 && ["idea", "improve", "bug"].every((k) => meta.j.kinds.some((x) => x.key === k)) && fbNames.length === 9 && fbNames.every((n) => v1Names.includes(n) && v2Names.includes(n) && metaNames.includes(n))
+        && metaNames.join("|") === fbNames.concat("整个工作台 / 其他").join("|") && entry("console.html") && entry("console-v2.html"))
+        ok("GET /api/feedback/meta（类型 / 期望 / 状态 / 板块；板块名与两个工作台左侧栏逐个一致，只读账号可读；两个工作台都登记了「意见反馈」入口）");
+      else fail("feedback meta", JSON.stringify({ miss1: fbNames.filter((n) => !v1Names.includes(n)), miss2: fbNames.filter((n) => !v2Names.includes(n)), metaNames, e1: entry("console.html"), e2: entry("console-v2.html") }).slice(0, 400));
+
+      const anonApi = await fetch(BASE + "/api/feedback", { redirect: "manual" }), anonPage = await fetch(BASE + "/feedback", { redirect: "manual" });
+      const tokFb = (await tokGet("/api/feedback")).status, tokCnt = (await tokGet("/api/feedback/count")).status, tokPage = (await tokGet("/feedback")).status;
+      if (anonApi.status === 401 && anonPage.status === 302 && tokFb === 403 && tokCnt === 403 && tokPage === 302)
+        ok("意见反馈要登录（没登录：接口 401、页面去登录页）；导入令牌进不来（接口 403、页面 302）");
+      else fail("feedback auth", [anonApi.status, anonPage.status, tokFb, tokCnt, tokPage].join("/"));
+
+      const c1 = await call("/api/feedback", { kind: "bug", module: "badge", title: "报废日报里 C402 的合计不对", body: "12-06 的日报，C402 那一行合计比机台相加多了 3", hope: "week", atts: [img()] }, vwH);
+      const c1dup = await call("/api/feedback", { kind: "idea", module: "", title: "连着点了两下" }, vwH);
+      const c2 = await call("/api/feedback", { kind: "idea", module: "", title: "回丝率看板想按班组看" }, edH);
+      const c3 = await call("/api/feedback", { kind: "improve", module: "wms", title: "收发存导出想带上备注列", forUser: "ci_editor" });
+      const c3dup = await call("/api/feedback", { kind: "idea", module: "", title: "x" });
+      const g1 = c1.j || {}, g3 = c3.j || {};
+      if (g1.ok && g1.status === "wait" && g1.kindLabel === "问题" && g1.moduleLabel === "半制品报废与脱节" && g1.hopeLabel === "这周" && g1.mine === true && g1.nAtts === 1 && g1.notes.length === 1 && g1.notes[0].kind === "sys" && g1.moves.join() === "agreed"
+        && c1dup.s === 429 && c2.j && c2.j.ok && c2.j.body === "" && c2.j.moduleLabel === "整个工作台 / 其他" && c2.j.hopeLabel === "不急"
+        && g3.ok && g3.forName === "ci" && g3.ownerName === "ci" && g3.mine === false && g3.notes[0].body === "提交了意见（" + g3.byName + " 替 ci 提交）" && g3.moves.length === 5 && c3dup.s === 429)
+        ok("提交意见（只读账号也能提交；只有一句话必填，板块 / 期望有默认值；第一条记录是「提交了意见」）；同一个人 8 秒内连着提交被挡（429）；管理员可以替别人提交（提出人 = 那个账号）");
+      else fail("feedback create", JSON.stringify({ c1: { s: c1.s, ok: g1.ok, st: g1.status, mv: g1.moves, err: g1.error }, c1dup: c1dup.s, c2: { s: c2.s, j: c2.j && { ok: c2.j.ok, err: c2.j.error } }, c3: { s: c3.s, j: c3.j && { ok: c3.j.ok, forName: c3.j.forName, err: c3.j.error } }, c3dup: c3dup.s }).slice(0, 600));
+      if (!g1.ok || !(c2.j && c2.j.ok) || !g3.ok) throw new Error("意见没提交成功，后面的检查没法做");
+      const ID1 = g1.id, ID2 = c2.j.id, ID3 = g3.id;
+
+      const lv = await call("/api/feedback", undefined, vwH), le = await call("/api/feedback", undefined, edH), la = await call("/api/feedback");
+      const seeVE = await call("/api/feedback/" + ID2, undefined, vwH), seeEV = await call("/api/feedback/" + ID1, undefined, edH);
+      const mine3 = (le.j.items || []).find((i) => i.id === ID3);
+      if (ids(lv).join() === String(ID1) && sorted(ids(le)).join() === sorted([ID2, ID3]).join() && ids(la).length === 3 && seeVE.s === 403 && seeEV.s === 403 && mine3 && mine3.mine === true && mine3.forName === "ci")
+        ok("谁能看到：只读账号、录入员只看得到自己提的（被代提交的那条也算他的），管理员看得到全部；别人的意见直接访问 403");
+      else fail("feedback visibility", JSON.stringify({ lv: ids(lv), le: ids(le), la: ids(la), seeVE: seeVE.s, seeEV: seeEV.s, mine3: mine3 && mine3.mine }).slice(0, 300));
+
+      const attId = g1.atts[0].id;
+      const af = await fetch(BASE + "/api/feedback/atts/" + attId + "?p=full", { headers: vwH }), at = await fetch(BASE + "/api/feedback/atts/" + attId, { headers: vwH }), ax = await fetch(BASE + "/api/feedback/atts/" + attId + "?p=full", { headers: edH });
+      const full = Buffer.from(await af.arrayBuffer());
+      if (af.status === 200 && PNG.equals(full) && af.headers.get("content-type") === "image/png" && af.headers.get("x-content-type-options") === "nosniff" && at.status === 200 && PNG.equals(Buffer.from(await at.arrayBuffer())) && ax.status === 403)
+        ok("截图存取一致（原图、缩略图分开取；没带缩略图时用原图顶着；Content-Type 按实际类型 + nosniff）；看不到这条意见的人取不到图（403）");
+      else fail("feedback attachment", [af.status, af.headers.get("content-type"), PNG.equals(full), at.status, ax.status].join("/"));
+
+      const val = {};
+      for (const [k, b] of Object.entries({
+        noTitle: { kind: "bug", module: "", title: "  " }, badKind: { kind: "xx", module: "", title: "t" }, badModule: { kind: "bug", module: "nope", title: "t" },
+        seven: { kind: "bug", module: "", title: "t", atts: Array(7).fill(img()) }, htmlImg: { kind: "bug", module: "", title: "t", atts: [img({ mime: "text/html" })] },
+        fakePng: { kind: "bug", module: "", title: "t", atts: [img({ data: Buffer.from("not a png").toString("base64") })] },
+        bigThumb: { kind: "bug", module: "", title: "t", atts: [img({ thumb: Buffer.alloc(90 * 1024).toString("base64") })] }, noUser: { kind: "bug", module: "", title: "t", forUser: "nobody" },
+      })) val[k] = await call("/api/feedback", b);
+      const wantCode = { noTitle: 400, badKind: 400, badModule: 400, seven: 400, htmlImg: 400, fakePng: 400, bigThumb: 413, noUser: 400 };
+      const badVal = Object.keys(wantCode).filter((k) => !(val[k].j && val[k].j.ok === false && val[k].s === wantCode[k]));
+      if (!badVal.length) ok("提交时的校验（没写一句话 / 类型不对 / 板块不对 / 超过 6 张图 / 不是图片类型 / 冒充分区头的假图 / 缩略图太大 413 / 代提交的账号不存在）");
+      else fail("feedback validation", badVal.map((k) => k + "=" + val[k].s).join(" "));
+
+      // 一条意见走完全程：确认卡 → 提出人确认 → 改了确认卡退回重确认 → 确认 → 开始做 → 上线 → 验收没通过 → 再上线 → 验收通过
+      const spec = await call("/api/feedback/" + ID1 + "/spec", { spec: "1. 报废日报的合计 = 本组机台相加\n2. 差 3 的问题一起查" });
+      const specNo = await call("/api/feedback/" + ID1 + "/spec", { spec: "x" }, vwH);
+      const same = await call("/api/feedback/" + ID1 + "/spec", { spec: "1. 报废日报的合计 = 本组机台相加\n2. 差 3 的问题一起查" });
+      const agree = await call("/api/feedback/" + ID1 + "/status", { to: "agreed" }, vwH);
+      const holdNo = await call("/api/feedback/" + ID1 + "/status", { to: "hold" }, vwH);
+      const reSpec = await call("/api/feedback/" + ID1 + "/spec", { spec: "1. 改：合计只算开动的机台" });
+      const agree2 = await call("/api/feedback/" + ID1 + "/status", { to: "agreed" }, vwH);
+      const doing = await call("/api/feedback/" + ID1 + "/status", { to: "doing" });
+      const live = await call("/api/feedback/" + ID1 + "/status", { to: "live", liveNote: "合计改成按机台相加，刷新日报即可" });
+      const reject = await call("/api/feedback/" + ID1 + "/status", { to: "doing", note: "还是差 3" }, vwH);
+      const live2 = await call("/api/feedback/" + ID1 + "/status", { to: "live", liveNote: "找到了，补上 C402 副手那一行" });
+      const done = await call("/api/feedback/" + ID1 + "/status", { to: "done" }, vwH);
+      const doneTwice = await call("/api/feedback/" + ID1 + "/status", { to: "done" }, vwH);
+      const sysLine = (done.j.notes || []).filter((n) => n.kind === "sys").map((n) => n.body);
+      const wantLine = ["提交了意见", "写了需求确认卡", "确认了需求，可以照这个做", "改了需求确认卡，请提出人重新确认", "确认了需求，可以照这个做", "开始做", "已经上线：合计改成按机台相加，刷新日报即可",
+        "验收没通过，退回继续做：还是差 3", "已经上线：找到了，补上 C402 副手那一行", "验收通过"];
+      if (spec.j && spec.j.ok && spec.j.changed === true && spec.j.spec.split("\n").length === 2 && specNo.s === 403 && same.j && same.j.changed === false && agree.j && agree.j.status === "agreed" && agree.j.moves.length === 0
+        && holdNo.s === 403 && reSpec.j && reSpec.j.reopened === true && reSpec.j.status === "wait" && agree2.j.status === "agreed" && doing.j.status === "doing" && doing.j.moves.includes("live")
+        && live.j.status === "live" && live.j.liveNote === "合计改成按机台相加，刷新日报即可" && live.j.moves.join() === "done,doing,wait,hold" && reject.j.status === "doing" && live2.j.status === "live" && live2.j.liveNote === "找到了，补上 C402 副手那一行"
+        && done.j.status === "done" && done.j.moves.join() === "" && doneTwice.s === 400 && sysLine.join("|") === wantLine.join("|"))
+        ok("一条意见走完全程：确认卡 → 提出人确认 → 改了确认卡自动退回重确认 → 确认 → 开始做 → 上线（记版本和说明）→ 验收没通过退回 → 再上线 → 验收通过；提出人做不了管理员的操作（403）；记录是一条条人话");
+      else fail("feedback flow", JSON.stringify({ spec: spec.j && { ok: spec.j.ok, ch: spec.j.changed }, specNo: specNo.s, agree: agree.j && agree.j.status, moves: agree.j && agree.j.moves, holdNo: holdNo.s, reSpec: reSpec.j && { re: reSpec.j.reopened, st: reSpec.j.status },
+        doing: doing.j && { st: doing.j.status, mv: doing.j.moves }, live: live.j && { st: live.j.status, mv: live.j.moves, note: live.j.liveNote }, reject: reject.j && reject.j.status, done: done.j && { st: done.j.status, mv: done.j.moves }, doneTwice: doneTwice.s, sysLine }).slice(0, 900));
+
+      const n1 = await call("/api/feedback/" + ID1 + "/notes", { body: "是哪一天的日报？" });
+      const n1dup = await call("/api/feedback/" + ID1 + "/notes", { body: "再问一次" });
+      const n2 = await call("/api/feedback/" + ID1 + "/notes", { body: "12-06 的", atts: [img({ name: "日报截图.png" })] }, vwH);
+      const nEmpty = await call("/api/feedback/" + ID2 + "/notes", {}, edH);
+      const e1 = await call("/api/feedback/" + ID2 + "/edit", { title: "回丝率看板按班组看", body: "加一个班组筛选", kind: "improve", module: "huisi", hope: "today" }, edH);
+      const eNo = await call("/api/feedback/" + ID2 + "/edit", { title: "别人改不了" }, vwH);
+      const sp2 = await call("/api/feedback/" + ID2 + "/spec", { spec: "看板顶部加班组下拉，选了以后几张图一起切" });
+      const e2 = await call("/api/feedback/" + ID2 + "/edit", { title: "写了确认卡以后再改" }, edH);
+      if (n1.j && n1.j.ok && n1.j.nNotes === 1 && n1.j.notes[n1.j.notes.length - 1].kind === "msg" && n1dup.s === 429 && n2.j && n2.j.ok && n2.j.nNotes === 2 && n2.j.atts.length === 2
+        && n2.j.atts[1].noteId === n2.j.notes[n2.j.notes.length - 1].id && nEmpty.s === 400 && e1.j && e1.j.ok && e1.j.title === "回丝率看板按班组看" && e1.j.moduleLabel === "回丝率分析看板" && e1.j.hopeLabel === "今天要"
+        && e1.j.canEdit === true && lastSys(e1.j) === "改了意见的内容" && eNo.s === 403 && sp2.j && sp2.j.changed === true && e2.s === 403 && e2.j && e2.j.ok === false && /不能改/.test(e2.j.error || ""))
+        ok("留言（同一个人 2 秒内连发被挡 429；可以带截图，图跟着那条留言；空的 400）；内容在没人处理前提出人自己能改，写了确认卡就不能改了；别人改不了（403）");
+      else fail("feedback notes/edit", JSON.stringify({ n1: n1.j && { ok: n1.j.ok, n: n1.j.nNotes }, n1dup: n1dup.s, n2: n2.j && { ok: n2.j.ok, n: n2.j.nNotes, a: n2.j.atts.length }, nEmpty: nEmpty.s, e1: e1.j && { ok: e1.j.ok, err: e1.j.error }, eNo: eNo.s, sp2: sp2.j && sp2.j.changed, e2: e2.s }).slice(0, 400));
+
+      // 页签范围与两个工作台左侧栏的待办数。此时：#1 已完成；#2 录入员的、待确认（有确认卡）；#3 管理员替录入员提的、待确认（没确认卡）
+      const cv = await call("/api/feedback/count", undefined, vwH), ce = await call("/api/feedback/count", undefined, edH), ca = await call("/api/feedback/count");
+      const qQueue = await call("/api/feedback?scope=queue"), qMine = await call("/api/feedback?scope=mine&status=wait", undefined, edH), qDone = await call("/api/feedback?status=done", undefined, vwH);
+      const qSearch = await call("/api/feedback?q=" + encodeURIComponent("合计"), undefined, vwH), qNone = await call("/api/feedback?q=" + encodeURIComponent("考勤导出"), undefined, vwH);
+      const queueByEditor = await call("/api/feedback?scope=queue", undefined, edH), kindFilter = await call("/api/feedback?kind=bug");
+      if (cv.j.todo === 0 && cv.j.mine.wait === 0 && ce.j.todo === 2 && ce.j.mine.wait === 2 && ca.j.todo === 1 && ca.j.admin.fresh === 1 && ca.j.admin.agreed === 0
+        && qMine.j.counts.mineWait === 2 && qMine.j.counts.mineLive === 0 && qDone.j.counts.all === 1 && qQueue.j.counts.queue === 1 && qQueue.j.counts.mineWait === 0
+        && ids(qQueue).join() === String(ID3) && qQueue.j.counts.open === 2 && qQueue.j.counts.done === 1 && qQueue.j.counts.all === 3 && ids(qMine).join() === [ID3, ID2].join()
+        && ids(qDone).join() === String(ID1) && ids(qSearch).join() === String(ID1) && ids(qNone).length === 0 && ids(queueByEditor).length === 2 && ids(kindFilter).join() === String(ID1))
+        ok("页签范围与待办数：提出人看「待我确认 = 2」（自己提的 + 被代提交的），管理员看「待我处理 = 1」（还没写确认卡的新意见；已确认的另算）；没办完 / 已完成 / 搜索 / 类型筛选 / 管理员的 queue 对普通账号不生效");
+      else fail("feedback counts", JSON.stringify({ cv: cv.j, ce: ce.j, ca: ca.j, queue: ids(qQueue), cnt: qQueue.j && qQueue.j.counts, mine: ids(qMine), done: ids(qDone), search: ids(qSearch), none: ids(qNone).length, byEd: ids(queueByEditor).length, kind: ids(kindFilter) }).slice(0, 500));
+
+      const dropNo = await call("/api/feedback/" + ID3 + "/status", { to: "drop" });
+      const dropOk = await call("/api/feedback/" + ID3 + "/status", { to: "drop", note: "和另一条重复了" });
+      const reopen = await call("/api/feedback/" + ID3 + "/status", { to: "wait", note: "再看一下" });
+      const dNo = await call("/api/feedback/" + ID1, {}, vwH, "DELETE");
+      const dAdmin = await call("/api/feedback/" + ID2, {}, undefined, "DELETE");
+      const dOwn = await call("/api/feedback/" + ID3, {}, edH, "DELETE");
+      const gone = await call("/api/feedback/" + ID3, undefined, edH);
+      const left = await call("/api/feedback");
+      const auditFb = await jget("/api/admin/audit?limit=300");
+      if (dropNo.s === 400 && lastSys(dropOk.j) === "不做了：和另一条重复了" && reopen.j.status === "wait" && lastSys(reopen.j) === "需要提出人再确认一下：再看一下" && dropOk.j.status === "drop"
+        && dNo.s === 403 && dAdmin.s === 200 && dOwn.s === 200 && gone.s === 404 && ids(left).join() === String(ID1) && auditFb.logs.some((l) => l.action === "feedback_delete"))
+        ok("标成「不做」必须写原因，记录里能看到原因；删除：提出人只能撤回还没人回复过的（已经办完、有人回复的 403），管理员随时能删；删了以后接口 404、列表里不再有；管理员删除记审计");
+      else fail("feedback delete", JSON.stringify({ dropNo: dropNo.s, drop: dropOk.j && dropOk.j.status, reopen: reopen.j && reopen.j.status, dNo: dNo.s, dAdmin: dAdmin.s, dOwn: dOwn.s, gone: gone.s, left: ids(left), audit: auditFb.logs.filter((l) => l.action === "feedback_delete").length }).slice(0, 400));
     }
     await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
     if ((await tokGet("/api/import/schema")).status === 401) ok("吊销令牌后立刻失效（401）"); else fail("token revoke", "status " + (await tokGet("/api/import/schema")).status);
