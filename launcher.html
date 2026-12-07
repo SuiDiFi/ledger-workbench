@@ -10,6 +10,7 @@
   header { background:#1c2b3a; color:#fff; padding:14px 24px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
   header h1 { font-size:19px; font-weight:600; letter-spacing:1px; }
   header .tag { font-size:12px; padding:3px 10px; border-radius:10px; background:#2e9e5b; }
+  header .tag.tag-ver { background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.25); }
   header .sp { flex:1; }
   header .userbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; }
   header .role-pill { padding:2px 9px; border-radius:10px; background:rgba(255,255,255,.15); font-size:12px; }
@@ -48,10 +49,14 @@
 <header>
   <h1>车间台账 · 系统入口</h1>
   <span class="tag">云端版 · 随时随地</span>
+  <!-- 版本口径（2026-12）：本页 = V0.5 旧入口，冻结不再投入，所有板块换新后下线；V1.0 = 当前在用的操控台（/）；V2.0 = 新版外观的工作台（/console-v2，完善中） -->
+  <span class="tag tag-ver" title="旧入口页：冻结不再投入，所有板块换新后下线">V0.5 · 旧入口</span>
   <span class="sp"></span>
   <div class="userbar">
     <span id="u-name">加载中…</span>
     <span class="role-pill" id="u-role">-</span>
+    <a class="hbtn" href="/" title="当前在用的操控台">当前版工作台 V1.0</a>
+    <a class="hbtn" href="/console-v2" title="新版外观的工作台，还在完善中">新版工作台 V2.0</a>
     <a class="hbtn admin" id="btn-admin" href="/admin" style="display:none">系统管理 / 在线更新</a>
     <button class="hbtn" onclick="openPwdModal()">修改密码</button>
     <button class="hbtn" onclick="doLogout()">退出</button>

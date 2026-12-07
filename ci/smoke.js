@@ -74,8 +74,9 @@ function checkComposed(name, viewFile, engineFile, body) {
   if (lostCss.length) problems.push("有 " + lostCss.length + " 个旧样式块不在返回内容里，如：" + lostCss[0].slice(0, 60));
   if (!served.includes("@scope (.wms-legacy) {")) problems.push("旧样式没有包进 @scope (.wms-legacy) 隔离区");
   if (served.includes("<!--v2:")) problems.push("返回内容里还留着占位注释");
+  // 脚本块：引擎的 + 界面层 1 + 外观 2（<head> 里先于首屏生效的内联脚本、共用的 /assets/v2-appearance.js）+ 桥接 1
   const scriptCount = (served.match(/<script\b/g) || []).length;
-  if (scriptCount !== scripts.length + 2) problems.push("脚本块数 " + scriptCount + "（应为 引擎 " + scripts.length + " + 界面层 1 + 桥接 1）");
+  if (scriptCount !== scripts.length + 4) problems.push("脚本块数 " + scriptCount + "（应为 引擎 " + scripts.length + " + 界面层 1 + 外观 2 + 桥接 1）");
   if (problems.length) fail(name, problems.join("；"));
   else ok(name + "（界面层模板 + " + scripts.length + " 个引擎脚本块原样拼入 + 旧样式隔离）");
 }
@@ -154,12 +155,82 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (!cookie) throw new Error("登录未返回 Cookie");
     ok("POST /api/auth/login");
 
-    // 新版管理后台：独立的一套界面，静态页面与源文件一致；不注入操控台桥接脚本（它不在操控台里打开）
-    r = await fetch(BASE + "/admin-v2", { redirect: "manual" });
-    const v2Body = r.status === 200 ? await r.text() : "";
+    // 新版管理后台已并入新版工作台（2026-12-07）：直接打开 /admin-v2 = 落到工作台里的「系统管理」；
+    // 只有嵌进工作台的那一页（embed=1 / panel=1）和演示模式（demo=1）还原样下发这个静态文件（不含数据，不注入操控台桥接脚本）
     const v2Disk = fs.readFileSync(path.join(ROOT, "admin-v2.html"), "utf8");
-    if (r.status === 200 && v2Body === v2Disk && !v2Body.includes("/assets/shell-bridge.js") && !/ldg_[A-Za-z0-9_-]{24,}/.test(v2Body)) ok("GET /admin-v2（新版管理后台；与 admin-v2.html 一致，不含桥接脚本与令牌）");
-    else fail("GET /admin-v2", "status " + r.status + " 一致=" + (v2Body === v2Disk));
+    r = await fetch(BASE + "/admin-v2?demo=1", { redirect: "manual" });
+    const v2Body = r.status === 200 ? await r.text() : "";
+    if (r.status === 200 && v2Body === v2Disk && !v2Body.includes("/assets/shell-bridge.js") && !/ldg_[A-Za-z0-9_-]{24,}/.test(v2Body)) ok("GET /admin-v2?demo=1（管理后台演示模式：不用登录，与 admin-v2.html 一致，不含桥接脚本与令牌）");
+    else fail("GET /admin-v2?demo=1", "status " + r.status + " 一致=" + (v2Body === v2Disk));
+    r = await fetch(BASE + "/admin-v2", { redirect: "manual" });
+    if (r.status === 302 && (r.headers.get("location") || "").startsWith("/login?next=")) ok("GET /admin-v2（未登录 → 登录页，登录后回到工作台里的「系统管理」）");
+    else fail("GET /admin-v2 未登录", "status " + r.status + " " + (r.headers.get("location") || ""));
+    r = await fetch(BASE + "/admin-v2", { headers: { Cookie: cookie }, redirect: "manual" });
+    if (r.status === 302 && r.headers.get("location") === "/console-v2#/admin-v2") ok("GET /admin-v2（已登录 → 落到新版工作台里的「系统管理」）");
+    else fail("GET /admin-v2 已登录", "status " + r.status + " " + (r.headers.get("location") || ""));
+    r = await fetch(BASE + "/admin-v2?view=users&new=1", { headers: { Cookie: cookie }, redirect: "manual" });
+    if (r.status === 302 && r.headers.get("location") === "/console-v2#/admin-v2?view=users&new=1") ok("GET /admin-v2 带的参数一起带到工作台");
+    else fail("GET /admin-v2 带参数", "status " + r.status + " " + (r.headers.get("location") || ""));
+    for (const q of ["embed=1", "panel=1"]) {
+      r = await fetch(BASE + "/admin-v2?" + q, { headers: { Cookie: cookie } });
+      const b = await r.text();
+      if (r.status === 200 && b === v2Disk && !b.includes("/assets/shell-bridge.js")) ok("GET /admin-v2?" + q + "（嵌进工作台的那一页，原样下发、不注入桥接脚本）");
+      else fail("GET /admin-v2?" + q, "status " + r.status + " 一致=" + (b === v2Disk));
+    }
+    // 登录页的回跳：新版地址登录后回新版工作台里的那一页（以前会落到旧版操控台），其余地址的行为不变
+    {
+      const loginDisk = fs.readFileSync(path.join(ROOT, "login.html"), "utf8");
+      const m = /const nextUrl = \(\(\) => \{[\s\S]*?\n\}\)\(\);/.exec(loginDisk);
+      const nextOf = m ? new Function("params", m[0] + "\nreturn nextUrl;") : null;
+      const cases = [["/admin-v2", "/console-v2#/admin-v2"], ["/wms-v2?mod=compound", "/console-v2#/wms-v2?mod=compound"], ["/console-v2", "/console-v2"], ["/console-v2?x=1", "/console-v2?x=1"],
+        ["/", "/"], ["/classic", "/classic"], ["/#/wms", "/#/wms"], ["/admin", "/#/admin"], ["/badge?m=11", "/#/badge?m=11"], ["//evil.example/", "/"], ["https://evil.example/", "/"]];
+      const badNext = nextOf ? cases.filter(([i, o]) => nextOf(new URLSearchParams({ next: i })) !== o).map((c) => c[0]) : ["没找到回跳代码"];
+      if (!badNext.length) ok("login.html 回跳：新版地址登录后回新版工作台，其余地址不变，外站地址挡掉");
+      else fail("login.html 回跳", badNext.join("，"));
+    }
+
+    // 新版外观的共用主题：不登录也能取（公开静态资源，不含业务数据），不缓存，内容与仓库文件一致
+    r = await fetch(BASE + "/assets/v2-theme.css", { redirect: "manual" });
+    const themeBody = r.status === 200 ? await r.text() : "";
+    const themeDisk = fs.readFileSync(path.join(ROOT, "assets", "v2-theme.css"), "utf8");
+    if (r.status === 200 && /text\/css/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && themeBody === themeDisk)
+      ok("GET /assets/v2-theme.css（新版外观共用主题；与仓库文件一致，不缓存）");
+    else fail("GET /assets/v2-theme.css", "status " + r.status + " 一致=" + (themeBody === themeDisk));
+    const THEME_PAGES = ["admin-v2.html", "console-v2.html", "wms-v2.html"];
+    for (const f of THEME_PAGES) {
+      const n = (fs.readFileSync(path.join(ROOT, f), "utf8").match(/<link rel="stylesheet" href="\/assets\/v2-theme\.css">/g) || []).length;
+      if (n === 1) ok(f + " 引用共用主题（一处）"); else fail(f + " 引用共用主题", "找到 " + n + " 处");
+    }
+    // 取值不许悬空：三个页面里用到的每个变量，要么在主题文件里有定义，要么是本页面自己定义的（含脚本里动态设置的）
+    {
+      const defined = new Set([...themeDisk.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1]));
+      const bad = [];
+      for (const f of THEME_PAGES) {
+        const s = fs.readFileSync(path.join(ROOT, f), "utf8");
+        const here = new Set(defined);
+        for (const m of s.matchAll(/(--[a-z0-9-]+)\s*:/g)) here.add(m[1]);
+        for (const m of s.matchAll(/setProperty\(\s*["'`]--[a-z0-9-]+/g)) here.add(m[0].match(/--[a-z0-9-]+/)[0]);
+        for (const m of s.matchAll(/var\(\s*(--[a-z0-9-]+)/g)) if (!here.has(m[1])) bad.push(f + " → " + m[1]);
+      }
+      if (bad.length) fail("主题取值都有定义", [...new Set(bad)].slice(0, 8).join("，"));
+      else ok("主题取值都有定义（三个页面用到的变量都有出处）");
+    }
+    // 外观设置只在用户动手改的时候写存储（V2_APPEARANCE.set），各页面 <head> 里那段只在带过来老设置时写一次。
+    // 跟着别处变的时候不许往存储里写：几个标签页同时开着，会互相盖掉刚存进去的设置（2026-12-07 修过管理页的一处）。
+    {
+      const bad = [];
+      const FILES = [...THEME_PAGES, path.join("assets", "v2-appearance.js")];
+      for (const f of FILES) {
+        const s = fs.readFileSync(path.join(ROOT, f), "utf8");
+        const allowed = f.endsWith("v2-appearance.js") ? [/^KEY,\s*raw\)*$/, /^KEY,\s*JSON\.stringify\(next\)\)*$/] : [/^KEY,\s*raw\)*$/];
+        for (const m of s.matchAll(/localStorage\.setItem\(([^;\n]*)/g)) {
+          const call = m[1].trim();
+          if ((/^(KEY|APPEARANCE_KEY)\b/.test(call) || /ledger\.(v2|adminV2)\.appearance/.test(call)) && !allowed.some((re) => re.test(call))) bad.push(f + " → setItem(" + call.slice(0, 44) + ")");
+        }
+      }
+      if (bad.length) fail("外观设置只有一个写入口", bad.join("；"));
+      else ok("外观设置只有一个写入口（页面不在跟随变化时往存储里写）");
+    }
     // 旧后台里进入新版的入口：页头与区块导航在操控台内会被隐藏，所以入口放在正文里；新标签页打开，不在操控台的内嵌框里套娃
     r = await fetch(BASE + "/admin", { headers: { Cookie: cookie } });
     const adminBody = r.status === 200 ? await r.text() : "";

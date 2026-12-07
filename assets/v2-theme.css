@@ -1,0 +1,218 @@
+/* ============================================================
+   V2.0 统一主题（新版外观共用）
+   ------------------------------------------------------------
+   新版外观的各个页面共用这一份：/console-v2（工作台外壳）、/admin-v2（管理后台）、
+   /wms-v2（收发存），以及之后按同样做法换新的板块。
+
+   这里放「设计取值」——颜色、字色、圆角、阴影、材质底色、字体，浅色和深色各一套。
+   页面里只写页面自己的布局和样式，取值一律引用这里的变量，不在页面里写死颜色；
+   页面自己的布局尺寸（侧栏宽、页头高等）留在各页面里。
+   由服务端原样下发（不缓存），改这个文件，所有页面一起变。
+
+   设计令牌、材质配方、控件语汇、仪器化版式与线性图标移植自
+   scaffold-master（https://github.com/wbr664393425-lgtm/scaffold-master），MIT 许可：
+
+   MIT License
+   Copyright (c) 2026 wbr664393425-lgtm
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+   The above copyright notice and this permission notice shall be included in all
+   copies or substantial portions of the Software.
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+   ============================================================ */
+
+/* ---------- 浅色（默认） ---------- */
+:root {
+  color-scheme: light;
+
+  /* 字色：四档 + 承载文字的青柠。弱化的三档都保证在浅色面板上不低于 4.5:1（小字可读） */
+  --ink: #101418;
+  --ink-muted: #465054;
+  --ink-soft: #535d61;
+  --ink-faint: #616b6f;
+  --leaf-text: #58a021;
+
+  /* 语义色：蓝 = 选择 / 主操作，青柠 = 能力与状态，红 = 警示，琥珀 / 紫 = 提醒与类别 */
+  --blue: #236de9;
+  --blue-hover: #1d61d5;
+  --blue-text: #1b5fd0;   /* 当文字用的蓝：小字压在浅蓝底（选中态胶囊、角色标签）上也要够 4.5:1；--blue 只用于底色与图标 */
+  --blue-soft: rgba(35, 109, 233, .1);
+  --on-blue: #fff;   /* 压在蓝色实心块上的字色 */
+  --lime: #82dd2d;
+  --lime-soft: rgba(130, 221, 45, .14);
+  --red: #ff5a50;
+  --red-text: #cf3830;
+  --red-soft: rgba(255, 90, 80, .11);
+  --amber-text: #94550a;
+  --amber-soft: rgba(214, 138, 20, .13);
+  --violet-text: #6a3fd8;
+  --violet-soft: rgba(124, 58, 237, .1);
+  --focus: rgba(35, 109, 233, .8);
+
+  /* 圆角：4px 一档的 5 级（胶囊 999px） */
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 16px;
+  --r-lg: 20px;
+  --r-xl: 24px;
+
+  /* 描边 */
+  --shade: 46, 58, 62;
+  --line: rgba(var(--shade), .085);
+  --line-strong: rgba(var(--shade), .11);
+  --glass-line: rgba(255, 255, 255, .88);
+  --glass-line-soft: rgba(255, 255, 255, .7);
+
+  /* 材质高度：接触阴影 + 环境阴影 */
+  --e1: 0 1px 2px rgba(var(--shade), .05), 0 5px 14px rgba(var(--shade), .04);
+  --e2: 0 1px 3px rgba(var(--shade), .06), 0 12px 30px rgba(var(--shade), .055);
+  --e3: 0 2px 6px rgba(var(--shade), .07), 0 22px 50px rgba(var(--shade), .08);
+  --e-accent: 0 1px 2px rgba(20, 66, 148, .28), 0 8px 18px rgba(35, 109, 233, .24);
+  --e-accent-hover: 0 1px 2px rgba(20, 66, 148, .32), 0 12px 24px rgba(35, 109, 233, .3);
+  --e-danger: 0 1px 2px rgba(150, 40, 34, .26), 0 8px 18px rgba(255, 90, 80, .24);
+  --edge: inset 0 1px 0 rgba(255, 255, 255, .92);
+  --edge-strong: inset 0 1px 0 rgba(255, 255, 255, .98);
+
+  /* 场景面：舞台、外框、画布与四种玻璃配方的底色 */
+  --stage: #dfe3e2;
+  --frame: #17191d;
+  --canvas: #f6f8f7;
+  --rail-bg: rgba(250, 251, 250, .92);
+  --pill-bg: linear-gradient(145deg, rgba(255, 255, 255, .93), rgba(246, 251, 249, .62));
+  --pill-inset: inset 0 -1px 0 rgba(105, 122, 128, .08);
+  --float-bg: rgba(246, 248, 247, .9);
+  --float-inset: inset 0 0 0 1px rgba(120, 132, 135, .13), inset 0 1px 0 rgba(255, 255, 255, .72);
+  --surface: linear-gradient(145deg, rgba(255, 255, 255, .97), rgba(249, 252, 251, .93));
+  --surface-solid: #fbfcfc;
+  --groove-bg: rgba(225, 231, 229, .5);
+  --groove-inset: inset 0 1px 0 rgba(255, 255, 255, .46);
+  --input-bg: rgba(255, 255, 255, .78);
+  --hover-bg: rgba(var(--shade), .045);
+  --press-bg: rgba(var(--shade), .075);
+  --overlay: rgba(16, 20, 24, .3);
+  --dark-surface: #131619;
+
+  /* 字体：界面字体、等宽读数、显示级数字 */
+  --font-sans: "SF Pro Display", "SF Pro Text", "PingFang SC", -apple-system, BlinkMacSystemFont, "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --fs-display-xl: 56px;
+  --fs-display-l: 40px;
+  --fs-display-m: 28px;
+  --track-eyebrow: .14em;
+
+  /* 斜线填充：只承载「范围 / 当前 / 慢操作」语义 */
+  --hatch-ink: rgba(var(--shade), .16);
+  --hatch: repeating-linear-gradient(135deg, var(--hatch-ink) 0 1.5px, transparent 1.5px 6px);
+
+  /* 刻度与读数板（深色铭牌在浅 / 深两态都是深色面） */
+  --tick: rgba(var(--shade), .22);
+  --tick-strong: rgba(var(--shade), .5);
+  --plate-bg: rgba(21, 24, 26, .92);
+  --plate-line: rgba(255, 255, 255, .1);
+  --plate-ink: #f2f5f4;
+  --plate-soft: rgba(255, 255, 255, .56);
+
+  /* 分类色：只区分类别，不承载状态含义 */
+  --cat-1-bg: #f6e7c4; --cat-1-ink: #7a5a16;
+  --cat-2-bg: #d7e7fb; --cat-2-ink: #275a96;
+  --cat-3-bg: #e4dcf7; --cat-3-ink: #5b4597;
+  --cat-4-bg: #f7dce1; --cat-4-ink: #94384c;
+  --cat-5-bg: #d8f0dc; --cat-5-ink: #2d7140;
+
+  /* 环境光：画布上两团极淡的静态漫射光 */
+  --ambient-a: rgba(130, 221, 45, .07);
+  --ambient-b: rgba(35, 109, 233, .055);
+
+  /* 关系图（登录画布的神经网络层） */
+  --thread: rgba(var(--shade), .2);
+  --graph-accent: 35, 109, 233;
+  --graph-lime: 110, 190, 36;
+
+  /* 缓动 */
+  --ease-premium: cubic-bezier(.16, 1, .3, 1);
+  --ease-settle: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+/* ---------- 深色：同一套语义，换成深色材质 ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #eef2f1;
+  --ink-muted: #b0babd;
+  --ink-soft: #8d979a;
+  --ink-faint: #859094;
+  --leaf-text: #9be35a;
+
+  --blue: #4c8dff;
+  --blue-hover: #3d7ff2;
+  --blue-text: #7dabff;
+  --blue-soft: rgba(76, 141, 255, .16);
+  --on-blue: #0a1626;   /* 深色下蓝色更亮，换成深字才有 5.7:1 */
+  --lime-soft: rgba(130, 221, 45, .16);
+  --red-text: #ff7a71;
+  --red-soft: rgba(255, 90, 80, .16);
+  --amber-text: #f0b45a;
+  --amber-soft: rgba(240, 170, 70, .16);
+  --violet-text: #bda6ff;
+  --violet-soft: rgba(160, 125, 255, .18);
+  --focus: rgba(76, 141, 255, .85);
+
+  --shade: 0, 0, 0;
+  --line: rgba(255, 255, 255, .07);
+  --line-strong: rgba(255, 255, 255, .1);
+  --glass-line: rgba(255, 255, 255, .1);
+  --glass-line-soft: rgba(255, 255, 255, .07);
+
+  --e1: 0 1px 2px rgba(0, 0, 0, .3), 0 5px 14px rgba(0, 0, 0, .2);
+  --e2: 0 1px 3px rgba(0, 0, 0, .32), 0 12px 30px rgba(0, 0, 0, .28);
+  --e3: 0 2px 6px rgba(0, 0, 0, .36), 0 22px 50px rgba(0, 0, 0, .42);
+  --e-accent: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 18px rgba(76, 141, 255, .26);
+  --e-accent-hover: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 24px rgba(76, 141, 255, .34);
+  --e-danger: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 18px rgba(255, 90, 80, .26);
+  --edge: inset 0 1px 0 rgba(255, 255, 255, .06);
+  --edge-strong: inset 0 1px 0 rgba(255, 255, 255, .09);
+
+  --stage: #090b0c;
+  --frame: #000;
+  --canvas: #121517;
+  --rail-bg: rgba(22, 26, 28, .94);
+  --pill-bg: linear-gradient(145deg, rgba(255, 255, 255, .11), rgba(255, 255, 255, .05));
+  --pill-inset: inset 0 -1px 0 rgba(0, 0, 0, .2);
+  --float-bg: rgba(30, 34, 37, .94);   /* 深色下浮层压得实一点：底下的图表线不容易透上来 */
+  --float-inset: inset 0 0 0 1px rgba(255, 255, 255, .04), inset 0 1px 0 rgba(255, 255, 255, .06);
+  --surface: linear-gradient(145deg, rgba(29, 33, 36, .98), rgba(25, 29, 31, .96));
+  --surface-solid: #1b1f21;
+  --groove-bg: rgba(0, 0, 0, .22);
+  --groove-inset: inset 0 1px 2px rgba(0, 0, 0, .28);
+  --input-bg: rgba(255, 255, 255, .04);
+  --hover-bg: rgba(255, 255, 255, .05);
+  --press-bg: rgba(255, 255, 255, .08);
+  --overlay: rgba(0, 0, 0, .5);
+
+  --hatch-ink: rgba(255, 255, 255, .12);
+  --tick: rgba(255, 255, 255, .16);
+  --tick-strong: rgba(255, 255, 255, .42);
+  --plate-bg: rgba(8, 10, 11, .78);
+
+  --cat-1-bg: rgba(232, 190, 96, .16);  --cat-1-ink: #ecc779;
+  --cat-2-bg: rgba(100, 160, 240, .16); --cat-2-ink: #92bdf5;
+  --cat-3-bg: rgba(160, 132, 236, .17); --cat-3-ink: #bfaaf4;
+  --cat-4-bg: rgba(236, 120, 140, .16); --cat-4-ink: #f2a3b1;
+  --cat-5-bg: rgba(110, 200, 130, .15); --cat-5-ink: #94dca6;
+
+  --ambient-a: rgba(130, 221, 45, .05);
+  --ambient-b: rgba(76, 141, 255, .07);
+
+  --thread: rgba(255, 255, 255, .16);
+  --graph-accent: 110, 160, 255;
+  --graph-lime: 155, 227, 90;
+}

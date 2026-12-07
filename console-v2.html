@@ -3,78 +3,36 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+</script>
 <title>车间台账工作台 · 云端统一工作台</title>
+<link rel="stylesheet" href="/assets/v2-theme.css">
 <style>
 /* ============================================================
    统一工作台操控台 · 新版外观（/console-v2）
    ------------------------------------------------------------
    与 / 并行的一套外壳：脚本原样取自 console.html（只改了收发存入口的地址，见文件末尾脚本前的说明），
    这里只换了样式与静态标记。侧栏、多标签、二级视图条、Ctrl+K、专注模式、哈希直达等行为完全相同。
-   设计令牌、材质配方与控件语汇沿用 /admin-v2（珍珠玻璃），来源与许可见 admin-v2.html 文件头。
+   设计令牌、材质配方与控件语汇沿用 /admin-v2（珍珠玻璃）：取值统一放在 /assets/v2-theme.css，来源与许可见该文件文件头。
    ============================================================ */
 
-/* ---------- 1. 令牌 ---------- */
+/* ---------- 1. 令牌：本页的布局尺寸（颜色、圆角、阴影、字体、深浅两套见 /assets/v2-theme.css） ---------- */
 :root {
-  color-scheme: light;
   font-synthesis: none;
-  --ink: #101418;
-  --ink-muted: #465054;
-  --ink-soft: #535d61;
-  --ink-faint: #616b6f;
-  --leaf-text: #58a021;
-
-  --blue: #236de9;
-  --blue-hover: #1d61d5;
-  --blue-text: #1b5fd0;   /* 当文字用的蓝：小字压在浅蓝底（选中态胶囊、角色标签）上也要够 4.5:1 */
-  --blue-soft: rgba(35, 109, 233, .1);
-  --on-blue: #fff;
-  --lime: #82dd2d;
-  --lime-soft: rgba(130, 221, 45, .14);
-  --red: #ff5a50;
-  --red-text: #cf3830;
-  --red-soft: rgba(255, 90, 80, .11);
-  --amber-text: #94550a;
-  --amber-soft: rgba(214, 138, 20, .13);
-  --focus: rgba(35, 109, 233, .8);
-
-  --r-xs: 8px;
-  --r-sm: 12px;
-  --r-md: 16px;
-  --r-lg: 20px;
-
-  --shade: 46, 58, 62;
-  --line: rgba(var(--shade), .085);
-  --line-strong: rgba(var(--shade), .11);
-  --glass-line: rgba(255, 255, 255, .88);
-  --glass-line-soft: rgba(255, 255, 255, .7);
-
-  --e1: 0 1px 2px rgba(var(--shade), .05), 0 5px 14px rgba(var(--shade), .04);
-  --e2: 0 1px 3px rgba(var(--shade), .06), 0 12px 30px rgba(var(--shade), .055);
-  --e3: 0 2px 6px rgba(var(--shade), .07), 0 22px 50px rgba(var(--shade), .08);
-  --edge: inset 0 1px 0 rgba(255, 255, 255, .92);
-  --edge-strong: inset 0 1px 0 rgba(255, 255, 255, .98);
-
-  --canvas: #f6f8f7;
-  --rail-bg: rgba(250, 251, 250, .92);
-  --pill-bg: linear-gradient(145deg, rgba(255, 255, 255, .93), rgba(246, 251, 249, .62));
-  --pill-inset: inset 0 -1px 0 rgba(105, 122, 128, .08);
-  --float-bg: rgba(246, 248, 247, .9);
-  --float-inset: inset 0 0 0 1px rgba(120, 132, 135, .13), inset 0 1px 0 rgba(255, 255, 255, .72);
-  --surface: linear-gradient(145deg, rgba(255, 255, 255, .97), rgba(249, 252, 251, .93));
-  --surface-solid: #fbfcfc;
-  --groove-bg: rgba(225, 231, 229, .5);
-  --groove-inset: inset 0 1px 0 rgba(255, 255, 255, .46);
-  --input-bg: rgba(255, 255, 255, .78);
-  --hover-bg: rgba(var(--shade), .045);
-  --press-bg: rgba(var(--shade), .075);
-  --overlay: rgba(16, 20, 24, .3);
-  --dark-surface: #131619;
-  --plate-bg: rgba(21, 24, 26, .92);
-  --plate-ink: #f2f5f4;
-
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-  --font-sans: "SF Pro Display", "SF Pro Text", "PingFang SC", -apple-system, BlinkMacSystemFont, "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  --ease-premium: cubic-bezier(.16, 1, .3, 1);
 
   --side-w: 240px;
   --side-mini: 68px;
@@ -139,6 +97,8 @@ body.cv::before {
 .brand-txt { min-width: 0; }
 .brand-txt h1 { font-size: 15px; font-weight: 720; letter-spacing: -.02em; line-height: 1.25; color: var(--ink); white-space: nowrap; }
 .brand-txt small { display: block; margin-top: 1px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
+/* 版本标识：V2.0 = 新版外观（完善中，就是本页）；V1.0 = 当前在用的操控台（/）；V0.5 = 旧入口页（/classic） */
+.brand-ver { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 12px; line-height: 16px; font-weight: 720; letter-spacing: .02em; vertical-align: 1px; color: var(--blue-text); background: var(--blue-soft); }
 .shell.collapsed .brand { justify-content: center; padding: 0; }
 .shell.collapsed .brand-txt { display: none; }
 
@@ -280,6 +240,19 @@ body.cv::before {
 .user-menu button.danger:hover { background: var(--red-soft); }
 .um-badge { margin-left: auto; flex: none; background: var(--red-soft); color: #b02a22; font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
 .um-ext { margin-left: auto; }
+.um-ver { margin-left: 2px; padding: 0 5px; border-radius: 999px; font-size: 12px; line-height: 16px; font-weight: 700; color: var(--ink-faint); background: var(--hover-bg); }
+/* 外观设置：账号菜单里的两段选择（外观、表格密度）。全 V2.0 共用一个设置，只存在本机浏览器 */
+.um-sec { padding: 8px 4px 5px; margin-top: 4px; border-top: 1px solid var(--line); }
+.um-sec + .um-sec { padding-top: 0; border-top: 0; }
+.um-sec-title { padding: 0 6px 6px; font-size: 12px; font-weight: 640; color: var(--ink-faint); }
+/* 凹槽里的一排胶囊，选中的是亮的那颗（和标签栏、搜索面板同一个做法） */
+.um-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 3px; border-radius: var(--r-sm); background: var(--groove-bg); box-shadow: var(--groove-inset); }
+.user-menu .um-seg button {
+  width: auto; min-width: 0; height: 27px; padding: 0 4px; border-radius: 9px; justify-content: center;
+  color: var(--ink-soft); font-size: 12.5px; font-weight: 620; white-space: nowrap;
+}
+.user-menu .um-seg button:hover { background: var(--hover-bg); color: var(--ink); }
+.user-menu .um-seg button.on { background: var(--surface); color: var(--ink); box-shadow: var(--e1), var(--edge); }
 
 /* 多标签：凹槽里的一排胶囊，当前标签是亮的那颗 */
 .tabbar {
@@ -588,6 +561,7 @@ button.flow-go:hover .flow-txt, button.flow-go:hover .flow-to { color: var(--blu
   .sidebar, .topbar, .subnav, .palette, .pwd-box { background: var(--surface-solid); }
 }
 </style>
+<script src="/assets/v2-appearance.js"></script>
 </head>
 <body class="cv">
 <div class="shell" id="shell">
@@ -604,7 +578,7 @@ button.flow-go:hover .flow-txt, button.flow-go:hover .flow-to { color: var(--blu
       </div>
       <div class="brand-txt">
         <h1>车间台账工作台</h1>
-        <small>云端统一工作台</small>
+        <small>云端统一工作台<span class="brand-ver" title="V2.0 = 新版外观（完善中）；V1.0 = 当前在用的操控台；V0.5 = 旧入口页">V2.0</span></small>
       </div>
     </div>
 
@@ -673,6 +647,14 @@ button.flow-go:hover .flow-txt, button.flow-go:hover .flow-to { color: var(--blu
             <b id="umName">-</b>
             <small id="umRoleDesc">-</small>
           </div>
+          <div class="um-sec">
+            <div class="um-sec-title">外观</div>
+            <div class="um-seg" id="umThemeSeg" role="radiogroup" aria-label="外观"></div>
+          </div>
+          <div class="um-sec">
+            <div class="um-sec-title">表格密度</div>
+            <div class="um-seg" id="umDensitySeg" role="radiogroup" aria-label="表格密度"></div>
+          </div>
           <button id="umAdminBtn" style="display:none" onclick="openModule('/admin-v2'); closeUserMenu();">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 0 1.83-1.83l-.06-.06a1.65 1.65 0 0 1-.33-1.82V9a1.65 1.65 0 0 0 1.51-1H21a2 2 0 0 0 0-4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span>系统管理</span>
@@ -682,9 +664,13 @@ button.flow-go:hover .flow-txt, button.flow-go:hover .flow-to { color: var(--blu
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
             <span>修改登录密码</span>
           </button>
-          <a href="/classic" target="_blank" rel="noopener">
+          <a href="/">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
-            <span>打开经典入口页</span>
+            <span>回到当前版工作台 <span class="um-ver">V1.0</span></span>
+          </a>
+          <a href="/classic" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+            <span>旧入口页 <span class="um-ver">V0.5</span></span>
           </a>
           <button class="danger" onclick="doLogout()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
@@ -879,6 +865,9 @@ const ICONS = {
   branch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>',
   database: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
   history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+  monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
 };
 
 const GROUPS = [
@@ -1081,7 +1070,9 @@ function activateHome(opts) {
 // 同步地址栏与浏览历史：标签切换写入 history，浏览器「后退 / 前进」即可在标签间往返（全局返回）
 function syncUrl(tab, opts) {
   if (opts && opts.noHistory) return;
-  const targetHash = tab.id === "home" ? "" : "#" + tab.url;
+  // 地址栏里不露内部用的 embed=1（它只是告诉服务端「这是要嵌进来的那一页」，对外直接打开 /admin-v2 会落到这个标签）
+  const shown = tab.url.replace("/admin-v2?embed=1&", "/admin-v2?").replace("/admin-v2?embed=1", "/admin-v2");
+  const targetHash = tab.id === "home" ? "" : "#" + shown;
   const st = { ledgerTab: tab.id };
   if (location.hash === targetHash) {
     // 地址已一致（前进/后退、外部 # 链接进入）：只补全状态，不新增历史记录
@@ -1183,8 +1174,10 @@ function openModule(rawUrl) {
   }
   if (!mod) { window.open(u.pathname + u.search, "_blank"); return; }
   if (mod.adminOnly && !isAdmin()) { alert("无权限访问系统管理后台"); return; }
-  // 标签对应的地址：合并页始终用它自己的地址（旧地址只是入口），其余模块保留原有查询参数
-  const fullUrl = view ? mod.path : (u.pathname === "/wrms" ? "/weigh?view=registry" : (basePath === "/wms-v2" && !u.search ? "/wms-v2?mod=compound" : (u.pathname + u.search)));
+  // 标签对应的地址：合并页始终用它自己的地址（旧地址只是入口），其余模块保留原有查询参数。
+  // 「系统管理」嵌进来的那一页是 /admin-v2?embed=1：直接打开 /admin-v2 会被服务端送回本外壳（落到这个标签），带上 embed=1 才是要嵌的页面。
+  const adminEmbed = (q) => (mod.path === "/admin-v2" ? "/admin-v2?embed=1" + (q ? "&" + q : "") : "");
+  const fullUrl = view ? (adminEmbed("") || mod.path) : (u.pathname === "/wrms" ? "/weigh?view=registry" : (basePath === "/wms-v2" && !u.search ? "/wms-v2?mod=compound" : (adminEmbed(u.search.replace(/^\?/, "")) || (u.pathname + u.search))));
 
   let tab = openTabs.find(t => t.id === mod.id);
   if (!tab) {
@@ -1293,6 +1286,31 @@ function toggleUserMenu(e) {
 function closeUserMenu() { document.getElementById("userMenu").classList.remove("open"); }
 document.addEventListener("click", closeUserMenu);
 
+/* 去登录页时带上「登录后回到新版工作台的这一页」。地址里的 # 浏览器不会发给服务端，所以服务端的跳转带不上它，这里自己带 */
+function gotoLogin() { location.replace("/login?next=" + encodeURIComponent("/console-v2" + location.hash)); }
+
+/* ===== 外观设置：浅色 / 深色 / 跟随系统、表格密度。全 V2.0 共用一个设置（/assets/v2-appearance.js），只存在本机浏览器 ===== */
+function renderAppearance() {
+  const a = V2_APPEARANCE.read();
+  const seg = (id, names, vals, cur, attr) => {
+    document.getElementById(id).innerHTML = vals.map((v) =>
+      `<button type="button" role="radio" aria-checked="${v === cur}" class="${v === cur ? "on" : ""}" data-${attr}="${v}"><span>${names[v]}</span></button>`
+    ).join("");
+  };
+  seg("umThemeSeg", V2_APPEARANCE.THEME_NAMES, V2_APPEARANCE.THEMES, V2_APPEARANCE.THEMES.includes(a.theme) ? a.theme : "light", "theme");
+  seg("umDensitySeg", V2_APPEARANCE.DENSITY_NAMES, V2_APPEARANCE.DENSITIES, V2_APPEARANCE.density(a), "density");
+}
+function pickAppearance(e) {
+  const b = e.target.closest("button[data-theme], button[data-density]");
+  if (!b) return;
+  e.stopPropagation();   // 账号菜单是点到页面别处就收起的，在这里点选不收起
+  V2_APPEARANCE.set(b.dataset.theme ? { theme: b.dataset.theme } : { density: b.dataset.density });
+  renderAppearance();
+}
+document.getElementById("userMenu").addEventListener("click", pickAppearance);
+window.addEventListener("ledger:appearance", renderAppearance);   // 搜索面板、另一个标签页、系统深浅变化
+renderAppearance();
+
 function openPwdModal() {
   document.getElementById("oldPwd").value = "";
   document.getElementById("newPwd").value = "";
@@ -1320,7 +1338,7 @@ async function submitPwd() {
 }
 async function doLogout() {
   await fetch("/api/auth/logout", { method: "POST" });
-  location.replace("/login");
+  gotoLogin();
 }
 
 /* ===== Ctrl+K 快速搜索面板 ===== */
@@ -1337,15 +1355,24 @@ function closePalette() { document.getElementById("paletteModal").classList.remo
 /* Ctrl+K 的候选：全部可见模块。「系统管理」另把各管理页和几项常用操作单列出来，搜「账号」「备份」能直接落到那一页 */
 function paletteList() {
   const list = visibleModules();
-  if (!isAdmin()) return list;
+  // 外观：整个新版外观一起换（工作台、管理后台、收发存……），只存在本机浏览器
+  const looks = [
+    { name: "外观：深色", desc: "整个新版外观换成深色", icon: "moon", kw: "theme dark 外观 主题 深色 夜间", groupTitle: "外观", run: () => V2_APPEARANCE.set({ theme: "dark" }) },
+    { name: "外观：浅色", desc: "整个新版外观换成浅色", icon: "sun", kw: "theme light 外观 主题 浅色", groupTitle: "外观", run: () => V2_APPEARANCE.set({ theme: "light" }) },
+    { name: "外观：跟随系统", desc: "跟随本机的深浅设置自动切换", icon: "monitor", kw: "theme auto system 外观 主题 跟随系统", groupTitle: "外观", run: () => V2_APPEARANCE.set({ theme: "auto" }) },
+  ];
+  if (!isAdmin()) return [...list, ...looks];
   const admin = BY_PATH["/admin-v2"];
-  return list.flatMap(m => m !== admin ? [m] : [
-    m,
-    ...admin.views.map(v => ({ ...m, name: v.name, desc: v.desc, kw: v.kw, icon: v.icon, path: m.path + "?view=" + v.v })),
-    { ...admin, name: "检查更新", desc: "在线更新 · 立即向远端查一次有没有新提交", icon: "branch", kw: "check 检查 更新 版本", path: m.path + "?view=update&check=1" },
-    { ...admin, name: "新增账号", desc: "账号管理 · 新建一个账号", icon: "users", kw: "new 新增 账号", path: m.path + "?view=users&new=1" },
-    { ...admin, name: "生成导入令牌", desc: "导入令牌 · 新建一枚令牌", icon: "key", kw: "new 生成 令牌", path: m.path + "?view=tokens&new=1" },
-  ]);
+  return [
+    ...list.flatMap(m => m !== admin ? [m] : [
+      m,
+      ...admin.views.map(v => ({ ...m, name: v.name, desc: v.desc, kw: v.kw, icon: v.icon, path: m.path + "?view=" + v.v })),
+      { ...admin, name: "检查更新", desc: "在线更新 · 立即向远端查一次有没有新提交", icon: "branch", kw: "check 检查 更新 版本", path: m.path + "?view=update&check=1" },
+      { ...admin, name: "新增账号", desc: "账号管理 · 新建一个账号", icon: "users", kw: "new 新增 账号", path: m.path + "?view=users&new=1" },
+      { ...admin, name: "生成导入令牌", desc: "导入令牌 · 新建一枚令牌", icon: "key", kw: "new 生成 令牌", path: m.path + "?view=tokens&new=1" },
+    ]),
+    ...looks,
+  ];
 }
 function renderPalette(q) {
   const kw = String(q || "").trim().toLowerCase();
@@ -1364,6 +1391,7 @@ function selectPalette(i) {
   const m = palFiltered[i];
   if (!m) return;
   closePalette();
+  if (typeof m.run === "function") { m.run(); renderAppearance(); return; }   // 不是板块的条目（外观）：直接执行
   openModule(m.path);
 }
 document.getElementById("palInput").addEventListener("input", e => { palIndex = 0; renderPalette(e.target.value); });
@@ -1396,7 +1424,7 @@ window.addEventListener("message", e => {
     else if (document.getElementById("shell").classList.contains("focus-mode")) toggleFocus();
   }
   else if (d.type === "ledger:auth-expired" || d.type === "ledger:logout") {
-    location.replace("/login");
+    gotoLogin();
   }
   else if (d.type === "ledger:subnav" && d.path) {
     subnavData[d.path] = { groups: Array.isArray(d.groups) ? d.groups : [], current: d.current || "" };
@@ -1721,9 +1749,9 @@ function syncSysPanelHeight() {
 
   try {
     const r = await fetch("/api/auth/me", { cache: "no-store" });
-    if (r.status === 401) { location.replace("/login"); return; }
+    if (r.status === 401) { gotoLogin(); return; }
     const d = await r.json();
-    if (!d.ok) { location.replace("/login"); return; }
+    if (!d.ok) { gotoLogin(); return; }
     currentUser = d.user;
     const dn = currentUser.display_name || currentUser.username;
     const roleLabel = ROLE_TEXT[currentUser.role] || currentUser.role;
@@ -1744,7 +1772,7 @@ function syncSysPanelHeight() {
     // 版本号规则 v年.月.日-时分（由服务端按发布时间生成）；提交哈希作为构建号放在提示里
     applyVersionDisplay(d.version || {});
   } catch (e) {
-    location.replace("/login");
+    gotoLogin();
     return;
   }
 
