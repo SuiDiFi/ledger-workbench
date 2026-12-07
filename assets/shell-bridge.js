@@ -14,7 +14,7 @@
     } catch (e) { return false; }
   })();
 
-  // 带自身导航的页面（侧栏 / 切换条）：在操控台内由外壳的「二级视图条」承接其导航，并隐藏页面自己的导航，
+  // 带自身导航的页面（侧栏 / 切换条）：在旧版操控台（有「二级视图条」）里由外壳的视图条承接其导航，并隐藏页面自己的导航，
   // 避免“控制台里还有一个控制台”的套娃观感；独立打开时页面导航照旧。
   // nav = 导航容器选择器（默认 #nav）；items = 导航按钮；label = 按钮内文字的选择器（缺省取按钮文字）；hide = 在操控台内要隐藏的元素。
   const SUBNAV_PAGES = {
@@ -23,7 +23,16 @@
     "/kaoqin-warn-kpi": { items: "#nav button[data-v]", label: null, hide: "#tabsBar" },
     "/admin": { nav: "#adminNav", items: "#adminNav button[data-v]", label: ".nl", hide: "#adminNav" }
   };
-  const subnav = IN_CONSOLE ? SUBNAV_PAGES[window.location.pathname] : null;
+  // 本页在上面表里的配置（切视图时要点它的导航按钮，两种外壳都用得到）
+  const SUBCONF = IN_CONSOLE ? SUBNAV_PAGES[window.location.pathname] : null;
+  // 页面自己的导航由谁显示：旧版操控台有「二级视图条」，由它接管并隐藏页面自己的导航；外壳根节点带 data-ledger-page-nav 的
+  // （新版工作台，没有视图条）不隐藏，页面自己的侧栏 / 页签条 / 切换条照常显示和使用。两种外壳都响应 ledger:subnav-set
+  // （见下面第 6 步），所以从首页工作流、旧地址进去仍能直接落到指定的视图。
+  const STRIP_TAKES_NAV = (function () {
+    try { return !window.parent.document.documentElement.hasAttribute("data-ledger-page-nav"); }
+    catch (e) { return true; }
+  })();
+  const subnav = STRIP_TAKES_NAV ? SUBCONF : null;   // 需要上报给外壳视图条、并隐藏自身导航的页面
   let subnavRaf = 0;
   let subnavSig = "";
 
@@ -201,15 +210,16 @@
       });
     }
 
-    // 6. 响应操控台二级视图条的切换请求：等价于点击页面自身侧栏里的对应按钮
+    // 6. 响应外壳的切视图请求（点外壳里的视图条、从首页工作流或旧地址直达某个视图）：等价于点击页面自身侧栏里的对应按钮。
+    //    页面导航由外壳视图条显示的（旧版操控台）和由页面自己显示的（新版工作台）都走这里。
     //    子页一加载就上报了就绪，所以这个请求可能在页面还在加载时就到达：此时导航按钮要么还没渲染出来，
     //    要么页面自己的脚本还没给按钮绑定点击处理，立即点击都会落空 —— 加载期间一律先记下，等 DOM 就绪后再点
     let pendingSubnav = "";
     function clickSubnav(v) {
-      const btn = Array.prototype.find.call(document.querySelectorAll(subnav.items), function (b) { return b.getAttribute("data-v") === v; });
+      const btn = Array.prototype.find.call(document.querySelectorAll(SUBCONF.items), function (b) { return b.getAttribute("data-v") === v; });
       if (btn) btn.click();
     }
-    if (subnav) {
+    if (SUBCONF) {
       window.addEventListener("message", function (e) {
         if (e.source !== window.parent || !e.data || e.data.type !== "ledger:subnav-set") return;
         const v = String(e.data.v || "");

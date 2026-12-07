@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-ledger-shell="1" data-zcode-design>
+<html lang="zh-CN" data-ledger-shell="1" data-ledger-page-nav="1" data-zcode-design>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -539,7 +539,7 @@ button.flow-go:hover .flow-txt, button.flow-go:hover .flow-to { color: var(--blu
    1. 单页切换，没有标签栏：左侧栏点哪个，内容区就显示哪个；业务板块每个是一块内嵌面板，都留在文档里，切走再切回来不重载；
    2. 收发存的入口指向新版页面 /wms-v2（旧地址 /wms 也落到它，入口直接落在换新过的胶料看板）；
    3. 管理页面（账号管理 … 操作日志、系统运行）直接列在左侧栏的三组里，页面本身是 admin-v2.html；旧地址 /admin、/admin-v2 也落到它们；
-   4. 没有二级视图条：合并页（考勤统计 · 岗效报表、工时核对 · 加班管控）用它自己页面里的切换按钮。
+   4. 没有二级视图条：带自己导航的页面（半制品报废与脱节的侧栏、工时核对 · 加班管控的页签条、考勤统计 · 岗效报表的切换条）照常显示、用它自己的导航切换（根节点上的 data-ledger-page-nav 让桥接脚本别把它们藏起来）；旧版操控台里这几页的导航是由视图条接管的。
    与旧版外壳相同、需要两边一起改的地方：左侧栏「业务板块」的顺序（含「十二点半前完成」的序号）和「今日工作流」卡
    （FLOW_PHASES / FLOW_STEPS 及其后面那一整段脚本）是 2026-12-05 从 console.html 原样搬来的，这里只有收发存的两条指向 /wms-v2；
    旧版外壳改了顺序、条目或这一段的毛病时，这里要跟着改。其余缺陷同理。 */
