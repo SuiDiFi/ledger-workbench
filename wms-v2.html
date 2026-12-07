@@ -3,8 +3,25 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+</script>
 <meta name="referrer" content="same-origin">
 <title>半制品科室收发台账管理</title>
+<link rel="stylesheet" href="/assets/v2-theme.css">
 <style>
 /* ============================================================
    物料收发存系统 · 新版外观（/wms-v2）· 只是一层「界面」
@@ -16,76 +33,13 @@
    旧页面里还没重新设计的视图（手工录入、收发日报、规格管理……）照旧调用原绘制函数，
    放在 .wms-legacy 隔离区里，用的是原页面的样式（同样由服务端原样拼入 head 里的旧样式占位处，只改写选择器）。
 
-   设计令牌、材质配方与控件语汇沿用 /admin-v2（珍珠玻璃），来源与许可见 admin-v2.html 文件头。
+   设计令牌、材质配方与控件语汇沿用 /admin-v2（珍珠玻璃）：取值统一放在 /assets/v2-theme.css，来源与许可见该文件文件头。
    ============================================================ */
 
-/* ---------- 1. 令牌 ---------- */
+/* ---------- 1. 令牌：本页的布局尺寸（颜色、圆角、阴影、字体、深浅两套见 /assets/v2-theme.css） ---------- */
 :root {
-  color-scheme: light;
-  font-synthesis: none;
-
-  --ink: #101418;
-  --ink-muted: #465054;
-  --ink-soft: #535d61;
-  --ink-faint: #616b6f;
-  --leaf-text: #58a021;
-
-  --blue: #236de9;
-  --blue-hover: #1d61d5;
-  --blue-text: #1b5fd0;   /* 蓝色当文字用时用这一档（--blue 只用于底色与图标） */
-  --blue-soft: rgba(35, 109, 233, .1);
-  --on-blue: #fff;
-  --lime: #82dd2d;
-  --lime-soft: rgba(130, 221, 45, .14);
-  --red: #ff5a50;
-  --red-text: #bd2e27;   /* 当文字用的红要比 admin-v2 的更深一点：这里它会落在带底色的合计行上 */
-  --red-soft: rgba(255, 90, 80, .11);
-  --amber-text: #94550a;
-  --amber-soft: rgba(214, 138, 20, .13);
-  --violet-text: #6a3fd8;
-  --violet-soft: rgba(124, 58, 237, .1);
-  --focus: rgba(35, 109, 233, .8);
-
-  --r-xs: 8px;
-  --r-sm: 12px;
-  --r-md: 16px;
-  --r-lg: 20px;
-
-  --shade: 46, 58, 62;
-  --line: rgba(var(--shade), .085);
-  --line-strong: rgba(var(--shade), .11);
-  --glass-line: rgba(255, 255, 255, .88);
-  --glass-line-soft: rgba(255, 255, 255, .7);
-
-  --e1: 0 1px 2px rgba(var(--shade), .05), 0 5px 14px rgba(var(--shade), .04);
-  --e2: 0 1px 3px rgba(var(--shade), .06), 0 12px 30px rgba(var(--shade), .055);
-  --e3: 0 2px 6px rgba(var(--shade), .07), 0 22px 50px rgba(var(--shade), .08);
-  --e-accent: 0 1px 2px rgba(20, 66, 148, .28), 0 8px 18px rgba(35, 109, 233, .24);
-  --edge: inset 0 1px 0 rgba(255, 255, 255, .92);
-  --edge-strong: inset 0 1px 0 rgba(255, 255, 255, .98);
-
-  --canvas: #f6f8f7;
-  --rail-bg: rgba(250, 251, 250, .92);
-  --pill-bg: linear-gradient(145deg, rgba(255, 255, 255, .93), rgba(246, 251, 249, .62));
-  --pill-inset: inset 0 -1px 0 rgba(105, 122, 128, .08);
-  --float-bg: rgba(246, 248, 247, .86);
-  --float-inset: inset 0 0 0 1px rgba(120, 132, 135, .13), inset 0 1px 0 rgba(255, 255, 255, .72);
-  --surface: linear-gradient(145deg, rgba(255, 255, 255, .97), rgba(249, 252, 251, .93));
-  --surface-solid: #fbfcfc;
-  --groove-bg: rgba(225, 231, 229, .5);
-  --groove-inset: inset 0 1px 0 rgba(255, 255, 255, .46);
-  --input-bg: rgba(255, 255, 255, .78);
-  --hover-bg: rgba(var(--shade), .045);
-  --press-bg: rgba(var(--shade), .075);
-  --overlay: rgba(16, 20, 24, .26);
-  --dark-surface: #131619;
-  --plate-bg: rgba(21, 24, 26, .92);
-  --plate-ink: #f2f5f4;
-  --tick: rgba(var(--shade), .22);
-
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-  --font-sans: "SF Pro Display", "SF Pro Text", "PingFang SC", -apple-system, BlinkMacSystemFont, "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  --ease-premium: cubic-bezier(.16, 1, .3, 1);
+  /* 本页与主题文件不同的一处取值 */
+  --red-text: #bd2e27;   /* 当文字用的红要比主题里的更深一点：这里它会落在带底色的合计行上 */
 
   --top-h: 60px;
   --tab-h: 44px;
@@ -131,6 +85,10 @@ body.wv::before {
   box-shadow: var(--e1), var(--edge-strong) !important; opacity: 1 !important; white-space: nowrap;
   max-width: 100%; overflow: hidden; text-overflow: ellipsis;   /* 窄屏放不下时省略号收尾，不把页头顶宽 */
 }   /* 独立打开时的「返回操控台」入口由页头自己的按钮承担 */
+/* 深色外观：同步脚本画的是浅色面的颜色，这里盖成深色面的；状态（已同步 / 离线、未上传）由脚本按角标文字标在 data-state 上 */
+[data-theme="dark"] .wv-sync { background: rgba(30, 34, 37, .94) !important; color: var(--ink-muted) !important; box-shadow: var(--e1), var(--float-inset) !important; }
+[data-theme="dark"] .wv-sync[data-state="ok"] { color: var(--leaf-text) !important; }
+[data-theme="dark"] .wv-sync[data-state="warn"] { background: rgba(255, 90, 80, .16) !important; color: var(--red-text) !important; }
 
 /* ---------- 3. 材质 ---------- */
 .wv-surface { border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--edge), var(--e1); }
@@ -269,7 +227,11 @@ body.wv-legacy-view .wv-legacy-tag { display: inline-flex; }
 /* 旧视图：原页面 .wrap 的内边距与宽度、页面底色（#f1f4f9）照旧。
    这几条不能靠隔离区里的旧规则 —— @scope 里的规则只匹配隔离区的「内部」元素，不匹配根节点自己，而旧视图直接画在 #view 里 */
 #view.wms-legacy { padding: 16px 20px 40px; max-width: 1560px; margin: 0 auto; background: transparent; }
+/* 深色外观：还没换新的视图仍是原页面的浅色样式（原页面不认识深色），给它垫一张浅色「纸面」，内容照原样可读 */
+[data-theme="dark"] #view.wms-legacy { background: #f1f4f9; border-radius: var(--r-lg); box-shadow: var(--e1), var(--edge); }
 body.wv-legacy-view { background: #f1f4f9; }
+/* 深色外观下整页仍是深色（页头、页签行、提示条用的是深色外观的文字颜色，不能垫浅底），浅色「纸面」只垫在上面 #view 那一块 */
+[data-theme="dark"] body.wv-legacy-view { background: var(--canvas); }
 
 /* ---------- 6. 自动汇总看板 ---------- */
 .wv-jl { display: flex; flex-direction: column; gap: 14px; }
@@ -457,6 +419,7 @@ body.wv-legacy-view { background: #f1f4f9; }
 <style id="wv-legacy-style">
 <!--v2:legacy-style-->
 </style>
+<script src="/assets/v2-appearance.js"></script>
 </head>
 <body class="wv">
 <div class="wv-app">
@@ -543,7 +506,17 @@ body.wv-legacy-view { background: #f1f4f9; }
     brand.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); location.href = "/console-v2#/wms-v2"; } });
   }
   const syncBadge = Array.from(document.body.children).find((el) => el.tagName === "DIV" && !el.id && el.style.position === "fixed" && el.style.right === "14px" && el.style.bottom === "14px");
-  if (syncBadge) { syncBadge.classList.add("wv-sync"); document.querySelector(".wv-acts").prepend(syncBadge); }
+  if (syncBadge) {
+    syncBadge.classList.add("wv-sync"); document.querySelector(".wv-acts").prepend(syncBadge);
+    // 深色外观下角标的颜色要跟着换：同步脚本用内联样式画的是浅色面的颜色（原页面不认识深色）。
+    // 这里不动它的内联样式，只按文字把状态标在 data-state 上，颜色交给样式表里深色的那几条规则。
+    const markSyncState = () => {
+      const t = (syncBadge.textContent || "").trim();
+      syncBadge.dataset.state = !t ? "idle" : (/已同步/.test(t) ? "ok" : "warn");
+    };
+    new MutationObserver(markSyncState).observe(syncBadge, { childList: true, characterData: true, subtree: true });
+    markSyncState();
+  }
 
   const $id = (id) => document.getElementById(id);
   const PATHS = {

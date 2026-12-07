@@ -3862,6 +3862,22 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // 新版外观的共用主题（公开静态资源，不含任何业务数据；不缓存，改了三个页面一起生效）
+    if (req.method === "GET" && pathname === "/assets/v2-theme.css") {
+      const css = fs.readFileSync(path.join(__dirname, "assets", "v2-theme.css"), "utf8");
+      res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(css);
+      return;
+    }
+
+    // 新版外观的共用脚本：外观设置（浅色 / 深色 / 跟随系统、表格密度）的读取与同步；公开静态资源，不含业务数据
+    if (req.method === "GET" && pathname === "/assets/v2-appearance.js") {
+      const js = fs.readFileSync(path.join(__dirname, "assets", "v2-appearance.js"), "utf8");
+      res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(js);
+      return;
+    }
+
     if (req.method === "GET" && pathname === "/api/health") {
       const check = db.prepare("SELECT 1 AS ok").get();
       json(res, 200, {
@@ -3914,10 +3930,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 新版管理后台：与 /admin 并行的另一套独立界面，只调用下面已有的管理接口，不影响 /admin 与统一操控台。
-    // 页面是纯静态文件、不含任何数据，未登录 / 无权限等状态由页面自己按 /api/auth/me 的结果呈现。
-    // 带了 Authorization 头（导入令牌）的请求不走这里，照旧落到下面的登录校验被 302：导入令牌不能浏览任何页面。
-    if (req.method === "GET" && pathname === "/admin-v2" && !req.headers.authorization) {
+    // 新版管理后台已并入新版工作台（2026-12-07）：直接打开 /admin-v2 也落到工作台里（管理页面列在工作台左侧栏），
+    // 没登录时由下面的登录校验送去登录页。只有「要嵌进工作台里的那一页」和演示模式还在这里原样下发：
+    // 页面是纯静态文件、不含任何数据；带了 Authorization 头（导入令牌）的请求不走这里，照旧落到下面的登录校验被 302：导入令牌不能浏览任何页面。
+    //   · embed=1 —— 工作台内容区里嵌的那一页（各管理页面）；
+    //   · demo=1 —— 演示模式（示例数据在内存里，不登录、不写任何东西），留作独立展示用。
+    const v2AdminQuery = url.searchParams;
+    if (req.method === "GET" && pathname === "/admin-v2" && !req.headers.authorization &&
+        (v2AdminQuery.get("embed") === "1" || v2AdminQuery.get("demo") === "1")) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
       res.end(fs.readFileSync(path.join(__dirname, "admin-v2.html"), "utf8"));
       return;
@@ -3964,6 +3984,14 @@ const server = http.createServer(async (req, res) => {
     if (currentUser.token && !(pathname.startsWith("/api/import/") || pathname === "/api/auth/me")) {
       if (pathname.startsWith("/api/")) return json(res, 403, { ok: false, error: "导入令牌只能调用 /api/import/* 接口" });
       res.writeHead(302, { Location: "/login" });
+      res.end();
+      return;
+    }
+
+    // 已登录：直接打开 /admin-v2（旧书签、旧后台里的「打开新版」等）落到新版工作台里的「系统管理」，原来带的参数一起带过去。
+    // 是不是管理员由工作台和管理接口自己拦。
+    if (req.method === "GET" && pathname === "/admin-v2") {
+      res.writeHead(302, { Location: "/console-v2#/admin-v2" + url.search, "Cache-Control": "no-store" });
       res.end();
       return;
     }

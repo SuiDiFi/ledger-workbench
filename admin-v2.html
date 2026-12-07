@@ -3,16 +3,33 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+</script>
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="same-origin">
 <title>管理后台 · 车间台账工作台</title>
+<link rel="stylesheet" href="/assets/v2-theme.css">
 <style>
 /* ============================================================
    新版管理后台（/admin-v2）· 珍珠玻璃设计语言
    ------------------------------------------------------------
    独立于 /admin 与统一操控台的另一套界面：只调用已有的管理接口，
    不改动任何现有页面。样式按「令牌 → 基础 → 材质 → 控件 → 仪器化 → 外壳 → 页面」
-   七层组织，全部取值来自第 1 层的令牌。
+   七层组织，全部取值来自共用主题文件 assets/v2-theme.css（颜色、圆角、阴影、字体、深浅两套）和第 1 层的本页布局尺寸。
 
    设计令牌、材质配方、控件语汇、仪器化版式与线性图标移植自
    scaffold-master（https://github.com/wbr664393425-lgtm/scaffold-master），MIT 许可：
@@ -37,117 +54,16 @@
    ============================================================ */
 
 /* ============================================================
-   1. 令牌：颜色、字色、圆角、阴影、材质底色、尺寸与密度的唯一来源
+   1. 令牌：本页的布局尺寸与密度
+   ------------------------------------------------------------
+   颜色、字色、圆角、阴影、材质底色、字体与深浅两套外观统一放在 /assets/v2-theme.css
+   （新版外观的各个页面共用一份，见 <head> 里的引用）。这里只留管理后台自己的布局尺寸。
    ============================================================ */
 :root {
   font-family: "SF Pro Display", "SF Pro Text", "PingFang SC", -apple-system, BlinkMacSystemFont, "Noto Sans SC", "Microsoft YaHei", sans-serif;
   font-synthesis: none;
-  color-scheme: light;
-
-  /* 字色：四档 + 承载文字的青柠。弱化的三档都保证在浅色面板上不低于 4.5:1（小字可读） */
-  --ink: #101418;
-  --ink-muted: #465054;
-  --ink-soft: #535d61;
-  --ink-faint: #616b6f;
-  --leaf-text: #58a021;
-
-  /* 语义色：蓝 = 选择 / 主操作，青柠 = 能力与状态，红 = 警示 */
-  --blue: #236de9;
-  --blue-hover: #1d61d5;
-  --blue-soft: rgba(35, 109, 233, .1);
-  --on-blue: #fff;   /* 压在蓝色实心块上的字色 */
-  --lime: #82dd2d;
-  --lime-soft: rgba(130, 221, 45, .14);
-  --red: #ff5a50;
-  --red-text: #cf3830;
-  --red-soft: rgba(255, 90, 80, .11);
-  --focus: rgba(35, 109, 233, .8);
-
-  /* 圆角：4px 一档的 5 级（胶囊 999px） */
-  --r-xs: 8px;
-  --r-sm: 12px;
-  --r-md: 16px;
-  --r-lg: 20px;
-  --r-xl: 24px;
-
-  /* 描边 */
-  --shade: 46, 58, 62;
-  --line: rgba(var(--shade), .085);
-  --line-strong: rgba(var(--shade), .11);
-  --glass-line: rgba(255, 255, 255, .88);
-  --glass-line-soft: rgba(255, 255, 255, .7);
-
-  /* 材质高度：接触阴影 + 环境阴影 */
-  --e1: 0 1px 2px rgba(var(--shade), .05), 0 5px 14px rgba(var(--shade), .04);
-  --e2: 0 1px 3px rgba(var(--shade), .06), 0 12px 30px rgba(var(--shade), .055);
-  --e3: 0 2px 6px rgba(var(--shade), .07), 0 22px 50px rgba(var(--shade), .08);
-  --e-accent: 0 1px 2px rgba(20, 66, 148, .28), 0 8px 18px rgba(35, 109, 233, .24);
-  --e-accent-hover: 0 1px 2px rgba(20, 66, 148, .32), 0 12px 24px rgba(35, 109, 233, .3);
-  --e-danger: 0 1px 2px rgba(150, 40, 34, .26), 0 8px 18px rgba(255, 90, 80, .24);
-  --edge: inset 0 1px 0 rgba(255, 255, 255, .92);
-  --edge-strong: inset 0 1px 0 rgba(255, 255, 255, .98);
-
-  /* 场景面：舞台、外框、画布与四种玻璃配方的底色 */
-  --stage: #dfe3e2;
-  --frame: #17191d;
-  --canvas: #f6f8f7;
-  --rail-bg: rgba(250, 251, 250, .92);
-  --pill-bg: linear-gradient(145deg, rgba(255, 255, 255, .93), rgba(246, 251, 249, .62));
-  --pill-inset: inset 0 -1px 0 rgba(105, 122, 128, .08);
-  --float-bg: rgba(246, 248, 247, .86);
-  --float-inset: inset 0 0 0 1px rgba(120, 132, 135, .13), inset 0 1px 0 rgba(255, 255, 255, .72);
-  --surface: linear-gradient(145deg, rgba(255, 255, 255, .97), rgba(249, 252, 251, .93));
-  --surface-solid: #fbfcfc;
-  --groove-bg: rgba(225, 231, 229, .5);
-  --groove-inset: inset 0 1px 0 rgba(255, 255, 255, .46);
-  --input-bg: rgba(255, 255, 255, .78);
-  --hover-bg: rgba(var(--shade), .045);
-  --press-bg: rgba(var(--shade), .075);
-  --overlay: rgba(16, 20, 24, .26);
-  --dark-surface: #131619;
-
-  /* 仪器化排版：等宽读数与显示级数字 */
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-  --fs-display-xl: 56px;
-  --fs-display-l: 40px;
-  --fs-display-m: 28px;
-  --track-eyebrow: .14em;
-
-  /* 斜线填充：只承载「范围 / 当前 / 慢操作」语义 */
-  --hatch-ink: rgba(var(--shade), .16);
-  --hatch: repeating-linear-gradient(135deg, var(--hatch-ink) 0 1.5px, transparent 1.5px 6px);
-
-  /* 刻度与读数板（深色铭牌在浅 / 深两态都是深色面） */
-  --tick: rgba(var(--shade), .22);
-  --tick-strong: rgba(var(--shade), .5);
-  --plate-bg: rgba(21, 24, 26, .9);
-  --plate-line: rgba(255, 255, 255, .1);
-  --plate-ink: #f2f5f4;
-  --plate-soft: rgba(255, 255, 255, .56);
-
-  /* 分类色：只区分类别，不承载状态含义 */
-  --cat-1-bg: #f6e7c4; --cat-1-ink: #7a5a16;
-  --cat-2-bg: #d7e7fb; --cat-2-ink: #275a96;
-  --cat-3-bg: #e4dcf7; --cat-3-ink: #5b4597;
-  --cat-4-bg: #f7dce1; --cat-4-ink: #94384c;
-  --cat-5-bg: #d8f0dc; --cat-5-ink: #2d7140;
-
-  /* 环境光：画布上两团极淡的静态漫射光 */
-  --ambient-a: rgba(130, 221, 45, .07);
-  --ambient-b: rgba(35, 109, 233, .055);
-
-  /* 关系图（登录画布的神经网络层） */
-  --thread: rgba(var(--shade), .2);
-  --graph-accent: 35, 109, 233;
-  --graph-lime: 110, 190, 36;
-
-  /* 缓动 */
-  --ease-premium: cubic-bezier(.16, 1, .3, 1);
-  --ease-settle: cubic-bezier(.34, 1.56, .64, 1);
 
   /* 布局尺寸 */
-  --rail-w: 232px;
-  --topbar-h: 64px;
   --layer-overlay: 200;
   --layer-toast: 400;
   --control-h: 36px;
@@ -159,75 +75,6 @@
 }
 :root[data-density="comfy"]   { --row-h: 56px; --cell-px: 18px; }
 :root[data-density="compact"] { --row-h: 40px; --cell-px: 14px; }
-
-/* 深色外观：同一套语义，换成深色材质 */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --ink: #eef2f1;
-  --ink-muted: #b0babd;
-  --ink-soft: #8d979a;
-  --ink-faint: #859094;
-  --leaf-text: #9be35a;
-
-  --blue: #4c8dff;
-  --blue-hover: #3d7ff2;
-  --blue-soft: rgba(76, 141, 255, .16);
-  --on-blue: #0a1626;   /* 深色下蓝色更亮，换成深字才有 5.7:1 */
-  --lime-soft: rgba(130, 221, 45, .16);
-  --red-text: #ff7a71;
-  --red-soft: rgba(255, 90, 80, .16);
-  --focus: rgba(76, 141, 255, .85);
-
-  --shade: 0, 0, 0;
-  --line: rgba(255, 255, 255, .07);
-  --line-strong: rgba(255, 255, 255, .1);
-  --glass-line: rgba(255, 255, 255, .1);
-  --glass-line-soft: rgba(255, 255, 255, .07);
-
-  --e1: 0 1px 2px rgba(0, 0, 0, .3), 0 5px 14px rgba(0, 0, 0, .2);
-  --e2: 0 1px 3px rgba(0, 0, 0, .32), 0 12px 30px rgba(0, 0, 0, .28);
-  --e3: 0 2px 6px rgba(0, 0, 0, .36), 0 22px 50px rgba(0, 0, 0, .42);
-  --e-accent: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 18px rgba(76, 141, 255, .26);
-  --e-accent-hover: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 24px rgba(76, 141, 255, .34);
-  --e-danger: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 18px rgba(255, 90, 80, .26);
-  --edge: inset 0 1px 0 rgba(255, 255, 255, .06);
-  --edge-strong: inset 0 1px 0 rgba(255, 255, 255, .09);
-
-  --stage: #090b0c;
-  --frame: #000;
-  --canvas: #121517;
-  --rail-bg: rgba(22, 26, 28, .94);
-  --pill-bg: linear-gradient(145deg, rgba(255, 255, 255, .11), rgba(255, 255, 255, .05));
-  --pill-inset: inset 0 -1px 0 rgba(0, 0, 0, .2);
-  --float-bg: rgba(30, 34, 37, .9);
-  --float-inset: inset 0 0 0 1px rgba(255, 255, 255, .04), inset 0 1px 0 rgba(255, 255, 255, .06);
-  --surface: linear-gradient(145deg, rgba(29, 33, 36, .98), rgba(25, 29, 31, .96));
-  --surface-solid: #1b1f21;
-  --groove-bg: rgba(0, 0, 0, .22);
-  --groove-inset: inset 0 1px 2px rgba(0, 0, 0, .28);
-  --input-bg: rgba(255, 255, 255, .04);
-  --hover-bg: rgba(255, 255, 255, .05);
-  --press-bg: rgba(255, 255, 255, .08);
-  --overlay: rgba(0, 0, 0, .5);
-
-  --hatch-ink: rgba(255, 255, 255, .12);
-  --tick: rgba(255, 255, 255, .16);
-  --tick-strong: rgba(255, 255, 255, .42);
-  --plate-bg: rgba(8, 10, 11, .78);
-
-  --cat-1-bg: rgba(232, 190, 96, .16);  --cat-1-ink: #ecc779;
-  --cat-2-bg: rgba(100, 160, 240, .16); --cat-2-ink: #92bdf5;
-  --cat-3-bg: rgba(160, 132, 236, .17); --cat-3-ink: #bfaaf4;
-  --cat-4-bg: rgba(236, 120, 140, .16); --cat-4-ink: #f2a3b1;
-  --cat-5-bg: rgba(110, 200, 130, .15); --cat-5-ink: #94dca6;
-
-  --ambient-a: rgba(130, 221, 45, .05);
-  --ambient-b: rgba(76, 141, 255, .07);
-
-  --thread: rgba(255, 255, 255, .16);
-  --graph-accent: 110, 160, 255;
-  --graph-lime: 155, 227, 90;
-}
 
 /* 需要被连续补间的自定义属性必须注册 */
 @property --fill { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
@@ -308,18 +155,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible, input:focus-vis
   flex: none;
 }
 
-/* 细颗粒层：打散大面积渐变的色带。静态、不接指针、不参与动画 */
-.grain-layer {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
-  pointer-events: none;
-  opacity: .032;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 180px 180px;
-}
-:root[data-theme="dark"] .grain-layer { opacity: .045; }
-@media (prefers-contrast: more) { .grain-layer { display: none; } }
+/* 细颗粒层（.grain-layer，打散大面积渐变的色带）：与外壳一起放在共用主题文件 /assets/v2-theme.css 里 */
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -333,52 +169,11 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible, input:focus-vis
 }
 
 /* ============================================================
-   3. 材质：四种玻璃配方 + 槽 + 阅读面
-   差别只靠「背景不透明度 + 模糊 + 饱和度 + 白边强度」拉开，不换颜色。
+   3. 材质
+   ------------------------------------------------------------
+   四种玻璃配方 + 槽 + 阅读面（.m-rail / .m-pill / .m-float / .m-surface / .m-groove / .m-glow）
+   2026-12-07 起放在共用主题文件 /assets/v2-theme.css 里，与 /console-v2 工作台外壳共用一份。
    ============================================================ */
-/* 导航轨：几乎实色的浅面，只留一点通透 */
-.m-rail { background: var(--rail-bg); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); }
-/* 高亮玻璃块（导航选中、分段滑块、次级按钮）：白边最亮的一块 */
-.m-pill {
-  border: 1px solid var(--glass-line);
-  background: var(--pill-bg);
-  box-shadow: var(--e2), var(--edge-strong), var(--pill-inset);
-  backdrop-filter: blur(22px) saturate(1.18);
-  -webkit-backdrop-filter: blur(22px) saturate(1.18);
-}
-/* 浮层（下拉、命令面板、提示）：模糊最重 */
-.m-float {
-  border: 1px solid var(--glass-line);
-  background: var(--float-bg);
-  box-shadow: var(--e3), var(--float-inset);
-  backdrop-filter: blur(28px) saturate(1.08);
-  -webkit-backdrop-filter: blur(28px) saturate(1.08);
-}
-/* 阅读面（卡片、表格容器、弹窗）：浅色态接近实色 */
-.m-surface { border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--edge), var(--e1); }
-/* 槽：被滑块滑过的底，显得凹下去 */
-.m-groove { border: 1px solid var(--glass-line-soft); background: var(--groove-bg); box-shadow: var(--groove-inset); }
-
-/* 容器级指针光：材质而非可点承诺 */
-.m-glow { --px: 50%; --py: 50%; position: relative; isolation: isolate; }
-.m-glow > .glow-layer {
-  position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; opacity: 0;
-  background: radial-gradient(circle 120px at var(--px) var(--py), rgba(255, 255, 255, .9), rgba(130, 221, 45, .08) 42%, transparent 72%);
-  mix-blend-mode: screen;
-  transition: opacity .28s ease;
-}
-:root[data-theme="dark"] .m-glow > .glow-layer {
-  background: radial-gradient(circle 120px at var(--px) var(--py), rgba(255, 255, 255, .07), rgba(130, 221, 45, .05) 42%, transparent 72%);
-  mix-blend-mode: normal;
-}
-@media (hover: hover) { .m-glow:hover > .glow-layer { opacity: .72; } }
-
-@media (prefers-reduced-transparency: reduce) {
-  .m-rail, .m-pill, .m-float { backdrop-filter: none; -webkit-backdrop-filter: none; }
-  .m-float, .m-rail { background: var(--surface-solid); }
-}
-@media (pointer: coarse), (prefers-reduced-motion: reduce) { .m-glow > .glow-layer { display: none; } }
-
 /* ============================================================
    4. 控件语汇：按钮、输入、下拉、勾选、开关、分段、标签、表格、浮层
    交互控件的 transition 只留 color / background / border-color / box-shadow；
@@ -433,24 +228,7 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible, input:focus-vis
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* 图标按钮 */
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--r-xs);
-  color: var(--ink-soft);
-  flex: none;
-  cursor: pointer;
-  transition: color .2s ease, background .2s ease, box-shadow .2s ease;
-}
-.icon-btn:hover:not(:disabled) { color: var(--ink); background: var(--hover-bg); }
-.icon-btn:disabled { opacity: .45; cursor: not-allowed; }
-.icon-btn.is-bordered { border: 1px solid var(--line-strong); background: var(--input-bg); box-shadow: var(--edge); }
-.icon-btn.is-danger:hover:not(:disabled) { color: var(--red-text); background: var(--red-soft); }
-.icon-btn-sm { width: 28px; height: 28px; }
+/* 图标按钮：与外壳一起放在共用主题文件 /assets/v2-theme.css 里（外壳顶栏也用） */
 
 /* 表单字段 */
 .field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
@@ -897,8 +675,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible, input:focus-vis
 .metric-l .metric-figure { font-size: var(--fs-display-l); }
 .metric-m .metric-figure { font-size: var(--fs-display-m); letter-spacing: -.035em; }
 .metric-s .metric-figure { font-size: 20px; letter-spacing: -.02em; }
-.metric-unit { position: relative; top: .12em; font-size: .32em; font-weight: 640; letter-spacing: 0; color: var(--ink-soft); }
-.metric-s .metric-unit, .metric-m .metric-unit { font-size: .46em; }
+/* 数字旁边的单位：跟着数字大小缩放，但不小于 12px（辅助文字不小于 12px） */
+.metric-unit { position: relative; top: .12em; font-size: max(12px, .32em); font-weight: 640; letter-spacing: 0; color: var(--ink-soft); }
+.metric-s .metric-unit, .metric-m .metric-unit { font-size: max(12px, .46em); }
 .metric.is-alert .metric-figure { color: var(--red-text); }
 .metric.is-empty .metric-figure { color: var(--ink-faint); font-weight: 600; letter-spacing: 0; }
 /* 文本型读数：版本号这类不是数字的主角 */
@@ -1234,131 +1013,12 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible, input:focus-vis
 .band-tools { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 /* ============================================================
-   6. 外壳：舞台 → 深色外框 → 导航轨 + 工作区
+   6. 页面容器与页面头
+   ------------------------------------------------------------
+   外壳（舞台、悬浮圆角外框、导航轨、顶栏、内容区）的样式在共用主题文件 /assets/v2-theme.css 里，
+   与 /console-v2 工作台是同一份；这里只留页面自己的排布。
    ============================================================ */
-.stage { position: relative; min-height: 100dvh; padding: 8px; overflow: clip; background: var(--stage); }
-.app-frame {
-  position: relative;
-  height: calc(100dvh - 16px);
-  min-height: 560px;
-  display: grid;
-  grid-template-columns: var(--rail-w) minmax(0, 1fr);
-  overflow: clip;
-  border: 10px solid var(--frame);
-  border-radius: 38px;
-  /* 画布：两团静态漫射光，不参与动画 */
-  background:
-    radial-gradient(55% 45% at 92% 0%, var(--ambient-a), transparent 70%),
-    radial-gradient(45% 40% at 20% 100%, var(--ambient-b), transparent 70%),
-    var(--canvas);
-  box-shadow: 0 24px 70px rgba(17, 23, 27, .24), 0 3px 12px rgba(17, 23, 27, .16);
-}
-.app-frame.is-collapsed { --rail-w: 76px; }
-
-/* 导航轨 */
-.rail { position: relative; z-index: 5; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line-strong); border-radius: 28px 0 0 28px; }
-.rail-brand { display: flex; align-items: center; gap: 11px; height: var(--topbar-h); padding: 0 18px; flex: none; }
-.brand-mark {
-  display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--r-sm); flex: none;
-  color: #fff; background: var(--dark-surface);
-  box-shadow: 0 1px 3px rgba(14, 18, 20, .16), 0 6px 16px rgba(14, 18, 20, .16), inset 0 1px 0 rgba(255, 255, 255, .12);
-}
-.brand-mark .brand-dot { width: 9px; height: 9px; border-radius: 999px; background: var(--lime); box-shadow: 0 0 0 4px rgba(130, 221, 45, .2), 0 0 12px rgba(130, 221, 45, .6); }
-.brand-text { min-width: 0; }
-.brand-name { font-size: 15px; font-weight: 720; letter-spacing: -.02em; white-space: nowrap; }
-.brand-sub { font-size: 12px; letter-spacing: .04em; color: var(--ink-soft); white-space: nowrap; }
-
-.rail-nav { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: clip; padding: 8px 12px 16px; scrollbar-width: none; }
-.rail-nav::-webkit-scrollbar { display: none; }
-.nav-group + .nav-group { margin-top: 14px; }
-.nav-group-title { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; padding: 6px 10px; font: inherit; font-size: 12px; font-weight: 650; letter-spacing: .06em; color: var(--ink-faint); white-space: nowrap; border: 0; background: none; text-align: left; cursor: default; }
-button.nav-group-title { cursor: pointer; }
-button.nav-group-title:hover { color: var(--ink-muted); }
-button.nav-group-title .nav-group-chev { transition: rotate .3s var(--ease-premium); }
-.nav-group.is-open > .nav-group-title .nav-group-chev { rotate: 90deg; }
-.nav-group .nav-list { display: none; }
-.nav-group.is-static .nav-list, .nav-group.is-open .nav-list { display: flex; }
-.nav-list { position: relative; display: flex; flex-direction: column; gap: 2px; }
-
-/* 滑动玻璃块：一块材质在导航项之间滑，标签与图标不动 */
-.nav-thumb {
-  position: absolute; left: 12px; right: 12px; top: 0; height: 38px; border-radius: var(--r-sm); z-index: 0; pointer-events: none;
-  transition: transform .52s var(--ease-premium), opacity .2s ease;
-}
-.nav-item {
-  position: relative; z-index: 1; display: flex; align-items: center; gap: 11px; width: 100%; height: 38px; padding: 0 11px;
-  border: 0; border-radius: var(--r-sm); background: none;
-  font: inherit; font-size: 13px; font-weight: 560; color: var(--ink-muted); text-align: left; white-space: nowrap;
-  transform-origin: 50% 60%; transition: color .2s ease, opacity .2s ease;
-}
-.nav-item .nav-ico { color: var(--ink-soft); transition: color .2s ease; }
-.nav-item:hover { color: var(--ink); }
-.nav-item.is-active { color: var(--ink); font-weight: 650; }
-.nav-item.is-active .nav-ico { color: var(--blue); }
-.nav-item:focus-visible { outline-offset: -2px; }
-.nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.nav-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--on-blue); background: var(--blue); }
-@media (hover: hover) { .nav-list:has(.nav-item:hover) .nav-item:not(:hover):not(.is-active) { opacity: .62; } }
-
-.rail-foot { padding: 12px 12px 16px; border-top: 1px solid var(--line); flex: none; }
-.rail-ver { display: flex; flex-direction: column; gap: 2px; padding: 0 10px; min-width: 0; }
-.rail-ver-label { font-family: var(--font-mono); font-size: 12px; font-weight: 650; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; }
-.rail-ver-sub { font-size: 12px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; }
-.rail-ver-label .tag-dot { display: inline-block; margin-right: 5px; vertical-align: 1px; background: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
-
-.app-frame.is-collapsed .brand-text,
-.app-frame.is-collapsed .nav-label,
-.app-frame.is-collapsed .nav-group-title .nav-group-chev,
-.app-frame.is-collapsed .nav-group-title .nav-group-name,
-.app-frame.is-collapsed .rail-ver { display: none; }
-.app-frame.is-collapsed .rail-brand { padding: 0; justify-content: center; }
-.app-frame.is-collapsed .nav-item { justify-content: center; padding: 0; }
-.app-frame.is-collapsed .nav-group + .nav-group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
-.app-frame.is-collapsed .nav-group-title { justify-content: center; padding-left: 0; padding-right: 0; }
-.app-frame.is-collapsed .nav-thumb { left: 12px; right: 12px; }
-
-/* 工作区 */
-.workspace { position: relative; min-width: 0; min-height: 0; display: grid; grid-template-rows: var(--topbar-h) minmax(0, 1fr); }
-.topbar {
-  position: relative; z-index: 2; display: flex; align-items: center; gap: 10px;
-  padding: 0 20px 0 14px; border-bottom: 1px solid var(--line); min-width: 0;
-}
-.topbar::before {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0;
-  background: var(--rail-bg);
-  box-shadow: 0 1px 0 var(--line-strong), 0 10px 26px rgba(var(--shade), .07);
-  transition: opacity .3s ease;
-}
-.workspace.is-scrolled .topbar::before { opacity: 1; }
-.topbar .spacer { flex: 1; }
-.crumbs { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-soft); min-width: 0; white-space: nowrap; }
-.crumbs .crumb-current { color: var(--ink); font-weight: 620; }
-.crumbs .crumb-sep { color: var(--ink-faint); }
-
-.cmd-trigger {
-  display: inline-flex; align-items: center; gap: 8px; width: 240px; height: 34px; padding: 0 8px 0 11px;
-  border-radius: var(--r-sm); font: inherit; font-size: 12.5px; color: var(--ink-faint);
-  cursor: pointer; transition: box-shadow .2s ease, border-color .2s ease, color .2s ease;
-}
-.cmd-trigger:hover { color: var(--ink-muted); }
-.cmd-trigger .cmd-text { flex: 1; text-align: left; }
-.kbd {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 6px;
-  font-size: 12px; font-weight: 600; color: var(--ink-soft); border: 1px solid var(--line-strong); background: var(--input-bg);
-}
-
-.user-chip {
-  display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 10px 0 4px;
-  border: 0; border-radius: 999px; background: none; font: inherit; cursor: pointer; transition: background .2s ease;
-}
-.user-chip:hover { background: var(--hover-bg); }
-.user-chip .user-name { font-size: 12.5px; font-weight: 640; line-height: 1.2; text-align: left; }
-.user-chip .user-role { font-size: 12px; color: var(--ink-soft); line-height: 1.2; text-align: left; }
-
-.content { position: relative; min-height: 0; overflow-y: auto; overflow-x: clip; overscroll-behavior: contain; }
 .page { padding: 26px 28px 40px; transform-origin: 50% 0; }
-.content:focus { outline: none; }
-
 /* 页面头 */
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; margin-bottom: 20px; }
 .page-head-main { min-width: 0; display: flex; flex-direction: column; }
@@ -1374,45 +1034,17 @@ button.nav-group-title .nav-group-chev { transition: rotate .3s var(--ease-premi
 .search-form .field { width: 200px; }
 .search-form .search-actions { display: flex; gap: 8px; margin-left: auto; }
 
-/* 窄屏降级 */
-@media (max-width: 1180px) {
-  .app-frame:not(.is-collapsed) { --rail-w: 208px; }
-  .cmd-trigger { width: 200px; }
-}
+/* 窄屏降级（页面部分） */
 @media (max-width: 1080px) {
-  .cmd-trigger { width: 34px; padding: 0; justify-content: center; }
-  .cmd-trigger .cmd-text, .cmd-trigger .kbd { display: none; }
-  .user-chip .user-meta { display: none; }
-  .search-form .field { width: calc(50% - 8px); }
+.search-form .field { width: calc(50% - 8px); }
 }
 @media (max-width: 820px) {
-  .stage { padding: 0; }
-  .app-frame { height: 100dvh; border: 0; border-radius: 0; grid-template-columns: minmax(0, 1fr); }
-  .rail {
-    position: fixed; inset: 0 auto 0 0; width: 260px; z-index: 110; box-shadow: var(--e3);
-    border-radius: 0; translate: -105% 0; transition: translate .42s var(--ease-premium);
-  }
-  .app-frame.is-mobile-open .rail { translate: 0 0; }
-  .app-frame.is-collapsed { --rail-w: 0px; }
-  .app-frame.is-collapsed .brand-text,
-  .app-frame.is-collapsed .nav-label,
-  .app-frame.is-collapsed .nav-group-title .nav-group-name,
-  .app-frame.is-collapsed .nav-group-title .nav-group-chev { display: revert; }
-  .app-frame.is-collapsed .nav-group-title { justify-content: space-between; padding: 6px 10px; }
-  .app-frame.is-collapsed .rail-brand { padding: 0 18px; justify-content: flex-start; }
-  .app-frame.is-collapsed .nav-item { justify-content: flex-start; padding: 0 11px; }
-  .app-frame.is-collapsed .rail-ver { display: flex; }
-  .rail-scrim { position: fixed; inset: 0; z-index: 105; background: var(--overlay); border: 0; }
-  .page { padding: 18px 16px 32px; }
-  .page-title { font-size: 22px; }
-  .page-head-side { width: 100%; justify-content: space-between; }
-  .crumbs { display: none; }
-  .topbar { padding-left: 16px; }   /* 导航轨收起后顶栏直接贴屏幕边，首个按钮离边不少于 16px */
-  /* 抽屉贴着屏幕左缘：可点的分组标题整个按钮盒子离边也不少于 16px（内容位置不变） */
-  button.nav-group-title { width: calc(100% - 4px); margin-left: 4px; padding-left: 6px; }
-  .search-form .field { width: 100%; }
-  .search-form .search-actions { margin-left: 0; }
-  .demo-ribbon { display: none; }
+.page { padding: 18px 16px 32px; }
+.page-title { font-size: 22px; }
+.page-head-side { width: 100%; justify-content: space-between; }
+.search-form .field { width: 100%; }
+.search-form .search-actions { margin-left: 0; }
+.demo-ribbon { display: none; }
 }
 
 /* ============================================================
@@ -1726,11 +1358,11 @@ button.nav-group-title .nav-group-chev { transition: rotate .3s var(--ease-premi
 .toast-msg { -webkit-line-clamp: 4; }
 
 /* ============================================================
-   嵌入新版操控台（/console-v2）时的两种形态（形态判定见脚本开头）
+   嵌入新版工作台（/console-v2）：管理页面是工作台内容区里的一块（形态判定见脚本开头）
    ------------------------------------------------------------
-   tab   —— 作为一个普通标签：不画导航轨和顶栏，页面内容铺满标签区域并在内部滚动，导航由操控台的侧栏 + 视图条承担；
-   panel —— 总览首页的「系统运行」一栏：只有工作台内容，文档高度随内容变（由脚本报给操控台）。
-   选择器都带 html.is-… 前缀：优先级高于上面窄屏媒体查询里的 .stage / .app-frame 规则，窄屏下也不会被改回去。
+   不画自己的导航轨和顶栏，页面内容铺满内容区并在内部滚动；左侧栏、面包屑由工作台承担
+   （工作台的外壳与本页独立打开时是同一个，样式在共用主题文件里）。
+   选择器带 html.is-embedded 前缀：优先级高于上面窄屏媒体查询里的 .stage / .app-frame 规则，窄屏下也不会被改回去。
    ============================================================ */
 html.is-embedded, html.is-embedded body { height: 100%; }
 html.is-embedded body, html.is-embedded #app, html.is-embedded .stage { height: 100%; min-height: 0; }
@@ -1742,19 +1374,9 @@ html.is-embedded .workspace { grid-template-rows: minmax(0, 1fr); }
 html.is-embedded .grain-layer { display: none; }
 html.is-embedded .page { padding: 22px 24px 40px; }
 
-html.is-panel, html.is-panel body { height: auto; }
-html.is-panel { overflow: hidden; overflow: clip; }   /* 面板自己不滚动（滚动条在操控台首页上）；入场位移动画期间也不会闪出一根滚动条 */
-html.is-panel body, html.is-panel #app, html.is-panel .stage { min-height: 0; }
-html.is-panel body { background: transparent; }
-html.is-panel .stage { padding: 0; overflow: visible; background: transparent; }
-html.is-panel .app-frame { display: block; height: auto; min-height: 0; overflow: visible; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
-html.is-panel .workspace { display: block; }
-html.is-panel .content { overflow: visible; }
-html.is-panel .page { padding: 0; }
-html.is-panel .grain-layer { display: none; }
-
 /* @@CSS-END@@ */
 </style>
+<script src="/assets/v2-appearance.js"></script>
 </head>
 <body>
 <div id="app"></div>
@@ -1778,14 +1400,13 @@ const APP = Object.freeze({
 });
 const IS_FILE = location.protocol === "file:";
 const DEMO = new URLSearchParams(location.search).get("demo") === "1" || IS_FILE;
-/* 嵌入新版操控台（/console-v2）的形态（样式见文末「嵌入新版操控台」一节，逻辑见「7b」一节）：
-   panel —— 作为总览首页的「系统运行」一栏（地址带 ?panel=1）：只画工作台内容，高度随内容变并报给操控台；
-   tab    —— 作为一个普通标签打开（父窗口是操控台）：不画自己的导航轨和顶栏，各管理页由操控台的视图条切换。
-   独立打开 /admin-v2 时两者都不是，一切照旧。 */
+/* 嵌入新版工作台（/console-v2）：父窗口是工作台时（地址带 embed=1，由工作台嵌进来），本页不画自己的导航轨和顶栏，
+   各管理页面由工作台的左侧栏直接切换（本页在里面切了页也会报给工作台，见「7b」一节）。
+   独立打开时（演示模式 ?demo=1）两者都不是，外壳与工作台是同一个。 */
 const IN_CONSOLE = (function () { try { return window.self !== window.top && window.parent.document.documentElement.hasAttribute("data-ledger-shell"); } catch (e) { return false; } })();
-const SHELL_MODE = new URLSearchParams(location.search).get("panel") === "1" ? "panel" : (IN_CONSOLE ? "tab" : "");
+const SHELL_MODE = IN_CONSOLE ? "tab" : "";
 const IN_SHELL = SHELL_MODE !== "";
-if (IN_SHELL) document.documentElement.classList.add(SHELL_MODE === "panel" ? "is-panel" : "is-embedded");
+if (IN_SHELL) document.documentElement.classList.add("is-embedded");
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)");
 const DARK_QUERY = window.matchMedia("(prefers-color-scheme: dark)");
 const motionOK = () => !REDUCED.matches && !document.hidden;
@@ -1921,31 +1542,32 @@ function ago(ts, now = Date.now()) {
 }
 
 /* ============================================================
-   2. 外观：主题（浅色 / 深色 / 跟随系统）、表格密度、导航轨折叠。只存在本机浏览器，
-      键名与业务页面的数据同步键互不相干。
+   2. 外观：主题（浅色 / 深色 / 跟随系统）、表格密度——全 V2.0 共用一个设置（见 /assets/v2-appearance.js）。
+      主要入口是工作台的账号菜单；本页的面板只在本页独立打开（演示模式）时出现。嵌在工作台里时跟着工作台变。
+      另有导航轨折叠与「业务板块」展开，只属于本页。都只存在本机浏览器，键名与业务页面的数据同步键互不相干。
    ============================================================ */
-const APPEARANCE_KEY = "ledger.adminV2.appearance";
 function loadAppearance() {
   const d = { theme: "light", density: "regular", railCollapsed: false, bizOpen: false };
-  try {
-    const s = JSON.parse(localStorage.getItem(APPEARANCE_KEY) || "null");
-    if (s) {
-      if (["light", "dark", "auto"].includes(s.theme)) d.theme = s.theme;
-      if (["comfy", "regular", "compact"].includes(s.density)) d.density = s.density;
-      d.railCollapsed = Boolean(s.railCollapsed);
-      d.bizOpen = Boolean(s.bizOpen);
-    }
-  } catch (e) { /* 存储不可用时使用默认值 */ }
+  const s = V2_APPEARANCE.read();
+  if (s && typeof s === "object") {
+    if (V2_APPEARANCE.THEMES.includes(s.theme)) d.theme = s.theme;
+    if (V2_APPEARANCE.DENSITIES.includes(s.density)) d.density = s.density;
+    d.railCollapsed = Boolean(s.railCollapsed);
+    d.bizOpen = Boolean(s.bizOpen);
+  }
   return d;
 }
 const appearance = loadAppearance();
-function resolvedTheme() { return appearance.theme === "auto" ? (DARK_QUERY.matches ? "dark" : "light") : appearance.theme; }
+function resolvedTheme() { return V2_APPEARANCE.resolvedTheme(appearance); }
 function applyAppearance() {
-  // 嵌在操控台里时跟随操控台的外观（目前是浅色），不读本机存的深色偏好
-  document.documentElement.dataset.theme = IN_SHELL ? "light" : resolvedTheme();
-  document.documentElement.dataset.density = appearance.density;
-  try { localStorage.setItem(APPEARANCE_KEY, JSON.stringify(appearance)); } catch (e) { /* 忽略 */ }
+  document.documentElement.dataset.theme = resolvedTheme();
+  document.documentElement.dataset.density = V2_APPEARANCE.density(appearance);
 }
+// 用户在本页改了外观（外观面板、命令面板、导航轨折叠、业务板块展开）：存起来，工作台和其他标签页跟着变。
+// 只在用户动手时写存储——跟着别处变的时候只读，否则几个标签页同时开着会把刚存进去的设置盖回旧的。
+function saveAppearance() { V2_APPEARANCE.set(appearance); }
+// 别处（工作台的账号菜单、另一个标签页、系统深浅变化）改了外观：本页跟着变，不往回写
+window.addEventListener("ledger:appearance", () => { Object.assign(appearance, loadAppearance()); applyAppearance(); });
 DARK_QUERY.addEventListener("change", () => { if (appearance.theme === "auto") applyAppearance(); });
 
 /* ============================================================
@@ -2272,7 +1894,7 @@ function avatarHtml(name, size = 32) {
   const text = /^[\x00-\x7f]+$/.test(n) ? n.charAt(0).toUpperCase() : n.slice(-2);
   let hash = 0;
   for (const ch of n) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.max(11, Math.round(size * .38))}px;background:${AVATAR_TINTS[hash % AVATAR_TINTS.length]}" aria-hidden="true">${esc(text)}</span>`;
+  return `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.max(12, Math.round(size * .38))}px;background:${AVATAR_TINTS[hash % AVATAR_TINTS.length]}" aria-hidden="true">${esc(text)}</span>`;
 }
 function tag(text, tone = "", dot = false, title = "") {
   return `<span class="tag${tone ? " tone-" + tone : ""}"${title ? ` title="${esc(title)}"` : ""}>${dot ? '<span class="tag-dot" aria-hidden="true"></span>' : ""}${esc(text)}</span>`;
@@ -2885,7 +2507,7 @@ const ROLE_LABEL = { admin: "管理员", editor: "录入员", viewer: "只读查
 const ROLE_CAT = { admin: 4, editor: 2, viewer: 1, token: 3 };
 const roleTag = (role) => `<span class="tag cat cat-${ROLE_CAT[role] || 3}">${esc(ROLE_LABEL[role] || role || "—")}</span>`;
 
-/* 业务板块：只做入口，页面本身仍在统一操控台里，原样打开 */
+/* 业务板块：演示模式里只做示意（真的工作台里它们装在内容区，由左侧栏切换，见 /console-v2） */
 const BIZ = [
   { name: "物料收发存系统", path: "/wms", desc: "计划 / 进仓 / 领用 / 结存台账", icon: "box" },
   { name: "原料称重管理系统", path: "/weigh", desc: "原料登记表、称重与收紧记录", icon: "scale" },
@@ -2898,7 +2520,7 @@ const BIZ = [
   { name: "综合录入看板", path: "/panel", desc: "五模块统一录入、明细查询与趋势", icon: "dashboard" },
 ];
 function openBiz(b) {
-  if (DEMO) { toast(`演示模式：这里会在新标签页打开操控台的「${b.name}」`, "info"); return; }
+  if (DEMO) { toast(`演示模式：工作台里点它会在内容区打开「${b.name}」`, "info"); return; }
   window.open("/console-v2#" + b.path, "_blank", "noopener");
 }
 
@@ -2935,8 +2557,6 @@ function parseHash() {
   return { key: m && PAGES[m[1]] ? m[1] : "dashboard", query: new URLSearchParams(m ? m[2] : "") };
 }
 function go(path) {
-  // 首页面板里没有「别的页面」可切：请操控台打开「系统管理」标签并切到对应页面
-  if (SHELL_MODE === "panel") { shellNavigate(path); return; }
   if (location.hash === path) renderRoute(); else location.hash = path;
 }
 window.addEventListener("hashchange", () => { if (STATE.mode === "app") renderRoute(); });
@@ -2946,8 +2566,7 @@ function renderRoute() {
   stopOdoObserver();
   closePops();
   const parsed = parseHash();
-  // 操控台的总览首页已经承担了「工作台」：作为标签打开时默认落在「在线更新」（与旧版操控台的入口一致）
-  const key = SHELL_MODE === "tab" && parsed.key === "dashboard" ? "update" : parsed.key;
+  const key = parsed.key;
   const query = parsed.query;
   const page = PAGES[key];
   STATE.route = key; STATE.query = query;
@@ -3014,7 +2633,7 @@ function shellHtml() {
         <span class="nav-thumb m-pill" id="navThumb" aria-hidden="true"></span>
         ${NAV.map((g, gi) => `<div class="nav-group is-static">${g.title ? `<div class="nav-group-title">${esc(g.title)}</div>` : ""}<div class="nav-list">${g.items.map((it) => `<a class="nav-item" href="#/${it.key}" data-nav="${it.key}"><span class="nav-ico">${icon(it.icon, 18)}</span><span class="nav-label">${esc(it.label)}</span></a>`).join("")}</div></div>`).join("")}
         <div class="nav-group${appearance.bizOpen ? " is-open" : ""}" id="bizGroup">
-          <button type="button" class="nav-group-title" id="bizToggle" aria-expanded="${appearance.bizOpen}" title="业务板块（在操控台中打开）"><span class="nav-ico" style="color:var(--ink-soft)">${icon("external", 14)}</span><span class="nav-group-name">业务板块</span>${icon("chevronRight", 12, "nav-group-chev")}</button>
+          <button type="button" class="nav-group-title" id="bizToggle" aria-expanded="${appearance.bizOpen}" title="业务板块（工作台里由左侧栏切换，装在内容区）"><span class="nav-ico" style="color:var(--ink-soft)">${icon("grid", 14)}</span><span class="nav-group-name">业务板块</span>${icon("chevronRight", 12, "nav-group-chev")}</button>
           <div class="nav-list">${BIZ.map((b, i) => `<a class="nav-item" href="#/dashboard" data-act="biz" data-biz="${i}"><span class="nav-ico">${icon(b.icon, 18)}</span><span class="nav-label">${esc(b.name)}</span></a>`).join("")}</div>
         </div>
       </nav>
@@ -3045,7 +2664,7 @@ function renderShell() {
   delegate(app, {
     "toggle-rail"() {
       if (matchMedia("(max-width: 820px)").matches) { frame.classList.toggle("is-mobile-open"); if (frame.classList.contains("is-mobile-open")) { const s = node('<div class="rail-scrim" aria-hidden="true"></div>'); s.addEventListener("click", () => { s.remove(); frame.classList.remove("is-mobile-open"); }); frame.appendChild(s); } else $(".rail-scrim", frame)?.remove(); }
-      else { appearance.railCollapsed = !appearance.railCollapsed; applyAppearance(); syncCollapse(); }
+      else { appearance.railCollapsed = !appearance.railCollapsed; saveAppearance(); syncCollapse(); }
     },
     biz(el, e) { e.preventDefault(); openBiz(BIZ[Number(el.dataset.biz)]); },
     palette() { openPalette(); },
@@ -3063,7 +2682,7 @@ function renderShell() {
   });
   $("#bizToggle").addEventListener("click", () => {
     appearance.bizOpen = !appearance.bizOpen;
-    applyAppearance();
+    saveAppearance();
     $("#bizGroup").classList.toggle("is-open", appearance.bizOpen);
     $("#bizToggle").setAttribute("aria-expanded", String(appearance.bizOpen));
   });
@@ -3085,50 +2704,28 @@ async function doLogout() {
   renderLogin("");
 }
 /* ============================================================
-   7b. 嵌入新版操控台
+   7b. 嵌入新版工作台
    ------------------------------------------------------------
-   消息名沿用 assets/shell-bridge.js 与操控台之间的那一套，操控台不用为管理页另写协议：
-     本页 → 操控台：ledger:ready（已就绪，可以接收视图切换）、ledger:subnav（视图条的内容与当前项）、
-                   ledger:navigate（请操控台打开某个标签 / 视图）、ledger:resize（首页面板的内容高度）、
-                   ledger:open-palette、ledger:auth-expired、ledger:logout
-     操控台 → 本页：ledger:subnav-set（切到指定页面，q 为随同的参数，如 check=1）
+   消息名沿用 assets/shell-bridge.js 与工作台之间的那一套，工作台不用为管理页另写协议：
+     本页 → 工作台：ledger:ready（已就绪，可以接收切页）、ledger:subnav（当前在哪一页，工作台据此高亮左侧栏、改面包屑和地址）、
+                   ledger:navigate（请工作台切到某一页）、ledger:open-palette、ledger:auth-expired、ledger:logout
+     工作台 → 本页：ledger:subnav-set（切到指定页面，q 为随同的参数，如 check=1）
    ============================================================ */
 function shellPost(msg) { try { window.parent.postMessage(msg, location.origin); } catch (e) {} }
-function shellNavigate(hashPath) {
-  const m = /^#\/([a-z]+)(?:\?([^#]*))?$/.exec(hashPath);
-  if (!m || m[1] === "dashboard" || !PAGES[m[1]]) return;
-  shellPost({ type: "ledger:navigate", url: "/admin-v2?view=" + m[1] + (m[2] ? "&" + m[2] : "") });
-}
 let shellReady = false;
 function reportShellNav(current) {
-  const groups = [];
-  for (const g of NAV) {
-    const items = g.items.filter((it) => it.key !== "dashboard");   // 「工作台」已由操控台的总览首页承担
-    if (items.length) groups.push({ title: g.title || "", items: items.map((it) => ({ v: it.key, label: it.label })) });
-  }
-  shellPost({ type: "ledger:subnav", path: "/admin-v2", groups, current });
+  shellPost({ type: "ledger:subnav", path: "/admin-v2", groups: [], current });
   if (!shellReady) { shellReady = true; shellPost({ type: "ledger:ready", path: "/admin-v2" }); }
 }
 if (SHELL_MODE === "tab") {
   window.addEventListener("message", (e) => {
     if (e.source !== window.parent || !e.data || e.data.type !== "ledger:subnav-set") return;
     const v = String(e.data.v || "");
-    if (!PAGES[v] || v === "dashboard") return;
+    if (!PAGES[v]) return;
     go("#/" + v + (e.data.q ? "?" + e.data.q : ""));
   });
 }
-/* 总览首页里的「系统运行」一栏：只渲染工作台，外面不套导航轨和顶栏 */
-function renderPanel() {
-  $("#app").innerHTML = `<div class="stage"><div class="app-frame" id="frame"><div class="workspace" id="workspace"><main class="content" id="content" tabindex="-1"></main></div></div></div>`;
-  const root = node('<div class="page" data-page="dashboard"></div>');
-  $("#content").appendChild(root);
-  odoObserver = new MutationObserver(() => mountOdometers(root));
-  odoObserver.observe(root, { childList: true, subtree: true });
-  PAGES.dashboard.mount(root, new URLSearchParams(), true);
-  mountOdometers(root);
-  pageEnter(root);
-  reveal(root);
-}
+
 
 /* 命令面板：Ctrl+K，页面、常用操作与业务板块一起搜 */
 function paletteItems() {
@@ -3140,7 +2737,7 @@ function paletteItems() {
     { group: "操作", icon: "key", label: "生成导入令牌", sub: "导入令牌", run: () => go("#/tokens?new=1") },
     { group: "操作", icon: "lock", label: "修改密码", sub: "当前账号", run: openPasswordDialog },
     { group: "操作", icon: "contrast", label: "外观设置", sub: "主题、密度与导航", run: openAppearanceDialog },
-    { group: "操作", icon: resolvedTheme() === "dark" ? "sun" : "moon", label: resolvedTheme() === "dark" ? "切换到浅色" : "切换到深色", sub: "外观", run: () => { appearance.theme = resolvedTheme() === "dark" ? "light" : "dark"; applyAppearance(); toast("已切换到" + (resolvedTheme() === "dark" ? "深色" : "浅色") + "外观", "info"); } },
+    { group: "操作", icon: resolvedTheme() === "dark" ? "sun" : "moon", label: resolvedTheme() === "dark" ? "切换到浅色" : "切换到深色", sub: "外观", run: () => { appearance.theme = resolvedTheme() === "dark" ? "light" : "dark"; saveAppearance(); toast("已切换到" + (resolvedTheme() === "dark" ? "深色" : "浅色") + "外观", "info"); } },
     ...BIZ.map((b) => ({ group: "业务板块", icon: b.icon, label: b.name, sub: b.desc, run: () => openBiz(b) })),
     { group: "操作", icon: "logout", label: "退出登录", sub: "当前账号", danger: true, run: doLogout },
   ];
@@ -3203,9 +2800,9 @@ function openAppearanceDialog() {
   rows[0].appendChild(segTheme.el);
   rows[1].appendChild(segDensity.el);
   rows[2].appendChild(swRail);
-  segTheme.el.addEventListener("seg-change", (e) => { appearance.theme = e.detail; applyAppearance(); });
-  segDensity.el.addEventListener("seg-change", (e) => { appearance.density = e.detail; applyAppearance(); requestAnimationFrame(() => syncThumb(true)); });
-  swRail.addEventListener("click", () => { appearance.railCollapsed = !appearance.railCollapsed; applyAppearance(); swRail.classList.toggle("is-on", appearance.railCollapsed); swRail.setAttribute("aria-checked", String(appearance.railCollapsed)); $("#frame").classList.toggle("is-collapsed", appearance.railCollapsed && !matchMedia("(max-width: 820px)").matches); requestAnimationFrame(() => syncThumb(true)); });
+  segTheme.el.addEventListener("seg-change", (e) => { appearance.theme = e.detail; saveAppearance(); });
+  segDensity.el.addEventListener("seg-change", (e) => { appearance.density = e.detail; saveAppearance(); requestAnimationFrame(() => syncThumb(true)); });
+  swRail.addEventListener("click", () => { appearance.railCollapsed = !appearance.railCollapsed; saveAppearance(); swRail.classList.toggle("is-on", appearance.railCollapsed); swRail.setAttribute("aria-checked", String(appearance.railCollapsed)); $("#frame").classList.toggle("is-collapsed", appearance.railCollapsed && !matchMedia("(max-width: 820px)").matches); requestAnimationFrame(() => syncThumb(true)); });
 }
 /* 修改密码：原密码 + 新密码两次输入 */
 function openPasswordDialog() {
@@ -3260,7 +2857,7 @@ function renderLogin(notice, error) {
         <div class="canvas-copy">
           <span class="eyebrow">管理后台 · ${DEMO ? "演示模式" : "云端版 · 多账号安全访问"}</span>
           <h1 class="login-title"><span class="hero-line">账号、版本与数据，</span><span class="hero-line">在一个后台里管清楚。</span></h1>
-          <p class="login-lead">管理员在这里维护账号与导入令牌、执行零停机的在线更新与回滚、<span style="white-space:nowrap">热备份</span>数据库，并追溯每一次登录与变更。业务台账仍在统一操控台里录入，两套界面互不影响。</p>
+          <p class="login-lead">管理员在这里维护账号与导入令牌、执行零停机的在线更新与回滚、<span style="white-space:nowrap">热备份</span>数据库，并追溯每一次登录与变更。业务台账在同一个工作台的「业务板块」里录入。</p>
         </div>
         <div class="login-dial" aria-hidden="true"><svg viewBox="0 0 100 100">${Array.from({ length: 60 }, (_, i) => { const a = i / 60 * Math.PI * 2 - Math.PI / 2, major = i % 5 === 0, r1 = major ? 38 : 41; return `<line class="dial-tick${major ? " is-major" : ""}" x1="${(50 + Math.cos(a) * r1).toFixed(2)}" y1="${(50 + Math.sin(a) * r1).toFixed(2)}" x2="${(50 + Math.cos(a) * 47).toFixed(2)}" y2="${(50 + Math.sin(a) * 47).toFixed(2)}"/>`; }).join("")}</svg><div class="dial-center"><span class="dial-time tnum">--:--:--</span><span class="dial-date"></span></div></div>
       </div>
@@ -3446,9 +3043,11 @@ function showRibbon() {
 function enterApp(user) {
   if (user.role !== "admin") { STATE.mode = "forbidden"; renderForbidden(user); showRibbon(); return; }
   STATE.mode = "app";
-  if (SHELL_MODE === "panel") { renderPanel(); return; }   // 总览首页里的「系统运行」一栏：只有工作台内容，没有外壳
   renderShell();
   document.querySelectorAll("body > .demo-ribbon").forEach((el) => el.remove());   // 后台里标带在顶栏内
+  // 嵌在工作台里时，地址带 ?view=（工作台左侧栏点的是哪一页）就直接落在那一页，不用先加载别的页再切
+  const wantView = SHELL_MODE === "tab" && !location.hash ? new URLSearchParams(location.search).get("view") : "";
+  if (wantView && PAGES[wantView]) history.replaceState(null, "", "#/" + wantView);
   renderRoute();
   // 工作台页自己会查更新；从别的页面进来（刷新、直达链接）时静默查一次，导航上才有「新」角标
   if (STATE.route !== "dashboard") primeUpdateBadge();
@@ -3493,11 +3092,8 @@ function deltaHtml(cur, prev, unit) {
   const pct = Math.round((cur - prev) / prev * 100);
   return deltaPill(cur > prev ? "up" : "down", (cur > prev ? "+" : "") + pct + "%", `较上一周期 ${prev} ${unit}`);
 }
-function mountDashboard(root, query, panel) {
+function mountDashboard(root, query) {
   let logs = [], sys = null, users = null, tokens = null, check = undefined, range = "7d", loading = true, ro = null;
-  // 作为操控台总览首页里的一栏时，把内容高度报给操控台（它据此定这一栏的高矮，页面里不出第二根滚动条）
-  const postPanelHeight = () => { if (root.isConnected) shellPost({ type: "ledger:resize", h: root.offsetHeight }); };
-  if (panel) window.addEventListener("resize", postPanelHeight);
   const quick = (it) => `<button type="button" class="quick-link m-surface" data-act="go" data-to="${it.key}"><span class="quick-ico">${icon(it.icon, 17)}</span><span class="quick-text"><span class="quick-title">${esc(it.label)}</span><span class="quick-sub">${esc(it.desc)}</span></span>${icon("arrowRight", 15, "quick-go")}</button>`;
   const paint = () => {
     if (!root.isConnected) return;
@@ -3516,8 +3112,11 @@ function mountDashboard(root, query, panel) {
     const rate = L.total ? (L.total - L.fails) / L.total * 100 : 0;
     const verState = check === undefined ? (loading ? '<span class="spinner" style="width:12px;height:12px"></span>' : "") : check && check.error ? '<span class="faint">检查失败</span>' : check && !check.supported ? "" : check.hasUpdate ? deltaPill("new", check.ahead + " 个新提交", "远端有 " + check.ahead + " 个新提交") : deltaPill("up", "已是最新", "线上与远端一致");
     const heroSeg = `<span id="dashRange"></span>`;
-    // 面板形态：不重复画页头（问候语与日期在操控台首页上）和「常用入口」（板块卡片里有各管理页的入口）
-    root.innerHTML = (panel ? "" : pageHead({ date: dateStamp(), title: `${greeting()}，${STATE.me.display_name || STATE.me.username}`, desc: "系统运行概况、登录脉搏与今日操作轨迹。", actions: btn({ label: "刷新", icon: "refresh", act: "reload" }) })) +
+    // 嵌在工作台里时这一页叫「系统运行」（问候语在工作台的「工作台」页上），独立打开时是带问候语的「工作台」
+    const head = IN_SHELL
+      ? pageHead({ title: "系统运行", desc: "登录脉搏、线上版本、账号分布与今日操作。", actions: btn({ label: "刷新", icon: "refresh", act: "reload" }) })
+      : pageHead({ date: dateStamp(), title: `${greeting()}，${STATE.me.display_name || STATE.me.username}`, desc: "系统运行概况、登录脉搏与今日操作轨迹。", actions: btn({ label: "刷新", icon: "refresh", act: "reload" }) });
+    root.innerHTML = head +
       `<div class="bento-grid">
         <section class="bento bento-hero m-glow"><span class="glow-layer" aria-hidden="true"></span>
           <div class="hero-head"><h2 class="section-label">登录脉搏</h2>${heroSeg}</div>
@@ -3564,10 +3163,10 @@ function mountDashboard(root, query, panel) {
           <div class="bento-head"><h2 class="section-label">最近登录</h2></div>
           <div class="activity-list">${logins.length ? logins.map((l) => `<div class="activity">${avatarHtml(l.username || "?", 30)}<div class="activity-main"><div class="ellipsis"><b>${esc(l.username || "—")}</b> <span class="muted">${l.action === "login_ok" ? "登录成功" : "登录失败"}</span></div><div class="faint mono-time">${fmtTs(l.ts)}${l.ip ? " · " + esc(l.ip) : ""}</div></div>${tag(l.action === "login_ok" ? "成功" : "失败", l.action === "login_ok" ? "ok" : "danger", true)}</div>`).join("") : emptyHtml(logs.length ? "最近没有登录记录" : "读取中", "clock")}</div>
         </section>
-        ${panel ? "" : `<section class="bento bento-full">
+        <section class="bento bento-full">
           <div class="bento-head"><h2 class="section-label">常用入口</h2></div>
           <div class="shortcut-grid">${NAV.flatMap((g) => g.items).filter((it) => it.key !== "dashboard").map((it) => quick({ ...it, desc: PAGES[it.key].desc })).join("")}</div>
-        </section>`}
+        </section>
       </div>`;
     const trendEl = $("#dashTrend", root);
     if (trendEl) trendMount(trendEl, { values: L.values, secondary: L.failed, labels: L.labels, height: 196, unit: " 次", primaryLabel: "登录", secondaryLabel: "失败", empty: "所选范围内没有登录记录" + (L.truncated ? "（记录只保留到 " + fmtTs(L.oldest).slice(0, 16) + "）" : "") });
@@ -3581,10 +3180,8 @@ function mountDashboard(root, query, panel) {
     ro = new ResizeObserver(() => {
       if (!root.isConnected) return;
       trendMount($("#dashTrend", root), { values: L.values, secondary: L.failed, labels: L.labels, height: 196, unit: " 次", primaryLabel: "登录", secondaryLabel: "失败" });
-      if (panel) postPanelHeight();
     });
     if (trendEl) ro.observe(trendEl);
-    if (panel) postPanelHeight();
   };
   const load = async () => {
     loading = true;
@@ -4831,7 +4428,7 @@ function mountAuditPage(root, kind) {
    16. 页面注册与启动
    ============================================================ */
 Object.assign(PAGES, {
-  dashboard: { title: "工作台", group: "", desc: "系统运行概况、登录脉搏与今日操作轨迹", mount: mountDashboard },
+  dashboard: { title: IN_SHELL ? "系统运行" : "工作台", group: IN_SHELL ? "数据与审计" : "", desc: "登录脉搏、线上版本、账号分布与今日操作", mount: mountDashboard },
   users: { title: "账号管理", group: "账号与接入", desc: "维护账号、角色与启用状态", mount: mountUsers },
   tokens: { title: "导入令牌", group: "账号与接入", desc: "给 AI 助手用的导入凭据", mount: mountTokens },
   update: { title: "在线更新", group: "版本与发布", desc: "零停机更新与回滚", mount: mountUpdate },
