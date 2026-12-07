@@ -91,6 +91,48 @@
   td.pinfo:empty::after { content:"＋"; color:#b6c5d4; font-size:11px; }
   .dlink { color:#c62828; cursor:pointer; font-size:12.5px; }
   .dlink:hover { text-decoration:underline; }
+  /* 异常查询的「核对」「备注」（用户 2026-12-07）：核对栏是一个 ✓ 按钮加一个输入框——有请假单就打 √，这一行自动从「待核对」清掉。这张表沿用 .tbl 的冻结前两列，
+     那里第二列的左偏移是按「编号列 40px 宽」写死的；这张表第一列是队伍、更宽，按实际宽度量出来再定（见 anMeasure） */
+  .an-tbl th:nth-child(2), .an-tbl td:nth-child(2) { left:var(--c1, 40px); }
+  .an-tbl td.an-td { padding:3px 6px; }
+  /* 两栏的宽度：格子 186 / 224（核对 = ✓ 按钮 + 输入框约 140，备注输入框约 210）；窗口窄（1280~1366 的笔记本嵌在工作台里
+     只剩约 950~1070px）时输入框可以收窄到 70 / 120，整张表不用左右拉（实测：两个工作台里 1366 宽以上都不出横向滚动条） */
+  .an-tbl td.an-c { width:186px; }
+  .an-tbl td.an-r { width:224px; }
+  .an-tbl .an-cw { display:flex; align-items:center; gap:6px; }
+  .an-tbl .an-i { display:block; width:100%; min-width:90px; border:1px solid #cfd9e4; border-radius:6px; font:inherit; font-size:13px; padding:4px 8px; color:#22303f; background:#fff; outline:none; }
+  .an-tbl .an-i.an-c { flex:1 1 0; width:0; min-width:70px; }
+  .an-tbl .an-i.an-r { min-width:120px; }
+  /* 核对栏里的 ✓ 按钮：有请假单点一下 = 打 √；已核对的是实心绿 √，点一下取消 */
+  .an-tbl .an-tk { flex:none; width:26px; height:27px; padding:0; border:1px solid #bfe3cc; border-radius:6px; background:#f1f8f3; color:#2e9e5b; font-size:15px; font-weight:700; line-height:1; cursor:pointer; }
+  .an-tbl .an-tk:hover { background:#2e9e5b; border-color:#2e9e5b; color:#fff; }
+  .an-tbl .an-tk.on { background:#2e9e5b; border-color:#2e9e5b; color:#fff; }
+  .an-tbl .an-tk:disabled { border-color:#e2e7ee; background:#f5f7fa; color:#b6c5d4; cursor:not-allowed; }
+  .an-tbl .an-i:hover { border-color:#a9bccd; }
+  .an-tbl .an-i:focus { border-color:#2e9e5b; box-shadow:0 0 0 2px rgba(46,158,91,.18); }
+  .an-tbl .an-i::placeholder { color:#b6c5d4; }
+  .an-tbl .an-i.an-pend { border-color:#f0a030; background:#fffaf0; }
+  .an-tbl .an-i.an-bad { border-color:#c62828; background:#fff5f5; }
+  .an-tbl .an-i[readonly] { background:#f5f7fa; border-color:#e2e7ee; color:#44576b; cursor:not-allowed; }
+  .an-tbl tr.an-ok td { background:#f5faf6; }
+  .anom-bar .an-sep { width:1px; height:22px; background:#e2e7ee; }
+  .anom-bar .an-tail { display:flex; gap:16px; align-items:center; } /* 待确认 / 漏填 / 连续夜班 / 全月无班次：只在「全部」里起作用，绑成一组一起换行 */
+  .anom-bar .an-exp { padding:5px 10px; border:1px solid #d6dde6; background:#f7fafc; border-radius:6px; cursor:pointer; font-size:12.5px; color:#22303f; white-space:nowrap; }
+  .anom-bar .an-exp:hover { background:#e8f2ec; border-color:#2e9e5b; }
+  .anom-bar .an-st { margin-left:auto; font-size:12.5px; color:#8a9aad; }
+  .anom-bar .an-st.wait { color:#a05a00; }
+  .anom-bar .an-st.ok { color:#2e7d4f; }
+  .anom-bar .an-st.bad { color:#c62828; font-weight:600; }
+  /* 待核对 / 已核对 / 全部 的切换：放在统计卡片那一行的最前面，高度跟着卡片走 */
+  .anom-cnt .an-seg { display:flex; align-self:stretch; border:1px solid #d6dde6; border-radius:10px; overflow:hidden; background:#fff; }
+  .anom-cnt .an-seg button { display:flex; align-items:center; gap:6px; padding:0 16px; border:none; border-radius:0; background:#fff; color:#44576b; font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
+  .anom-cnt .an-seg button b { font-size:20px; }
+  .anom-cnt .an-seg button + button { border-left:1px solid #e2e7ee; }
+  .anom-cnt .an-seg button.on { background:#1c2b3a; color:#fff; }
+  .anom-cnt .an-seg button:hover:not(.on) { background:#f3f6fa; }
+  /* 「展开整页」：解除表格卡片的 75vh 高度上限，整份清单在一页里（长截图一次截完）；展开后表头不再吸顶（吸顶会钻到页头底下） */
+  #content.an-open { max-height:none; overflow:visible; }
+  #content.an-open th { position:static; }
   /* 删除人员：编号列里固定可见的小 × */
   .delbtn { display:inline-block; width:17px; height:17px; line-height:15px; text-align:center; border-radius:50%; background:#fff; border:1px solid #efb9b9; color:#c62828; font-size:13px; font-weight:700; cursor:pointer; vertical-align:middle; margin-right:6px; }
   .delbtn:hover { background:#c62828; color:#fff; border-color:#c62828; }
@@ -177,15 +219,24 @@
   </div>
   <div id="anom-bar" class="anom-bar" style="display:none">
     <span style="font-weight:600;color:#44576b">筛查项：</span>
-    <label class="on"><input type="checkbox" id="a-kuang" checked>旷工(0)</label>
-    <label class="on"><input type="checkbox" id="a-unk" checked>待确认(？)</label>
-    <label class="on"><input type="checkbox" id="a-miss" checked>漏填班次</label>
-    <label class="on"><input type="checkbox" id="a-night" checked>连续夜班≥<input type="number" id="a-nightn" value="4" min="2" max="31" onclick="event.stopPropagation()" onchange="render()">天</label>
-    <label><input type="checkbox" id="a-shi">事假(E)</label>
-    <label><input type="checkbox" id="a-bing">病假(+)</label>
-    <label><input type="checkbox" id="a-nian">年休(M)</label>
-    <label><input type="checkbox" id="a-zero">全月无班次</label>
+    <label class="on"><input type="checkbox" id="a-kuang" checked onchange="render()">旷工(0)</label>
+    <span class="an-sep"></span>
+    <label class="on" title="下面五个假别一起勾 / 一起取消（核对要包括所有假）"><input type="checkbox" id="a-leave" checked onchange="setLeaveAll(this.checked)">假别(全部)</label>
+    <label class="on"><input type="checkbox" id="a-shi" checked onchange="render()">事假(E)</label>
+    <label class="on"><input type="checkbox" id="a-bing" checked onchange="render()">病假(+)</label>
+    <label class="on"><input type="checkbox" id="a-nian" checked onchange="render()">年休(M)</label>
+    <label class="on" title="产假(A) / 探亲(B) / 婚假(婚) / 丧假(丧) / 哺乳假(哺) / 护理假(护) / 计生假(S)：这几种假系统还不认识，格子里有这些符号就在这里列出来"><input type="checkbox" id="a-oth" checked onchange="render()">其他假别</label>
+    <label class="on" title="工伤(*) / 公出(公) / 调休(甲)"><input type="checkbox" id="a-oth2" checked onchange="render()">工伤/公出/调休</label>
+    <span class="an-sep"></span>
+    <span class="an-tail" id="an-tail" title="这几项只在「全部」里起作用：待核对 / 已核对只列有请假类记录的人">
+      <label><input type="checkbox" id="a-unk" checked onchange="render()">待确认(？)</label>
+      <label><input type="checkbox" id="a-miss" checked onchange="render()">漏填班次</label>
+      <label><input type="checkbox" id="a-night" checked onchange="render()">连续夜班≥<input type="number" id="a-nightn" value="4" min="2" max="31" onclick="event.stopPropagation()" onchange="render()">天</label>
+      <label><input type="checkbox" id="a-zero" onchange="render()">全月无班次</label>
+    </span>
     <button onclick="render()">重新筛查</button>
+    <button class="an-exp" id="an-exp" onclick="toggleAnExpand()" title="表格卡片默认只占屏幕的 75%，人多时要滚动、一张截图截不完；点一下整份清单排在一页里（长截图一次截完），再点恢复">展开整页</button>
+    <span class="an-st" id="an-st"></span>
   </div>
   <div class="anom-cnt" id="anom-cnt" style="display:none"></div>
   <div class="kq-tools" id="kqTools">
@@ -230,6 +281,10 @@ const NIGHT = new Set(["Y3","3","Y3Y","3Y"]);
 let DATA = null, MON = "2026-11", NDAY = 30, TEAM = "__all", VIEW = "in";
 let XLDAYS = {}; // Excel 表确认的「在岗天数」（用户核对过，优先于代码实算）
 const XL_KEY = "kaoqin_xldays_v1";
+/* 假别：系统还不认识的几种（用户 2026-12-07 给的官方记法「休息」那一行里的）。这里只用于「异常出勤查询」把它们列出来，
+   怎么计出勤 / 在岗没定，calc() 照旧不认 */
+const LEAVE_OTHER = { "A":"产假", "B":"探亲", "婚":"婚假", "丧":"丧假", "哺":"哺乳假", "护":"护理假", "S":"计生假" }; // 「其他假别」
+const LEAVE_ADMIN = { "*":"工伤", "公":"公出", "甲":"调休" };                                                     // 「工伤 / 公出 / 调休」
 
 function ndaysOf(m) { const [y, mo] = m.split("-").map(Number); return new Date(y, mo, 0).getDate(); }
 function refDay() { // 漏填检查只统计到参照日（当月=今天，历史月=月末）
@@ -263,17 +318,22 @@ function calc(p) {
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c])); }
 
 async function load() {
-  flushEdit(); SEL = null; EDIT = null; RNG = null; ANCHOR = null; UNDO = null;
+  flushEdit(); anFlush(); // 正在输入的核对 / 备注 先记下，换月份前把它存掉
+  SEL = null; EDIT = null; RNG = null; ANCHOR = null; UNDO = null;
   MON = document.getElementById("mon").value || MON;
   NDAY = ndaysOf(MON);
   document.getElementById("hint").textContent = "加载中…";
   const ck = clearMetaKey(MON);
+  anKick(true);
+  if (AN_N) await Promise.race([anQueue(() => {}), new Promise((r) => setTimeout(r, 8000))]); // 等排队里的核对 / 备注 存完再拉新的一份（最多等 8 秒）
   const [r, xr] = await Promise.all([
     fetch(`/api/kaoqin/data?m=${MON}`).then((x) => x.json()),
-    fetch(`/api/ls/get?keys=${XL_KEY},${ck}`).then((x) => x.json()).catch(() => null)
+    fetch(`/api/ls/get?keys=${XL_KEY},${AN_KEY},${ck}`).then((x) => x.json()).catch(() => null)
   ]);
   DATA = r.ok ? r : null;
   try { const xv = xr && xr.data && xr.data[XL_KEY]; XLDAYS = xv && xv.v ? JSON.parse(xv.v) : {}; } catch (e) { XLDAYS = {}; }
+  // 核对 / 备注：拉到的新的一份才替换手里的；还在保存（上面等超时了）时不动，保存完成会自己更新
+  if (xr && xr.ok && xr.data && !AN_N) { try { const av = xr.data[AN_KEY]; ANOTES = av && av.v ? JSON.parse(av.v) : {}; } catch (e) { ANOTES = {}; } }
   readClearUndo(xr && xr.data && xr.data[ck]); // 这个月还有没有可撤销的「清空本月考勤」
   renderTabs();
   render();
@@ -295,6 +355,7 @@ function setView(v) {
   document.getElementById("anom-bar").style.display = v === "anom" ? "flex" : "none";
   document.getElementById("anom-cnt").style.display = "none"; // 异常统计卡片只属于异常视图：切回录入 / 汇总时收起（异常视图里显示什么由 renderAnom 决定）
   document.getElementById("kqTools").style.display = v === "in" ? "flex" : "none";
+  if (v !== "anom") document.getElementById("content").classList.remove("an-open"); // 「展开整页」只属于异常视图，别带到录入 / 汇总里去
   render();
 }
 function peopleOf() {
@@ -315,13 +376,14 @@ function emptyHtml() {
 
 function render() {
   flushEdit();
+  anFlush(); // 表格要重画：核对 / 备注 正在输入的那一格先记下来
   closePicker(); // 表格重画后格子的位置 / 内容都变了，快捷选码条先收起
   const ps = peopleOf();
   if (VIEW === "in") renderIn(ps); else if (VIEW === "anom") renderAnom(ps); else renderSum(ps);
   applyRowFilter(); // 渲染后按搜索词隐藏行（搜索框本身不再触发整表重绘）
 }
 /* 搜索只隐藏/显示行，不重建 DOM——避免打断正在编辑的单元格（输入 Y1 后去搜索框导致该格被空值提交） */
-function filterRowsOnly() { applyRowFilter(); }
+function filterRowsOnly() { if (VIEW === "anom") { render(); return; } applyRowFilter(); } // 异常表每行是两个输入框，没法逐行隐藏：按搜索词重画
 function applyRowFilter() {
   const kw = (document.getElementById("kw").value || "").trim();
   document.querySelectorAll("#kqTbl tr[data-g][data-n]").forEach((tr) => {
@@ -400,7 +462,7 @@ function anomalies(p) {
   const fmtD = (ds) => ds.length ? ds.join("、") : "";
   if (document.getElementById("a-kuang").checked) {
     const ds = daysWith("0");
-    if (ds.length) out.push({ t:"旷工", n:ds.length, s:`<b class="k">${ds.length} 天旷工</b>（${fmtD(ds)}）` });
+    if (ds.length) out.push({ t:"旷工", n:ds.length, code:"0", v:1, s:`<b class="k">${ds.length} 天旷工</b>（${fmtD(ds)}）` });
   }
   if (document.getElementById("a-unk").checked) {
     const ds = daysWith("？").concat(daysWith("?"));
@@ -422,51 +484,320 @@ function anomalies(p) {
     if (run.length >= n && (!best || run.length > best.length)) best = run.slice();
     if (best) out.push({ t:"连续夜班", n:best.length, s:`<b class="k">连续夜班 ${best.length} 天</b>（${fmtD(best)}）` });
   }
-  if (document.getElementById("a-shi").checked) {
-    const ds = daysWith("E");
-    if (ds.length) out.push({ t:"事假", n:ds.length, s:`事假 ${ds.length} 天（${fmtD(ds)}）` });
-  }
-  if (document.getElementById("a-bing").checked) {
-    const ds = daysWith("+");
-    if (ds.length) out.push({ t:"病假", n:ds.length, s:`病假 ${ds.length} 天（${fmtD(ds)}）` });
-  }
-  if (document.getElementById("a-nian").checked) {
-    const ds = daysWith("M");
-    if (ds.length) out.push({ t:"年休", n:ds.length, s:`年休 ${ds.length} 天（${fmtD(ds)}）` });
-  }
+  // v = 要核对请假单的（有请假单就打 √）；code = 格子里的写法，列出来时按官方记法的先后排（V_RANK）
+  const lv = (code, name, on) => { if (!on) return; const ds = daysWith(code); if (ds.length) out.push({ t:name, n:ds.length, code, v:1, s:`${name} ${ds.length} 天（${fmtD(ds)}）` }); };
+  lv("E", "事假", document.getElementById("a-shi").checked);
+  lv("+", "病假", document.getElementById("a-bing").checked);
+  lv("M", "年休", document.getElementById("a-nian").checked);
+  const other = (map, on) => {
+    if (!on) return;
+    for (const [code, nm] of Object.entries(map)) {
+      const ds = Object.entries(p.days).filter(([d, c]) => String(c).trim() === code).map(([d]) => Number(d)).sort((a, b) => a - b);
+      if (ds.length) out.push({ t:nm, n:ds.length, code, v:1, s:`${nm} ${ds.length} 天（${fmtD(ds)}）` });
+    }
+  };
+  other(LEAVE_OTHER, document.getElementById("a-oth").checked);
+  other(LEAVE_ADMIN, document.getElementById("a-oth2").checked);
   if (document.getElementById("a-zero").checked) {
     if (Object.keys(p.days).length === 0) out.push({ t:"无记录", n:0, s:`<b class="k">全月没有任何班次记录</b>` });
   }
   return out;
 }
 
+/* 三个页面：待核对 / 已核对 / 全部 */
+const AN_VIEWS = [["todo", "待核对"], ["done", "已核对"], ["all", "全部"]];
+function anViewName(v) { return (AN_VIEWS.find((x) => x[0] === v) || [0, v])[1]; }
+/* 哪些异常要核对请假单（用户 2026-12-07）：官方记法「休息」那一行的 14 种——病假 + 产假 A 事假 E 探亲 B 旷工 0 工伤 * 公出 公 调休 甲
+   哺乳假 哺 护理假 护 婚假 婚 计生假 S 年休假 M 丧假 丧（anomalies() 里带 v 的）。V_RANK = 这一行的先后，列出来时按它排 */
+const V_RANK = { "+":1, "A":2, "E":3, "B":4, "0":5, "*":6, "公":7, "甲":8, "哺":9, "护":10, "婚":11, "S":12, "M":13, "丧":14 };
 function renderAnom(ps) {
+  syncAnomBar();
   const el = document.getElementById("content");
   const cntEl = document.getElementById("anom-cnt");
   if (!ps.length) { el.innerHTML = emptyHtml(); cntEl.style.display = "none"; return; }
-  const rows = [];
+  const all = [];                                           // 按筛查项命中的所有人
   for (const p of ps) {
     const ans = anomalies(p);
-    if (ans.length) rows.push({ p, ans, c: calc(p) });
+    if (ans.length) all.push({ p, ans, c: calc(p) });
   }
+  const ver = all.filter((r) => r.ans.some((a) => a.v));    // 要核对请假单的：有请假类记录的人
+  AN_VER = ver.map((r) => [r.p.grp, r.p.name]); AN_ALLN = all.length;
+  // 待核对 / 已核对 只列要核对的人，按打没打 √ 分开（打了 √ 的自动从「待核对」清掉）；全部 = 筛查项命中的所有人
+  const rows = AN_VIEW === "all" ? all : ver.filter((r) => !!anVal(r.p.grp, r.p.name, "c") === (AN_VIEW === "done"));
+  const shown = (r) => AN_VIEW === "all" ? r.ans : r.ans.filter((a) => a.v).sort((x, y) => V_RANK[x.code] - V_RANK[y.code]); // 核对页只列请假类的，漏填 / 连续夜班不掺进来
   // 类型统计
   const types = {};
-  rows.forEach((r) => r.ans.forEach((a) => { (types[a.t] = types[a.t] || { n:0, people:0 }); types[a.t].n += a.n; types[a.t].people++; }));
+  rows.forEach((r) => shown(r).forEach((a) => { (types[a.t] = types[a.t] || { n:0, people:0 }); types[a.t].n += a.n; types[a.t].people++; }));
   const hot = { "旷工":1, "待确认":1, "漏填":1, "连续夜班":1, "无记录":1 };
   cntEl.style.display = "flex";
-  cntEl.innerHTML = `<div class="ac ${rows.length ? "hot" : ""}"><b>${rows.length}</b><span>异常/命中人数</span></div>` +
+  cntEl.innerHTML = anSegHtml(anCounts()) + (AN_VIEW === "all" ? `<div class="ac ${all.length ? "hot" : ""}"><b>${all.length}</b><span>异常/命中人数</span></div>` : "") +
     Object.entries(types).map(([t, v]) => `<div class="ac ${hot[t] ? "hot" : ""}"><b>${v.people} <small style="font-size:13px;color:#8a9aad">人</small></b><span>${esc(t)} 共 ${v.n} 天</span></div>`).join("") +
-    (rows.length ? "" : `<div class="ac" style="border-color:#2e9e5b"><b style="color:#2e9e5b">✓</b><span>按当前条件无异常</span></div>`);
-  let head = `<tr><th>队伍</th><th>姓名</th><th>班组</th><th>工程</th><th>出勤天数</th><th>休息天数</th><th style="min-width:120px">异常类型</th><th style="min-width:260px">明细（日期）</th></tr>`;
+    (rows.length ? "" : `<div class="ac" style="border-color:#2e9e5b"><b style="color:#2e9e5b">✓</b><span>${AN_VIEW === "todo" ? "要核对的都核对过了" : AN_VIEW === "done" ? "还没有核对过的人" : "按当前条件无异常"}</span></div>`);
+  let head = `<tr><th>队伍</th><th>姓名</th><th>班组</th><th>工程</th><th>出勤天数</th><th>休息天数</th><th style="min-width:100px">异常类型</th><th style="min-width:200px">明细（日期）</th><th>核对</th><th>备注</th></tr>`;
   const byGrp = {};
   rows.forEach((r) => (byGrp[r.p.grp] = byGrp[r.p.grp] || []).push(r));
   let body = "";
   for (const [g, arr] of Object.entries(byGrp)) {
-    body += arr.map((r) => `<tr><td>${esc(g)}</td><td style="font-weight:600">${esc(r.p.name)}</td><td>${esc(r.p.banzu)}</td><td>${esc(r.p.gongcheng)}</td><td>${fmt(r.c.days)}</td><td>${fmt(r.c.rest)}</td><td>${r.ans.map((a) => esc(a.t)).join("、")}</td><td class="det">${r.ans.map((a) => a.s).join("；")}</td></tr>`).join("");
+    body += arr.map((r) => `<tr class="${anVal(g, r.p.name, "c") ? "an-ok" : ""}" data-g="${esc(g)}"><td>${esc(g)}</td><td style="font-weight:600">${esc(r.p.name)}</td><td>${esc(r.p.banzu)}</td><td>${esc(r.p.gongcheng)}</td><td>${fmt(r.c.days)}</td><td>${fmt(r.c.rest)}</td><td>${shown(r).map((a) => esc(a.t)).join("、")}</td><td class="det">${shown(r).map((a) => a.s).join("；")}</td>${anCellC(g, r.p.name, r.ans.some((a) => a.v))}${anCellR(g, r.p.name)}</tr>`).join("");
   }
-  el.innerHTML = (body ? `<table class="tbl">${head}${body}</table>` : `<p class="muted">按当前筛查条件没有命中的人员。</p>`) +
-    `<p class="muted" style="margin-top:8px">漏填只统计到 ${refDay()} 号（之后是未来日期）；连续夜班默认 ≥4 天可改；把左侧筛查项点亮/熄灭即可调整范围。</p>`;
+  const NOTE = {
+    todo: "这一页只列有请假类记录（事假 / 病假 / 年休 / 产假 / 探亲 / 婚假 / 丧假 / 哺乳假 / 护理假 / 计生假 / 调休 / 工伤 / 公出 / 旷工）、还没核对的人。有请假单就在「核对」里打个 √（或点前面的 ✓），这一行自动清掉、进「已核对」；要发群里的就是这一页，人多时点「展开整页」，长截图一次截完。",
+    done: "这一页是已经核对过（有请假单）的人。去掉「核对」里的 √（或点一下绿色的 √），这个人就回到「待核对」；鼠标放在「核对」上能看到谁、什么时候核对的。",
+    all: "「全部」按左边的筛查项列出所有命中的人（待确认 / 漏填 / 连续夜班 / 全月无班次只在这里起作用）。漏填只统计到 " + refDay() + " 号（之后是未来日期）；连续夜班默认 ≥4 天可改；筛查项勾选 / 取消立即生效。",
+  };
+  el.innerHTML = (body ? `<table class="tbl an-tbl">${head}${body}</table>` : `<p class="muted">${AN_VIEW === "todo" ? "要核对请假单的人都核对过了。" : AN_VIEW === "done" ? "还没有核对过的人。" : "按当前筛查条件没有命中的人员。"}</p>`) +
+    `<p class="muted" style="margin-top:8px">${NOTE[AN_VIEW]}「备注」直接打字；回车 / ↓ 跳到下一行、↑ 回上一行、Esc 放弃这次输入，改完自动存云端（按月份、按人保存）；「一键导出 Excel」的异常清单和这一页列的是同一批人。</p>`;
+  anMeasure();
+  anPaintAll();
+  if (AN_FOCUS >= 0) focusAnRow(AN_FOCUS); // 打完 √ 这一行清掉了：焦点落到接替它位置的那一行，可以接着打
 }
+function focusAnRow(i) {          // 打完 √ 这一行清掉了：焦点落到接替它位置的那一行，可以接着打
+  AN_FOCUS = -1;
+  setTimeout(() => {             // 要等这一下点击 / 按键处理完再设焦点：正在被移除的那个输入框还占着焦点，当场设会被清掉
+    const tr = document.querySelectorAll("#content table.an-tbl tr[data-g]")[i], inp = tr && tr.querySelector("input.an-i[data-f=c]");
+    if (inp && !inp.readOnly) { inp.focus(); inp.select(); AN_LASTJUMP = performance.now(); }
+  }, 0);
+}
+
+/* ============ 核对 / 备注（用户 2026-12-07：核对 = 有请假单就打 √，这一行自动从「待核对」清掉；没打的留在「待核对」里截图发群） ============
+   存 ls_store 的 kaoqin_anom_notes_v1：{ "<月份>": { "<队伍>|<姓名>": { c:"核对", r:"备注", by:"核对人", at:"核对时间" } } }
+   · 三个页面：待核对（默认）/ 已核对 / 全部。前两个只列有请假类记录的人（anomalies() 里带 v 的），按「核对」栏有没有内容分开；
+     全部 = 筛查项命中的所有人。「核对」栏有内容（√ 或写了字）= 核对上了 = 有请假单
+   · 核对栏 = ✓ 按钮 + 输入框：点 ✓、或打到 √ ✓ ✔ v y（不用回车）这一行马上清掉，焦点落到接替它的那一行；备注是普通输入框
+   · 改完（回车 / 失焦）才存，正在打字的不存
+   · 保存 = 先取云端最新的一份 → 只换这几栏 → 写回：别人在别的屏幕上录的行不会被整包盖掉
+   · 没存上的（断网、服务重启）记在 AN_DIRTY 里，隔 2 秒 → 4 秒 → … → 30 秒重试，表格重画也还显示着，
+     关页面时还有没存上的会拦一下；只读账号（viewer）存不了：输入框变灰、不再重试 */
+const AN_KEY = "kaoqin_anom_notes_v1";
+const AN_HINT = "";              // 平时筛查栏右端不显示文字（操作说明在表格下面）；保存中 / 没存上 / 只读账号时才出字
+let ANOTES = {};                 // 云端那一份（所有月份）
+let AN_DIRTY = {};               // 还没存上的 { 月份、队伍、姓名、栏: 值 }
+let AN_VIEW = "todo";            // 当前页面：todo 待核对 / done 已核对 / all 全部
+let AN_FOCUS = -1;               // 打完 √ 表格重画后，焦点落到第几行的核对栏（-1 = 不动焦点）
+let AN_VER = [], AN_ALLN = 0;    // 要核对请假单的人 [[队伍, 姓名]]、筛查项命中的总人数：算三个页面各有多少人
+let AN_USER = "", AN_RO = false, AN_LOCK = ""; // 当前登录人；只读账号；存不了的原因
+let AN_Q = Promise.resolve();    // 保存 / 读取排队：一次只跑一个，后面的等前面的做完
+let AN_N = 0;                    // 排队中的个数（>0 = 正在保存）
+let AN_TRY = 0, AN_TIMER = null; // 连续失败的次数（决定下次隔多久重试）；排着的重试
+let AN_FLASH = false, AN_FLASHT = null; // 「已保存 ✓」显示两秒
+let AN_LASTJUMP = 0;             // 上一次打完 √ 跳行的时间：刚跳过去的 250ms 内再来的 √ 不认，也不留在框里（紧接着弹出来的多半是同一个键没松开，见 anKey）
+const AN_LEAVE_IDS = ["a-shi", "a-bing", "a-nian", "a-oth", "a-oth2"];
+const TICKS = ["√", "✓", "✔", "v", "V", "y", "Y"]; // 核对栏里打到这些就算打 √
+
+/* 筛查项：标签的深色底跟着勾选状态走（以前是写死的，取消勾选后标签还是深色）；
+   「假别(全部)」是总开关——五个假别全勾它就勾上，一个没勾就不勾，勾了一部分显示半选 */
+function setLeaveAll(on) { AN_LEAVE_IDS.forEach((id) => (document.getElementById(id).checked = on)); render(); }
+function setAnView(v) { anFlush(); AN_VIEW = v; render(); } // 切到 待核对 / 已核对 / 全部
+function toggleAnExpand() { document.getElementById("content").classList.toggle("an-open"); syncAnomBar(); } // 展开整页 / 收起
+function syncAnomBar() {
+  const all = AN_VIEW === "all", tail = document.getElementById("an-tail");
+  tail.style.display = all ? "" : "none";                   // 待确认 / 漏填 / 连续夜班 / 全月无班次只在「全部」里起作用
+  tail.querySelectorAll("input").forEach((x) => (x.disabled = !all));
+  document.getElementById("an-exp").textContent = document.getElementById("content").classList.contains("an-open") ? "收起" : "展开整页";
+  document.querySelectorAll("#anom-bar label input[type=checkbox]").forEach((c) => c.closest("label").classList.toggle("on", c.checked));
+  const subs = AN_LEAVE_IDS.map((id) => document.getElementById(id)), on = subs.filter((c) => c.checked).length, master = document.getElementById("a-leave");
+  master.checked = on === subs.length;
+  master.indeterminate = on > 0 && on < subs.length;
+}
+
+function anK(g, n, f, m) { return (m || MON) + "\u0001" + g + "\u0001" + n + "\u0001" + f; }
+function anRec(g, n) { const mm = ANOTES[MON], r = mm && mm[g + "|" + n]; return r && typeof r === "object" ? r : null; }
+function anStored(g, n, f) { const r = anRec(g, n); return r ? String(r[f] || "") : ""; }
+function anVal(g, n, f) { const d = AN_DIRTY[anK(g, n, f)]; return d === undefined ? anStored(g, n, f) : d; } // 页面上显示的 = 没存上的优先，其次是云端的
+function anAt(t) { const d = new Date(Number(t) || 0), p = (x) => String(x).padStart(2, "0"); return `${d.getMonth() + 1}-${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`; }
+function anCounts() { const todo = AN_VER.filter(([g, n]) => !anVal(g, n, "c")).length; return { todo, done: AN_VER.length - todo, all: AN_ALLN }; }
+function anSegBtns(c) {
+  return AN_VIEWS.map(([v, name]) => `<button type="button" class="${v === AN_VIEW ? "on" : ""}" onclick="setAnView('${v}')">${name} <b style="color:${v === AN_VIEW ? "#fff" : v === "todo" ? "#c62828" : v === "done" ? "#2e9e5b" : "#22303f"}">${c[v]}</b></button>`).join("");
+}
+function anSegHtml(c) { return `<div class="an-seg" id="an-seg" data-k="${c.todo}/${c.done}/${c.all}">` + anSegBtns(c) + `</div>`; }
+function anCellC(g, n, can) {     // 核对栏：✓ 按钮 + 输入框。can = 这个人有请假类记录、要核对
+  const ok = !!anVal(g, n, "c"), rec = anRec(g, n), lock = AN_RO || !can, noc = !can ? " data-ro=\"1\"" : "", nob = !can ? " data-no=\"1\"" : "";
+  const tip = !can ? "这个人没有请假类记录，不用核对" : ok ? "已核对：点一下取消，这个人回到「待核对」" : "有请假单：点一下打 √，这一行自动清掉";
+  const itip = !can ? "这个人没有请假类记录，不用核对" : (rec && rec.c && rec.by ? `${rec.by} ${anAt(rec.at)} 核对` : "有请假单就在这里打个 √：不用回车，这一行自动清掉；也可以写几个字，回车算核对过");
+  return `<td class="an-td an-c"><div class="an-cw"><button type="button" class="an-tk${ok ? " on" : ""}" data-g="${esc(g)}" data-n="${esc(n)}" title="${esc(tip)}"${nob}${lock ? " disabled" : ""}>${ok ? "√" : "✓"}</button><input class="an-i an-c" data-g="${esc(g)}" data-n="${esc(n)}" data-f="c"${noc} value="${esc(anVal(g, n, "c"))}" placeholder="${can ? "有单打 √" : ""}" maxlength="60" spellcheck="false" autocomplete="off" title="${esc(itip)}"${lock ? " readonly" : ""}></div></td>`;
+}
+function anCellR(g, n) {
+  return `<td class="an-td an-r"><input class="an-i an-r" data-g="${esc(g)}" data-n="${esc(n)}" data-f="r" value="${esc(anVal(g, n, "r"))}" placeholder="备注" maxlength="200" spellcheck="false" autocomplete="off" title="备注直接打字，改完自动存云端"${AN_RO ? " readonly" : ""}></td>`;
+}
+function anPaintAll() {          // 不重画表格，就地更新：✓ 按钮和浅绿底、三个页面各有多少人、正在保存 / 没存上的样子
+  document.querySelectorAll("#content input.an-i").forEach((inp) => {
+    const dirty = AN_DIRTY[anK(inp.dataset.g, inp.dataset.n, inp.dataset.f)] !== undefined;
+    inp.readOnly = AN_RO || inp.dataset.ro === "1";
+    inp.classList.toggle("an-pend", dirty);
+    inp.classList.toggle("an-bad", dirty && AN_TRY > 0 && !AN_N);
+  });
+  document.querySelectorAll("#content .an-tk").forEach((b) => {
+    const ok = !!anVal(b.dataset.g, b.dataset.n, "c");
+    b.disabled = AN_RO || b.dataset.no === "1";
+    b.classList.toggle("on", ok);
+    b.textContent = ok ? "√" : "✓";
+    const tr = b.closest("tr");
+    if (tr) tr.classList.toggle("an-ok", ok);
+  });
+  const seg = document.getElementById("an-seg");
+  if (seg) {
+    const c = anCounts(), k = c.todo + "/" + c.done + "/" + c.all;
+    if (seg.dataset.k !== k) { seg.dataset.k = k; seg.innerHTML = anSegBtns(c); }
+  }
+  anStatus();
+}
+function anStatus() {
+  const el = document.getElementById("an-st"); if (!el) return;
+  const n = Object.keys(AN_DIRTY).length;
+  const wait = AN_N > 0 || (AN_TIMER !== null && !AN_TRY); // 排着或正在保存 = 等待；失败过一次还没存上的才报红（刚按完回车那一下不算）
+  const st = n ? (wait ? "wait" : "bad") : (AN_N ? "wait" : AN_FLASH ? "ok" : "");
+  if (el.dataset.st !== st) { el.dataset.st = st; el.className = "an-st" + (st ? " " + st : ""); }
+  const txt = n ? (wait ? `正在保存 ${n} 处核对 / 备注…` : AN_RO ? "⚠ 核对 / 备注没存上：" + AN_LOCK : `⚠ ${n} 处核对 / 备注还没存上，正在重试，先别关页面`)
+    : (AN_N ? "正在保存…" : AN_RO ? "当前账号是只读的：核对 / 备注只能看，不能改" : AN_FLASH ? "已保存 ✓" : AN_HINT);
+  if (el.textContent !== txt) el.textContent = txt;
+}
+function anMeasure() {           // 冻结的第二列（姓名）跟着第一列（队伍）的实际宽度走
+  const tbl = document.querySelector("#content table.an-tbl"); if (!tbl) return;
+  const tr = tbl.querySelector("tr"), c1 = tr && tr.cells[0]; if (!c1) return;
+  tbl.style.setProperty("--c1", c1.getBoundingClientRect().width + "px");
+}
+function anQueue(fn) {           // 排队执行；fn 出错不抛，链不断。完成的 Promise 带回 fn 的结果（成功）或错误对象
+  AN_N++; anStatus();
+  const t = AN_Q.then(fn).then((v) => v, (e) => e);
+  AN_Q = t.then(() => { AN_N--; anStatus(); });
+  return t;
+}
+async function anPull() {        // 云端最新的一份。读不到就当失败，绝不拿空包去覆盖
+  const j = await fetch("/api/ls/get?keys=" + AN_KEY).then((x) => x.json());
+  if (!j || !j.ok || !j.data) throw new Error("读取失败");
+  const raw = j.data[AN_KEY] && j.data[AN_KEY].v;
+  if (!raw) return {};
+  const doc = JSON.parse(raw);
+  if (!doc || typeof doc !== "object") throw new Error("格式不对");
+  return doc;
+}
+async function anPush() {        // 一次请求把所有没存上的存掉；返回存了几栏
+  const keys = Object.keys(AN_DIRTY); if (!keys.length) return 0;
+  const doc = await anPull(), now = Date.now(), mine = [];
+  for (const key of keys) {
+    const val = AN_DIRTY[key]; if (val === undefined) continue;
+    const [m, g, n, f] = key.split("\u0001");
+    const mm = doc[m] && typeof doc[m] === "object" ? doc[m] : (doc[m] = {});
+    const k = g + "|" + n, old = mm[k] && typeof mm[k] === "object" ? mm[k] : {};
+    const next = { c: f === "c" ? val : String(old.c || ""), r: f === "r" ? val : String(old.r || "") };
+    if (!next.c && !next.r) delete mm[k];            // 两栏都空了：这个人就不留记录
+    else mm[k] = { c: next.c, r: next.r, by: f === "c" ? AN_USER : String(old.by || ""), at: f === "c" ? now : Number(old.at || 0) }; // 核对人 / 时间只跟着「核对」栏变
+    mine.push([key, val]);
+  }
+  if (mine.length) await lsPut(AN_KEY, JSON.stringify(doc));
+  ANOTES = doc;
+  mine.forEach(([key, val]) => { if (AN_DIRTY[key] === val) delete AN_DIRTY[key]; }); // 存的这会儿又改过的不算存上
+  return mine.length;
+}
+function anKick(now) {           // 有没存上的就安排一次保存：第一次立刻存，失败后隔 2 → 4 → … → 30 秒再试；now=立刻（又改了一栏）
+  if (AN_RO || !Object.keys(AN_DIRTY).length) return;
+  if (AN_TIMER) { if (!now) return; clearTimeout(AN_TIMER); }
+  AN_TIMER = setTimeout(anRun, now || !AN_TRY ? 0 : Math.min(30000, 2000 * Math.pow(2, AN_TRY - 1)));
+}
+async function anRun() {
+  AN_TIMER = null;
+  if (AN_RO || !Object.keys(AN_DIRTY).length) return;
+  const r = await anQueue(anPush);
+  const bad = r instanceof Error;
+  if (bad) AN_TRY++; else { AN_TRY = 0; if (r) anFlash(); }
+  anPaintAll();                  // 失败次数先加减再重画：第一次没存上输入框就是红的
+  if (bad && String(r.message || r).indexOf("只读") >= 0) { AN_RO = true; AN_LOCK = "当前账号是只读的"; anPaintAll(); return; }
+  anKick();                      // 没存完（失败、或保存途中又改了）就再排一次
+}
+function anFlash() {            // 「已保存 ✓」显示两秒
+  AN_FLASH = true; clearTimeout(AN_FLASHT); anStatus();
+  AN_FLASHT = setTimeout(() => { AN_FLASH = false; anStatus(); }, 2000);
+}
+function anLeaves(g, n) { return AN_VIEW !== "all" && !!anVal(g, n, "c") !== (AN_VIEW === "done"); } // 核对栏改完后，这一行要换到另一个页面去
+function anRowIndex(el) { const tbl = el.closest("table"); return tbl ? [...tbl.querySelectorAll("tr[data-g]")].indexOf(el.closest("tr")) : -1; }
+function anCommit(inp, flush) {  // 这一栏改完了：和云端存着的不一样才存。flush = 表格马上要重画（只记账，不在这里重画）
+  const g = inp.dataset.g, n = inp.dataset.n, f = inp.dataset.f, key = anK(g, n, f), val = inp.value.trim();
+  if (val === anStored(g, n, f)) delete AN_DIRTY[key]; else if (!AN_RO) AN_DIRTY[key] = val;
+  anKick(true);
+  if (!flush && f === "c" && anLeaves(g, n)) { AN_FOCUS = anRowIndex(inp); render(); return true; } // 打了 √：这一行自动清掉，焦点落到接替它的那一行
+  anPaintAll();
+  return false;
+}
+function anFlush() { const inp = document.activeElement; if (inp && inp.classList && inp.classList.contains("an-i")) anCommit(inp, true); }
+function anTick(btn) {            // 点 ✓：没核对 → 打 √；核对过了 → 取消
+  const g = btn.dataset.g, n = btn.dataset.n;
+  AN_DIRTY[anK(g, n, "c")] = anVal(g, n, "c") ? "" : "√";
+  anKick(true);
+  if (AN_VIEW !== "all") { AN_FOCUS = anRowIndex(btn); render(); } else anPaintAll();
+}
+function anRevert(inp) {         // Esc：放弃这次输入，回到云端存着的那一栏
+  const g = inp.dataset.g, n = inp.dataset.n, f = inp.dataset.f;
+  delete AN_DIRTY[anK(g, n, f)];
+  inp.value = anStored(g, n, f);
+  anPaintAll();
+}
+function anMove(inp, dr) {       // 回车 / ↑ ↓：跳到上（下）一行的同一栏
+  const tbl = inp.closest("table"); if (!tbl) return;
+  const trs = [...tbl.querySelectorAll("tr[data-g]")], nx = trs[trs.indexOf(inp.closest("tr")) + dr];
+  const t = nx && nx.querySelector(`input.an-i[data-f="${inp.dataset.f}"]`);
+  if (t) { t.focus(); t.select(); }
+}
+function anKey(e) {
+  const el = e.target;
+  if (e.isComposing || e.keyCode === 229) return; // 输入法选字时的回车是确认候选词，不换行
+  const onBtn = el.classList && el.classList.contains("an-tk");
+  if (e.repeat) {                 // 按住不放：v y 连着弹出来的不认（跳到下一行以后隔多久弹出来都不认）；✓ 按钮上按住回车不连着打 √ / 取消
+    if (TICKS.indexOf(e.key) >= 0) AN_LASTJUMP = performance.now();
+    if (onBtn) { e.preventDefault(); return; }
+  }
+  if (onBtn) { // 焦点在 ✓ 按钮上：回车 / 空格是按钮自己的点击；直接打 √ v y 也算
+    if (TICKS.indexOf(e.key) >= 0) { e.preventDefault(); if (!anVal(el.dataset.g, el.dataset.n, "c")) anTick(el); }
+    return;
+  }
+  const inp = el;
+  if (!inp.classList || !inp.classList.contains("an-i")) return;
+  if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (anCommit(inp)) return;    // 这一行已经清掉了（焦点落在接替它的那一行）
+    anMove(inp, e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey) ? -1 : 1);
+  } else if (e.key === "Escape") {
+    e.preventDefault(); anRevert(inp);
+  }
+}
+function anWho() {               // 当前登录人（记在核对里）；只读账号的核对 / 备注只能看
+  fetch("/api/auth/me").then((x) => x.json()).then((j) => {
+    const u = (j && j.user) || {};
+    AN_USER = String(u.display_name || u.username || "");
+    if (u.role === "viewer") { AN_RO = true; AN_LOCK = "当前账号是只读的"; anPaintAll(); }
+  }).catch(() => {});
+}
+/* 改名后这个人的核对 / 备注跟着走（按「队伍|姓名」存的） */
+function anRename(g, old, nn) {
+  const m = MON;
+  ["c", "r"].forEach((f) => { const k = anK(g, old, f, m); if (AN_DIRTY[k] !== undefined) { AN_DIRTY[anK(g, nn, f, m)] = AN_DIRTY[k]; delete AN_DIRTY[k]; } });
+  anQueue(async () => {
+    const doc = await anPull(), mm = doc[m];
+    if (!mm || typeof mm !== "object" || !mm[g + "|" + old]) return 0;
+    if (!mm[g + "|" + nn]) mm[g + "|" + nn] = mm[g + "|" + old];
+    delete mm[g + "|" + old];
+    await lsPut(AN_KEY, JSON.stringify(doc));
+    ANOTES = doc;
+    return 1;
+  });
+}
+/* 核对 / 备注 的事件都挂在表格容器上（表格经常重画，不用每行再绑） */
+const anBox = document.getElementById("content");
+anBox.addEventListener("input", (e) => { // 刚打的字还没存：先标成橙色。核对栏里打到 √ ✓ ✔ v y = 打 √，不用回车，这一行马上清掉
+  const t = e.target;
+  if (!t.classList || !t.classList.contains("an-i")) return;
+  if (t.dataset.f === "c" && !e.isComposing && TICKS.indexOf(t.value.trim()) >= 0) {
+    if (performance.now() - AN_LASTJUMP > 250) { t.value = "√"; anCommit(t); }
+    else { t.value = anVal(t.dataset.g, t.dataset.n, "c"); anPaintAll(); } // 刚跳过来的那一会儿：不认这个 √，框里也不留（留着的话一回车就变成核对过了）
+    return;
+  }
+  t.classList.add("an-pend");
+});
+anBox.addEventListener("change", (e) => { if (e.target.classList && e.target.classList.contains("an-i")) anCommit(e.target); });
+anBox.addEventListener("click", (e) => { const b = e.target.closest(".an-tk"); if (b && !b.disabled) anTick(b); });
+anBox.addEventListener("keydown", anKey);
+window.addEventListener("resize", anMeasure);
+window.addEventListener("beforeunload", (e) => { if (Object.keys(AN_DIRTY).length) { e.preventDefault(); e.returnValue = ""; } }); // 还有没存上的：关页面前拦一下
+anWho();
 
 /* ============ 出勤汇总 ============ */
 function renderSum(ps) {
@@ -1416,6 +1747,7 @@ function renamePerson(td) {
         const t = DATA.teams.find((t) => t.grp === g);
         const p = t && t.people.find((p) => p.name === old);
         if (p) p.name = nn;
+        anRename(g, old, nn); // 这个人在异常查询里的核对 / 备注跟着改名
       }
     }
     render();
@@ -1849,26 +2181,33 @@ function expSumSheet(ps){
   rows.push({cells:[X("总计","total"),X("","total"),X("","total"),X(ps.length+" 人","total"),X(t.days,"total","n"),X(t.hours,"total","n")].concat(cols.map(k=>X(t[k]||"","total","n")))});
   return {name:"_出勤汇总",rows,widths:[14,12,10,10,10,9].concat(cols.map(()=>9)),freeze:{x:2,y:3},merges:[`A1:${last}1`,`A2:${last}2`]};
 }
-/* 异常清单（按页面「异常出勤查询」当前筛查条件） */
+/* 异常清单（和「异常出勤查询」当前页面列的是同一批人：待核对 / 已核对 / 全部） */
 function expAnomSheet(ps){
-  const list=[]; ps.forEach(p=>{ const a=anomalies(p); if(a.length) list.push({p,a}); });
+  const all=[]; ps.forEach(p=>{ const a=anomalies(p); if(a.length) all.push({p,a}); });
+  const ver=all.filter((it)=>it.a.some((a)=>a.v));                                     // 要核对请假单的人
+  const list=AN_VIEW==="all"?all:ver.filter((it)=>!!anVal(it.p.grp,it.p.name,"c")===(AN_VIEW==="done"));
+  const va=(it)=>AN_VIEW==="all"?it.a:it.a.filter((a)=>a.v).sort((x,y)=>V_RANK[x.code]-V_RANK[y.code]);
+  const what=AN_VIEW==="todo"?"有请假类记录、还没核对":AN_VIEW==="done"?"已核对（有请假单）":"按当前筛查条件命中";
   const rows=[];
-  rows.push({ht:30,cells:[X(`${MON.replace("-","年")}月 异常出勤清单`,"title")]});
-  rows.push({ht:18,cells:[X(`按「异常出勤查询」当前筛查条件生成 ｜ 命中 ${list.length} 人 ｜ 漏填统计到 ${refDay()} 号`,"note")]});
-  rows.push({ht:24,cells:["队伍","姓名","班组","工程","异常类型","明细（日期）"].map(h=>X(h,"head"))});
-  if(!list.length) rows.push({cells:[X("按当前筛查条件无异常","txt"),X("","txt"),X("","txt"),X("","txt"),X("","txt"),X("","txt")]});
-  list.forEach((it,i)=>{ const z=i%2===1; rows.push({cells:[X(it.p.grp,z?"txtZ":"txt"),X(it.p.name,z?"txtZ":"txt"),X(it.p.banzu||"",z?"txtZ":"txt"),X(it.p.gongcheng||"",z?"txtZ":"txt"),X(it.a.map(a=>a.t).join("、"),z?"txtZ":"txt"),X(it.a.map(a=>String(a.s).replace(/<[^>]*>/g,"")).join("；"),z?"txtZ":"txt")]}); });
-  return {name:"_异常清单",rows,widths:[14,12,10,10,16,64],freeze:{x:2,y:3},merges:["A1:F1","A2:F2"]};
+  rows.push({ht:30,cells:[X(`${MON.replace("-","年")}月 异常出勤清单（${anViewName(AN_VIEW)}）`,"title")]});
+  rows.push({ht:18,cells:[X(`按「异常出勤查询 › ${anViewName(AN_VIEW)}」生成 ｜ ${what} ${list.length} 人${AN_VIEW==="all"?` ｜ 漏填统计到 ${refDay()} 号`:""}`,"note")]});
+  rows.push({ht:24,cells:["队伍","姓名","班组","工程","异常类型","明细（日期）","核对","备注"].map(h=>X(h,"head"))});
+  if(!list.length) rows.push({cells:[X(AN_VIEW==="todo"?"要核对请假单的人都核对过了":AN_VIEW==="done"?"还没有核对过的人":"按当前筛查条件无异常","txt"),X("","txt"),X("","txt"),X("","txt"),X("","txt"),X("","txt"),X("","txt"),X("","txt")]});
+  list.forEach((it,i)=>{ const z=i%2===1; rows.push({cells:[X(it.p.grp,z?"txtZ":"txt"),X(it.p.name,z?"txtZ":"txt"),X(it.p.banzu||"",z?"txtZ":"txt"),X(it.p.gongcheng||"",z?"txtZ":"txt"),X(va(it).map(a=>a.t).join("、"),z?"txtZ":"txt"),X(va(it).map(a=>String(a.s).replace(/<[^>]*>/g,"")).join("；"),z?"txtZ":"txt"),X(anVal(it.p.grp,it.p.name,"c"),z?"txtZ":"txt"),X(anVal(it.p.grp,it.p.name,"r"),z?"txtZ":"txt")]}); });
+  return {name:"_异常清单",rows,widths:[14,12,10,10,16,64,22,32],freeze:{x:2,y:3},merges:["A1:H1","A2:H2"]};
 }
 async function exportKaoqin(){
   if(!DATA||!DATA.teams||!DATA.teams.length){ alert("暂无考勤数据，请先导入或录入。"); return; }
   const hint=document.getElementById("hint");
   hint.textContent="正在生成 Excel…";
   try{
-    flushEdit();
+    flushEdit(); anFlush();
+    anKick(true);
+    if (AN_N) await Promise.race([anQueue(() => {}), new Promise((r) => setTimeout(r, 8000))]); // 没存上的核对 / 备注先存掉再导出
     await SAVEQ;
     const r=await fetch(`/api/kaoqin/data?m=${MON}`).then(x=>x.json()).catch(()=>null);
     if(r&&r.ok) DATA=r;
+    const an=await anQueue(anPull); if(!(an instanceof Error)) ANOTES=an; // 核对 / 备注也用云端最新的一份
     const scope=TEAM==="__all"?allPeople():allPeople().filter(p=>p.grp===TEAM);
     if(!scope.length){ hint.textContent="没有可导出的人员。"; return; }
     const byGrp={}; scope.forEach(p=>(byGrp[p.grp]=byGrp[p.grp]||[]).push(p));
