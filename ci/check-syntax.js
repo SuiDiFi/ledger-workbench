@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 语法检查 —— 提交 PR 前与 CI 中都会运行：node ci/check-syntax.js
- * - 所有 .js 文件整体编译检查（server.js、assets/ 等）
+ * - 所有 .js 文件整体编译检查（server.js、assets/ 等；ci/ 目录只查 ci/browser/ 里的浏览器检查脚本）
  * - 每个页面 HTML 里的内联 <script> 块逐块编译检查（不执行）
  * - deploy/*.sh 用 bash -n 检查（本机没有 bash 时跳过并提示）
  * 约 1 秒；有任何一处语法错误即以非 0 退出。
@@ -49,6 +49,16 @@ for (const file of walk(ROOT, [])) {
     checkCode(rel + "#" + n, m[2]);
   }
   console.log("ok   " + rel + " (" + n + " inline scripts)");
+}
+
+// 浏览器检查脚本也查（ci/ 目录里其余的是检查脚本本身，不在上面那一遍里）
+const browserDir = path.join(ROOT, "ci", "browser");
+if (fs.existsSync(browserDir)) {
+  for (const f of fs.readdirSync(browserDir).sort()) {
+    if (!/\.js$/.test(f)) continue;
+    const rel = "ci/browser/" + f;
+    checkCode(rel, fs.readFileSync(path.join(browserDir, f), "utf8"));
+  }
 }
 
 const shDir = path.join(ROOT, "deploy");

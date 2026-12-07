@@ -72,6 +72,8 @@
    - 桥接脚本 `assets/shell-bridge.js`（两种外壳对「页面自己的导航由谁显示」的处理不同：旧版由标签栏下方的视图条接管，新版由页面自己显示，见脚本里的 `data-ledger-page-nav`）；
    - 收发存的看板界面（`/wms` 与 `/wms-v2` 各有一套界面，计算在同一份引擎脚本里）。
 
+外壳和桥接脚本有现成的检查：动了上面第 3 条里的东西，推送前跑一遍 `node ci/browser/run.js`（自动起本地测试服务、建测试账号，约 6 分钟；改了什么该跑哪个见 [`ci/browser/README.md`](ci/browser/README.md)），不用每个会话自己重写测试。
+
 ## 本地调试启动
 ```bash
 node server.js
@@ -90,7 +92,7 @@ node server.js
 - `launcher.html`：旧入口页（`/classic`，V0.5，冻结；所有板块换新后下线）
 - `sys/` 与根目录其余 `*.html`：各业务子系统页面（原有功能与 URL 保持不变）
 - `deploy/`：蓝绿零停机发布 / 回滚 / 热备脚本与 systemd、Nginx 模板
-- `ci/`：提交前与 CI 共用的自动检查脚本（`check-syntax.js` 语法检查、`smoke.js` 启动冒烟测试）
+- `ci/`：提交前与 CI 共用的自动检查脚本（`check-syntax.js` 语法检查、`smoke.js` 启动冒烟测试）；`ci/browser/` 是在真浏览器里检查新版工作台的脚本（`node ci/browser/run.js`，不在 CI 里跑，推送前在本机跑）
 - `api-docs.html`：AI 数据导入接口文档（`/api-docs`，免登录只读；字段表、板块对照、行示例由服务端按导入登记表生成后填进 `<!-- gen:名字 -->` 占位块；同一份内容另输出纯文本版 `/api-docs.md`）
 - `tools/ledger-import.js`：AI 数据导入命令行工具（`setup` 保存令牌 → `guide` 读规则 → `schema` → `preview` → `commit --yes` → `batches` / `undo`；令牌默认存 `~/.ledger/import.json`，不要放进仓库；单文件零依赖，线上 `/api-docs/ledger-import.js` 免登录提供下载，AI 助手不需要拿到仓库）
 - `.github/workflows/`：`ci.yml`（PR 与 main 的自动检查）、`auto-merge.yml`（白名单 PR 通过 CI 后自动合并并串联镜像与部署）、`mirror-gitee.yml`（自动镜像到 Gitee）、`deploy.yml`（蓝绿零停机自动部署到服务器）
