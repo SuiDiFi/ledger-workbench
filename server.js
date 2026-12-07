@@ -12,7 +12,7 @@ const path = require("path");
 const crypto = require("crypto");
 const os = require("os");
 const zlib = require("zlib");
-const { execFile, spawn } = require("child_process");
+const { execFile, execFileSync, spawn } = require("child_process");
 const { DatabaseSync } = require("node:sqlite");
 
 /* ================= 环境变量配置 ================= */
@@ -64,12 +64,14 @@ function versionLabel(v) {
 const VERSION_LABEL = versionLabel();
 function versionInfo() {
   const c = String(VERSION_INFO.commit || "");
+  const note = versionNote(c, VERSION_INFO.message);
   return {
     commit: c,
     short: c === "local-dev" ? "" : c.slice(0, 7),
     label: versionLabel(),
     branch: VERSION_INFO.branch,
-    message: VERSION_INFO.message,
+    message: note.message,
+    pr: note.pr,
     release: VERSION_INFO.release || "",
     deployedAt: VERSION_INFO.deployedAt,
   };
@@ -632,15 +634,16 @@ function createHotBackup(tag = "manual") {
   return { filename, path: dest, size: stat.size, createdAt: now.toISOString() };
 }
 
-/* 历史发布版本：读取各发布目录里的 version.json，补出版本号与提交说明 */
+/* 历史发布版本：读取各发布目录里的 version.json，补出版本号与提交说明（合并提交读成 PR 标题，见 versionNote） */
 function releaseList() {
   const cur = String(VERSION_INFO.release || "");
   return listFilesSorted(RELEASES_DIR, (f) => !f.startsWith(".")).slice(0, 10).map((f) => {
     let meta = {};
     try { meta = JSON.parse(fs.readFileSync(path.join(RELEASES_DIR, f.name, "version.json"), "utf8")); } catch (e) {}
+    const note = versionNote(meta.commit, meta.message);
     return {
       name: f.name, mtime: f.mtime, current: f.name === cur,
-      commit: meta.commit || "", short: String(meta.commit || "").slice(0, 7), message: meta.message || "",
+      commit: meta.commit || "", short: String(meta.commit || "").slice(0, 7), message: note.message, pr: note.pr,
       label: versionLabel(Object.assign({}, meta, { release: f.name })),
     };
   });
@@ -654,6 +657,38 @@ const REMOTE_LABEL = { origin: "GitHub", gitee: "Gitee" };   // 其余远端按�
 const REMOTE_ORDER = ["origin", "gitee"];                    // 两路提交相同时的优先级（与 deploy.sh 一致）
 let updateCheckCache = { at: 0, result: null };
 let updateCheckRunning = null;
+
+/* ================= 版本说明：一个版本 = 一个合并进主线的 PR =================
+ * 合并提交的标题是「Merge pull request #51 from SuiDiFi/feat/…」，看不出改了什么。GitHub 合并 PR 时会把 PR 标题
+ * 写在合并提交的正文第一行，版本说明就取这一行 —— 和 PR 列表里看到的那条标题是同一句话。
+ * 所以开 PR 时标题要写成一句看得懂的更新说明（规范见 README「版本说明」）；直接推主线的提交照旧用提交标题。
+ * version.json 里存的仍是提交标题（原始数据），这里是读的时候换：以前发布的老版本也一起变过来。
+ * body 已读到时直接传进来，省一次 git；pr = PR 号（不是合并提交时为 0）。 */
+const MERGE_PR_RE = /^Merge pull request #(\d+) from \S+/;
+const prTitleCache = new Map();
+function firstLine(s) {
+  return String(s || "").split("\n").map((l) => l.trim()).find(Boolean) || "";
+}
+function prTitleOf(commit) {
+  const c = String(commit || "");
+  if (!/^[0-9a-f]{7,40}$/.test(c)) return "";
+  if (prTitleCache.has(c)) return prTitleCache.get(c);
+  let title = "";
+  try {
+    // 只读本地仓库里的一个提交，不走网络；没有代码仓库（本地开发 / CI）或读不到时退回原标题
+    const body = execFileSync("git", ["-C", GIT_REPO_DIR, "log", "-1", "--format=%b", c],
+      { encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"], env: Object.assign({}, process.env, { GIT_TERMINAL_PROMPT: "0" }) });
+    title = firstLine(body);
+  } catch (e) {}
+  prTitleCache.set(c, title);
+  return title;
+}
+function versionNote(commit, message, body) {
+  const msg = String(message || "");
+  const m = MERGE_PR_RE.exec(msg);
+  if (!m) return { message: msg, pr: 0 };
+  return { message: (body === undefined ? "" : firstLine(body)) || prTitleOf(commit) || msg, pr: Number(m[1]) };
+}
 
 function runGit(args, timeoutMs) {
   return new Promise((resolve) => {
@@ -724,17 +759,20 @@ async function checkRemoteUpdate(force) {
     result.sourceLabel = best.label;
     result.remote = { commit: best.commit, short: best.short };
     if (cur && cur !== "local-dev" && best.commit !== cur) {
-      const cnt = await runGit(["-C", GIT_REPO_DIR, "rev-list", "--count", `${cur}..${best.commit}`]);
+      // 只数主线上的提交（--first-parent）：一次更新 = 一个合并进主线的 PR，不把它里面的功能提交再算一遍
+      const cnt = await runGit(["-C", GIT_REPO_DIR, "rev-list", "--count", "--first-parent", `${cur}..${best.commit}`]);
       if (cnt.ok && /^\d+$/.test(cnt.out)) {
         result.ahead = Number(cnt.out);
         result.hasUpdate = result.ahead > 0;
       }
       if (result.hasUpdate) {
-        const lg = await runGit(["-C", GIT_REPO_DIR, "log", "--format=%h%x1f%s%x1f%ci", "-n", "20", `${cur}..${best.commit}`]);
+        // 一条 = 一次更新；带上正文，合并提交从正文里读出 PR 标题（versionNote）
+        const lg = await runGit(["-C", GIT_REPO_DIR, "log", "--first-parent", "--format=%h%x1f%s%x1f%ci%x1f%b%x1e", "-n", "20", `${cur}..${best.commit}`]);
         if (lg.ok) {
-          result.commits = lg.out.split("\n").map((l) => {
-            const [hash, subject, date] = l.split("\x1f");
-            return { hash, subject, date };
+          result.commits = lg.out.split("\x1e").map((l) => l.trim()).filter(Boolean).map((l) => {
+            const [hash, subject, date, body] = l.split("\x1f");
+            const note = versionNote(hash, subject, body);
+            return { hash, subject: note.message, pr: note.pr, date };
           });
         }
       }

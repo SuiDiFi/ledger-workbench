@@ -40,7 +40,7 @@
   - 给下一块板块换新时照这个做法：新建 `<名字>-v2.html` 只写界面，在 `PAGE` 表里给它带上第三项（引擎文件），在 `console-v2.html` 的 `BIZ` 里把入口改过去（外壳的样式只在 `assets/v2-theme.css` 里，页面里只写自己内容区的部分）；`<head>` 里引用 `assets/v2-theme.css` 与 `assets/v2-appearance.js`，并把那一段「先于首屏生效」的内联外观脚本照抄过去（见 `wms-v2.html` 的 `<head>`），深浅两种外观就都有了。
 - **多账号三级角色权限**：`admin`（管理员）、`editor`（录入员）、`viewer`（只读查看员），密码使用 `scrypt` 随机盐哈希存储，会话采用 `HttpOnly + Secure` 签名 Cookie；操控台对非管理员自动隐藏「系统运维」入口。
 - **代码与数据物理隔离**：代码通过 GitHub 管理，数据库存放于独立路径 `DB_PATH`（默认 `/opt/ledger/data/ledger_local.db`），已停用旧版 `PAGE_SYNC` 覆写机制。
-- **版本号规则 `v年.月.日-时分`**：由发布流程自动产生，无需人工维护。取自发布目录名里的发布时间（`20261203_191247_b91d549` → `v2026.12.03-1912`），提交哈希作为「构建号」附带展示（侧栏底部悬停可见更新说明）；本地开发没有发布目录时显示「开发版」。显示位置：操控台侧栏底部与首页「云端版本」、管理后台「当前线上版本」、历史版本列表。接口字段：`/api/health` 的 `versionLabel`，`/api/auth/me` / `/api/admin/system` / `/api/admin/update/log` 的 `version.label`。
+- **版本号规则 `v年.月.日-时分`**：由发布流程自动产生，无需人工维护。取自发布目录名里的发布时间（`20261203_191247_b91d549` → `v2026.12.03-1912`），提交哈希作为「构建号」附带展示（侧栏底部悬停可见更新说明）；本地开发没有发布目录时显示「开发版」。显示位置：操控台侧栏底部与首页「云端版本」、管理后台「当前线上版本」、历史版本列表。接口字段：`/api/health` 的 `versionLabel`，`/api/auth/me` / `/api/admin/system` / `/api/admin/update/log` 的 `version.label`。**版本说明 = 这个版本对应 PR 的标题**（带 PR 号，见下面「版本说明」一节）。
 - **双仓库更新线路（GitHub 主 / Gitee 备）**：`git push origin main` 后，GitHub Actions（`.github/workflows/mirror-gitee.yml`）自动把 `main` 强制推送到 Gitee 仓库，Gitee 只作为只读镜像（以 GitHub 为准，请勿直接在 Gitee 上提交）。服务器同时登记两个远端：`origin`（GitHub，SSH 只读部署密钥）和 `gitee`（Gitee，SSH 只读部署密钥，走 `ssh.gitee.com:443`），服务器上不保存任何令牌。
   - **选路规则**：更新与检查时两路都尝试，取「能连通且提交最新」的一路；两路提交相同取 GitHub。因此 Gitee 同步有几十秒延迟时不会误判「已是最新」，GitHub 连不上时自动改用 Gitee；两路都连不上时报错且不改动线上。
   - **服务器配置**：`/opt/ledger/ssh/id_ed25519_gitee`（部署私钥，公钥登记为 Gitee 仓库的只读「部署公钥」）、`/opt/ledger/ssh/config` 里的 `Host gitee.com` 段、`env.conf` 里的 `GITEE_REPO=git@gitee.com:<用户名>/<仓库>.git`（配置后 `deploy.sh` 会自动登记 `gitee` 远端）。可用 `bash /opt/ledger/bin/deploy.sh --fetch-only` 只拉取并打印所选线路，用于验证线路而不更新。
@@ -74,6 +74,15 @@
    - 收发存的看板界面（`/wms` 与 `/wms-v2` 各有一套界面，计算在同一份引擎脚本里）。
 
 外壳和桥接脚本有现成的检查：动了上面第 3 条里的东西，推送前跑一遍 `node ci/browser/run.js`（自动起本地测试服务、建测试账号，约 6 分钟；改了什么该跑哪个见 [`ci/browser/README.md`](ci/browser/README.md)），不用每个会话自己重写测试。
+
+## 版本说明：PR 标题就是更新说明（2026-12 起）
+一个版本 = 一个合并进 `main` 的 PR。合并提交的标题固定是 `Merge pull request #51 from SuiDiFi/feat/kq-anom-notes` 这种，看不出改了什么；GitHub 合并 PR 时会把 **PR 标题**写进合并提交的正文第一行。所以系统里的「版本说明 / 提交说明」统一取这一行——和 GitHub 上 PR 列表里那条标题是同一句话。
+
+- **开 PR 时，标题要写成一句大家看得懂的更新说明**：中文，说清改了哪个板块、改了什么，例如「考勤统计 › 异常出勤查询：「核对」「备注」两栏，按请假单逐人核对」。`feat(xxx):` 这类前缀可写可不写，写了会原样显示。这个标题就是以后「在线更新」页和部署日志里的那一行，不要写成「修改若干问题」「update」这种。
+- 直接推 `main` 的提交照旧用提交标题，同样请写成一句说明。
+- 显示位置：两个管理后台「在线更新」页的当前线上版本、待更新清单（一条 = 一个 PR：提交号 / 标题 / 时间）、历史版本表；部署日志里「目标提交」那一行。新版管理页（`/console-v2#/admin-v2`）里另外带 PR 号（「对应 PR #n」）；旧后台 `/admin` 按上面「开发约定」不加新东西，文字跟着服务端一起变。
+- 实现：`version.json` 里存的仍是提交标题（原始数据不变），服务端读取时换成 PR 标题（`server.js` 的 `versionNote` / `prTitleOf`：取合并提交正文的第一行，读不到时退回原标题）——以前发布的老版本也一起变过来，不用重新发布；`deploy.sh` 写部署日志那一行做同样的处理；待更新的「N 个新提交」只数主线上的提交（`git rev-list --first-parent`），不把 PR 里面的功能提交再算一遍。
+- 冒烟测试守着这条规则：合并提交 → PR 标题 + PR 号，普通提交照旧。
 
 ## 本地调试启动
 ```bash
@@ -114,7 +123,7 @@ node server.js
    git checkout -b feat-改动说明
    ```
 3. **本地自检**：提交前运行 `node ci/check-syntax.js && node ci/smoke.js`（约 5 秒，CI 也会运行同样检查）。
-4. **推送并提 PR**：`git push -u origin feat-改动说明`，在 GitHub 页面点 **Compare & pull request** 提交 PR。
+4. **推送并提 PR**：`git push -u origin feat-改动说明`，在 GitHub 页面点 **Compare & pull request** 提交 PR。**PR 标题写成一句看得懂的更新说明**——它会原样成为「在线更新」页和部署日志里的版本说明（见上面「版本说明」一节）。
 5. **自动检查 → 自动合并 → 自动上线**：
    - `CI` 自动运行语法检查与启动冒烟测试（不通过则阻止合并、不影响线上）；
    - `CI` 通过后，`Auto Merge PR` 自动合并进 `main` 并删除已合并分支，随即自动镜像到 Gitee 并零停机部署上线；

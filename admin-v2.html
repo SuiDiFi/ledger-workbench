@@ -378,6 +378,9 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible, input:focus-vis
 
 /* 数据表格 */
 .table-wrap { position: relative; overflow-x: auto; }
+/* 内容区那一列 = 外框宽度（minmax(0, 1fr)）。共用主题里的 .workspace 只定义了行，列是跟着内容长的：某张表的最小内容宽度
+   比外框宽时，整列会被撑宽，页头的按钮就被外框右边缘切掉。钉住以后表格只在它自己的 .table-wrap 里横向滚。 */
+.workspace { grid-template-columns: minmax(0, 1fr); }
 .table { width: 100%; min-width: 720px; font-size: 13px; }
 .table th {
   position: sticky; top: 0; z-index: 1; height: 40px; padding: 0 var(--cell-px);
@@ -3776,7 +3779,7 @@ function mountUpdate(root, query) {
       : `<span class="line-chip is-bad" title="${esc(l.error || "连接失败")}"><i aria-hidden="true"></i>${esc(l.label)} · ${esc(shortLineError(l.error))}</span>`).join("")}${anyOk ? '<span class="lines-note">更新时自动选择可用且最新的线路</span>' : ""}</div>`;
   };
   const fallbackNote = (c) => ((c.lines || []).some((l) => l.name === "origin" && !l.ok) ? "GitHub 线路当前不通，本次经由 Gitee 线路更新。" : "");
-  const commitList = (arr) => (arr && arr.length ? `<ul class="commit-list">${arr.map((x) => `<li><span class="code-chip">${esc(x.hash)}</span><span class="commit-sub">${esc(x.subject)}</span><span class="commit-date tnum">${esc(fmtCommitDate(x.date))}</span></li>`).join("")}</ul>` : "");
+  const commitList = (arr) => (arr && arr.length ? `<ul class="commit-list">${arr.map((x) => `<li><span class="code-chip">${esc(x.hash)}</span>${x.pr ? `<span class="code-chip">PR #${esc(x.pr)}</span>` : ""}<span class="commit-sub">${esc(x.subject)}</span><span class="commit-date tnum">${esc(fmtCommitDate(x.date))}</span></li>`).join("")}</ul>` : "");
   const newHtml = (c) => `<div class="banner tone-info">
       <div class="banner-top">${icon("cloudDown", 17)}发现新版本<span class="tag tone-info">${c.ahead} 个新提交</span><span class="banner-sub">远端最新 <span class="code-chip">${esc((c.remote || {}).short || "")}</span> · 经 ${esc(c.sourceLabel || "远端仓库")} · 检查于 ${fmtClock(c.checkedAt)}</span></div>
       ${linesHtml(c)}${commitList(c.commits)}
@@ -3841,7 +3844,7 @@ function mountUpdate(root, query) {
           <div>
             ${metric({ text: v.label || "开发版", size: "m", label: "版本号" })}
             <p class="ver-msg">${esc(v.message || "—")}</p>
-            <div class="ver-meta">${v.short ? `<span>构建号 <span class="code-chip">${esc(v.short)}</span></span>` : ""}${v.branch ? `<span>分支 <span class="code-chip">${esc(v.branch)}</span></span>` : ""}${v.deployedAt ? `<span>发布于 <span class="tnum">${esc(fmtTs(Date.parse(v.deployedAt)))}</span></span>` : ""}</div>
+            <div class="ver-meta">${v.short ? `<span>构建号 <span class="code-chip">${esc(v.short)}</span></span>` : ""}${v.pr ? `<span>对应 <span class="code-chip">PR #${esc(v.pr)}</span></span>` : ""}${v.branch ? `<span>分支 <span class="code-chip">${esc(v.branch)}</span></span>` : ""}${v.deployedAt ? `<span>发布于 <span class="tnum">${esc(fmtTs(Date.parse(v.deployedAt)))}</span></span>` : ""}</div>
           </div>
           ${specPlate("运行环境", [
             { label: "端口 / 进程", value: rt.port ? `${rt.port} · PID ${rt.pid}` : null },
@@ -3856,7 +3859,7 @@ function mountUpdate(root, query) {
         <div class="band-head"><div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><h2 class="section-label">历史版本</h2><span class="bento-meta">服务器保留最近 5 个发布目录</span></div>
           ${btn({ label: "回滚到上一版本", icon: "history", act: "rollback", disabled: !can || busy || !prevRel, title: prevRel ? "回滚到 " + prevRel.label : "没有可回滚的历史版本" })}</div>
         <div class="table-wrap"><table class="table" style="min-width:760px"><thead><tr><th scope="col">版本</th><th scope="col">提交说明</th><th scope="col">发布时间</th><th scope="col">状态</th><th scope="col" class="col-actions">操作</th></tr></thead><tbody>
-          ${d ? (rels.length ? rels.map((r) => `<tr><td><b class="mono" style="font-size:13px">${esc(r.label)}</b>${r.short ? ` <span class="code-chip">${esc(r.short)}</span>` : ""}</td><td><span class="cell-text muted" title="${esc(r.message)}" style="max-width:420px">${esc(r.message || "—")}</span></td><td><span class="tnum soft">${fmtTs(Date.parse(r.mtime))}</span></td><td><span class="tag-set">${r.current ? tag("当前运行", "ok", true) : tag("历史版本", "neutral")}${!r.current && cur && r.commit && r.commit === cur.commit ? tag("与线上同一提交") : ""}</span></td><td class="col-actions">${r.current ? '<span class="faint">—</span>' : btn({ label: "回滚到此版本", variant: "ghost", size: "sm", act: "rollback-to", attrs: `data-name="${esc(r.name)}" data-label="${esc(r.label)}"`, disabled: busy || !can })}</td></tr>`).join("") : `<tr><td colspan="5">${emptyHtml("暂无历史发布版本", "history", "本地运行环境没有发布目录")}</td></tr>`) : `<tr><td colspan="5">${emptyHtml("读取中", "history")}</td></tr>`}
+          ${d ? (rels.length ? rels.map((r) => `<tr><td><b class="mono" style="font-size:13px">${esc(r.label)}</b>${r.short ? ` <span class="code-chip">${esc(r.short)}</span>` : ""}</td><td>${r.pr ? `<span class="code-chip">PR #${esc(r.pr)}</span> ` : ""}<span class="cell-text muted" title="${esc(r.message)}" style="max-width:340px">${esc(r.message || "—")}</span></td><td><span class="tnum soft">${fmtTs(Date.parse(r.mtime))}</span></td><td><span class="tag-set">${r.current ? tag("当前运行", "ok", true) : tag("历史版本", "neutral")}${!r.current && cur && r.commit && r.commit === cur.commit ? tag("与线上同一提交") : ""}</span></td><td class="col-actions">${r.current ? '<span class="faint">—</span>' : btn({ label: "回滚到此版本", variant: "ghost", size: "sm", act: "rollback-to", attrs: `data-name="${esc(r.name)}" data-label="${esc(r.label)}"`, disabled: busy || !can })}</td></tr>`).join("") : `<tr><td colspan="5">${emptyHtml("暂无历史发布版本", "history", "本地运行环境没有发布目录")}</td></tr>`) : `<tr><td colspan="5">${emptyHtml("读取中", "history")}</td></tr>`}
         </tbody></table></div>
       </section>
       <section class="band reveal">
@@ -3956,7 +3959,7 @@ function mountUpdate(root, query) {
     const c = UP.check, v = (UP.sys && UP.sys.version) || STATE.version || {};
     let msg;
     if (c && c.hasUpdate) {
-      msg = { title: "更新到最新版本", confirmText: "开始更新", html: `远端有 <b>${c.ahead}</b> 个新提交：<ul class="commit-list" style="margin-top:8px">${(c.commits || []).slice(0, 5).map((x) => `<li><span class="code-chip">${esc(x.hash)}</span><span class="commit-sub">${esc(x.subject)}</span></li>`).join("")}${c.ahead > 5 ? `<li class="faint">…另有 ${c.ahead - 5} 个</li>` : ""}</ul>将把线上 <b>${esc(v.label || "")}</b> 更新到最新版本，过程约 10 秒、零停机。${esc(fallbackNote(c))}` };
+      msg = { title: "更新到最新版本", confirmText: "开始更新", html: `远端有 <b>${c.ahead}</b> 个新提交：<ul class="commit-list" style="margin-top:8px">${(c.commits || []).slice(0, 5).map((x) => `<li><span class="code-chip">${esc(x.hash)}</span>${x.pr ? `<span class="code-chip">PR #${esc(x.pr)}</span>` : ""}<span class="commit-sub">${esc(x.subject)}</span></li>`).join("")}${c.ahead > 5 ? `<li class="faint">…另有 ${c.ahead - 5} 个</li>` : ""}</ul>将把线上 <b>${esc(v.label || "")}</b> 更新到最新版本，过程约 10 秒、零停机。${esc(fallbackNote(c))}` };
     } else if (c && c.supported && !c.error) {
       msg = { title: "重新发布当前版本", confirmText: "重新发布", message: `远端仓库没有比线上（${v.label || ""}）更新的提交。\n仍要重新发布当前版本吗？会重启服务，零停机，约 10 秒。` };
     } else {

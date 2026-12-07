@@ -91,7 +91,8 @@ function checkComposed(name, viewFile, engineFile, body) {
       env: Object.assign({}, process.env, {
         PORT: String(PORT), HOST: "127.0.0.1",
         DB_PATH: path.join(tmp, "ledger_ci.db"), BACKUP_DIR: path.join(tmp, "backups"),
-        GIT_REPO_DIR: path.join(tmp, "no-repo"),
+        // 代码仓库与发布目录启动时都还不存在（更新检查应报「不支持」、历史版本为空）；下面「版本说明」一段会现造出来
+        GIT_REPO_DIR: path.join(tmp, "repo"), RELEASES_DIR: path.join(tmp, "releases"),
         AUTH_SECRET: "ci-smoke-secret-not-for-production",
         INIT_ADMIN_USER: USER, INIT_ADMIN_PASS: PASS,
       }),
@@ -321,6 +322,44 @@ function checkComposed(name, viewFile, engineFile, body) {
     const chk = await (await fetch(BASE + "/api/admin/update/check", { headers: hdr })).json();
     if (chk.ok && chk.supported === false) ok("GET /api/admin/update/check（无代码仓库 → supported=false）");
       else fail("GET /api/admin/update/check", JSON.stringify(chk).slice(0, 200));
+
+    // 版本说明 = PR 标题：合并提交的标题是「Merge pull request #N from …」，看不出改了什么；GitHub 把 PR 标题写在合并提交的正文第一行。
+    // 现造一个小仓库（一次「合并进主线」+ 一次直接提交）和两个发布目录，核对历史版本读出来的说明：
+    // 合并提交 → PR 标题 + PR 号；普通提交 → 提交标题照旧。部署脚本更新日志里的那一行同样读成 PR 标题。
+    {
+      const repo = path.join(tmp, "repo");
+      const git = (...a) => {
+        const r = spawnSync("git", ["-C", repo, "-c", "user.name=ci", "-c", "user.email=ci@example.com", "-c", "commit.gpgsign=false"].concat(a), { encoding: "utf8" });
+        if (r.status !== 0) throw new Error("git " + a.join(" ") + " 失败：" + String(r.stderr || "").slice(0, 200));
+        return r.stdout.trim();
+      };
+      fs.mkdirSync(repo, { recursive: true });
+      git("init", "-q");
+      git("commit", "-q", "--allow-empty", "-m", "init");
+      const mainBranch = git("rev-parse", "--abbrev-ref", "HEAD");   // 默认分支名各机器不同（main / master），按实际的来
+      git("checkout", "-q", "-b", "feat-x");
+      git("commit", "-q", "--allow-empty", "-m", "feat(ci): 功能提交（不单独出现在版本说明里）");
+      git("checkout", "-q", mainBranch);
+      const PR_TITLE = "测试 PR 标题：历史版本的提交说明读成这一行";
+      git("merge", "--no-ff", "--no-edit", "-q", "feat-x", "-m", "Merge pull request #12 from ci/feat-x", "-m", PR_TITLE);
+      const mergeSha = git("rev-parse", "HEAD");   // -q 下 commit / merge 不回显提交号，单独取
+      const DIRECT_MSG = "fix(ci): 直接推主线的提交，说明照旧用提交标题";
+      git("commit", "-q", "--allow-empty", "-m", DIRECT_MSG);
+      const directSha = git("rev-parse", "HEAD");
+      const mkRel = (name, commit, message) => {
+        fs.mkdirSync(path.join(tmp, "releases", name), { recursive: true });
+        fs.writeFileSync(path.join(tmp, "releases", name, "version.json"), JSON.stringify({ commit, branch: "main", message, release: name, deployedAt: new Date().toISOString() }));
+      };
+      mkRel("20991230_090000_" + mergeSha.slice(0, 7), mergeSha, "Merge pull request #12 from ci/feat-x");
+      mkRel("20991231_090000_" + directSha.slice(0, 7), directSha, DIRECT_MSG);
+      const rels = ((await (await fetch(BASE + "/api/admin/system", { headers: hdr })).json()).releases) || [];
+      const rm = rels.find((x) => x.commit === mergeSha), rd = rels.find((x) => x.commit === directSha);
+      const deploySh = fs.readFileSync(path.join(ROOT, "deploy", "deploy.sh"), "utf8");
+      if (rm && rm.message === PR_TITLE && rm.pr === 12 && rm.label === "v2099.12.30-0900" && rd && rd.message === DIRECT_MSG && rd.pr === 0 && rels.length === 2
+        && /"Merge pull request #"\*\)/.test(deploySh) && /目标提交: \$SHORT_COMMIT \| \$LOG_MSG/.test(deploySh))
+        ok("版本说明 = PR 标题（历史版本：合并提交读成 PR 标题并带 PR 号，直接推主线的照旧；部署日志的目标提交一行同样读成 PR 标题）");
+      else fail("版本说明 = PR 标题", JSON.stringify({ rm, rd, n: rels.length }).slice(0, 400));
+    }
     // 工时核对 · 加班管控：空库时应返回 ok=false 并带提示，而不是报错
     const wh = await (await fetch(BASE + "/api/workhour/data", { headers: hdr })).json();
     if (wh && wh.ok === false && wh.error) ok("GET /api/workhour/data（空库返回 ok=false 并带提示）");
