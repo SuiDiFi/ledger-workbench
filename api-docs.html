@@ -280,12 +280,15 @@ Content-Type: application/json
 <tr><td class="nw"><code>Y1</code></td><td>白班 12h</td><td class="nw"><code>E</code></td><td>事假</td></tr>
 <tr><td class="nw"><code>Y2</code></td><td>中班 12h</td><td class="nw"><code>+</code></td><td>病假</td></tr>
 <tr><td class="nw"><code>Y3</code></td><td>夜班 12h</td><td class="nw"><code>M</code></td><td>年休</td></tr>
-<tr><td class="nw"><code>1</code></td><td>白班 8h</td><td class="nw"><code>休</code></td><td>休息</td></tr>
-<tr><td class="nw"><code>H/2</code></td><td>四小时</td><td class="nw"><code>0</code></td><td>旷工</td></tr>
-<tr><td class="nw"><code>？</code> / <code>?</code></td><td>待确认</td><td><code>离职</code> / <code>调岗</code> 等</td><td>人员状态标记</td></tr>
+<tr><td class="nw"><code>1</code></td><td>白班 8h</td><td class="nw"><code>A</code> / <code>B</code></td><td>产假 / 探亲</td></tr>
+<tr><td class="nw"><code>H/2</code></td><td>四小时（计 1 天）</td><td class="nw"><code>婚</code> / <code>丧</code></td><td>婚假 / 丧假</td></tr>
+<tr><td class="nw"><code>？</code> / <code>?</code></td><td>待确认</td><td class="nw"><code>哺</code> / <code>护</code> / <code>S</code></td><td>哺乳假 / 护理假 / 计生假</td></tr>
+<tr><td class="nw"><code>休</code></td><td>休息</td><td class="nw"><code>*</code> / <code>公</code> / <code>甲</code></td><td>工伤 / 公出 / 调休</td></tr>
+<tr><td class="nw"><code>0</code></td><td>旷工</td><td><code>离职</code> / <code>调岗</code>、<code>旷离</code> / <code>开除</code> / <code>调走</code></td><td>人员状态标记（不计出勤，算休息天数）</td></tr>
 </tbody></table></div>
-<p>其它代码（<code>Y</code>、<code>Y11</code>、<code>Y3Y</code>、<code>3Y</code>、<code>3</code>、<code>公</code>、<code>调走</code>、<code>开除</code>、<code>旷离</code>）照原样入库。同一个代码的不同写法会自动归到正字上，不用自己改：不分大小写（<code>y1</code> → <code>Y1</code>）、全角半角（<code>ｙ１</code> → <code>Y1</code>）、半角问号记成 <code>？</code>，以及 <code>YI</code> / <code>Y1Y</code> → <code>Y1</code>、<code>Y.3</code> / <code>Y3.</code> → <code>Y3</code>。</p>
-<div class="note"><b>系统不认识的代码</b>（比如表里出现一个 <code>A</code>）既不会被拒，也不会被改写：照原样保存，预览和写入的 <code>warnings</code> 里提醒「代码[A]系统不认识，已原样保存，请核对它的含义」。页面上这种格子带黄色虚线框、不计入出勤天数。把提醒原样告诉用户；确属新的考勤代码时，由系统维护人员加进代码表。</div>
+<p><b>出勤 / 休息天数</b>按班次格自动算：班次（Y1 / Y2 / Y3 / 1 / H/2）各算 1 天出勤；表里事假及以下的假别、旷工、待确认、人员状态标记、留空都算<b>休息天数</b>，不计出勤（考勤统计和岗效报表是同一个口径）。</p>
+<p>其它写法（<code>Y</code>、<code>Y11</code>、<code>Y3Y</code>、<code>3Y</code>、<code>3</code>）照原样入库，和 Y1 / Y3 是一个意思。同一个代码的不同写法会自动归到正字上，不用自己改：不分大小写（<code>y1</code> → <code>Y1</code>、<code>a</code> → <code>A</code>）、全角半角（<code>ｙ１</code> → <code>Y1</code>）、半角问号记成 <code>？</code>，以及 <code>YI</code> / <code>Y1Y</code> → <code>Y1</code>、<code>Y.3</code> / <code>Y3.</code> → <code>Y3</code>。</p>
+<div class="note"><b>系统不认识的代码</b>（比如表里出现一个 <code>Z</code>）既不会被拒，也不会被改写：照原样保存，预览和写入的 <code>warnings</code> 里提醒「代码[Z]系统不认识，已原样保存，请核对它的含义」。页面上这种格子带黄色虚线框、不计出勤天数（算休息天数）。把提醒原样告诉用户；确属新的考勤代码时，由系统维护人员加进代码表。</div>
 <p><b>同名的人。</b>外包名单里常见：A 班、B 班各有一个「方晨」。照原表填两个 <code>方晨</code> 就行，<b>不用自己改名</b>，系统按下面的规则把两个人分开存：</p>
 <ul>
   <li>这个月第一次导入：排在前面的那位保留原名，后面的写成<b>「姓名(班组)」</b>，如 <code>方晨</code>、<code>方晨(B)</code>。</li>
@@ -295,7 +298,7 @@ Content-Type: application/json
 </ul>
 <!-- gen:example:kaoqin --><!-- /gen -->
 <h3>7.2 在岗天数 <code>xldays</code> · 按月份合并</h3>
-<p>Excel 表核对过的在岗天数。出勤 / 在岗天数按考勤统计的班次格自动算（12h / 8h 班 = 1 天，H/2 也算 1 天，改完格子即更新）；这份在岗天数只给<b>没有班次格</b>的人兜底。只改文件里出现的月份和人员；不支持通过导入删除某人的天数，需要删除请在页面上操作。有两种写法：</p>
+<p>Excel 表核对过的在岗天数。出勤 / 在岗天数按考勤统计的班次格自动算（12h / 8h 班 = 1 天，H/2 也算 1 天，假别、旷工、待确认都算休息天数，改完格子即更新）；这份在岗天数只给<b>没有班次格</b>的人兜底。只改文件里出现的月份和人员；不支持通过导入删除某人的天数，需要删除请在页面上操作。有两种写法：</p>
 <p><b>写法一 · 对象</b>（名单里没有同名的人时用这种）：<code>{ "YYYY-MM": { "班组|姓名": 天数 } }</code>。班组和姓名必须与考勤统计里<b>完全一致</b>（就是考勤统计页面上显示的名字），中间是竖线 <code>|</code>；天数是不小于 0 的数字，保留一位小数。</p>
 <!-- gen:example:xldays --><!-- /gen -->
 <p><b>写法二 · 列表</b>（名单里有同名的人时用这种）：每行是 Excel 里的一行，带上班组或编号，服务端按考勤统计里的名字认人，不用去猜谁被记成了 <code>方晨(B)</code>。</p>
@@ -503,7 +506,7 @@ Content-Type: application/json
   <dt>怎么删除一条记录？</dt><dd>「按业务键新增或修改」的数据集不能删除记录，只能改字段，或者把非必填字段清空；要删除请在页面上操作。半制品的填报记录在一台机的各个字段都清空后，这一行会删除。考勤统计可以通过整组替换移除人员，每日出勤名单是整份替换。</dd>
   <dt>能不能一次导入好几天的数据？</dt><dd>可以，数组里放多行即可，一次最多 5000 行。</dd>
   <dt>考勤统计里一个班组有两个同名的「方晨」，要改名吗？</dt><dd>不用。照原表填两个人，系统按「姓名(班组)」分开存，见 7.1；他们的在岗天数用 7.2 的列表写法。</dd>
-  <dt>提醒「代码[A]系统不认识，已原样保存」</dt><dd>表里出现了代码表里没有的考勤代码。数据已照原样保存，不会被改写，也不计入出勤天数。把提醒告诉用户、确认它的含义；确属新的代码，由系统维护人员加进代码表。</dd>
+  <dt>提醒「代码[Z]系统不认识，已原样保存」</dt><dd>表里出现了代码表里没有的考勤代码。数据已照原样保存，不会被改写，也不计入出勤天数（算休息天数）。把提醒告诉用户、确认它的含义；确属新的代码，由系统维护人员加进代码表。手写表里的假别（产假 <code>A</code>、婚假 <code>婚</code>、工伤 <code>*</code> 等）代码表里都有，照原样填即可，不会有这条提醒。</dd>
   <dt>在岗天数报「当月考勤统计里没有这个人」或「两条是同一个人」</dt><dd>用的是列表写法：先导入这个月的考勤统计再导在岗天数；同名的两个人要分别带上 <code>banzu</code> 班组或 <code>bh</code> 编号。</dd>
   <dt>半制品报「这个班次的机台里没有「xxx」」</dt><dd>机台要按第 9 节的机台表填机台号。「胎面」这类制品名对应好几台机，要写具体机台号。几台机一起称的合计数（「包布机全机台」「三复合全机台」「全钢机台」等）不会报这个错，照原样报就行，系统自动平均分到各机台（见 9.0）。</dd>
   <dt>半制品报「既按单机报了实际报废，又报了合计数」</dt><dd>同一班同一组机既按机台各报了报废，又报了「包布机全机台」这样的合计，只能选一种：登记表是分开称的就按机台报，把合计那一行去掉；登记表是几台机一起称的就只报合计，把这几台机的单机行去掉。</dd>
