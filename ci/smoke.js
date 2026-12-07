@@ -512,6 +512,20 @@ function checkComposed(name, viewFile, engineFile, body) {
     const gotA = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => kd3[String(d)]).join(",");
     if (kcA.ok && gotA === "2,H,1-1,Y3-2,Ø,X,⊕,Z,H1" && unkA.length === 2 && /代码\[Z\]系统不认识/.test(unkA[0]) && /代码\[H1\]系统不认识/.test(unkA[1]) && !/Excel出勤/.test(wA))
       ok("导入考勤月表：中班 2、加班 H、班次-小时（1-1 / Y3-2）、迟到 ø、早退 x、迟到早退 ⊕ 都认（不提醒）、各算 1 天出勤；Z 和 H1 照样提醒"); else fail("import kaoqin attendance codes", JSON.stringify({ kcA, gotA, unkA }).slice(0, 500));
+    // 队伍名以历史为准（用户 2026-12-08：队伍基本固定）：队伍名在更早月份的考勤里没出现过 → 提醒并列出上个月的队伍（只提醒不拦）；
+    // 没有更早的月份不提醒；已有的队伍不再提醒；考勤页的清单接口带 newTeams / teamsBefore（页签上打「新队伍」）；接口文档写明了写法
+    const ntW = (kcA.warnings || []).filter((w) => /队伍名在更早的考勤里没出现过/.test(w));
+    const kcN = await tokPost("/api/import/kaoqin", { dryRun: true, data: { month: "2099-03", teams: [{ grp: "ci同名", people: [{ name: "方晨", banzu: "A", days: { "1": "Y1" } }] }] } });
+    const rvN = await jget("/api/kaoqin/review?m=2099-03");
+    const docTeam = await (await fetch(BASE + "/api-docs.md")).text();
+    if (ntW.length === 1 && /^队伍名在更早的考勤里没出现过：ci出勤侧。/.test(ntW[0]) && /2099-02 的队伍是：ci同名、ci代码/.test(ntW[0]) && kcA.summary && kcA.summary.newTeams === 1 &&
+        !(d1.warnings || []).some((w) => /队伍名在更早的考勤里没出现过/.test(w)) && kcN.ok && !(kcN.warnings || []).some((w) => /队伍名在更早的考勤里没出现过/.test(w)) && (kcN.summary || {}).newTeams === 0 &&
+        rvN.ok && rvN.teamsBefore && rvN.teamsBefore.month === "2099-02" && JSON.stringify(rvN.newTeams) === JSON.stringify(["ci出勤侧"]) && /function newTeamTag\(/.test(fs.readFileSync(path.join(ROOT, "kaoqin.html"), "utf8")) &&
+        /不要把队伍、工程、班组合成一个名字/.test(docTeam))
+      ok("导入考勤月表：队伍名在更早的考勤里没出现过时提醒并列出上个月的队伍（只提醒不拦）；没有更早的月份、队伍已有时不提醒；考勤页拿到新队伍名单；文档写明队伍的写法"); else fail("import kaoqin new team names", JSON.stringify({ ntW, kcA: kcA.summary, kcN: kcN.summary, kcNw: kcN.warnings, rvN }).slice(0, 600));
+    // 单字的姓名不按「只差一个字」自动改名（两个不同的单字名字也只差一个字——2026-12-08 浏览器实测时抓到：甲、乙、丙都被改成了历史里的「戊」）
+    const k1 = await tokPost("/api/import/kaoqin", { dryRun: true, data: { month: "2099-03", teams: [{ grp: "ci单字", people: [{ name: "戊", days: { "1": "Y1" } }] }] } });
+    if (k1.ok && !(k1.warnings || []).some((w) => /姓名自动校准|写法只差一个字/.test(w))) ok("导入考勤月表：单字的姓名不按「只差一个字」自动改名（以前「戊」会被改成历史里的「甲」）"); else fail("import kaoqin one-char name", JSON.stringify(k1.warnings).slice(0, 300));
     const pageSrc = fs.readFileSync(path.join(ROOT, "kaoqin.html"), "utf8"), srvSrc = fs.readFileSync(path.join(ROOT, "server.js"), "utf8"), gxSrc = fs.readFileSync(path.join(ROOT, "sys", "半制品岗效报表.html"), "utf8");
     const between = (s, a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i); return i < 0 || j < 0 ? "" : s.slice(i, j); };
     let tblErr = "";

@@ -444,7 +444,13 @@ function renderTabs() {
   const el = document.getElementById("tabs");
   const ts = DATA ? DATA.teams.map((t) => t.grp) : [];
   el.innerHTML = [`<button class="${TEAM === "__all" ? "on" : ""}" onclick="setTeam('__all')">全部 (${allPeople().length}人)</button>`]
-    .concat(ts.map((g) => { const n = DATA.teams.find((t) => t.grp === g).people.length; return `<button class="${TEAM === g ? "on" : ""}" onclick="setTeam('${esc(g)}')">${esc(g)} (${n}人)</button>`; })).join("");
+    .concat(ts.map((g) => { const n = DATA.teams.find((t) => t.grp === g).people.length; return `<button class="${TEAM === g ? "on" : ""}" onclick="setTeam('${esc(g)}')">${esc(g)} (${n}人)${newTeamTag(g)}</button>`; })).join("");
+}
+/* 队伍名在更早的考勤里没出现过：页签上打个「新队伍」。队伍基本是固定的（用户 2026-12-08），多半是导入时把队伍、工程、班组合成了一个名字 */
+function newTeamTag(g) {
+  if (!RV.newTeams.includes(g) || !RV.teamsBefore) return "";
+  const b = RV.teamsBefore;
+  return `<span class="mvtag" title="这个队伍名在更早的考勤里没出现过（${esc(b.month)} 的队伍：${esc(b.teams.join("、"))}）。队伍基本是固定的：核对一下写法是不是和以前的月份一样">新队伍</span>`;
 }
 function setTeam(g) { TEAM = g; renderTabs(); render(); }
 function setView(v) {
@@ -1819,7 +1825,7 @@ document.documentElement.addEventListener("mouseleave", () => { if (PK.open && !
          确实看不清的「维持「？」」。记录什么时候删、日志怎么记都在服务端（kqReviewAfterWrite），页面只跟着更新
    姓名：名字带「存疑」标记的，点名字弹出姓名卡：原图 + 候选的人（AI 给的 + 历史考勤里写法相近的，还能搜）→ 是已有的某个人 / 名字没错 / 改成别的名字
    逐处校准：按顺序一处一处来（姓名先、格子后），改完一处自动跳到下一处 */
-let RV = { items: [], auto: [], moves: [], by: new Map(), queue: null, qi: 0, cur: null, done: false };
+let RV = { items: [], auto: [], moves: [], newTeams: [], teamsBefore: null, by: new Map(), queue: null, qi: 0, cur: null, done: false };
 const rvKey = (g, n, d) => g + "\u0001" + n + "\u0001" + d;
 const rvItKey = (it) => rvKey(it.grp, it.name, it.kind === "name" ? "n" : it.d);
 const kqBase = (n) => { const m = /^(.*)\(([^()]*)\)$/.exec(String(n || "")); return m && m[1] ? m[1] : String(n || ""); };
@@ -1827,6 +1833,8 @@ function rvSet(v) {
   RV.items = v && Array.isArray(v.items) ? v.items : [];
   RV.auto = v && Array.isArray(v.auto) ? v.auto : [];
   RV.moves = v && Array.isArray(v.moves) ? v.moves : [];
+  RV.newTeams = v && Array.isArray(v.newTeams) ? v.newTeams : [];       // 这个队伍名在更早的考勤里没出现过（队伍基本固定：多半是写法不对）
+  RV.teamsBefore = v && v.teamsBefore && Array.isArray(v.teamsBefore.teams) ? v.teamsBefore : null;
   RV.by = new Map(RV.items.map((it) => [rvItKey(it), it]));
   RV.queue = null; RV.qi = 0; RV.cur = null; RV.done = false;
   RV.crops = new Map();                                             // 取过的原图留在页面里（清单接口不带图）

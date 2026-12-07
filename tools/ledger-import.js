@@ -238,7 +238,7 @@ function loadPayload(args) {
 function summaryText(s) {
   if (!s) return "";
   if ("addPeople" in s) {
-    return `新增 ${s.addPeople} 人 · 移除 ${s.removePeople} 人 · 人员信息 ${s.infoUpd} 处 · 考勤格 新增 ${s.addCells} / 修改 ${s.updCells} / 清空 ${s.removeCells}` + (s.sameCells ? ` / 不变 ${s.sameCells}` : "");
+    return `新增 ${s.addPeople} 人 · 移除 ${s.removePeople} 人 · 人员信息 ${s.infoUpd} 处 · 考勤格 新增 ${s.addCells} / 修改 ${s.updCells} / 清空 ${s.removeCells}` + (s.sameCells ? ` / 不变 ${s.sameCells}` : "") + (s.newTeams ? ` · 队伍名以前没出现过 ${s.newTeams} 个（见提醒）` : "");
   }
   return `新增 ${s.add || 0} 条 · 修改 ${s.upd || 0} 条` + (s.same ? ` · 无变化 ${s.same} 条` : "");
 }

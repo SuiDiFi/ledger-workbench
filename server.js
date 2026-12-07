@@ -1229,6 +1229,16 @@ function kqGangweiOf(proc, post, mid) {
   return kind && /^(?:主手|副手|供料|卷曲|卷取)$/.test(p) ? kind + (p === "卷曲" ? "卷取" : p) : p;
 }
 
+/* 更早月份里最近的那个有数据的月份，和它当时的队伍名单（人多的在前）。
+   用户 2026-12-08：队伍基本是固定的（只是人数会变），队伍名以历史考勤为准——导入时用来提醒「这个队伍名以前没出现过」，
+   考勤页也用它给新队伍打标记。没有更早的月份返回 null（不提醒） */
+function kqTeamsBefore(month) {
+  const m = db.prepare("SELECT MAX(month) AS m FROM kaoqin_people WHERE month < ?").get(month);
+  if (!m || !m.m) return null;
+  const teams = db.prepare("SELECT grp, count(*) AS n FROM kaoqin_people WHERE month = ? GROUP BY grp ORDER BY n DESC, grp").all(m.m);
+  return { month: m.m, teams: teams.map((r) => r.grp) };
+}
+
 /* 考勤名单（所有月份）+ 对照表 + 自动录入记录 → 一个索引。一份考勤名单都没有时返回 null（不校准） */
 async function kqNameIndex() {
   const [alias, rows] = await Promise.all([lsJson("gangxiao_alias_v1", {}), exec("SELECT month, grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people")]);
@@ -2105,7 +2115,7 @@ const IMPORT_MODULES = {
   },
   kaoqin: {
     label: "考勤统计", kind: "kaoqin",
-    desc: "整月考勤：文件里出现的班组整组替换（与页面导入 Excel 相同），不在文件里的班组保持原样。同一班组里同名的人照原表填，系统按「姓名(班组)」区分。识别手写扫描件时拿不准的格子写成「？」并在这个人身上加 review（原图裁片 + 候选值），拿不准的姓名加 nameReview；导入的姓名还会按历史考勤自动校准（规则见接口文档 7.1）。导入后系统顺带核对「每日出勤名单」里的新员工并自动录入（见接口文档 8.2），结果写在返回的 warnings 里。",
+    desc: "整月考勤：文件里出现的班组整组替换（与页面导入 Excel 相同），不在文件里的班组保持原样。队伍名照历史考勤里已有的写法（队伍基本固定；队伍、班组、工程、岗位分开写，不要合成一个名字，队伍名以前没出现过会提醒）。同一班组里同名的人照原表填，系统按「姓名(班组)」区分。识别手写扫描件时拿不准的格子写成「？」并在这个人身上加 review（原图裁片 + 候选值），拿不准的姓名加 nameReview；导入的姓名还会按历史考勤自动校准（规则见接口文档 7.1）。导入后系统顺带核对「每日出勤名单」里的新员工并自动录入（见接口文档 8.2），结果写在返回的 warnings 里。",
     example: { month: "2026-12", teams: [{ grp: "坛丰劳务", people: [
       { name: "徐甫寿", bh: "1", banzu: "A", gongcheng: "压出", gangwei: "内衬供料", days: { "1": "？", "2": "Y1", "3": "休" },
         review: { "1": { suggest: ["Y3", "Y1"], note: "先写 Y1 又划改成 Y3，最后一笔像 3", crop: "data:image/jpeg;base64,…（这一格的裁片，四周多留半格）", box: [96, 96, 144, 144], page: 3 } } },
@@ -2626,7 +2636,8 @@ function kqCalImportNames(month, grp, people, ctx) {
       p.name = to;
       continue;
     }
-    const near = idx.names.filter((n) => whEdit1(base, n) && !ctx.allBases.has(n));   // 这次导入里另有那个人写法的不算
+    // 单字的写法不按「只差一个字」算：两个不同的单字名字也只差一个字，照这个规则会把新员工直接改成别人（2026-12-08 浏览器实测时抓到：甲、乙、丙都被改成了戊）
+    const near = base.length < 2 ? [] : idx.names.filter((n) => n.length >= 2 && whEdit1(base, n) && !ctx.allBases.has(n));   // 这次导入里另有那个人写法的不算
     if (!near.length) continue;
     const bh = String(p.bh || "").trim();
     const okBh = near.filter((n) => { const lb = String(idx.latest.get(n).bh == null ? "" : idx.latest.get(n).bh).trim(); return !bh || !lb || lb === bh; });
@@ -2725,7 +2736,10 @@ function kqReviewView(month) {
     const k = l.grp + "\u0001" + l.result;
     if (!seen.has(k) && person.get(month, l.grp, l.result)) { seen.add(k); auto.push({ grp: l.grp, raw: l.raw, name: l.result, at: l.at }); }
   }
-  return { items, auto, moves: kqMovesOf(month) };
+  // 这个月的哪些队伍名在更早的考勤里没出现过（队伍基本固定——用户 2026-12-08）：页签上打「新队伍」标记
+  const before = kqTeamsBefore(month);
+  const newTeams = before ? db.prepare("SELECT DISTINCT grp FROM kaoqin_people WHERE month = ?").all(month).map((r) => r.grp).filter((g) => !before.teams.includes(g)) : [];
+  return { items, auto, moves: kqMovesOf(month), teamsBefore: before, newTeams };
 }
 
 /* 把这个人（这一月的这一行）改成 toGrp / toName。目标那里已经有人 → 两行并成一行：目标已有的格子保留，空着的格子用搬过来的填；
@@ -2924,7 +2938,7 @@ function kqDayOfKey(dk, month) {
 
 function impPlanKaoqin(data, ctx) {
   const errors = [], warnings = [], changes = [];
-  const summary = { addPeople: 0, removePeople: 0, infoUpd: 0, addCells: 0, updCells: 0, removeCells: 0, sameCells: 0, review: 0, nameReview: 0 };
+  const summary = { addPeople: 0, removePeople: 0, infoUpd: 0, addCells: 0, updCells: 0, removeCells: 0, sameCells: 0, review: 0, nameReview: 0, newTeams: 0 };
   const month = String((data && data.month) || "").trim();
   if (!/^\d{4}-\d{2}$/.test(month)) return { errors: ["month 必须是 YYYY-MM"], warnings, changes, summary };
   if (!Array.isArray(data.teams) || !data.teams.length) return { errors: ["teams 必须是非空数组"], warnings, changes, summary };
@@ -3052,6 +3066,14 @@ function impPlanKaoqin(data, ctx) {
       diff.push(...rvDiff(rec.rv));
       if (diff.length) changes.push({ op: "upd", label: t.grp + " " + p.name, diff: impTrimDiff(diff, 12) });
     }
+  }
+  // 队伍名以前没出现过的提醒（用户 2026-12-08：队伍基本固定、队伍名以历史为准；12 月就被写入 AI 并成了「坛丰钢压出A组」这种一个名字）。
+  // 只提醒不拦：真有新队伍时照常写入，预览里看得见
+  const before = ctx && ctx.kqTeams;
+  if (before && before.teams && before.teams.length) {
+    const fresh = teams.map((t) => t.grp).filter((g) => !before.teams.includes(g));
+    summary.newTeams = fresh.length;
+    if (fresh.length) warnings.push(`队伍名在更早的考勤里没出现过：${fresh.join("、")}。${before.month} 的队伍是：${before.teams.slice(0, 12).join("、")}。队伍名请照历史考勤里已有的写法；队伍、班组、工程、岗位分开写，不要把队伍、工程、班组合成一个名字（写法见接口文档 7.1）`);
   }
   return { errors, warnings, changes, summary, month, teams };
 }
@@ -4207,8 +4229,8 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
     // 同时读好考勤名单，导入的姓名按它自动改正（规则见 nmParse）
     const ctx = key === "badge"
       ? Object.assign(body.fillRoster !== false ? { roster: await loadKqRosterModel() } : { roster: null, noRoster: true }, { names: await kqNameResolver() })
-      // 考勤月表：导入的姓名按历史考勤校准，姓名索引在事务外读好带进去（事务里不能 await）
-      : key === "kaoqin" ? { kqIdx: await kqNameIndex().catch(() => null) }
+      // 考勤月表：导入的姓名按历史考勤校准，姓名索引在事务外读好带进去（事务里不能 await）；队伍名以前没出现过的要提醒
+      : key === "kaoqin" ? { kqIdx: await kqNameIndex().catch(() => null), kqTeams: kqTeamsBefore(String((body && body.data && body.data.month) || "")) }
       : {};
     impTransaction(() => { out = impRun(key, body, !dryRun, user, ip, ctx); });
     if (!dryRun && out.changed) impRemirrorAll(mod);
@@ -5499,7 +5521,7 @@ const server = http.createServer(async (req, res) => {
       const parsed = JSON.parse(stdout);
       const warnings = parsed.warnings || [];
       // 导入的姓名也按历史考勤校准（和 AI 导入同一段 kqPrepareTeam）：姓名索引在事务里读不了（不能 await），先读好
-      const kqCtx = { kqIdx: await kqNameIndex().catch(() => null), allBases: new Set() };
+      const kqCtx = { kqIdx: await kqNameIndex().catch(() => null), allBases: new Set(), kqTeams: kqTeamsBefore(month) };
       for (const t of parsed.teams || []) for (const p of t.people || []) kqCtx.allBases.add(kqSplitName(String(p.name == null ? "" : p.name).trim()).base);
       // 解析脚本只把表读出来；代码规范化、姓名校准、同名区分、提醒都在这里——与 AI 导入（/api/import/kaoqin）是同一段（kqPrepareTeam）
       const teams = [];
