@@ -14,6 +14,11 @@ const os = require("os");
 const zlib = require("zlib");
 const { execFile, execFileSync, spawn } = require("child_process");
 const { DatabaseSync } = require("node:sqlite");
+// 板块登记表（全站只有这一份，assets/modules.js）：每个板块的简称 / 全称 / 代码名 / 地址。
+// 两个工作台的侧栏、导入令牌的可导入板块、意见反馈的「板块」、接口文档都从它取名字，别处不写死。
+const LEDGER_MODULES = require("./assets/modules.js");
+// 提示文字里提到某个板块时用它（= 左侧栏显示的简称，别处不再手写板块名）
+const modName = (id) => LEDGER_MODULES.byId(id).name;
 
 /* ================= 环境变量配置 ================= */
 const HOST = process.env.HOST || "127.0.0.1";
@@ -933,6 +938,14 @@ const PAGE = {
   // 意见反馈：提想法、报问题（新版外观的独立页面，数据走 /api/feedback/*，见「意见反馈」一节）
   "/feedback": ["feedback.html", "text/html; charset=utf-8"],
 };
+
+// 板块登记表自检：简称的规则（见 assets/modules.js 文件头）+ 业务板块登记的地址都要在上面这张表里。
+// 改错了启动就报，冒烟测试先拦住，不会带上线。
+for (const p of LEDGER_MODULES.check()) throw new Error("板块登记表（assets/modules.js）：" + p);
+for (const m of LEDGER_MODULES.MODULES) {
+  if (!m.biz) continue;
+  for (const p of [m.path, m.v2path]) if (p && !(p in PAGE)) throw new Error("板块登记表：「" + m.name + "」的地址 " + p + " 不在 PAGE 里");
+}
 
 // 统一操控台桥接：所有子页在响应时注入 shell-bridge.js（不改动任何业务 HTML 源文件）
 // 注意：不能用 toLowerCase() 后的下标切原串（内嵌 JS 库含会改变串长的特殊字符，会造成错位），
@@ -2182,15 +2195,20 @@ const IMPORT_MODULES = {
   },
 };
 
-/* 令牌的「可导入范围」按操控台左侧栏的板块划分，名称与 console.html 的 GROUPS 一致（勾选时一眼能对上）。
-   一个板块可含几个导入模块（「考勤统计 · 岗效报表」= 考勤统计月表 + 在岗天数）；每个模块必须归属且只归属一个板块。 */
+/* 令牌的「可导入范围」按操控台左侧栏的板块划分：名称（label，= 左侧栏显示的简称）从板块登记表 assets/modules.js 取，
+   这里只写「哪个板块包含哪些导入模块」，按登记表里的 importKey 对上（勾选时一眼能和左侧栏对上）。
+   一个板块可含几个导入模块（「考勤统计」= 考勤统计月表 + 在岗天数）；每个模块必须归属且只归属一个板块。 */
 const IMPORT_GROUPS = [
-  { key: "weigh", label: "原料称重管理系统", modules: ["weigh"] },
-  { key: "wms", label: "物料收发存系统", modules: ["wms"] },
-  { key: "badge", label: "半制品报废与脱节", modules: ["badge"] },
-  { key: "kaoqin", label: "考勤统计 · 岗效报表", modules: ["kaoqin", "xldays"] },
-  { key: "kaoqinwarn", label: "工时核对 · 加班管控", modules: ["kaoqinwarn"] },
-];
+  { key: "weigh", modules: ["weigh"] },
+  { key: "wms", modules: ["wms"] },
+  { key: "badge", modules: ["badge"] },
+  { key: "kaoqin", modules: ["kaoqin", "xldays"] },
+  { key: "kaoqinwarn", modules: ["kaoqinwarn"] },
+].map((g) => {
+  const m = LEDGER_MODULES.MODULES.find((x) => x.importKey === g.key);
+  if (!m) throw new Error("导入板块「" + g.key + "」在板块登记表里没有对应的板块：请在 assets/modules.js 里给那个板块写 importKey");
+  return Object.assign({}, g, { label: m.name, full: m.full });
+});
 const IMPORT_GROUP_OF = new Map(IMPORT_GROUPS.flatMap((g) => g.modules.map((m) => [m, g.key])));
 for (const k of Object.keys(IMPORT_MODULES)) {
   if (!IMPORT_GROUP_OF.has(k)) throw new Error("导入模块「" + k + "」没有归入任何板块：请在 IMPORT_GROUPS 里登记");
@@ -3663,7 +3681,7 @@ function impPlanBadge(mod, data, state, opt) {
     const what = bdLabel(dk.slice(0, 10), dk.endsWith("|夜") ? "夜" : "早");
     const why = roster ? "出勤名单里没有这一天的数据（现有 " + (roster.window ? roster.window.from + " ~ " + roster.window.to : "无数据") + "）" : "出勤名单数据暂时读不到";
     if (w.rosterOnly.has(dk)) errors.push("补人员（出勤名单）" + what + "：" + why + "，人员没有补成。请先导入当天的出勤名单再补");
-    else warnings.push(what + "：" + why + "，操作工 / 副手 / 组长没有补上。名单到了以后，有人打开「半制品报废与脱节」页面时系统会自动补上；也可以在页面上点「从出勤名单调取」，或用「补人员」数据集再导一次");
+    else warnings.push(what + "：" + why + "，操作工 / 副手 / 组长没有补上。名单到了以后，有人打开「" + modName("badge") + "」页面时系统会自动补上；也可以在页面上点「从出勤名单调取」，或用「补人员」数据集再导一次");
   }
   if (errors.length) return { errors, warnings, changes, summary };
   const nameCells = { n: 0, shifts: [] };
@@ -4117,7 +4135,8 @@ function docExample(modKey, collName) {
 }
 
 function docGroupTable() {
-  let html = '<table class="ftable"><thead><tr><th>左侧栏板块（令牌里勾选的名字）</th><th>模块 <code>module</code></th><th>可导入的数据</th><th>写入方式</th></tr></thead><tbody>';
+  // 第一列 = 左侧栏显示的简称（令牌里勾选的也是它），下面一行是全称；两样都给，用户口头说哪个都对得上
+  let html = '<table class="ftable"><thead><tr><th>左侧栏板块（简称；令牌里勾选的就是它）</th><th>模块 <code>module</code></th><th>可导入的数据</th><th>写入方式</th></tr></thead><tbody>';
   for (const g of IMPORT_GROUPS) {
     const cells = [];
     for (const mk of g.modules) {
@@ -4125,7 +4144,7 @@ function docGroupTable() {
       if (mod.collections) for (const [n, c] of Object.entries(mod.collections)) cells.push({ mk, label: c.label, name: n, kind: c.kind });
       else cells.push({ mk, label: mod.label, name: "", kind: mod.kind });
     }
-    html += cells.map((c, i) => "<tr>" + (i ? "" : `<td rowspan="${cells.length}"><b>${docEsc(g.label)}</b></td>`)
+    html += cells.map((c, i) => "<tr>" + (i ? "" : `<td rowspan="${cells.length}"><b>${docEsc(g.label)}</b><br>（全称 ${docEsc(g.full)}）</td>`)
       + `<td><code>${c.mk}</code></td><td>${docEsc(c.label)}${c.name ? ` <code>${docEsc(c.name)}</code>` : ""}</td><td>${IMP_KIND_TEXT[c.kind] || docEsc(c.kind)}</td></tr>`).join("");
   }
   return html + "</tbody></table>";
@@ -4393,12 +4412,9 @@ const FB_ADMIN_MOVES = {
   live: ["done", "doing", "wait", "hold"], done: ["doing", "wait"], hold: ["agreed", "doing", "live", "wait", "drop"], drop: ["agreed", "wait"],
 };
 const FB_OWNER_MOVES = { wait: ["agreed"], live: ["done", "doing"] };
-// 「在哪个板块」的名称 = 左侧栏里的板块名（和导入令牌的可导入范围同一条规矩，冒烟测试比对两处）
-const FB_MODULES = [
-  ["weigh", "原料称重管理系统"], ["huisi-fhj", "回丝与返回胶汇总"], ["wms", "物料收发存系统"], ["glm", "隔离膜台账看板"],
-  ["badge", "半制品报废与脱节"], ["huisi", "回丝率分析看板"], ["kaoqin-warn-kpi", "工时核对 · 加班管控"],
-  ["kaoqin-gangxiao", "考勤统计 · 岗效报表"], ["panel", "综合录入看板"], ["", "整个工作台 / 其他"],
-];
+// 「在哪个板块」= 左侧栏「业务板块」里的条目（名称从板块登记表 assets/modules.js 取，和导入令牌的可导入范围同一条规矩）；
+// 不列意见反馈自己——给意见反馈提意见直接写在讨论里
+const FB_MODULES = LEDGER_MODULES.MODULES.filter((m) => m.biz && m.id !== "feedback").map((m) => [m.id, m.name]).concat([["", "整个工作台 / 其他"]]);
 const FB_MODULE_LABEL = Object.fromEntries(FB_MODULES);
 const FB_LIM = { title: 120, body: 5000, spec: 5000, note: 2000, liveNote: 1000, name: 30 };
 const FB_ATT = {   // 截图在浏览器里压好再传来；这里按压缩后的大小限制，并按文件头核对类型（webp = "RIFF" … "WEBP"）
@@ -4714,6 +4730,14 @@ const server = http.createServer(async (req, res) => {
     // 新版外观的共用脚本：外观设置（浅色 / 深色 / 跟随系统、表格密度）的读取与同步；公开静态资源，不含业务数据
     if (req.method === "GET" && pathname === "/assets/v2-appearance.js") {
       const js = fs.readFileSync(path.join(__dirname, "assets", "v2-appearance.js"), "utf8");
+      res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(js);
+      return;
+    }
+
+    // 板块登记表：两个工作台的侧栏从它取板块的简称 / 全称（公开静态资源，不含业务数据）
+    if (req.method === "GET" && pathname === "/assets/modules.js") {
+      const js = fs.readFileSync(path.join(__dirname, "assets", "modules.js"), "utf8");
       res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
       res.end(js);
       return;
@@ -5956,12 +5980,12 @@ const server = http.createServer(async (req, res) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (sh !== "早" && sh !== "夜")) return json(res, 400, { ok: false, error: "参数应为 date=YYYY-MM-DD、shift=早 或 夜" });
       try {
         const M = await loadKqRosterModel();
-        if (!M) return json(res, 200, { ok: false, error: "出勤名单里还没有数据（请先在「工时核对 · 加班管控」导入出勤名单）" });
+        if (!M) return json(res, 200, { ok: false, error: "出勤名单里还没有数据（请先在「" + modName("kaoqin-warn-kpi") + "」导入出勤名单）" });
         if (!M.dates.includes(date)) return json(res, 200, { ok: false, error: "出勤名单里没有 " + date + "，请先导入当天考勤", window: M.window });
         const r = db.prepare("SELECT value FROM ls_store WHERE key = 'badge_v3'").get();
         let doc = null;
         try { doc = r && r.value != null ? JSON.parse(String(r.value)) : null; } catch (e) {}
-        if (!doc || !Array.isArray(doc.tpl)) return json(res, 200, { ok: false, error: "报废页的机台模板还没建立，请先打开一次「半制品报废与脱节」页面" });
+        if (!doc || !Array.isArray(doc.tpl)) return json(res, 200, { ok: false, error: "报废页的机台模板还没建立，请先打开一次「" + modName("badge") + "」页面" });
         const plan = kqRosterPlan(M, date, sh, doc.tpl, doc.recs || {});
         // JSON 里没有 Map / Set：mach 转成普通对象（页面的「未填入清单」要用）
         const mach = {};

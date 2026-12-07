@@ -1678,11 +1678,11 @@ const Demo = (() => {
   }
   push(at(0, 9, 12) < NOW ? at(0, 9, 12) : NOW - 50 * MIN, "admin", "login_ok", "记住登录30天");
   if (NOW - 3 * HOUR > T0) push(NOW - 3 * HOUR, "zhangsan", "login_ok", "普通会话");
-  if (NOW - 5 * HOUR > T0) push(NOW - 5 * HOUR, "AI令牌·测试用", "import_commit", "写入 18 行 · 物料收发存系统");
-  push(at(2, 15, 6), "AI令牌·车间办公室电脑上的 AI 助手", "import_commit", "写入 340 行 · 工时核对 · 加班管控");
-  push(at(2, 15, 40), "AI令牌·旧笔记本", "import_commit", "写入 31 行 · 考勤统计 · 岗效报表");
+  if (NOW - 5 * HOUR > T0) push(NOW - 5 * HOUR, "AI令牌·测试用", "import_commit", "写入 18 行 · 物料收发存");
+  push(at(2, 15, 6), "AI令牌·车间办公室电脑上的 AI 助手", "import_commit", "写入 340 行 · 工时核对");
+  push(at(2, 15, 40), "AI令牌·旧笔记本", "import_commit", "写入 31 行 · 考勤统计");
   push(at(2, 16, 2), "admin", "import_undo", "撤销批次 #12 xldays：恢复 0 处，31 处因后来改过而保留");
-  push(at(3, 10, 30), "admin", "token_create", "生成导入令牌「车间办公室电脑上的 AI 助手」 可导入板块: 原料称重管理系统 / 工时核对 · 加班管控 · 90 天");
+  push(at(3, 10, 30), "admin", "token_create", "生成导入令牌「车间办公室电脑上的 AI 助手」 可导入板块: 原料称重 / 工时核对 · 90 天");
   push(at(6, 14, 12), "admin", "token_revoke", "吊销导入令牌「旧笔记本」");
   push(at(9, 11, 0), "admin", "user_create", "创建账号 chenjie (editor)");
   push(at(12, 16, 45), "admin", "user_update", "修改 zhaomin: role=viewer enabled=0");
@@ -1738,7 +1738,8 @@ const Demo = (() => {
     backups: S.backups, releases: S.releases,
   });
   const MODULE_LABEL = { weigh: "原料称重", wms: "收发存流水", xldays: "考勤在岗天数", kaoqinwarn: "每日出勤名单", kaoqin: "考勤统计月表" };
-  const GROUP = { weigh: "原料称重管理系统", wms: "物料收发存系统", xldays: "考勤统计 · 岗效报表", kaoqin: "考勤统计 · 岗效报表", kaoqinwarn: "工时核对 · 加班管控" };
+  // 演示数据里的板块名：和线上一样是左侧栏显示的简称（登记表在 assets/modules.js，冒烟测试会比对这里）
+  const GROUP = { weigh: "原料称重", wms: "物料收发存", xldays: "考勤统计", kaoqin: "考勤统计", kaoqinwarn: "工时核对" };
   const batchView = (b) => ({ id: b.id, module: b.module, moduleLabel: MODULE_LABEL[b.module] || b.module, groupLabel: GROUP[b.module] || "", note: b.note || "", batchKey: "", createdAt: b.created_at, by: b.by, summary: b.summary || {}, undoneAt: b.undone_at || null, undoneBy: b.undone_by || "" });
   const me = () => ({ ok: true, user: { id: 1, username: "admin", display_name: "系统管理员", role: "admin" }, version: version() });
   const demoBackupName = () => { const d = new Date(); return `ledger_${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}_manual.db`; };
@@ -1851,11 +1852,11 @@ const Demo = (() => {
     }
     if (K === "GET /api/admin/update/log") return { ok: true, deploying: S.deploying, log: S.log, version: version() };
     if (K === "GET /api/import/schema") return { ok: true, groups: [
-      { key: "weigh", label: "原料称重管理系统", modules: ["weigh"], sets: ["胶料收进", "回丝", "称重明细", "原料登记表"] },
-      { key: "wms", label: "物料收发存系统", modules: ["wms"], sets: ["收发存流水"] },
-      { key: "badge", label: "半制品报废与脱节", modules: ["badge"], sets: ["填报记录", "脱节记录（班组报）"] },
-      { key: "kaoqin", label: "考勤统计 · 岗效报表", modules: ["kaoqin", "xldays"], sets: ["考勤统计月表", "考勤在岗天数"] },
-      { key: "kaoqinwarn", label: "工时核对 · 加班管控", modules: ["kaoqinwarn"], sets: ["每日出勤名单"] },
+      { key: "weigh", label: "原料称重", modules: ["weigh"], sets: ["胶料收进", "回丝", "称重明细", "原料登记表"] },
+      { key: "wms", label: "物料收发存", modules: ["wms"], sets: ["收发存流水"] },
+      { key: "badge", label: "报废脱节", modules: ["badge"], sets: ["填报记录", "脱节记录（班组报）"] },
+      { key: "kaoqin", label: "考勤统计", modules: ["kaoqin", "xldays"], sets: ["考勤统计月表", "考勤在岗天数"] },
+      { key: "kaoqinwarn", label: "工时核对", modules: ["kaoqinwarn"], sets: ["每日出勤名单"] },
     ], modules: { weigh: { label: "原料称重" }, wms: { label: "收发存流水" }, badge: { label: "半制品报废与脱节" }, kaoqin: { label: "考勤统计月表" }, xldays: { label: "考勤在岗天数" }, kaoqinwarn: { label: "每日出勤名单" } } };
     if (K === "GET /api/import/batches") { const m = q.get("module"); return { ok: true, batches: S.batches.filter((b) => !m || b.module === m).slice(0, Number(q.get("limit")) || 50).map(batchView) }; }
     let m = /^\/api\/import\/batches\/(\d+)$/.exec(p);
@@ -2512,15 +2513,15 @@ const roleTag = (role) => `<span class="tag cat cat-${ROLE_CAT[role] || 3}">${es
 
 /* 业务板块：演示模式里只做示意（真的工作台里它们装在内容区，由左侧栏切换，见 /console-v2） */
 const BIZ = [
-  { name: "物料收发存系统", path: "/wms", desc: "计划 / 进仓 / 领用 / 结存台账", icon: "box" },
-  { name: "原料称重管理系统", path: "/weigh", desc: "原料登记表、称重与收紧记录", icon: "scale" },
-  { name: "回丝率分析看板", path: "/huisi", desc: "回丝率趋势分析与明细录入", icon: "chart" },
-  { name: "回丝与返回胶汇总", path: "/huisi-fhj", desc: "架数汇总、回丝与返回胶库存", icon: "grid" },
-  { name: "隔离膜台账看板", path: "/glm", desc: "隔离膜消耗与月度指标看板", icon: "layers" },
-  { name: "考勤统计 · 岗效报表", path: "/kaoqin-gangxiao", desc: "班组考勤录入与岗效工时、人员产出分析", icon: "calendar" },
-  { name: "工时核对 · 加班管控", path: "/kaoqin-warn-kpi", desc: "标准工时核对、超工时明细与连班管控", icon: "clock" },
-  { name: "半制品报废与脱节", path: "/badge", desc: "报废记录、脱节管理、产量统计与报废日报", icon: "factory" },
-  { name: "综合录入看板", path: "/panel", desc: "五模块统一录入、明细查询与趋势", icon: "dashboard" },
+  { name: "物料收发存", path: "/wms", desc: "计划 / 进仓 / 领用 / 结存台账", icon: "box" },
+  { name: "原料称重", path: "/weigh", desc: "原料登记表、称重与收紧记录", icon: "scale" },
+  { name: "回丝率看板", path: "/huisi", desc: "回丝率趋势分析与明细录入", icon: "chart" },
+  { name: "返回胶汇总", path: "/huisi-fhj", desc: "架数汇总、回丝与返回胶库存", icon: "grid" },
+  { name: "隔离膜台账", path: "/glm", desc: "隔离膜消耗与月度指标看板", icon: "layers" },
+  { name: "考勤统计", path: "/kaoqin-gangxiao", desc: "班组考勤录入与岗效工时、人员产出分析", icon: "calendar" },
+  { name: "工时核对", path: "/kaoqin-warn-kpi", desc: "标准工时核对、超工时明细与连班管控", icon: "clock" },
+  { name: "报废脱节", path: "/badge", desc: "报废记录、脱节管理、产量统计与报废日报", icon: "factory" },
+  { name: "综合录入", path: "/panel", desc: "五模块统一录入、明细查询与趋势", icon: "dashboard" },
 ];
 function openBiz(b) {
   if (DEMO) { toast(`演示模式：工作台里点它会在内容区打开「${b.name}」`, "info"); return; }
