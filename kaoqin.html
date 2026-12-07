@@ -188,6 +188,69 @@
   .kq-pend { margin:10px 0; padding:8px 12px; background:#F5F8FF; border:1px solid #dbe3ee; border-radius:8px; font-size:13px; line-height:1.7; }
   .kq-pend-list { display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px; }
   .kq-pend-it { display:inline-flex; align-items:center; gap:4px; margin:0 10px 2px 0; cursor:pointer; }
+  /* 识别存疑（AI 导入考勤时拿不准、带着原图裁片的「？」格和姓名）：格子加橙色实线框 + 右上角橙色小角，点一下立刻弹出原图和候选值。
+     选中 / 代码条指着它时外框照常变绿蓝（角标还在），框选的淡蓝底色照留 */
+  #kqTbl td.cell.rv { outline:2px solid #e65100; outline-offset:-3px; cursor:zoom-in; background-image:linear-gradient(225deg, #e65100 0 7px, transparent 7px); background-repeat:no-repeat; background-position:right top; }
+  #kqTbl td.cell.rv.rng { background-image:linear-gradient(rgba(26,96,192,.16),rgba(26,96,192,.16)), linear-gradient(225deg, #e65100 0 7px, transparent 7px); }
+  #kqTbl td.cell.rv.sel, #kqTbl td.cell.rv.pk { outline-color:#2e9e5b; }
+  #kqTbl td.cell.rv.pk { outline-color:#1a60c0; }
+  .rvtag, .caltag, .mvtag { display:inline-block; margin-left:4px; padding:0 5px; border-radius:8px; font-size:11px; line-height:16px; vertical-align:1px; cursor:help; }
+  .rvtag { background:#FFF1E0; color:#b4530a; font-weight:700; }
+  .caltag { background:#E3F2FD; color:#1565c0; }
+  .mvtag { background:#F3E5F5; color:#6a1b9a; }
+  /* 入口横条：有识别存疑 / 队伍班组变了的人才出现（平时不占位置）；逐处校准时变成进度条 */
+  .rv-bar { display:none; gap:10px; align-items:center; flex-wrap:wrap; background:#fff8ee; border:1px solid #f6cf94; border-radius:10px; padding:7px 12px; margin-bottom:12px; font-size:13px; color:#5a4a2f; }
+  .rv-bar b.n { color:#c62828; font-size:16px; margin:0 2px; }
+  .rv-bar .rv-warn { color:#e65100; font-weight:700; font-size:15px; }
+  .rv-bar .rv-done { color:#2e7d4f; font-weight:600; }
+  .rv-bar button { padding:5px 12px; border:1px solid #e0a24a; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:#7a4a10; }
+  .rv-bar button:hover { background:#fff1dc; }
+  .rv-bar button.rv-go { background:#e65100; border-color:#e65100; color:#fff; font-weight:600; }
+  .rv-bar button.rv-go:hover { filter:brightness(1.1); }
+  .rv-bar .rv-q { font-weight:700; color:#1c2b3a; }
+  .rv-bar .rv-cur { color:#c62828; font-weight:600; }
+  /* 校准卡：快捷选码条（#pk）顶上的一节——左边原图裁片（固定的 180×180 图位，图按比例居中；红框 = 这一格），右边 AI 说明、系统里左右两格和上下两人、候选值大按钮、维持「？」 */
+  #pk .pk-rv { display:flex; gap:12px; padding:2px 2px 8px; margin-bottom:6px; border-bottom:1px solid #e6ecf3; }
+  #pk .pk-img { position:relative; flex:none; width:180px; height:180px; display:flex; align-items:center; justify-content:center; border:1px solid #c5d0dd; border-radius:8px; overflow:hidden; background:#fff; }
+  #pk .pk-pic { position:relative; line-height:0; }
+  #pk .pk-img img { width:100%; height:100%; display:block; }
+  #pk .pk-load { position:absolute; left:0; right:0; top:0; line-height:180px; text-align:center; font-size:12px; color:#8a9aad; pointer-events:none; }
+  #pk .pk-img i { position:absolute; border:2px solid #e53935; box-shadow:inset 0 0 0 1px rgba(255,255,255,.85); pointer-events:none; }
+  #pk .pk-info { flex:1 1 0; min-width:230px; font-size:12.5px; line-height:1.55; color:#44576b; }
+  #pk .pk-info .t { color:#1c2b3a; font-size:13px; font-weight:700; }
+  #pk .pk-info .t small { font-weight:400; color:#8a9aad; margin-left:6px; }
+  #pk .pk-note { color:#a05a00; }
+  #pk .pk-nb { color:#8a9aad; }
+  #pk .pk-cands { margin:7px 0 5px; }
+  #pk .pk-big { min-width:58px; margin:0 6px 5px 0; padding:6px 12px; border:1px solid #1a60c0; border-radius:8px; background:#fff; color:#1c2b3a; font:inherit; font-size:18px; font-weight:700; line-height:20px; cursor:pointer; vertical-align:top; }
+  #pk .pk-big:hover { background:#1a60c0; color:#fff; box-shadow:0 2px 8px rgba(26,96,192,.35); }
+  #pk .pk-keep { font:inherit; font-size:12.5px; padding:4px 10px; border:1px dashed #e0a24a; border-radius:6px; background:#fffaf2; color:#a05a00; cursor:pointer; }
+  #pk .pk-keep:hover { background:#fff1dc; }
+  /* 姓名卡 / 队伍班组卡：居中的对话框 */
+  .rvn-top { display:flex; gap:14px; margin-bottom:12px; }
+  .rvn-img { position:relative; flex:none; width:200px; line-height:0; border:1px solid #c5d0dd; border-radius:8px; overflow:hidden; background:#fff; }
+  .rvn-img img { width:100%; height:auto; display:block; }
+  .rvn-img i { position:absolute; border:2px solid #e53935; box-shadow:inset 0 0 0 1px rgba(255,255,255,.85); pointer-events:none; }
+  .rvn-info { flex:1 1 0; min-width:200px; font-size:13px; line-height:1.7; color:#44576b; }
+  .rvn-info .src { font-weight:700; color:#b4530a; }
+  .rvn-why { color:#a05a00; }
+  .rvn-cands { margin:6px 0 12px; }
+  .rvn-cands h4 { font-size:13px; color:#44576b; margin:6px 0; font-weight:600; }
+  .rvn-row { display:flex; gap:8px; align-items:center; padding:5px 8px; border:1px solid #e6ecf3; border-radius:8px; margin-bottom:4px; font-size:13px; background:#fff; }
+  .rvn-row.sug { border-color:#f0b07a; background:#fffaf3; }
+  .rvn-row b { min-width:84px; text-align:left; }
+  .rvn-row .meta { flex:1 1 0; color:#8a9aad; font-size:12.5px; text-align:left; }
+  .rvn-row .inm { color:#1565c0; font-size:12px; }
+  .rvn-row button, .rvn-acts button, .rvn-search button, .rvn-more { padding:5px 12px; border:1px solid #1a60c0; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:13px; color:#1a60c0; white-space:nowrap; }
+  .rvn-row button:hover, .rvn-acts button:hover, .rvn-search button:hover { background:#1a60c0; color:#fff; }
+  .rvn-acts { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; border-top:1px solid #eef1f5; padding-top:12px; }
+  .rvn-acts button { border-color:#d6dde6; color:#22303f; }
+  .rvn-acts button:hover { background:#1c2b3a; border-color:#1c2b3a; color:#fff; }
+  .rvn-acts button.rvn-keep { border-color:#e0a24a; color:#a05a00; }
+  .rvn-more { border-color:#d6dde6; color:#44576b; font-size:12.5px; padding:3px 10px; }
+  .rvn-search { display:flex; gap:8px; align-items:center; margin:8px 0; }
+  .rvn-search input { flex:1 1 0; min-width:160px; padding:5px 10px; border:1px solid #d6dde6; border-radius:6px; font:inherit; font-size:13px; }
+  html.kq-fs .rv-bar { margin-bottom:8px; }
 </style>
 </head>
 <body>
@@ -222,6 +285,7 @@
     <button id="undoClearBtn" onclick="undoClearMonth()" style="display:none;color:#1b5e20;border-color:#a5d6a7;background:#f1f8f3"></button>
     <input class="search" id="kw" placeholder="搜索姓名/班组…" oninput="filterRowsOnly()">
   </div>
+  <div class="rv-bar" id="rvBar"></div>
   <div id="anom-bar" class="anom-bar" style="display:none">
     <span style="font-weight:600;color:#44576b">筛查项：</span>
     <label class="on"><input type="checkbox" id="a-kuang" checked onchange="render()">旷工(0)</label>
@@ -342,17 +406,20 @@ async function load() {
   const ck = clearMetaKey(MON);
   anKick(true);
   if (AN_N) await Promise.race([anQueue(() => {}), new Promise((r) => setTimeout(r, 8000))]); // 等排队里的核对 / 备注 存完再拉新的一份（最多等 8 秒）
-  const [r, xr] = await Promise.all([
+  const [r, xr, rr] = await Promise.all([
     fetch(`/api/kaoqin/data?m=${MON}`).then((x) => x.json()),
-    fetch(`/api/ls/get?keys=${XL_KEY},${AN_KEY},${ck}`).then((x) => x.json()).catch(() => null)
+    fetch(`/api/ls/get?keys=${XL_KEY},${AN_KEY},${ck}`).then((x) => x.json()).catch(() => null),
+    fetch(`/api/kaoqin/review?m=${MON}`).then((x) => x.json()).catch(() => null)   // 识别存疑（服务没重启时是 404 → 当作没有）
   ]);
   DATA = r.ok ? r : null;
+  rvSet(rr && rr.ok ? rr : null);
   try { const xv = xr && xr.data && xr.data[XL_KEY]; XLDAYS = xv && xv.v ? JSON.parse(xv.v) : {}; } catch (e) { XLDAYS = {}; }
   // 核对 / 备注：拉到的新的一份才替换手里的；还在保存（上面等超时了）时不动，保存完成会自己更新
   if (xr && xr.ok && xr.data && !AN_N) { try { const av = xr.data[AN_KEY]; ANOTES = av && av.v ? JSON.parse(av.v) : {}; } catch (e) { ANOTES = {}; } }
   readClearUndo(xr && xr.data && xr.data[ck]); // 这个月还有没有可撤销的「清空本月考勤」
   renderTabs();
   render();
+  renderRv();
   document.getElementById("hint").textContent = hintText();
   probeBatchApi();
 }
@@ -372,6 +439,8 @@ function setView(v) {
   document.getElementById("anom-cnt").style.display = "none"; // 异常统计卡片只属于异常视图：切回录入 / 汇总时收起（异常视图里显示什么由 renderAnom 决定）
   document.getElementById("kqTools").style.display = v === "in" ? "flex" : "none";
   if (v !== "anom") document.getElementById("content").classList.remove("an-open"); // 「展开整页」只属于异常视图，别带到录入 / 汇总里去
+  if (v !== "in" && (RV.queue || RVN)) rvExit();                     // 逐处校准做到一半切去别的视图：收掉对话框和进度，别留着
+  renderRv();                                                        // 识别存疑的入口横条只属于录入视图
   render();
 }
 function peopleOf() {
@@ -454,19 +523,21 @@ function renderIn(ps) {
   for (const [g, arr] of Object.entries(byGrp)) {
     arr.forEach((p, i) => {
       const c = calc(p);
-      body += `<tr data-g="${esc(p.grp)}" data-n="${esc(p.name)}"><td class="bhcell" title="编号按当前顺序自动生成，删除或添加人员后自动重排"><a class="delbtn" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="删除该人员（含本月全部班次记录）" onclick="delPerson(this)">×</a>${seqMap[p.grp + "\u0001" + p.name]}</td><td class="pname" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="点击改名" onclick="renamePerson(this)">${esc(p.name)}${(DATA.auto || []).some((e) => e.name === p.name && e.grp === p.grp) ? '<span class="autotag" title="系统从每日出勤名单自动录入的新员工（考勤表里没有的人）。队伍、班组、岗位是按出勤名单推断的，点格子可以改；不是新员工就点前面的 × 删掉，以后不再自动录入">新</span>' : ""}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="banzu" title="点击修改班组" onclick="editInfo(this)">${esc(p.banzu || "")}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gongcheng" title="点击修改工程" onclick="editInfo(this)">${esc(p.gongcheng || "")}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gangwei" title="点击修改岗位" onclick="editInfo(this)">${esc(p.gangwei || "")}</td><td>${fmt2(c.days)}</td><td>${fmt2(c.rest)}</td>`;
+      body += `<tr data-g="${esc(p.grp)}" data-n="${esc(p.name)}"><td class="bhcell" title="编号按当前顺序自动生成，删除或添加人员后自动重排"><a class="delbtn" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="删除该人员（含本月全部班次记录）" onclick="delPerson(this)">×</a>${seqMap[p.grp + "\u0001" + p.name]}</td><td class="pname" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="${rvName(p.grp, p.name) ? "这个名字 AI 或系统觉得可能认错了：点一下看着原图指定是谁" : "点击改名"}" onclick="rvNameClick(this)">${esc(p.name)}${rvTags(p)}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="banzu" title="${rvMove(p.grp, p.name) ? "这个月的队伍 / 班组和以前不一样：点一下确认没错，或改回去" : "点击修改班组"}" onclick="rvBanzuClick(this)">${esc(p.banzu || "")}${rvMove(p.grp, p.name) ? '<span class="mvtag">变</span>' : ""}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gongcheng" title="点击修改工程" onclick="editInfo(this)">${esc(p.gongcheng || "")}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gangwei" title="点击修改岗位" onclick="editInfo(this)">${esc(p.gangwei || "")}</td><td>${fmt2(c.days)}</td><td>${fmt2(c.rest)}</td>`;
       for (let d = 1; d <= NDAY; d++) {
         const code = p.days[String(d)] || "";
         const cd = CODES[code];
         // 代码表里没有的写法（如 旷离 / 开除）：照原样显示成字、加黄虚线框（和刚打完字时一样）。以前重画后是空格，看着像休息，其实格子里有字
-        body += `<td class="cell ${cd ? cd.cls : code ? "unknown" : ""} ${isWeekend(d) && !cd ? "we" : ""}" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-d="${d}" tabindex="-1" onmousedown="cellDown(event,this)">${code ? esc(code) : ""}</td>`;
+        // 识别存疑（AI 拿不准、带着原图的「？」）：加橙框，点一下弹出原图校准
+        const rv = rvCell(p.grp, p.name, d);
+        body += `<td class="cell ${cd ? cd.cls : code ? "unknown" : ""} ${isWeekend(d) && !cd ? "we" : ""} ${rv ? "rv" : ""}" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-d="${d}" ${rv ? 'title="AI 识别存疑，带着这一格的原图：点一下看原图校准"' : ""} tabindex="-1" onmousedown="cellDown(event,this)">${code ? esc(code) : ""}</td>`;
       }
       body += "</tr>";
     });
     const s = sum(arr);
     body += `<tr class="sub" data-sub="${esc(g)}"><td colspan="5">${esc(g)} 小计（${arr.length}人）</td><td>${fmt2(s.days)}</td><td>${fmt2(s.rest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">白12:${s.w12} 夜12:${s.n12} 中12:${s.m12} 8h:${s.h8} 4h:${s.h4}</td></tr>`;
   }
-  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉；<b>鼠标停在格子上停一会儿、或右键格子</b>会弹出代码条，点一下代码即写入（框选一片后点＝刷满整片，点错按 Ctrl+Z 撤销；不想悬停就弹，点代码条右上角的「悬停弹出」关掉，之后右键格子仍能弹出）。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次清理多名离职/异动人员。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
+  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉；<b>鼠标停在格子上停一会儿、或右键格子</b>会弹出代码条，点一下代码即写入（框选一片后点＝刷满整片，点错按 Ctrl+Z 撤销；不想悬停就弹，点代码条右上角的「悬停弹出」关掉，之后右键格子仍能弹出）。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次清理多名离职/异动人员。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>橙色框的「？」格</b>是 AI 识别手写考勤表时拿不准的，带着原图：点一下就弹出原图和候选值，点候选值即校准（表格上方有「逐处校准」，一处一处来）。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
   restoreRange();
   paintReadMode();
 }
@@ -916,6 +987,7 @@ function finishEdit(v, save, force) {
   if (p) { if (s) p.days[String(d)] = s; else delete p.days[String(d)]; }
   updateDerived(g, n);
   queueSave(g, n, d, s);
+  if (s !== "？") rvFixed([{ g, n, d }]);                        // 这一格原来带着识别存疑：改了就算校准过
 }
 function flushEdit() { if (EDIT && !EDIT.done) finishEdit(EDIT.inp.value, true, false); }
 /* 标准代码打完整就自动保存并跳右一格（Y1/Y3/H/2 等多字符码等到最后一个字符） */
@@ -928,7 +1000,8 @@ function handleInput(inp) {
     moveSel(0, 1);
   }
 }
-function pickCell(td) {
+/* rvOpen = true（鼠标点了一下 / 逐处校准跳过来）：这一格带着识别存疑的原图时，立刻弹出校准卡，不等停留 */
+function pickCell(td, rvOpen) {
   if (!td || !td.classList.contains("cell")) return;
   if (PK.open && PK.td !== td) closePicker();            // 选中格换了地方（键盘移动等），代码条跟着收起
   flushEdit();
@@ -969,6 +1042,7 @@ function pickCell(td) {
     if (k === "Backspace" && inp.value === "") { e.preventDefault(); finishEdit("", true, true); return; }
   });
   td.scrollIntoView({ block:"nearest", inline:"nearest" });
+  if (rvOpen && rvCell(td.dataset.g, td.dataset.n, Number(td.dataset.d))) openPicker(td);
 }
 function moveSel(dr, dc) {
   if (!SEL) return;
@@ -1469,7 +1543,8 @@ function applyBatch(changes, label, noUndo) {
   }
   if (!eff.length) { setMsg("选区内容没有变化"); return; }
   if (!noUndo) UNDO = undo;
-  render();                                                // 一次重绘全表（含出勤/小计），选区随后自动恢复
+  rvFixed(eff);                                                // 其中原来带着识别存疑的格子：改了就算校准过（服务端同时删记录、记日志）
+  render();                                                    // 一次重绘全表（含出勤/小计），选区随后自动恢复
   setMsg(label + " " + eff.length + " 格，正在保存…");
   batchSave(eff);
 }
@@ -1587,6 +1662,7 @@ function openPicker(td) {
     ? `选区 <b>${PK.cells.length}</b> 格（${persons} 人 × ${RNG.d1 - RNG.d0 + 1} 天）`
     : `<b>${esc(td.dataset.n)}</b> · ${td.dataset.d} 日`;
   pkEl().style.display = "block";
+  rvDecorate();                                                // 这一格带着识别存疑的原图：顶上加一节校准卡（先放内容再量位置）
   pkPlace(td);
 }
 function closePicker() {                                      // 只收代码条，不动正在计的停留（指针可能已经停在别的格子上）
@@ -1645,10 +1721,12 @@ function togglePickHover() {
 function syncPickBtn() { const b = document.getElementById("pkHov"); if (b) b.textContent = "悬停弹出：" + (PK_HOVER ? "开" : "关"); }
 (function pkInit() {
   const el = pkEl();
-  el.innerHTML = `<div class="pk-cap"><span id="pkCap"></span><button type="button" class="pk-hov" id="pkHov" tabindex="-1" title="开：鼠标停在格子上停一会儿就弹出代码条。不想它自己弹就点这里关掉，之后右键格子仍能弹出">悬停弹出：开</button></div>` +
+  el.innerHTML = `<div class="pk-rv" id="pkRv" style="display:none"></div><div class="pk-cap"><span id="pkCap"></span><button type="button" class="pk-hov" id="pkHov" tabindex="-1" title="开：鼠标停在格子上停一会儿就弹出代码条。不想它自己弹就点这里关掉，之后右键格子仍能弹出">悬停弹出：开</button></div>` +
     PK_ROWS.map((row) => `<div class="pk-row">${row.map((c) => `<button type="button" class="pk-chip ${c ? CODES[c].cls : "pk-del"}" tabindex="-1" data-code="${c}" title="${esc(PK_NAMES[c])}（点错按 Ctrl+Z 撤销）">${c ? esc(c) : "清空"}</button>`).join("")}</div>`).join("");
   el.addEventListener("click", (e) => {
     if (e.target.closest(".pk-hov")) { togglePickHover(); return; }   // 右上角的开关（关掉时连代码条一起收起）
+    if (e.target.closest(".pk-skip")) { closePicker(); rvSkip(); return; }   // 逐处校准到这一格时：先跳过
+    if (e.target.closest(".pk-keep")) { rvKeepCur(); return; }        // 校准卡上的「维持「？」」
     const b = e.target.closest(".pk-chip");
     if (b && PK.open) pkApply(b.dataset.code);
   });
@@ -1713,6 +1791,356 @@ window.addEventListener("blur", pkStop);
 document.addEventListener("fullscreenchange", pkStop);
 document.documentElement.addEventListener("mouseleave", () => { if (PK.open && !PK.tLeave) PK.tLeave = setTimeout(closePicker, PK_LEAVE); });
 
+/* ============ 识别存疑：AI 导入考勤时拿不准的格子（写成「？」并带着原图裁片）和姓名，人在这里对着原图校准 ============
+   数据：GET /api/kaoqin/review —— 这个月还等着人校准的（items：kind = cell 格子 / name 姓名）、系统按历史考勤自动校准过的姓名（auto）、
+         队伍 / 班组和以前不一样的人（moves）。
+   格子：带原图的「？」格加橙框；鼠标点一下立刻弹出校准卡（快捷选码条顶上加一节：原图 + 红框 + AI 说明 + 系统里左右两格和上下两人 + 候选值大按钮），
+         鼠标停留 / 右键弹出的代码条对着这种格子时也带这一节。点候选值、照常打字、选码、粘贴——只要格子离开「？」就算校准过；
+         确实看不清的「维持「？」」。记录什么时候删、日志怎么记都在服务端（kqReviewAfterWrite），页面只跟着更新
+   姓名：名字带「存疑」标记的，点名字弹出姓名卡：原图 + 候选的人（AI 给的 + 历史考勤里写法相近的，还能搜）→ 是已有的某个人 / 名字没错 / 改成别的名字
+   逐处校准：按顺序一处一处来（姓名先、格子后），改完一处自动跳到下一处 */
+let RV = { items: [], auto: [], moves: [], by: new Map(), queue: null, qi: 0, cur: null, done: false };
+const rvKey = (g, n, d) => g + "\u0001" + n + "\u0001" + d;
+const rvItKey = (it) => rvKey(it.grp, it.name, it.kind === "name" ? "n" : it.d);
+const kqBase = (n) => { const m = /^(.*)\(([^()]*)\)$/.exec(String(n || "")); return m && m[1] ? m[1] : String(n || ""); };
+function rvSet(v) {
+  RV.items = v && Array.isArray(v.items) ? v.items : [];
+  RV.auto = v && Array.isArray(v.auto) ? v.auto : [];
+  RV.moves = v && Array.isArray(v.moves) ? v.moves : [];
+  RV.by = new Map(RV.items.map((it) => [rvItKey(it), it]));
+  RV.queue = null; RV.qi = 0; RV.cur = null; RV.done = false;
+  RV.crops = new Map();                                             // 取过的原图留在页面里（清单接口不带图）
+}
+/* 这一处存的原图：第一次用到才向服务端取（/api/kaoqin/review/crop），之后用页面里留着的。cb({ crop, box }) 或 cb(null) */
+function rvCrop(it, cb) {
+  const k = rvItKey(it), c = RV.crops.get(k);
+  if (c) { cb(c); return; }
+  const d = it.kind === "name" ? 0 : it.d;
+  fetch(`/api/kaoqin/review/crop?m=${encodeURIComponent(MON)}&grp=${encodeURIComponent(it.grp)}&name=${encodeURIComponent(it.name)}&d=${d}`)
+    .then((x) => x.json())
+    .then((j) => { const one = j && j.ok && j.crop ? { crop: j.crop, box: Array.isArray(j.box) ? j.box : it.box } : null; if (one) RV.crops.set(k, one); cb(one); })
+    .catch(() => cb(null));
+}
+const rvCell = (g, n, d) => RV.by.get(rvKey(g, n, d)) || null;     // 这一格的存疑记录（没有 = null）
+const rvName = (g, n) => RV.by.get(rvKey(g, n, "n")) || null;
+const rvMove = (g, n) => RV.moves.find((m) => m.grp === g && m.name === n) || null;
+/* 姓名格上的小标记：新（自动录入的新员工，原来就有）· 存疑（AI 或系统觉得名字可能认错）· 校（系统按历史考勤自动改过名字） */
+function rvTags(p) {
+  const a = (DATA.auto || []).some((e) => e.name === p.name && e.grp === p.grp);
+  const c = RV.auto.find((e) => e.grp === p.grp && e.name === p.name);
+  return (a ? '<span class="autotag" title="系统从每日出勤名单自动录入的新员工（考勤表里没有的人）。队伍、班组、岗位是按出勤名单推断的，点格子可以改；不是新员工就点前面的 × 删掉，以后不再自动录入">新</span>' : "")
+    + (rvName(p.grp, p.name) ? '<span class="rvtag">存疑</span>' : "")
+    + (c ? `<span class="caltag" title="${esc(`系统按历史考勤把「${c.raw}」自动改成了「${c.name}」（历史里没有前一种写法、只差一个字）。确是新员工就点姓名改回来`)}">校</span>` : "");
+}
+async function rvPost(p, body) {
+  try { return await fetch(p, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body) }).then((x) => x.json()); }
+  catch (e) { return { ok:false, error:"服务器暂时不可用，请稍后刷新再试" }; }
+}
+function rvCounts() { let c = 0, n = 0; for (const it of RV.items) it.kind === "name" ? n++ : c++; return { c, n }; }
+/* 表格上方的入口横条：有识别存疑 / 队伍班组变了的人才出现；逐处校准时变成进度条 */
+function renderRv() {
+  const el = document.getElementById("rvBar"); if (!el) return;
+  const { c, n } = rvCounts(), mv = RV.moves.length, q = RV.queue;
+  if (VIEW !== "in" || !(c + n + mv + (q ? 1 : 0) + (RV.done ? 1 : 0))) { el.style.display = "none"; el.innerHTML = ""; return; }
+  el.style.display = "flex";
+  if (q) {
+    el.innerHTML = `<span class="rv-q">逐处校准 · 第 ${Math.min(RV.qi + 1, q.length)} / ${q.length} 处</span><span class="rv-cur">${esc(RV.cur.label)}</span>` +
+      `<button type="button" onclick="rvSkip()">跳过这一处</button><button type="button" onclick="rvExit()">退出逐处校准</button><span class="muted">定了一处自动到下一处</span>`;
+    return;
+  }
+  el.innerHTML = (c + n
+      ? `<span class="rv-warn">⚠</span><span>本月有<b class="n">${c + n}</b>处 AI 识别存疑还没校准（格子 ${c} · 姓名 ${n}）</span><button type="button" class="rv-go" onclick="rvStart()">逐处校准</button>`
+      : `<span class="rv-done">✓ 本月的识别存疑都校准完了</span>`)
+    + (mv ? `<button type="button" onclick="rvMovesOpen()">队伍 / 班组和以前不一样 ${mv} 人 ›</button>` : "");
+}
+/* 这些格子写了新值：其中原来带着识别存疑的，算校准过（服务端已删记录、记日志） */
+function rvFixed(cells) {
+  let hit = false;
+  for (const c of cells) if (RV.by.delete(rvKey(c.g, c.n, c.d))) hit = true;
+  if (hit) rvChanged();
+}
+function rvChanged() {
+  RV.items = RV.items.filter((it) => RV.by.has(rvItKey(it)));
+  if (RV.queue && RV.cur && !RV.by.has(rvItKey(RV.cur))) setTimeout(rvGo, 30);   // 逐处校准：当前这一处定了 → 等表格重画完跳到下一处
+  else renderRv();
+}
+function rvLabel(it) { return it.kind === "name" ? `${it.name}（姓名）` : `${it.name} ${it.d} 日`; }
+function rvStart() {
+  flushEdit();
+  RV.queue = RV.items.filter((it) => it.kind === "name").concat(RV.items.filter((it) => it.kind !== "name"));   // 姓名先、格子后
+  RV.qi = 0; RV.done = false;
+  rvGo();
+}
+function rvGo() {
+  if (!RV.queue) return;
+  while (RV.qi < RV.queue.length && !RV.by.has(rvItKey(RV.queue[RV.qi]))) RV.qi++;   // 这一处已经被别的入口改掉了：跳过
+  if (RV.qi >= RV.queue.length) { const q = RV.queue; RV.queue = null; RV.cur = null; RV.done = true; renderRv(); setMsg(q.length ? "识别存疑都校准完了" : "没有要校准的"); return; }
+  const it = RV.queue[RV.qi];
+  RV.cur = Object.assign({}, it, { label: rvLabel(it) });
+  renderRv();
+  if (it.kind === "name") { rvNameOpen(it.grp, it.name, true); return; }
+  if (TEAM !== "__all" && TEAM !== it.grp) { TEAM = it.grp; renderTabs(); }        // 这个人要在当前页签里
+  const kw = document.getElementById("kw");
+  if (kw.value) { kw.value = ""; }                                                   // 搜索词可能把这一行藏起来：逐处校准期间清掉
+  render();
+  const td = cellOf(it.grp, it.name, it.d);
+  if (!td) { RV.qi++; rvGo(); return; }
+  td.scrollIntoView({ block:"center", inline:"center" });
+  pickCell(td, true);                                                                // 选中它 → 校准卡跟着弹出来
+}
+function rvSkip() { RV.qi++; rvGo(); }
+function rvExit() { RV.queue = null; RV.cur = null; RVN = null; closeModal(); closePicker(); renderRv(); }
+/* 校准卡上的「维持「？」」：原图也看不清，先留着，这一处不再提示（格子还是「？」，异常出勤查询的待确认里照样有它） */
+async function rvKeepCur() {
+  const c0 = PK.cells && PK.cells.length === 1 ? PK.cells[0] : null;
+  if (!c0) return;
+  const { g, n, d } = c0;
+  closePicker();
+  const r = await rvPost("/api/kaoqin/review/keep", { m: MON, grp: g, name: n, d });
+  if (!r.ok) { setMsg("维持失败：" + (r.error || "")); return; }
+  const td = cellOf(g, n, d);
+  if (td) { td.classList.remove("rv"); td.removeAttribute("title"); }
+  rvFixed([{ g, n, d }]);
+  setMsg("已维持「？」：这一处不再提示");
+}
+/* 从 dataURL 的文件头里读图片的宽高（png / jpeg）：图还没加载就先按比例留出位置，校准卡不会等图出来再跳一下（手快会点偏） */
+function rvImgSize(u) {
+  try {
+    const m = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)/.exec(String(u || ""));
+    if (!m) return null;
+    const s = atob(m[2].slice(0, 8192)), b = (i) => s.charCodeAt(i) & 255;
+    if (m[1] === "png") return { w: ((b(16) << 24) | (b(17) << 16) | (b(18) << 8) | b(19)) >>> 0, h: ((b(20) << 24) | (b(21) << 16) | (b(22) << 8) | b(23)) >>> 0 };
+    let i = 2;                                                      // jpeg：找 SOF 段（C0~CF，除 C4 / C8 / CC）
+    while (i < s.length - 9) {
+      if (b(i) !== 0xff) { i++; continue; }
+      const mk = b(i + 1);
+      if (mk === 0xff) { i++; continue; }
+      if (mk === 0xd8 || mk === 0x01 || (mk >= 0xd0 && mk <= 0xd7)) { i += 2; continue; }
+      const len = (b(i + 2) << 8) | b(i + 3);
+      if (mk >= 0xc0 && mk <= 0xcf && mk !== 0xc4 && mk !== 0xc8 && mk !== 0xcc) return { h: (b(i + 5) << 8) | b(i + 6), w: (b(i + 7) << 8) | b(i + 8) };
+      i += 2 + len;
+    }
+  } catch (e) {}
+  return null;
+}
+/* 代码条顶上的校准卡：代码条只对着一个格子、且这一格带着识别存疑时才有 */
+function rvDecorate() {
+  const el = document.getElementById("pkRv"); if (!el) return;
+  const c0 = PK.cells && PK.cells.length === 1 ? PK.cells[0] : null;
+  const it = c0 ? rvCell(c0.g, c0.n, c0.d) : null;
+  PK.rv = it;
+  if (!it) { el.innerHTML = ""; el.style.display = "none"; return; }
+  const p = findPerson(c0.g, c0.n);
+  const nb = [];                                                     // 系统里左右两格：和原图对照，确认行列没错
+  if (p) for (const dd of [c0.d - 1, c0.d + 1]) { if (dd >= 1 && dd <= NDAY) nb.push(`${dd} 日 ${p.days[String(dd)] || "（空）"}`); }
+  const team = allPeople().filter((x) => x.grp === c0.g), i = team.findIndex((x) => x.name === c0.n), vert = [];
+  for (const j of [i - 1, i + 1]) { const q = team[j]; if (q) vert.push(`${q.name} ${q.days[String(c0.d)] || "（空）"}`); }
+  el.innerHTML = `<div class="pk-img"><div class="pk-pic"><img alt="这一格的原图裁片" style="visibility:hidden" /><i style="display:none"></i></div><span class="pk-load">原图加载中…</span></div>
+    <div class="pk-info"><span class="t">AI 识别存疑 · 原图<small>${it.page ? "第 " + esc(it.page) + " 页" : ""}</small></span>
+      ${it.note ? `<div class="pk-note">说明：${esc(it.note)}</div>` : ""}
+      <div class="pk-nb">系统里：${esc(nb.join(" ｜ "))}${vert.length ? "　同一天：" + esc(vert.join(" ｜ ")) : ""}</div>
+      <div class="pk-cands">${(it.suggest || []).map((s) => `<button type="button" class="pk-chip pk-big" tabindex="-1" data-code="${esc(s)}" title="点一下写进这一格（点错按 Ctrl+Z 撤销）">${esc(s)}</button>`).join("") || '<span class="muted">AI 没给候选值：照下面的代码条选，或者直接打字</span>'}</div>
+      <button type="button" class="pk-keep" tabindex="-1" title="原图也看不清：先留着「？」，这一处不再提示">维持「？」</button>${RV.queue ? '<button type="button" class="pk-keep pk-skip" tabindex="-1" title="这一处先不定，到下一处">跳过这一处 ›</button>' : ""}</div>`;
+  el.style.display = "flex";
+  const pic = el.querySelector(".pk-pic"), img = el.querySelector("img"), box = el.querySelector("i"), tip = el.querySelector(".pk-load");
+  if (!it.hasCrop) { tip.textContent = "这一处没有带原图"; return; }
+  rvCrop(it, (c) => {                                              // 原图取回来才放进固定的图位里（180×180，按原图比例居中）——卡片大小从一开始就定了，不会跳
+    if (!PK.open || PK.rv !== it || !el.isConnected) return;          // 卡片已经换了地方 / 收起了
+    if (!c) { tip.textContent = "原图没取到（刷新页面再试）"; return; }
+    const sz = rvImgSize(c.crop);
+    if (sz && sz.w && sz.h) { pic.style.aspectRatio = sz.w + " / " + sz.h; if (sz.w >= sz.h) pic.style.width = "100%"; else pic.style.height = "100%"; }
+    else { pic.style.width = "100%"; pic.style.height = "100%"; img.style.objectFit = "contain"; }
+    img.onload = () => {
+      img.style.visibility = "visible"; tip.style.display = "none";
+      const bx = c.box || it.box;
+      if (Array.isArray(bx) && bx.length === 4 && img.naturalWidth && img.naturalHeight) {   // 红框 = 这一格在裁片里的位置（按比例，图缩放多少都对）
+        const [x0, y0, x1, y1] = bx;
+        box.style.display = "block";
+        box.style.left = (x0 / img.naturalWidth * 100) + "%"; box.style.top = (y0 / img.naturalHeight * 100) + "%";
+        box.style.width = ((x1 - x0) / img.naturalWidth * 100) + "%"; box.style.height = ((y1 - y0) / img.naturalHeight * 100) + "%";
+      }
+    };
+    img.src = c.crop;
+  });
+}
+
+/* ---------- 姓名卡 ---------- */
+let RVN = null;                                                     // 正在处理的姓名存疑 { g, n, it, fromQueue, list, more }
+function rvNameClick(td) { if (rvName(td.dataset.g, td.dataset.n)) rvNameOpen(td.dataset.g, td.dataset.n, false); else renamePerson(td); }
+function rvNameOpen(g, n, fromQueue) {
+  const it = rvName(g, n) || { grp: g, name: n, kind: "name", suggest: [], note: "" };
+  const p = findPerson(g, n);
+  const days = p ? Object.keys(p.days).map(Number).sort((a, b) => a - b).map((d) => `${d}日${p.days[String(d)]}`).join(" ") : "";
+  RVN = { g, n, it, fromQueue: !!fromQueue, list: [], more: false };
+  document.getElementById("mbox").innerHTML = `<h3>姓名校准 · ${esc(g)} / ${esc(n)}</h3>
+    <div class="rvn-top">${it.hasCrop ? `<div class="rvn-img"><img alt="名字的原图裁片" /><i style="display:none"></i></div>` : ""}
+      <div class="rvn-info"><span class="src">${it.src === "ai" ? "AI 标记存疑" : "系统发现"}</span>：<span class="rvn-why">${esc(it.note || "（没有说明）")}</span>${p ? `<br>这个人本月的班次：${esc(days || "（没有班次格）")}` : ""}</div></div>
+    <div class="rvn-cands"><h4>是历史考勤里的哪一位？</h4><div id="rvnList"><span class="muted">正在找…</span></div>
+      <div class="rvn-search"><input id="rvnQ" placeholder="历史考勤里的人太多时，打名字里的字找" onkeydown="if(event.key==='Enter'){rvnSearch();event.preventDefault()}" /><button type="button" onclick="rvnSearch()">找</button></div></div>
+    <div class="rvn-acts">${fromQueue ? '<button type="button" class="rvn-skip" id="rvnSkip" title="这一处先不定，到下一处">跳过这一处 ›</button><button type="button" id="rvnExitQ">退出逐处校准</button>' : ""}<button type="button" class="rvn-keep" id="rvnKeep" title="这个名字是对的（新员工，或者系统多心了）：照留，以后不再提示">名字没错</button><button type="button" id="rvnRename">改成别的名字…</button><button type="button" id="rvnClose">关闭</button></div>`;
+  document.getElementById("modal").style.display = "flex";
+  document.getElementById("rvnKeep").onclick = rvnKeep;
+  document.getElementById("rvnRename").onclick = rvnRename;
+  document.getElementById("rvnClose").onclick = rvNameClose;
+  if (fromQueue) {                                                    // 逐处校准时对话框盖住了横条：跳过 / 退出 放进对话框里
+    document.getElementById("rvnSkip").onclick = () => { RVN = null; closeModal(); rvSkip(); };
+    document.getElementById("rvnExitQ").onclick = rvExit;
+  }
+  if (it.hasCrop) {
+    const img = document.querySelector("#mbox .rvn-img img"), bx = document.querySelector("#mbox .rvn-img i");
+    rvCrop(it, (c) => {                                              // 对话框打开时才取这一处的原图
+      if (!RVN || RVN.it !== it || !img.isConnected) return;           // 对话框已经关了 / 换了人
+      if (!c) { img.alt = "原图没取到（刷新页面再试）"; return; }
+      const sz0 = rvImgSize(c.crop);
+      if (sz0 && sz0.w && sz0.h) img.style.aspectRatio = sz0.w + " / " + sz0.h;
+      img.onload = () => {
+        const ib = c.box || it.box;
+        if (Array.isArray(ib) && ib.length === 4 && img.naturalWidth && img.naturalHeight) {
+          const [x0, y0, x1, y1] = ib;
+          bx.style.display = "block";
+          bx.style.left = (x0 / img.naturalWidth * 100) + "%"; bx.style.top = (y0 / img.naturalHeight * 100) + "%";
+          bx.style.width = ((x1 - x0) / img.naturalWidth * 100) + "%"; bx.style.height = ((y1 - y0) / img.naturalHeight * 100) + "%";
+        }
+      };
+      img.src = c.crop;
+    });
+  }
+  rvnLoad("");
+}
+function kqEdit1(a, b) {                                           // 两个名字只差一个字（替换 / 多字 / 少字），和服务端 whEdit1 同一条
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (a.length === b.length) { i++; j++; } else if (a.length > b.length) i++; else j++;
+  }
+  return true;
+}
+/* 候选的人：AI 点名的（历史考勤里没有这个名字时也给一个「改成这个写法」）+ 历史考勤里写法只差一个字的 + 同姓的其他人；q = 搜索框里的字 */
+async function rvnLoad(q) {
+  if (!RVN) return;
+  const st = RVN, it = st.it, sug = it.suggest || [];
+  const found = new Map();
+  const add = (list) => (list || []).forEach((p) => { const o = found.get(p.name); if (!o || String(o.month) < String(p.month)) found.set(p.name, p); });
+  try {
+    const qs = [...new Set((q ? [q] : [kqBase(st.n).charAt(0)]).concat(sug.map((s) => kqBase(s))))].filter(Boolean);
+    const rs = await Promise.all(qs.map((x) => fetch(`/api/kaoqin/persons?q=${encodeURIComponent(x)}&m=${MON}`).then((r) => r.json())));
+    rs.forEach((j) => add(j && j.persons));
+  } catch (e) {}
+  if (RVN !== st) return;                                           // 对话框已经关了 / 换了人
+  const sugBase = new Set(sug.map((s) => kqBase(s))), raw = kqBase(st.n);
+  const rank = (p) => (sugBase.has(kqBase(p.name)) ? 0 : kqEdit1(raw, kqBase(p.name)) ? 1 : 2);
+  st.list = sug.filter((s) => !found.has(s)).map((s) => ({ name: s, noHist: true }))                // AI 给的候选在历史考勤里没有：只能「改成这个写法」
+    .concat([...found.values()].sort((a, b) => rank(a) - rank(b) || String(b.month).localeCompare(String(a.month))));
+  rvnRender();
+}
+function rvnSearch() { const q = document.getElementById("rvnQ").value.trim(); RVN.more = true; rvnLoad(q); }
+function rvnRender() {
+  const box = document.getElementById("rvnList"); if (!box || !RVN) return;
+  const sug = RVN.it.suggest || [], show = RVN.more ? RVN.list : RVN.list.slice(0, 8);
+  box.innerHTML = show.map((p) => {
+    const isSug = sug.includes(p.name) || sug.includes(kqBase(p.name));
+    const meta = p.noHist ? "AI 认为可能是这个写法（历史考勤里没有这个名字）" : `${esc(p.month)} · ${esc(p.grp)}${p.banzu ? " / " + esc(p.banzu) : ""}${p.gongcheng ? " · " + esc(p.gongcheng) : ""}${p.gangwei ? " " + esc(p.gangwei) : ""}`;
+    return `<div class="rvn-row ${isSug ? "sug" : ""}"><b>${esc(p.name)}</b><span class="meta">${meta}${p.inMonth ? ' <span class="inm">本月已有行 → 并过去</span>' : ""}</span><button type="button" onclick="rvnPick(${RVN.list.indexOf(p)})">${p.noHist ? "改成这个写法" : "是这个人"}</button></div>`;
+  }).join("") || "<span class='muted'>历史考勤里没找到这样的人：是新员工就点「名字没错」，或者「改成别的名字」</span>";
+  if (RVN.list.length > 8) box.innerHTML += `<button type="button" class="rvn-more" onclick="RVN.more=!RVN.more;rvnRender()">${RVN.more ? "收起" : "还有 " + (RVN.list.length - 8) + " 人，展开"}</button>`;
+}
+async function rvnPick(i) {
+  const p = RVN && RVN.list[i]; if (!p) return;
+  const { g, n, fromQueue } = RVN;
+  // 那个人本月已经有行（不管在哪个队伍）→ 并到那一行；本月还没有行 → 留在现在的队伍里只改名
+  const r = await rvPost("/api/kaoqin/review/name", p.noHist
+    ? { m: MON, grp: g, name: n, action: "rename", newName: p.name }
+    : { m: MON, grp: g, name: n, action: "pick", toGrp: p.inMonth ? p.grp : g, toName: p.name });
+  if (!r.ok) { alert(r.error || "操作失败"); return; }
+  rvNameFinish(fromQueue, r.merged ? `已并入「${p.name}」：搬过去 ${r.moved} 格` + (r.dropped ? `，${r.dropped} 格那边已有内容、没有覆盖` : "") : `已改成「${p.name}」`);
+}
+async function rvnKeep() {
+  const { g, n, fromQueue } = RVN;
+  const r = await rvPost("/api/kaoqin/review/name", { m: MON, grp: g, name: n, action: "keep" });
+  if (!r.ok) { alert(r.error || "操作失败"); return; }
+  rvNameFinish(fromQueue, `「${n}」名字没错，照留`);
+}
+function rvnRename() {
+  const { g, n, fromQueue } = RVN;
+  const nn = prompt(`把「${n}」改成什么名字？`, n);
+  if (nn == null) return;
+  const t = nn.trim();
+  if (!t || t === n) return;
+  rvPost("/api/kaoqin/review/name", { m: MON, grp: g, name: n, action: "rename", newName: t }).then((r) => {
+    if (!r.ok) { alert(r.error || "操作失败"); return; }
+    rvNameFinish(fromQueue, `已改成「${t}」` + (r.merged ? "（那个人本月已有行，已并进去）" : ""));
+  });
+}
+async function rvNameFinish(fromQueue, msg) {
+  RVN = null;
+  closeModal();
+  await rvResync();                                                 // 改名 / 并入 / 换队伍之后名单变了：重新拉一份
+  if (fromQueue && RV.queue) setTimeout(rvGo, 30); else renderRv();
+  setMsg(msg);
+}
+function rvNameClose() { RVN = null; closeModal(); if (RV.queue) rvExit(); }
+document.getElementById("modal").addEventListener("click", (e) => { if (e.target === e.currentTarget && RVN) rvNameClose(); });
+
+/* ---------- 队伍 / 班组和以前不一样的人 ---------- */
+let RVM = null;                                                     // { list, all, needSync }
+function rvBanzuClick(td) { if (rvMove(td.dataset.g, td.dataset.n)) rvMovesOpen(td.dataset.g, td.dataset.n); else editInfo(td); }
+function rvMovesOpen(onlyG, onlyN) {
+  const list = RV.moves.filter((m) => !onlyG || (m.grp === onlyG && m.name === onlyN));
+  if (!list.length) { setMsg("没有队伍 / 班组和以前不一样的人"); return; }
+  RVM = { list, all: !onlyG, needSync: false };
+  rvMovesRender();
+}
+function rvMovesRender() {
+  const list = RVM.list;
+  const box = document.getElementById("mbox");
+  if (!list.length) {
+    box.innerHTML = `<h3>队伍 / 班组</h3><p>${RVM.all ? "这个月队伍 / 班组不一样的人都确认完了。" : "确认完了。"}</p><p style="margin-top:12px;text-align:right"><button type="button" onclick="rvMovesClose()">关闭</button></p>`;
+    document.getElementById("modal").style.display = "flex";
+    return;
+  }
+  box.innerHTML = `<h3>这个月队伍 / 班组和以前不一样的人（${list.length}）</h3>
+    <p class="muted" style="margin-bottom:8px">和每个人以前最后一次出现时比。AI 识别手写表时也可能把队伍认错。「没错」= 这个班不用再列；「改回去」= 挪回以前的队伍 / 班组（工程、岗位也照以前）。</p>
+    ${RVM.all && list.length > 1 ? `<p style="margin-bottom:8px"><button type="button" class="rvn-more" onclick="rvMoveAllOk()">全部没错</button></p>` : ""}
+    ${list.map((m, i) => `<div class="rvn-row"><b>${esc(m.name)}</b><span class="meta">${esc(m.from.month)} 是 ${esc(m.from.grp)}${m.from.banzu ? " / " + esc(m.from.banzu) : ""} → 现在 ${esc(m.grp)}${m.banzu ? " / " + esc(m.banzu) : ""}</span><button type="button" onclick="rvMoveOk(${i})">没错</button><button type="button" onclick="rvMoveBack(${i})">改回去</button></div>`).join("")}
+    <div class="rvn-acts"><button type="button" onclick="rvMovesClose()">关闭</button></div>`;
+  document.getElementById("modal").style.display = "flex";
+}
+async function rvMoveDo(body, i, label) {
+  const r = await rvPost("/api/kaoqin/review/name", body);
+  if (!r.ok) { alert(r.error || "操作失败"); return false; }
+  const m = RVM.list[i];
+  RV.moves = RV.moves.filter((x) => !(x.grp === m.grp && x.name === m.name && x.banzu === m.banzu));
+  RVM.list.splice(i, 1);
+  RVM.needSync = true;
+  rvMovesRender(); renderRv();
+  setMsg(label + (r.merged ? "（那边已有一行，并了进去）" : ""));
+  return true;
+}
+function rvMoveOk(i) { const m = RVM.list[i]; return rvMoveDo({ m: MON, grp: m.grp, name: m.name, action: "move", confirm: true }, i, `${m.name}：队伍班组没错`); }
+function rvMoveBack(i) { const m = RVM.list[i]; return rvMoveDo({ m: MON, grp: m.grp, name: m.name, action: "move", toGrp: m.from.grp, banzu: m.from.banzu, gongcheng: m.from.gongcheng, gangwei: m.from.gangwei }, i, `${m.name}：已改回 ${m.from.grp}${m.from.banzu ? " / " + m.from.banzu : ""}`); }
+async function rvMoveAllOk() { if (!confirm(`剩下 ${RVM.list.length} 人的队伍 / 班组都没错？`)) return; while (RVM.list.length) { if (!(await rvMoveOk(0))) break; } }
+function rvMovesClose() { const sync = RVM && RVM.needSync; RVM = null; closeModal(); renderRv(); if (sync) rvResync(); }
+
+/* 改名 / 并入 / 换队伍之后：名单和存疑清单重新拉一份（逐处校准的进度留着） */
+async function rvResync() {
+  flushEdit();
+  try {
+    const [r, rr] = await Promise.all([
+      fetch(`/api/kaoqin/data?m=${MON}`).then((x) => x.json()),
+      fetch(`/api/kaoqin/review?m=${MON}`).then((x) => x.json()).catch(() => null)
+    ]);
+    if (!r.ok) return;
+    const keep = { queue: RV.queue, qi: RV.qi, cur: RV.cur, done: RV.done };
+    DATA = r;
+    rvSet(rr && rr.ok ? rr : null);
+    Object.assign(RV, keep);
+    SEL = null; EDIT = null; RNG = null; ANCHOR = null;
+    renderTabs(); render(); renderRv();
+    document.getElementById("hint").textContent = hintText();
+  } catch (e) {}
+}
 document.getElementById("imp").addEventListener("change", async (e) => {
   const f = e.target.files[0];
   if (!f) return;
@@ -2045,7 +2473,7 @@ document.addEventListener("mouseup", (e) => {
   const onCell = e.target.closest && e.target.closest("#kqTbl td.cell");
   if (drag && drag.single && !e.shiftKey && VIEW === "in" && onCell) {
     const td = cellOf(SEL.g, SEL.n, SEL.d);
-    if (td && !EDIT) pickCell(td);
+    if (td && !EDIT) pickCell(td, true);                       // 鼠标点了一下：这一格带着识别存疑的原图时立刻弹出校准卡
   }
   if (drag) drag.single = false;
   // 左键松开后鼠标停在格子上没再动（点了一下 / 拖选完）：也算停留，停一会儿就弹快捷选码条

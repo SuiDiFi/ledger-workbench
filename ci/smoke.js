@@ -1012,6 +1012,151 @@ function checkComposed(name, viewFile, engineFile, body) {
       ok("接口文档 8.1 机台名称对照、8.2 姓名校准与新员工（网页版和纯文本版都有，机台表由代码生成）"); else fail("kq docs", docMd.slice(docMd.indexOf("8 · 工时核对"), docMd.indexOf("8 · 工时核对") + 600));
     }
 
+    /* ===== 考勤识别存疑：拿不准的格子写成「？」并带原图裁片（review）、拿不准的姓名（nameReview）→ 页面读出来校准；
+       导入的姓名按历史考勤自动校准；格子一改就算校准过并记日志（写入 AI 可读）；维持「？」；姓名存疑指定是谁（并入 / 改名 / 没错）；
+       队伍班组变了的确认；撤销批次时存疑记录一起恢复。月份用 2099-08 ~ 2099-10 ===== */
+    {
+    const RM = "2099-10", HM = "2099-09", UM = "2099-08";
+    const CROP = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const rv = (suggest, extra) => Object.assign({ suggest, note: "先写 Y1 又划改成 Y3", crop: CROP, box: [96, 96, 144, 144], page: 3 }, extra || {});
+    const one = async (p) => tokPost("/api/import/kaoqin", { dryRun: true, data: { month: RM, teams: [{ grp: "ci校准甲", people: [p] }] } });
+    // 平铺写法 / 裁片不是图片 / box 不是一个框 / 格子不是「？」却带了 review
+    const flat = await tokPost("/api/import/kaoqin", { dryRun: true, data: { month: RM, teams: [{ grp: "ci校准甲", people: [{ name: "覃冠霖", days: { "1": "？" } }] }], review: { "ci校准甲|覃冠霖|1": rv(["Y3"]) } } });
+    const notImg = await one({ name: "覃冠霖", days: { "1": "？" }, review: { "1": rv(["Y3"], { crop: "data:image/png;base64,AAAA" }) } });
+    const notUrl = await one({ name: "覃冠霖", days: { "1": "？" }, review: { "1": rv(["Y3"], { crop: "https://x.example/a.png" }) } });
+    const badBox = await one({ name: "覃冠霖", days: { "1": "？" }, review: { "1": rv(["Y3"], { box: [1, 2, 3] }) } });
+    const notQ = await one({ name: "覃冠霖", days: { "2": "Y1" }, review: { "2": rv(["Y3"]) } });
+    const errOf = (r) => (r.errors || []).join("|");
+    if (flat.ok === false && /识别存疑要写在每个人里面/.test(errOf(flat)) && notImg.ok === false && /裁片的内容不是 image\/png/.test(errOf(notImg)) && notUrl.ok === false && /crop 必须是图片的 dataURL/.test(errOf(notUrl))
+      && badBox.ok === false && /box 要写成/.test(errOf(badBox)) && notQ.ok && /存疑的格子要写「？」/.test((notQ.warnings || []).join("|")))
+      ok("导入考勤的识别存疑：平铺的 data.review 被拒并指明该写在哪；裁片不是图片、box 不是一个框都拦下；格子不是「？」却带了 review 的不收并提醒");
+    else fail("kq review validation", JSON.stringify({ flat: errOf(flat), notImg: errOf(notImg), notUrl: errOf(notUrl), badBox: errOf(badBox), notQ: notQ.warnings }).slice(0, 500));
+    // 带原图一次带多了（超过 20MB）：说清楚怎么办，不是一句英文
+    const tooBig = await tokPost("/api/import/kaoqin", { dryRun: true, data: { month: RM, teams: [{ grp: "ci校准甲", people: [{ name: "覃冠霖", days: { "1": "？" }, review: { "1": Object.assign({}, rv(["Y3"]), { crop: "data:image/png;base64," + "A".repeat(21e6) }) } }] }] }, pad: "x".repeat(21e6) });
+    if (tooBig.ok === false && /超过 20MB/.test(tooBig.error || "") && /按班组/.test(tooBig.error || "")) ok("导入文件超过 20MB：按班组拆开提交的提示（带原图的考勤一次带多了）");
+    else fail("kq review too large", JSON.stringify(tooBig).slice(0, 300));
+    // 上个月的名单（历史考勤）；这个月 AI 导入：一处自动校准、两位系统姓名存疑、两位 AI 标的姓名存疑、三处格子存疑，队伍和以前不一样
+    await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-rv-hist", data: { month: HM, teams: [{ grp: "ci历", people: [
+      { name: "覃冠霖", bh: "301", banzu: "甲", days: { "1": "Y1" } }, { name: "覃冠青", bh: "302", banzu: "甲", days: { "1": "Y1" } }, { name: "覃冠森", bh: "303", banzu: "乙", days: { "1": "Y1" } },
+      { name: "缪旭尧", bh: "305", banzu: "甲", gongcheng: "压出", gangwei: "主手", days: { "1": "Y1" } }, { name: "祁同玮", bh: "306", banzu: "甲", days: { "1": "Y1" } }, { name: "皇甫浩", bh: "307", banzu: "丙", days: { "1": "Y1" } },
+      { name: "慕容泊", bh: "310", banzu: "乙", days: { "1": "Y1" } }] }] } });
+    const file = { month: RM, teams: [{ grp: "ci校准甲", people: [
+      { name: "缪旭皓", bh: "305", banzu: "甲", gongcheng: "压出", gangwei: "主手", days: { "1": "Y1", "2": "Y1" } },                       // 历史里没有、只差一个字、编号对得上 → 自动改成 缪旭尧
+      { name: "覃冠霖", bh: "301", banzu: "甲", days: { "1": "？", "2": "Y1", "3": "？" }, review: { "1": rv(["Y3", "Y1"]), "3": rv("休", { note: "像休息", page: "5" }) } },
+      { name: "覃冠风", days: { "1": "Y1" } },                                                                                              // 只差一个字的有两位（覃冠青、覃冠森，这次导入里都没有）→ 姓名存疑
+      { name: "慕容白", bh: "888", days: { "1": "Y3" } },                                                                                   // 只差一个字的一位，但编号对不上 → 姓名存疑
+      { name: "祁同玮", bh: "306", days: { "1": "Y1" } },
+      { name: "祁同伟", days: { "2": "Y3" }, nameReview: rv(["祁同玮"], { note: "最后一个字像「伟」", page: 1 }) },                           // AI 自己标了存疑：不猜
+      { name: "皇甫浩", bh: "307", days: { "1": "Y1", "2": "Y1" } },
+      { name: "皇甫灏", days: { "1": "Y1", "2": "Y3" }, nameReview: rv([], { note: "灏字看不清" }) },                                       // AI 标了存疑；这次导入里另有 皇甫浩 → 指定是他时并进那一行
+      { name: "皇甫恩", days: { "4": "？" }, review: { "4": rv([], { note: "" }) } },
+      { name: "端木磊", days: { "1": "Y1" }, nameReview: rv([], { note: "名单里没见过" }) } ] }] };
+    const dry = await tokPost("/api/import/kaoqin", { dryRun: true, data: file });
+    const dch = (l) => ((dry.changes || []).find((c) => c.label === l) || { diff: [] }).diff;
+    if (dry.ok && dry.dryRun && dry.summary.review === 3 && dry.summary.nameReview === 5 && dry.summary.addPeople === 10 && /姓名自动校准：ci校准甲「缪旭皓」→「缪旭尧」/.test((dry.warnings || []).join("|"))
+      && !(dry.warnings || []).some((w) => /覃冠风|慕容白|皇甫灏/.test(w))
+      && dch("ci校准甲 缪旭尧").some((x) => x.f === "name" && x.from === "缪旭皓" && x.to === "缪旭尧") && dch("ci校准甲 覃冠霖").some((x) => x.f === "review" && x.to === "2 处")
+      && dch("ci校准甲 覃冠风").some((x) => x.f === "nameReview" && /系统发现/.test(x.to)) && dch("ci校准甲 祁同伟").some((x) => x.f === "nameReview" && /AI 标记存疑/.test(x.to)))
+      ok("预览：存疑收了几处（summary.review / nameReview）、每个人的改动里有「识别存疑（？+ 原图）」「姓名存疑」「姓名自动校准」；姓名按历史考勤自动校准（只差一个字、编号对得上、这次导入里没有那个人）");
+    else fail("kq review dry-run", JSON.stringify({ ok: dry.ok, err: errOf(dry), summary: dry.summary, warn: dry.warnings, ch: (dry.changes || []).filter((c) => /缪旭|覃冠风|覃冠霖/.test(c.label)) }).slice(0, 900));
+    const cm = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-review", data: file });
+    const kq = async () => jget("/api/kaoqin/data?m=" + RM);
+    const person = (d, g, n) => ((d.teams || []).find((t) => t.grp === g) || { people: [] }).people.find((p) => p.name === n);
+    const v1 = await jget("/api/kaoqin/review?m=" + RM), k1 = await kq();
+    const it = (v, g, n, d) => (v.items || []).find((x) => x.grp === g && x.name === n && x.d === d);
+    const c1 = it(v1, "ci校准甲", "覃冠霖", 1), mb = it(v1, "ci校准甲", "慕容白", 0), qg = it(v1, "ci校准甲", "覃冠风", 0), qt = it(v1, "ci校准甲", "祁同伟", 0);
+    const sg = (x) => (x ? x.suggest.join() : "∅");
+    if (cm.ok && cm.summary.review === 3 && v1.ok && v1.items.length === 8 && c1 && c1.kind === "cell" && c1.suggest.join() === "Y3,Y1" && c1.hasCrop === true && !("crop" in c1) && c1.box.join() === "96,96,144,144" && c1.page === "3" && /划改/.test(c1.note)
+      && sg(it(v1, "ci校准甲", "覃冠霖", 3)) === "休" && it(v1, "ci校准甲", "皇甫恩", 4)
+      && qg && qg.kind === "name" && qg.src === "auto" && sg(qg) === "覃冠青,覃冠森"
+      && mb && mb.kind === "name" && sg(mb) === "慕容泊" && /编号对不上/.test(mb.note)
+      && qt && qt.src === "ai" && qt.hasCrop === true && it(v1, "ci校准甲", "皇甫灏", 0).src === "ai" && it(v1, "ci校准甲", "端木磊", 0)
+      && !person(k1, "ci校准甲", "缪旭皓") && person(k1, "ci校准甲", "缪旭尧") && v1.auto.length === 1 && v1.auto[0].raw === "缪旭皓" && v1.auto[0].name === "缪旭尧"
+      && v1.moves.some((m) => m.name === "缪旭尧" && m.grp === "ci校准甲" && m.from.grp === "ci历" && m.from.banzu === "甲" && m.banzu === "甲") && v1.moves.some((m) => m.name === "皇甫浩" && m.from.banzu === "丙" && m.banzu === "" && m.grp !== m.from.grp) && !v1.moves.some((m) => m.name === "皇甫恩"))   // 皇甫浩 这次没写班组：班组不算变了，列出来是因为换了队伍
+      ok("写入后 GET /api/kaoqin/review：待校准 = 格子仍是「？」的存疑（候选值、裁片、格子框、页码原样）+ 姓名存疑（系统发现的带候选人和原因，AI 标的带裁片）；自动校准过的姓名单列；队伍 / 班组和以前不一样的人单列");
+    else fail("kq review view", JSON.stringify({ cm: cm && { ok: cm.ok, err: errOf(cm), s: cm.summary }, items: v1.items && v1.items.map((x) => [x.grp, x.name, x.d, x.kind, x.src, x.suggest, x.page, x.box]), c1: c1 && { hasCrop: c1.hasCrop, note: c1.note }, auto: v1.auto, moves: v1.moves && v1.moves.map((m) => [m.grp, m.name, m.banzu, m.from]) }).slice(0, 900));
+    const cr1 = await jget("/api/kaoqin/review/crop?m=" + RM + "&grp=" + encodeURIComponent("ci校准甲") + "&name=" + encodeURIComponent("覃冠霖") + "&d=1");
+    const crGone = await jget("/api/kaoqin/review/crop?m=" + RM + "&grp=" + encodeURIComponent("ci校准甲") + "&name=" + encodeURIComponent("缪旭尧") + "&d=1");
+    if (cr1.ok && cr1.crop === CROP && cr1.box.join() === "96,96,144,144" && crGone.ok === false) ok("GET /api/kaoqin/review/crop：清单不带图，打开哪一处才取那一处的原图；没有存疑记录的返回 404");
+    else fail("kq review crop", JSON.stringify({ cr1: cr1 && { ok: cr1.ok, same: cr1.crop === CROP, box: cr1.box }, crGone }).slice(0, 300));
+    // 改格子即校准：选了候选值 → suggest；另外定的 → manual；看不清维持「？」→ keep（重复点不重复记）
+    const f1 = await jpost("/api/kaoqin/cells", { m: RM, cells: [{ grp: "ci校准甲", name: "覃冠霖", d: 1, code: "Y3" }] });
+    const f2 = await jpost("/api/kaoqin/cell", { m: RM, grp: "ci校准甲", name: "覃冠霖", d: 3, code: "1" });
+    const kp = await jpost("/api/kaoqin/review/keep", { m: RM, grp: "ci校准甲", name: "皇甫恩", d: 4 });
+    const kp2 = await jpost("/api/kaoqin/review/keep", { m: RM, grp: "ci校准甲", name: "皇甫恩", d: 4 });
+    const kpGone = await jpost("/api/kaoqin/review/keep", { m: RM, grp: "ci校准甲", name: "覃冠霖", d: 1 });
+    const v2 = await jget("/api/kaoqin/review?m=" + RM), k2 = await kq();
+    const log1 = await (await tokGet("/api/import/kaoqin/cal-log?month=" + RM)).json();
+    const lg = (o) => log1.items.find((x) => Object.entries(o).every(([k, v]) => x[k] === v));
+    if (f1.ok && f2.ok && kp.ok && kp2.ok && kpGone.ok === false && v2.items.length === 5 && !it(v2, "ci校准甲", "覃冠霖", 1) && !it(v2, "ci校准甲", "覃冠霖", 3) && !it(v2, "ci校准甲", "皇甫恩", 4)
+      && person(k2, "ci校准甲", "覃冠霖").days["1"] === "Y3" && person(k2, "ci校准甲", "覃冠霖").days["3"] === "1" && person(k2, "ci校准甲", "皇甫恩").days["4"] === "？"
+      && lg({ kind: "cell", name: "覃冠霖", d: 1, raw: "？", result: "Y3", how: "suggest" }) && JSON.stringify(lg({ kind: "cell", name: "覃冠霖", d: 1 }).suggest) === JSON.stringify(["Y3", "Y1"])
+      && lg({ kind: "cell", name: "覃冠霖", d: 3, result: "1", how: "manual" }) && lg({ kind: "cell", name: "皇甫恩", d: 4, result: "？", how: "keep" })
+      && lg({ kind: "name", grp: "ci校准甲", raw: "缪旭皓", result: "缪旭尧", how: "auto" }) && log1.items.filter((x) => x.how === "keep").length === 1 && log1.items.length === 4 && !("by" in log1.items[0]))
+      ok("改格子即校准（任何写入口）：选了候选值 / 另外定的 / 维持「？」都进校准日志（GET /api/import/kaoqin/cal-log，令牌可读、不含操作人）；维持过的不重复记；已校准的再维持 → 404");
+    else fail("kq review fix", JSON.stringify({ f1, f2, kp, kp2, kpGone, n: v2.items.length, d: [person(k2, "ci校准甲", "覃冠霖"), person(k2, "ci校准甲", "皇甫恩")], log: log1.items }).slice(0, 900));
+    // 姓名存疑的结论：是已有的某个人（那一行不存在 → 改名；已存在 → 并入，那边已有的格子不覆盖）/ 名字没错
+    const nPick = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "覃冠风", action: "pick", toName: "覃冠青" });
+    const nMerge = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "祁同伟", action: "pick", toName: "祁同玮" });
+    const nMerge2 = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "皇甫灏", action: "pick", toName: "皇甫浩" });
+    const nKeep = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "端木磊", action: "keep" });
+    const nPickBh = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "慕容白", action: "pick", toName: "慕容泊" });
+    const v3 = await jget("/api/kaoqin/review?m=" + RM), k3 = await kq();
+    const qiw = person(k3, "ci校准甲", "祁同玮"), hf = person(k3, "ci校准甲", "皇甫浩");
+    if (nPick.ok && !nPick.merged && nMerge.ok && nMerge.merged && nMerge.moved === 1 && !nMerge.dropped && nMerge2.ok && nMerge2.merged && nMerge2.dropped === 2 && nKeep.ok && nPickBh.ok && !nPickBh.merged && !v3.items.length
+      && person(k3, "ci校准甲", "覃冠青") && person(k3, "ci校准甲", "覃冠青").days["1"] === "Y1" && !person(k3, "ci校准甲", "覃冠风") && person(k3, "ci校准甲", "慕容泊") && !person(k3, "ci校准甲", "慕容白")
+      && qiw && qiw.days["1"] === "Y1" && qiw.days["2"] === "Y3" && !person(k3, "ci校准甲", "祁同伟")
+      && hf && hf.days["1"] === "Y1" && hf.days["2"] === "Y1" && !person(k3, "ci校准甲", "皇甫灏") && person(k3, "ci校准甲", "端木磊"))
+      ok("姓名存疑的结论：指定是已有的某个人——那一行还没有就改名、已经有了就并进去（空着的格子搬过去，那边已有的不覆盖）；「名字没错」照留；结论都不再列在待校准里");
+    else fail("kq review name", JSON.stringify({ nPick, nMerge, nMerge2, nKeep, items: v3.items.map((x) => x.name), names: ["覃冠青", "覃冠风", "祁同玮", "祁同伟", "皇甫浩", "皇甫灏", "端木磊"].map((n) => n + ":" + JSON.stringify((person(k3, "ci校准甲", n) || {}).days)) }).slice(0, 700));
+    // 队伍 / 班组变了：确认没错（这个月不再列）；或者按以前的改回去
+    const mvOk = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "缪旭尧", action: "move", confirm: true });
+    const mvBack = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "祁同玮", action: "move", toGrp: "ci历", banzu: "甲" });
+    const v4 = await jget("/api/kaoqin/review?m=" + RM), k4 = await kq();
+    const log2 = await (await tokGet("/api/import/kaoqin/cal-log?month=" + RM)).json();
+    const ps = await jget("/api/kaoqin/persons?q=" + encodeURIComponent("覃") + "&m=" + RM);
+    const ps2 = await jget("/api/kaoqin/persons?q=" + encodeURIComponent("缪") + "&m=" + RM);
+    const qin = person(k4, "ci历", "祁同玮");
+    if (mvOk.ok && mvBack.ok && !mvBack.merged && v3.moves.some((m) => m.name === "缪旭尧" && m.from.grp === "ci历" && m.banzu === "甲") && v3.moves.some((m) => m.name === "皇甫浩" && m.from.banzu === "丙")
+      && !v4.moves.some((m) => m.name === "缪旭尧") && !v4.moves.some((m) => m.name === "祁同玮") && v4.moves.some((m) => m.name === "皇甫浩")
+      && person(k4, "ci校准甲", "缪旭尧") && qin && qin.banzu === "甲" && qin.days["1"] === "Y1" && qin.days["2"] === "Y3" && !person(k4, "ci校准甲", "祁同玮")
+      && log2.items.some((x) => x.kind === "move" && x.name === "缪旭尧" && x.how === "keep" && x.result === "ci校准甲|甲") && log2.items.some((x) => x.kind === "move" && x.name === "祁同玮" && x.how === "manual" && x.result === "ci历|甲")
+      && log2.items.some((x) => x.kind === "name" && x.raw === "覃冠风" && x.result === "覃冠青" && x.how === "suggest") && log2.items.some((x) => x.kind === "name" && x.raw === "端木磊" && x.how === "keep")
+      && ps.persons.length === 3 && ps.persons.find((p) => p.name === "覃冠霖").inMonth && ps.persons.find((p) => p.name === "覃冠青").inMonth && !ps.persons.find((p) => p.name === "覃冠森").inMonth
+      && ps2.persons.length === 1 && ps2.persons[0].name === "缪旭尧" && ps2.persons[0].inMonth)
+      ok("队伍 / 班组和以前不一样的人：「队伍班组没错」或改回去之后这个月不再列（都进校准日志）；GET /api/kaoqin/persons 能按字找历史考勤里的人");
+    else fail("kq review move", JSON.stringify({ mvOk, mvBack, m3: v3.moves.map((m) => [m.name, m.grp, m.banzu, m.from.grp, m.from.banzu]), m4: v4.moves.map((m) => m.name), qin, my: person(k4, "ci校准甲", "缪旭尧"), log: log2.items.map((x) => [x.kind, x.name, x.raw, x.result, x.how]), ps: ps.persons, ps2: ps2.persons }).slice(0, 900));
+    // 撤销：整组替换前的存疑记录（连同「维持」的状态）一起恢复；导入之后改过格子的 → 冲突、不动
+    const uf = (two) => ({ month: UM, teams: [{ grp: "ci撤销", people: [{ name: "宇文拓", days: two ? { "1": "？", "2": "？" } : { "1": "？" }, review: two ? { "1": rv(["Y3"]), "2": rv(["1"]) } : { "1": rv(["Y3"]) } }] }] });
+    await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-rv-u1", data: uf(false) });
+    await jpost("/api/kaoqin/review/keep", { m: UM, grp: "ci撤销", name: "宇文拓", d: 1 });
+    const u2 = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-rv-u2", data: uf(true) });
+    const vu1 = await jget("/api/kaoqin/review?m=" + UM);
+    const un = await tokPost("/api/import/batches/" + ((u2.batch || {}).id) + "/undo", {});
+    const vu2 = await jget("/api/kaoqin/review?m=" + UM), ku2 = await jget("/api/kaoqin/data?m=" + UM);
+    const u3 = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-rv-u3", data: uf(true) });
+    await jpost("/api/kaoqin/cell", { m: UM, grp: "ci撤销", name: "宇文拓", d: 2, code: "1" });
+    const vu3 = await jget("/api/kaoqin/review?m=" + UM);
+    const un3 = await tokPost("/api/import/batches/" + ((u3.batch || {}).id) + "/undo", {});
+    const vu4 = await jget("/api/kaoqin/review?m=" + UM), ku4 = await jget("/api/kaoqin/data?m=" + UM);
+    const ywt = (k) => JSON.stringify((person(k, "ci撤销", "宇文拓") || {}).days);
+    if (u2.ok && vu1.items.length === 2 && un.ok && un.undone === 1 && !un.conflicts && vu2.items.length === 0 && vu2.auto.length === 0 && ywt(ku2) === JSON.stringify({ "1": "？" })
+      && u3.ok && vu3.items.length === 1 && vu3.items[0].d === 1 && un3.ok === false && /又被改过/.test(un3.error || "") && vu4.items.length === 1 && ywt(ku4) === JSON.stringify({ "1": "？", "2": "1" }))
+      ok("撤销导入批次：整组替换前的存疑记录（连同「维持」的状态）一起恢复；导入之后人改过格子的班组算冲突、整组不动（校准结果保留）");
+    else fail("kq review undo", JSON.stringify({ u2: u2.ok, n1: vu1.items.length, un, n2: vu2.items.length, d2: ywt(ku2), u3: u3.ok, n3: vu3.items.map((x) => x.d), un3, n4: vu4.items.map((x) => x.d), d4: ywt(ku4) }).slice(0, 700));
+    // 权限：只读账号不能下结论；没有「考勤统计 · 岗效报表」权限的令牌读不了校准日志；命令行工具 cal-log
+    const vwKeep = await fetch(BASE + "/api/kaoqin/review/keep", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: JSON.stringify({ m: RM, grp: "ci校准甲", name: "皇甫恩", d: 4 }) });
+    const vwName = await fetch(BASE + "/api/kaoqin/review/name", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: JSON.stringify({ m: RM, grp: "ci校准甲", name: "端木磊", action: "keep" }) });
+    const noKq = await fetch(BASE + "/api/import/kaoqin/cal-log?month=" + RM, { headers: { Authorization: "Bearer " + scTk.token } });
+    const cc = cli(["cal-log", "--month", RM]);
+    const schRv = await (await tokGet("/api/import/schema")).json();
+    const docRv = await (await fetch(BASE + "/api-docs.md")).text();
+    if (vwKeep.status === 403 && vwName.status === 403 && noKq.status === 403 && cc.code === 0 && /考勤校准记录：共/.test(cc.out) && /人另外定的/.test(cc.out) && /缪旭皓/.test(cc.out) && /覃冠风/.test(cc.out)
+      && /识别存疑的格子/.test(docRv) && /nameReview/.test(docRv) && /cal-log/.test(docRv) && schRv.modules.kaoqin.example.teams[0].people[0].review["1"].suggest.join() === "Y3,Y1")
+      ok("权限与文档：只读账号不能下校准结论（403）；没勾选考勤板块的令牌读不了校准日志；tools/ledger-import.js cal-log 打印校准记录；接口文档 7.1 写明 review / nameReview / cal-log，示例带 review");
+    else fail("kq review perms/docs", JSON.stringify({ vwKeep: vwKeep.status, vwName: vwName.status, noKq: noKq.status, cli: cc.code + " " + cc.out.slice(0, 300), ex: schRv.modules.kaoqin.example.teams[0].people[0] }).slice(0, 700));
+    }
+
     /* ===== 意见反馈：提交 → 写确认卡 → 提出人确认 → 做 → 上线 → 验收；谁能看到、截图、待办数 =====
        三个账号各提交一条（同一个人连着提交会被节流，单独验）：只读账号 ci_viewer、录入员 ci_editor、管理员替录入员提交一条 */
     {
