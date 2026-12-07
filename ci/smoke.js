@@ -1204,7 +1204,120 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (vwKeep.status === 403 && vwName.status === 403 && noKq.status === 403 && cc.code === 0 && /考勤校准记录：共/.test(cc.out) && /人另外定的/.test(cc.out) && /缪旭皓/.test(cc.out) && /覃冠风/.test(cc.out)
       && /识别存疑的格子/.test(docRv) && /nameReview/.test(docRv) && /cal-log/.test(docRv) && schRv.modules.kaoqin.example.teams[0].people[0].review["1"].suggest.join() === "Y3,Y1")
       ok("权限与文档：只读账号不能下校准结论（403）；没勾选考勤板块的令牌读不了校准日志；tools/ledger-import.js cal-log 打印校准记录；接口文档 7.1 写明 review / nameReview / cal-log，示例带 review");
-    else fail("kq review perms/docs", JSON.stringify({ vwKeep: vwKeep.status, vwName: vwName.status, noKq: noKq.status, cli: cc.code + " " + cc.out.slice(0, 300), ex: schRv.modules.kaoqin.example.teams[0].people[0] }).slice(0, 700));
+      else fail("kq review perms/docs", JSON.stringify({ vwKeep: vwKeep.status, vwName: vwName.status, noKq: noKq.status, cli: cc.code + " " + cc.out.slice(0, 300), ex: schRv.modules.kaoqin.example.teams[0].people[0] }).slice(0, 700));
+
+    /* ===== 队伍管理：整队改名 / 并入 / 删除；勾选删除人员；删除前先备份、7 天内撤销；「队伍 / 班组要确认的人」整批处理。
+       月份用 2099-11（历史）、2099-12（这个月，照 12 月线上的样子：队伍 + 工程 + 班组被写成一个名字） ===== */
+    {
+    const GM = "2099-12", GH = "2099-11";
+    const g = async () => jget("/api/kaoqin/data?m=" + GM), rvw = async () => jget("/api/kaoqin/review?m=" + GM);
+    const names = (d, t) => ((d.teams || []).find((x) => x.grp === t) || { people: [] }).people.map((p) => p.name).sort().join();
+    const call = async (p, b, h) => { const r = await fetch(BASE + p, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, h || hdr), body: JSON.stringify(b) }); let j = null; try { j = await r.json(); } catch (e) {} return { s: r.status, j }; };
+    const mvN = (v) => v.moves.map((m) => m.name).sort().join(), srt = (a) => JSON.stringify(a.slice().sort());
+    const auditHas = (a, action, re) => a.logs.some((l) => l.action === action && re.test(l.detail || ""));
+    await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-tm-hist", data: { month: GH, teams: [
+      { grp: "ci坛丰", people: [{ name: "漆雕仁", bh: "501", banzu: "甲", gongcheng: "压出", gangwei: "主手", days: { "1": "Y1" } }, { name: "漆雕义", bh: "502", banzu: "甲", days: { "1": "Y1" } }, { name: "漆雕礼", bh: "503", banzu: "甲", days: { "1": "Y1" } }, { name: "亓官信", bh: "504", banzu: "乙", days: { "1": "Y1" } }] },
+      { grp: "ci海潮", people: [{ name: "闻人恭", bh: "601", banzu: "丙", gongcheng: "压延", gangwei: "副手", days: { "1": "Y1" } }] }] } });
+    await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-tm-cur", data: { month: GM, teams: [
+      { grp: "ci坛丰钢压出A组", people: [{ name: "漆雕仁", days: { "1": "Y1", "2": "Y1", "3": "1" } }, { name: "漆雕义", days: { "1": "Y1" } }, { name: "漆雕礼", bh: "503", banzu: "甲", days: { "1": "Y1", "2": "H" } }, { name: "闻人恭", days: { "1": "Y3", "2": "Y3" } }] },
+      { grp: "ci多余", people: [{ name: "东郭时", days: { "1": "Y1", "2": "Y3" } }] },
+      { grp: "ci要删", people: [{ name: "南宫适", days: { "1": "1" } }, { name: "北宫酌", days: { "1": "2", "2": "？" }, review: { "2": rv(["休", "Y1"], { note: "像休息" }) } }] }] } });
+    const a1 = await rvw(), a2 = await g();
+    if (a1.ok && mvN(a1) === "漆雕义,漆雕仁,漆雕礼,闻人恭" && a1.teamsBefore && a1.teamsBefore.month === GH && a1.teamsBefore.teams.join() === "ci坛丰,ci海潮" && srt(a1.newTeams) === JSON.stringify(["ci坛丰钢压出A组", "ci多余", "ci要删"])
+      && Array.isArray(a1.delUndo) && a1.delUndo.length === 0 && names(a2, "ci坛丰钢压出A组") === "漆雕义,漆雕仁,漆雕礼,闻人恭")
+      ok("队伍管理之前：这个月 3 个队伍名都是新的（历史 2099-11 只有 ci坛丰、ci海潮），4 个人列在「队伍 / 班组和以前不一样」；备份清单 delUndo 是空的");
+    else fail("kq team before", JSON.stringify({ ok: a1.ok, mv: mvN(a1), tb: a1.teamsBefore, nt: a1.newTeams, du: a1.delUndo, teams: a2.teams.map((t) => t.grp + ":" + t.people.map((p) => p.name).join("/")) }).slice(0, 700));
+    // 整队改名：新名字这个月还没有
+    const b1 = await call("/api/kaoqin/team", { m: GM, grp: "ci坛丰钢压出A组", action: "rename", to: "ci坛丰" }), b2 = await g(), b3 = await rvw();
+    const brr = person(b2, "ci坛丰", "漆雕仁");
+    if (b1.s === 200 && b1.j.ok && b1.j.people === 4 && b1.j.merged === false && names(b2, "ci坛丰") === "漆雕义,漆雕仁,漆雕礼,闻人恭" && !names(b2, "ci坛丰钢压出A组") && brr && brr.days["3"] === "1"
+      && srt(b3.newTeams) === JSON.stringify(["ci多余", "ci要删"]) && mvN(b3) === "闻人恭" && auditHas(await jget("/api/admin/audit?limit=400"), "kaoqin_team_rename", /ci坛丰钢压出A组 → ci坛丰/))
+      ok("整队改名（新名字这个月还没有）：人、班次格一起过去，「新队伍」标记没了；回到历史队伍名的人不再列在「队伍 / 班组和以前不一样」；记审计");
+    else fail("kq team rename", JSON.stringify({ s: b1.s, j: b1.j, a: names(b2, "ci坛丰"), gone: !names(b2, "ci坛丰钢压出A组"), rr: brr, nt: b3.newTeams, mv: mvN(b3) }).slice(0, 600));
+    // 全部改回去
+    const c1 = await jpost("/api/kaoqin/review/moves", { m: GM, action: "back" }), c2 = await g(), c3 = await rvw(), lg3 = await (await tokGet("/api/import/kaoqin/cal-log?month=" + GM)).json(), au3 = await jget("/api/admin/audit?limit=400");
+    const wr = person(c2, "ci海潮", "闻人恭");
+    if (c1.ok && c1.n === 1 && !c1.merged && !c1.failed.length && wr && wr.banzu === "丙" && wr.gongcheng === "压延" && wr.gangwei === "副手" && wr.days["1"] === "Y3" && wr.days["2"] === "Y3" && !person(c2, "ci坛丰", "闻人恭")
+      && mvN(c3) === "" && names(c2, "ci坛丰") === "漆雕义,漆雕仁,漆雕礼" && lg3.items.some((x) => x.kind === "move" && x.name === "闻人恭" && x.how === "manual" && x.result === "ci海潮|丙") && auditHas(au3, "kq_review_moves", /全部改回/))
+      ok("「全部改回去」：一次把列着的人都挪回以前的队伍，班组 / 工程 / 岗位也照以前（班次格跟着走）；清单清空；校准日志、审计各记一笔");
+    else fail("kq moves back", JSON.stringify({ c1, wr, mv: mvN(c3), a: names(c2, "ci坛丰"), log: lg3.items.map((x) => [x.kind, x.name, x.result, x.how]) }).slice(0, 600));
+    // 全部没错；然后并进已有的队伍
+    await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-tm-wrong", data: { month: GM, teams: [{ grp: "ci错队", people: [{ name: "亓官信", days: { "1": "Y1" } }] }] } });
+    const d0 = await rvw(), d1 = await jpost("/api/kaoqin/review/moves", { m: GM, action: "keep" }), d2 = await rvw();
+    const e1 = await call("/api/kaoqin/team", { m: GM, grp: "ci错队", action: "rename", to: "ci坛丰" }), e2 = await g();
+    if (mvN(d0) === "亓官信" && d1.ok && d1.n === 1 && d2.moves.length === 0 && names(e2, "ci错队") === "" && e1.s === 200 && e1.j.ok && e1.j.merged === true && names(e2, "ci坛丰") === "亓官信,漆雕义,漆雕仁,漆雕礼" && person(e2, "ci坛丰", "亓官信").days["1"] === "Y1")
+      ok("「全部没错」：整批确认，人留在现在的队伍、不再列；队伍并进已有的队伍：那边没有同名的，整队过去");
+    else fail("kq moves keep/merge", JSON.stringify({ d0: mvN(d0), d1, d2: mvN(d2), e1, a: names(e2, "ci坛丰") }).slice(0, 500));
+    // 并入时那边有同名的人 → 409、不动；同名处理掉以后能并
+    await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-tm-dup", data: { month: GM, teams: [{ grp: "ci并队", people: [{ name: "南宫适", days: { "1": "Y3" } }, { name: "西郭衡", days: { "1": "H" } }] }] } });
+    const f1 = await call("/api/kaoqin/team", { m: GM, grp: "ci并队", action: "rename", to: "ci要删" }), f2 = await g();
+    const f3 = await jpost("/api/kaoqin/person", { m: GM, grp: "ci并队", name: "南宫适", action: "rename", newName: "南宫寅" });
+    const f4 = await call("/api/kaoqin/team", { m: GM, grp: "ci并队", action: "rename", to: "ci要删" }), f5 = await g();
+    const fy = person(f5, "ci要删", "南宫寅");
+    if (f1.s === 409 && f1.j.ok === false && /同名的 1 人/.test(f1.j.error || "") && JSON.stringify(f1.j.dup) === JSON.stringify(["南宫适"]) && names(f2, "ci并队") === "南宫适,西郭衡" && names(f2, "ci要删") === "北宫酌,南宫适"
+      && f3.ok && f4.s === 200 && f4.j.ok && f4.j.merged === true && names(f5, "ci并队") === "" && names(f5, "ci要删") === "北宫酌,南宫寅,南宫适,西郭衡" && fy && fy.days["1"] === "Y3" && person(f5, "ci要删", "西郭衡").days["1"] === "H")
+      ok("并入已有的队伍：那边有同名的人 → 不动，409 并列出是谁；把同名处理掉（其中一行改名）以后能并，班次格都在");
+    else fail("kq team merge dup", JSON.stringify({ f1, a1: names(f2, "ci并队"), b1: names(f2, "ci要删"), f3, f4, a2: names(f5, "ci并队"), b2: names(f5, "ci要删"), fy }).slice(0, 600));
+    const v1 = await call("/api/kaoqin/team", { m: GM, grp: "ci要删", action: "rename", to: "" }), v2 = await call("/api/kaoqin/team", { m: GM, grp: "ci要删", action: "rename", to: "甲|乙" }), v3 = await call("/api/kaoqin/team", { m: GM, grp: "ci要删", action: "rename", to: "ci要删" });
+    const v4 = await call("/api/kaoqin/team", { m: GM, grp: "ci没有这个队", action: "delete" }), v5 = await call("/api/kaoqin/team", { m: GM, grp: "ci要删", action: "xx" }), v6 = await call("/api/kaoqin/restore", { m: GM, id: "!" }), v7 = await call("/api/kaoqin/people/delete", { m: GM, people: [] });
+    if (v1.s === 400 && v2.s === 400 && v3.s === 400 && v4.s === 404 && v5.s === 400 && v6.s === 400 && v7.s === 400 && names(await g(), "ci要删") === "北宫酌,南宫寅,南宫适,西郭衡")
+      ok("参数不对都拦下（空名 / 带竖线 / 和现在一样 / 没有这个队伍 404 / 不认识的动作 / 撤销的编号不对 / 空名单），数据不动");
+    else fail("kq team validate", [v1.s, v2.s, v3.s, v4.s, v5.s, v6.s, v7.s].join("/"));
+    // 整队统一 班组 / 工程 → 删除整队（先备份）
+    const h1 = await call("/api/kaoqin/team", { m: GM, grp: "ci要删", action: "rename", to: "ci新队", banzu: "丙", gongcheng: "压出", gangwei: "" }), h2 = await g(), h3 = await rvw();
+    const four = ((h2.teams || []).find((t) => t.grp === "ci新队") || { people: [] }).people;
+    if (h1.s === 200 && h1.j.ok && h1.j.merged === false && four.length === 4 && four.every((p) => p.banzu === "丙" && p.gongcheng === "压出" && !p.gangwei) && srt(h3.newTeams) === JSON.stringify(["ci多余", "ci新队"]) && !names(h2, "ci要删"))
+      ok("整队改名时可以顺手把这一队所有人的 班组 / 工程 / 岗位 统一（留空的不改）");
+    else fail("kq team unify", JSON.stringify({ h1, four, nt: h3.newTeams }).slice(0, 500));
+    const i1 = await call("/api/kaoqin/team", { m: GM, grp: "ci新队", action: "delete" }), i2 = await g(), i3 = await rvw(), auI = await jget("/api/admin/audit?limit=400");
+    if (i1.s === 200 && i1.j.ok && i1.j.people === 4 && i1.j.cells === 5 && i1.j.review === 1 && names(i2, "ci新队") === "" && (i2.teams || []).map((t) => t.grp).sort().join() === "ci坛丰,ci多余,ci海潮" && !it(i3, "ci新队", "北宫酌", 2) && i3.delUndo.length === 1
+      && i3.delUndo[0].label === "队伍「ci新队」" && i3.delUndo[0].n === 4 && i3.delUndo[0].cells === 5 && i3.delUndo[0].review === 1 && i3.delUndo[0].id && i3.delUndo[0].at <= Date.now() && auditHas(auI, "kaoqin_team_del", /ci新队/))
+      ok("删除整队：人和班次格、识别存疑记录一起删；GET /api/kaoqin/review 的 delUndo 列出这次删除（名字、人数、格数、几处识别存疑、时间），新的在前；记审计");
+    else fail("kq team delete", JSON.stringify({ i1, teams: (i2.teams || []).map((t) => t.grp), du: i3.delUndo }).slice(0, 500));
+    const ID_TEAM = i3.delUndo[0].id;
+    // 勾选删除 → 撤销不盖掉后来填的；编号列的 × 走同一个接口，也能撤销
+    const j1 = await call("/api/kaoqin/people/delete", { m: GM, people: [{ grp: "ci坛丰", name: "漆雕义" }, { grp: "ci海潮", name: "闻人恭" }, { grp: "ci没有", name: "无此人" }] }), j2 = await g(), j3 = await rvw(), auJ = await jget("/api/admin/audit?limit=400");
+    await jpost("/api/kaoqin/person", { m: GM, grp: "ci海潮", name: "闻人恭", action: "add", banzu: "丙" });
+    await jpost("/api/kaoqin/cell", { m: GM, grp: "ci海潮", name: "闻人恭", d: 1, code: "E" });
+    const l1 = await jpost("/api/kaoqin/person", { m: GM, grp: "ci坛丰", name: "漆雕礼", action: "del" }), l2 = await rvw(), l3 = await g();
+    const ID_SEL = j3.delUndo[0] && j3.delUndo[0].id, ID_ONE = l2.delUndo[0] && l2.delUndo[0].id;
+    const m1 = await call("/api/kaoqin/restore", { m: GM, id: ID_ONE }), m2 = await g(), m3 = await rvw(), mAgain = await call("/api/kaoqin/restore", { m: GM, id: ID_ONE });
+    const ml = person(m2, "ci坛丰", "漆雕礼");
+    const n1 = await call("/api/kaoqin/restore", { m: GM, id: ID_SEL }), n2 = await g(), n3 = await rvw(), nw = person(n2, "ci海潮", "闻人恭");
+    if (j1.s === 200 && j1.j.ok && j1.j.people === 2 && j1.j.cells === 3 && names(j2, "ci坛丰") === "亓官信,漆雕仁,漆雕礼" && names(j2, "ci海潮") === "" && j3.delUndo.length === 2 && j3.delUndo[0].label === "勾选的人员" && j3.delUndo[0].n === 2 && j3.delUndo[0].cells === 3
+      && auditHas(auJ, "kaoqin_people_del", /漆雕义/) && auditHas(auJ, "kaoqin_people_del", /闻人恭/)
+      && l1.ok && l1.people === 1 && l1.cells === 2 && names(l3, "ci坛丰") === "亓官信,漆雕仁" && l2.delUndo.length === 3 && l2.delUndo[0].label === "人员「漆雕礼」"
+      && m1.s === 200 && m1.j.ok && m1.j.people === 1 && m1.j.cells === 2 && ml && ml.bh === "503" && ml.banzu === "甲" && ml.days["1"] === "Y1" && ml.days["2"] === "H" && m3.delUndo.length === 2 && mAgain.s === 404
+      && n1.s === 200 && n1.j.ok && n1.j.people === 1 && n1.j.cells === 2 && n1.j.review === 0 && person(n2, "ci坛丰", "漆雕义").days["1"] === "Y1" && nw && nw.days["1"] === "E" && nw.days["2"] === "Y3" && n3.delUndo.length === 1)
+      ok("删除勾选的人员（一次请求、不存在的忽略）和编号列的 × / 一次只删一个人：都先备份（delUndo 列出这次删除，审计带名字）；撤销 = 还缺的人补回来、只填还空着的格子（删掉之后又填的 E 不盖）、编号 / 班组照删之前；一次备份只能撤销一次（第二次 404）");
+    else fail("kq people delete/restore", JSON.stringify({ j1, a: names(j2, "ci坛丰"), hz: names(j2, "ci海潮"), aj: [auditHas(auJ, "kaoqin_people_del", /漆雕义/), auditHas(auJ, "kaoqin_people_del", /闻人恭/)], yi: person(n2, "ci坛丰", "漆雕义"), du3: j3.delUndo, l1, duL: l2.delUndo.map((x) => x.label), m1, ml, mAgain: mAgain.s, duM: m3.delUndo.map((x) => x.label), n1, nw, duN: n3.delUndo.map((x) => x.label) }).slice(0, 1500));
+    const o1 = await call("/api/kaoqin/restore", { m: GM, id: ID_TEAM }), o2 = await g(), o3 = await rvw(), auO = await jget("/api/admin/audit?limit=400");
+    const o4 = (o2.teams || []).find((t) => t.grp === "ci新队");
+    const o5 = it(o3, "ci新队", "北宫酌", 2), ocrop = await jget("/api/kaoqin/review/crop?m=" + GM + "&grp=" + encodeURIComponent("ci新队") + "&name=" + encodeURIComponent("北宫酌") + "&d=2");
+    if (o1.s === 200 && o1.j.ok && o1.j.people === 4 && o1.j.cells === 5 && o1.j.review === 1 && o4 && o4.people.length === 4 && o4.people.every((p) => p.banzu === "丙" && p.gongcheng === "压出") && person(o2, "ci新队", "北宫酌").days["2"] === "？"
+      && o5 && o5.hasCrop === true && /像休息/.test(o5.note) && ocrop.ok && ocrop.crop === CROP && o3.delUndo.length === 0 && auditHas(auO, "kaoqin_restore", /补回 4 人 \/ 5 格 \/ 1 处识别存疑/))
+      ok("撤销删除整队：人和班次格按删之前的样子回来（整队统一过的班组、工程也在），带原图的识别存疑记录也回来（清单里带着裁片标记、取图接口取得到原图）；都撤销以后备份清单是空的；撤销记审计");
+    else fail("kq team restore", JSON.stringify({ o1, team: o4 && o4.people.map((p) => [p.name, p.banzu, p.days]), o5, ocrop: ocrop.ok, du: o3.delUndo }).slice(0, 600));
+    // 备份最多留最近 5 次：最旧的连内容一起清掉
+    const delOne = (grp, name) => jpost("/api/kaoqin/people/delete", { m: GM, people: [{ grp, name }] });
+    for (const n of ["南宫适", "南宫寅", "西郭衡", "北宫酌"]) await delOne("ci新队", n);
+    await delOne("ci多余", "东郭时");
+    const p1 = await rvw(), dataKey = "kaoqin_del_undo_" + GM + "_", lsI = await jget("/api/ls/get?keys=" + dataKey + ID_TEAM), lsL = await jget("/api/ls/get?keys=" + dataKey + p1.delUndo[0].id);
+    if (p1.delUndo.length === 5 && !p1.delUndo.some((x) => x.id === ID_TEAM) && p1.delUndo.every((x) => /^人员「.+」$/.test(x.label) && x.n === 1) && lsI.ok && !(lsI.data || {})[dataKey + ID_TEAM] && lsL.data[dataKey + p1.delUndo[0].id])
+      ok("备份最多留最近 5 次：第 6 次删除以后最旧的那次从清单里去掉、云端的内容一起清掉（还在清单里的内容取得到）");
+    else fail("kq del undo max", JSON.stringify({ du: p1.delUndo.map((x) => [x.label, x.n]), old: lsI, newest: !!lsL.data[dataKey + (p1.delUndo[0] || { id: "" }).id] }).slice(0, 500));
+    // 权限
+    const vw = (p, b) => call(p, b, vwH);
+    const q1 = await vw("/api/kaoqin/team", { m: GM, grp: "ci坛丰", action: "delete" }), q2 = await vw("/api/kaoqin/people/delete", { m: GM, people: [{ grp: "ci坛丰", name: "漆雕仁" }] }), q3 = await vw("/api/kaoqin/restore", { m: GM, id: ID_TEAM }), q4 = await vw("/api/kaoqin/review/moves", { m: GM, action: "back" });
+    const q5 = await call("/api/kaoqin/review/moves", { m: GM, action: "keep" }, edH);
+    if (q1.s === 403 && q2.s === 403 && q3.s === 403 && q4.s === 403 && names(await g(), "ci坛丰") === "亓官信,漆雕义,漆雕仁,漆雕礼" && q5.s === 200)
+      ok("只读账号不能改队伍、删人、撤销、整批处理清单（403）；录入员可以");
+    else fail("kq team perms", [q1.s, q2.s, q3.s, q4.s, q5.s].join("/"));
+    const pg = fs.readFileSync(path.join(ROOT, "kaoqin.html"), "utf8"), rd = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+    if (/function tmOpen\(/.test(pg) && /function undoDelete\(/.test(pg) && /async function rvMoveAllBack\(/.test(pg) && /function dpTeam\(/.test(pg) && /function sideKeysMove\(/.test(pg) && /api\/kaoqin\/people\/delete/.test(pg) && !/且不可撤销/.test(pg) && /队伍管理/.test(rd))
+      ok("考勤页：「队伍管理」「撤销删除」「全部改回去」「删除人员（可多选，可按队伍选）」都在；删除的提示不再写「不可撤销」；README 有说明");
+    else fail("kq team page", ["tmOpen", "undoDelete", "rvMoveAllBack", "dpTeam", "sideKeysMove"].filter((k) => !pg.includes(k)).join(",") + " readme=" + /队伍管理/.test(rd) + " old=" + /且不可撤销/.test(pg));
+    }
     }
 
     /* ===== 意见反馈：提交 → 写确认卡 → 提出人确认 → 做 → 上线 → 验收；谁能看到、截图、待办数 =====
