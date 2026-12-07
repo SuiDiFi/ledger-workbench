@@ -525,7 +525,7 @@
             <small id="umRoleDesc">-</small>
           </div>
           <button id="umAdminBtn" style="display:none" onclick="openModule('/admin'); closeUserMenu();">
-            <span>⚙</span><span>系统管理与在线更新</span>
+            <span>⚙</span><span>系统管理</span>
             <span class="um-badge" id="umUpBadge" style="display:none">有新版本</span>
           </button>
           <button onclick="openPwdModal(); closeUserMenu();">
@@ -687,6 +687,7 @@
   </div>
 </div>
 
+<script src="/assets/modules.js"></script>
 <script>
 const ICONS = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
@@ -708,6 +709,9 @@ const ICONS = {
   message: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="11" y2="13"/></svg>',
 };
 
+// 板块的名称、说明、搜索词都在登记表 assets/modules.js 里（全站只有那一份）：name = 简称（左侧栏显示的），
+// full = 全称（悬停提示、浏览器标签）。导入令牌的「可导入板块」、给 AI 的接入说明、意见反馈的「板块」也从它取，这里只管分组和顺序。
+const MOD = (id) => LedgerModules.byId(id);
 const GROUPS = [
   {
     id: "overview", title: "总览", desc: "核心指标与快捷导航", color: "#2563eb", bg: "#eff6ff", icon: "home",
@@ -716,35 +720,17 @@ const GROUPS = [
     ]
   },
   // 分组按每天的操作顺序排（与总览页「今日工作流」一致）：上午用到的板块带 step 序号，照着从上往下做。
-  // 导入令牌的「可导入板块」、给 AI 的接入说明是按板块名称（name）对上的，改 name 要同步 server.js 的 IMPORT_GROUPS 与 admin-v2.html。
   {
     id: "daily", title: "十二点半前完成", desc: "每天上午用到的板块，照着序号 1–7 从上往下做", color: "#2563eb", bg: "#eff6ff", icon: "clock",
-    items: [
-      { id: "weigh", step: 1, path: "/weigh", name: "原料称重管理系统", desc: "原料登记表、称重与收紧记录", icon: "scale", kw: "weigh chengzhong 原料 称重 登记 称重数据 差异重量" },
-      { id: "huisi-fhj", step: 2, path: "/huisi-fhj", name: "回丝与返回胶汇总", desc: "架数汇总、回丝与返回胶库存", icon: "layers", kw: "huisi fhj 返回胶 库存 汇总" },
-      { id: "wms", step: 3, path: "/wms", name: "物料收发存系统", desc: "计划 / 进仓 / 领用 / 结存台账", icon: "box", kw: "wms wuliao 物料 收发存 进仓 领用 异常胶料 原材料单" },
-      { id: "glm", step: 4, path: "/glm", name: "隔离膜台账看板", desc: "隔离膜消耗与月度指标看板", icon: "film", kw: "glm gelimo 隔离膜 月度" },
-      // 产量统计报表内嵌在本页（原「产量统计系统」独立入口已下线），关键词里保留产量以便搜索
-      { id: "badge", step: 5, path: "/badge", name: "半制品报废与脱节", desc: "报废记录、脱节管理、产量统计与报废日报", icon: "shield", kw: "badge baofei 报废 脱节 日激励 prodembed prod chanliang 产量统计 产量日报 机台产能 组长汇总 核对报废 脱节报表" },
-      // 回丝的收进 / 发出自 2026-12-05 起在本页「数据录入」里录（原在物料收发存「每日录入 › 回丝」），关键词里留「每日录入」方便搜
-      { id: "huisi", step: 6, path: "/huisi", name: "回丝率分析看板", desc: "回丝率趋势分析、当班回丝率与每日回丝收发录入", icon: "trend", kw: "huisi 回丝率 分析 看板 每日录入 回丝录入 收发 当班 更新回丝率 回丝单" },
-      { id: "kaoqin-warn-kpi", step: 7, path: "/kaoqin-warn-kpi", name: "工时核对 · 加班管控", desc: "标准工时核对、超工时明细与在岗人员连班管控", icon: "alert", kw: "gongshi 工时 核对 chaogongshi 超工时 定员 warn jiaban 加班 预警 连班 连续 kpi 工序 班次 排休 休息 kaoqin-warn 当班人员 考勤核对 出勤名单" },
-    ]
+    items: ["weigh", "huisi-fhj", "wms", "glm", "badge", "huisi", "kaoqin-warn-kpi"].map(MOD)
   },
   {
     id: "ondemand", title: "按需查看", desc: "不在每天的流程里，需要时再打开", color: "#475569", bg: "#f1f5f9", icon: "grid",
-    items: [
-      { id: "kaoqin-gangxiao", path: "/kaoqin-gangxiao", name: "考勤统计 · 岗效报表", desc: "班组考勤录入与岗效工时、人员产出分析（二合一）", icon: "calendar", kw: "kaoqin kq 考勤 统计 班次 gangxiao gx 岗效 报表 二合一" },
-      { id: "panel", path: "/panel", name: "综合录入看板", desc: "五模块统一录入、明细查询与趋势", icon: "grid", kw: "panel zonghe 综合 看板 趋势" },
-      // 意见反馈：提想法、报问题；口头说的需求在这里记成文字（提的人确认、上线后验收），见 server.js「意见反馈」一节
-      { id: "feedback", path: "/feedback", name: "意见反馈", desc: "提想法、报问题、看处理进度", icon: "message", kw: "feedback yijian fankui 意见 反馈 建议 需求 问题 想法 bug" },
-    ]
+    items: ["kaoqin-gangxiao", "panel", "feedback"].map(MOD)
   },
   {
     id: "sys", title: "系统运维", desc: "多账号角色管理、零停机在线更新（GitHub / Gitee 双线路）与备份", color: "#b91c1c", bg: "#fef2f2", icon: "settings", adminOnly: true,
-    items: [
-      { id: "admin", path: "/admin", name: "系统管理与在线更新", desc: "账号权限、在线更新、回滚与热备", icon: "settings", kw: "admin user update backup 管理 账号 更新 回滚 备份", adminOnly: true },
-    ]
+    items: [Object.assign(MOD("admin"), { desc: "账号权限、在线更新、回滚与热备", kw: "admin user update 系统管理与在线更新 管理 账号 更新 回滚 备份" })]
   }
 ];
 
@@ -816,7 +802,7 @@ function renderSidebar() {
           const isOpen = openTabs.some(t => t.id === it.id && t.id !== "home");
           const isNew = it.id === "admin" && updateAvailable === true;
           const fbN = it.id === "feedback" ? feedbackTodo : 0;
-        return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}${isNew || fbN ? " has-new" : ""}" data-id="${it.id}" title="${esc(it.name)}"${it.step ? ` aria-label="第 ${it.step} 步，${esc(it.name)}"` : ""} onclick="openModule('${it.path}')">
+        return `<button class="nav-item${isAct ? " active" : ""}${isOpen ? " opened" : ""}${isNew || fbN ? " has-new" : ""}" data-id="${it.id}" title="${esc(it.full || it.name)}"${it.step ? ` aria-label="第 ${it.step} 步，${esc(it.full || it.name)}"` : ""} onclick="openModule('${it.path}')">
             <span class="step" aria-hidden="true">${it.step || ""}</span>
             ${ICONS[it.icon] || ICONS.grid}
             <span class="lbl">${esc(it.name)}</span>
@@ -835,7 +821,7 @@ function renderDomainGrid() {
     .filter(g => g.id !== "overview" && (!g.adminOnly || isAdmin()))
     .map(g => {
       const mods = g.items.filter(it => !it.adminOnly || isAdmin()).map(it => `
-        <button class="mod-btn" onclick="openModule('${it.path}')">
+        <button class="mod-btn" onclick="openModule('${it.path}')" title="${esc(it.full || it.name)}">
           <div class="m-top">${it.step ? `<span class="m-step">${it.step}</span>` : ""}${ICONS[it.icon] || ICONS.grid}<span>${esc(it.name)}</span></div>
           <div class="m-desc">${esc(it.desc)}</div>
         </button>
@@ -876,7 +862,7 @@ function renderRecent() {
 function renderTabs() {
   const wrap = document.getElementById("tabsScroll");
   wrap.innerHTML = openTabs.map(t => `
-    <div class="tab${t.id === activeId ? " active" : ""}" onclick="activateTab('${t.id}')" title="${esc(t.name)}">
+    <div class="tab${t.id === activeId ? " active" : ""}" onclick="activateTab('${t.id}')" title="${esc(t.full || t.name)}">
       <span class="t-title">${esc(t.name)}</span>
       ${t.closable ? `<span class="t-close" onclick="closeTab('${t.id}', event)" title="关闭标签">&times;</span>` : ""}
     </div>
@@ -891,7 +877,8 @@ function updateTopBar() {
   document.getElementById("crumbCur").textContent = tab.name;
   document.getElementById("backHomeBtn").classList.toggle("show", activeId !== "home");
   document.getElementById("btnPopout").style.display = activeId === "home" ? "none" : "";
-  document.title = activeId === "home" ? "车间台账 · 统一工作台操控台" : `${tab.name} · 车间台账操控台`;
+  // 浏览器标签页上写全称（书签、历史记录里看得懂）；界面上的标签、面包屑用简称
+  document.title = activeId === "home" ? "车间台账 · 统一工作台操控台" : `${tab.full || tab.name} · 车间台账操控台`;
 }
 
 function activateHome(opts) {
@@ -1002,7 +989,7 @@ function openModule(rawUrl) {
       const victim = openTabs.find(t => t.closable && t.id !== activeId);
       if (victim) closeTab(victim.id);
     }
-    tab = { id: mod.id, path: mod.path, url: fullUrl, name: mod.name, groupTitle: mod.groupTitle, closable: true };
+    tab = { id: mod.id, path: mod.path, url: fullUrl, name: mod.name, full: mod.full, groupTitle: mod.groupTitle, closable: true };
     openTabs.push(tab);
     const pane = document.createElement("section");
     pane.className = "pane";
@@ -1146,7 +1133,7 @@ function closePalette() { document.getElementById("paletteModal").classList.remo
 function renderPalette(q) {
   const kw = String(q || "").trim().toLowerCase();
   const list = visibleModules();
-  palFiltered = kw ? list.filter(m => (m.name + " " + m.desc + " " + m.kw + " " + m.groupTitle).toLowerCase().includes(kw)) : list;
+  palFiltered = kw ? list.filter(m => ((m.full ? m.full + " " : "") + m.name + " " + m.desc + " " + m.kw + " " + m.groupTitle).toLowerCase().includes(kw)) : list;
   if (palIndex >= palFiltered.length) palIndex = 0;
   document.getElementById("palList").innerHTML = palFiltered.length ? palFiltered.map((m, i) => `
     <div class="pal-item${i === palIndex ? " sel" : ""}" onclick="selectPalette(${i})">
@@ -1232,17 +1219,17 @@ const FLOW_PHASES = [
 // path：点条目打开的模块；clicks：打开后在页面里依次点的按钮（就是它自己的页签）；scrollTo：最后滚到哪。没有 path 的是线下事项。
 const FLOW_STEPS = [
   { id: "f1", ph: "am", text: "上传称重数据 差异重量发炼胶-核算", path: "/weigh", to: "原料称重 › 胶料称重 · 当班录入", clicks: ['.vtab[data-view="weigh"]'] },
-  { id: "f2", ph: "am", text: "返回胶汇总", path: "/huisi-fhj", to: "回丝与返回胶汇总" },
+  { id: "f2", ph: "am", text: "返回胶汇总", path: "/huisi-fhj", to: "返回胶汇总" },
   { id: "f3", ph: "am", text: "异常胶料处理", path: "/wms", to: "物料收发存 › 每日录入", clicks: ['.vtab[data-view="daily"]'] },
   { id: "f4", ph: "am", text: "开原材料单子", path: "/wms", to: "物料收发存 › 原材料", clicks: ['.vtab[data-view="mat"]'] },
-  { id: "f5", ph: "am", text: "隔离膜台账", path: "/glm", to: "隔离膜台账看板" },
-  { id: "f6", ph: "am", text: "核对报废", path: "/badge", to: "半制品报废与脱节 › 今日填报", clicks: ['#nav button[data-v="entry"]'] },
+  { id: "f5", ph: "am", text: "隔离膜台账", path: "/glm", to: "隔离膜台账" },
+  { id: "f6", ph: "am", text: "核对报废", path: "/badge", to: "报废脱节 › 今日填报", clicks: ['#nav button[data-v="entry"]'] },
   { id: "f7", ph: "am", text: "更新回丝率", path: "/huisi", to: "回丝率看板 › 数据录入", clicks: ["#tabBtnEntry"] },
   { id: "f8", ph: "am", text: "开回丝单", path: "/huisi", to: "回丝率看板 › 数据录入 · 每日录入回丝", clicks: ["#tabBtnEntry"], scrollTo: "#hsDailyTitle" },
-  { id: "f9", ph: "am", text: "当班人员考勤核对", path: "/kaoqin-warn-kpi", to: "工时核对 · 加班管控 › 超工时明细 › 每日出勤名单", clicks: ['#nav button[data-v="detail"]', '[data-act="dmode"][data-v="day"]'] },
+  { id: "f9", ph: "am", text: "当班人员考勤核对", path: "/kaoqin-warn-kpi", to: "工时核对 › 超工时明细 › 每日出勤名单", clicks: ['#nav button[data-v="detail"]', '[data-act="dmode"][data-v="day"]'] },
   { id: "f10", ph: "pm", text: "成本会" },
-  { id: "f11", ph: "pm", text: "再次核对报废", path: "/badge", to: "半制品报废与脱节 › 今日填报", clicks: ['#nav button[data-v="entry"]'] },
-  { id: "f12", ph: "pm", text: "脱节报表", path: "/badge", to: "半制品报废与脱节 › 脱节汇报", clicks: ['#nav button[data-v="dqrep"]'] },
+  { id: "f11", ph: "pm", text: "再次核对报废", path: "/badge", to: "报废脱节 › 今日填报", clicks: ['#nav button[data-v="entry"]'] },
+  { id: "f12", ph: "pm", text: "脱节报表", path: "/badge", to: "报废脱节 › 脱节汇报", clicks: ['#nav button[data-v="dqrep"]'] },
   { id: "f13", ph: "pm", text: "签单" },
   { id: "f14", ph: "off", text: "全部复查", to: "按第 1–7 步的顺序再过一遍" },
   { id: "f15", ph: "off", text: "登记明天待办", to: "写在下面的框里，明天带过来" }

@@ -21,6 +21,19 @@ const PASS = "ci-pass-" + Math.random().toString(36).slice(2);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ledger-ci-"));
 // 除操控台本体（/）外，服务端会在 </head> 前（无 </head> 时退回 </body> 前）注入桥接脚本
 const BRIDGE_TAG = '\n<script src="/assets/shell-bridge.js"></script>\n';
+// 板块登记表（assets/modules.js）：全站的板块名称只有这一份。冒烟测试里凡是比对板块名称的地方都从它取，不再手写。
+const REG = require("../assets/modules.js");
+const IMPORT_ORDER = ["weigh", "wms", "badge", "kaoqin", "kaoqinwarn"];   // 可导入板块的顺序 = server.js 里 IMPORT_GROUPS 的顺序
+const impMod = (k) => REG.MODULES.find((m) => m.importKey === k);
+const impName = (k) => (impMod(k) || {}).name;
+// 两个工作台的侧栏从登记表取板块：挂了哪些代码名（["weigh", …].map(MOD) 和 MOD("admin")）、有没有引登记表脚本、有没有又把板块名写死在页面里
+function shellOf(f) {
+  const src = fs.readFileSync(path.join(ROOT, f), "utf8");
+  const ids = [...src.matchAll(/\[([^\]]*)\]\.map\(MOD\)/g)].flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]))
+    .concat([...src.matchAll(/MOD\("([^"]+)"\)/g)].map((x) => x[1]));
+  const literals = REG.MODULES.filter((m) => m.biz).filter((m) => src.includes('name: "' + m.name + '"') || src.includes('name: "' + m.full + '"')).map((m) => m.id);
+  return { ids, hooked: src.includes('src="/assets/modules.js"'), literals };
+}
 let failed = 0;
 const ok = (name) => console.log("ok   " + name);
 const fail = (name, why) => { failed++; console.log("FAIL " + name + " :: " + why); };
@@ -120,9 +133,11 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (r.status === 200 && /text\/html/.test(r.headers.get("content-type") || "") && docStripped === docDisk)
       ok("GET /api-docs（免登录；正文与 api-docs.html 一致）");
     else fail("GET /api-docs", "status " + r.status + " 一致=" + (docStripped === docDisk) + " 占位块数=" + genNames.length);
-    if (genNames.length >= 10 && !genEmpty.length && ["原料称重管理系统", "物料收发存系统", "半制品报废与脱节", "考勤统计 · 岗效报表", "工时核对 · 加班管控", "通用写入规则", '<span class="chip">业务键</span>', "rowspan=\"4\""].every((s) => docBody.includes(s)))
-      ok("接口文档的字段表 / 板块对照 / 行示例由登记表生成（" + genNames.length + " 处，无空块；板块名与左侧栏一致）");
-    else fail("接口文档生成块", "空块=" + genEmpty.join(","));
+    // 板块对照表的第一列 = 左侧栏显示的简称 + 全称，都取自板块登记表
+    const DOC_MODS = IMPORT_ORDER.map(impMod);
+    if (genNames.length >= 10 && !genEmpty.length && DOC_MODS.every((m) => docBody.includes("<b>" + m.name + "</b><br>（全称 " + m.full + "）")) && ["通用写入规则", '<span class="chip">业务键</span>', "rowspan=\"4\""].every((s) => docBody.includes(s)))
+      ok("接口文档的字段表 / 板块对照 / 行示例由登记表生成（" + genNames.length + " 处，无空块；板块对照表写的是左侧栏的简称 + 全称）");
+    else fail("接口文档生成块", "空块=" + genEmpty.join(",") + " 板块对照=" + DOC_MODS.map((m) => docBody.includes("<b>" + m.name + "</b>")).join(","));
     if (!/ldg_[A-Za-z0-9_-]{24,}/.test(docBody)) ok("接口文档不含真实令牌"); else fail("接口文档泄露令牌", "");
 
     // 文档的纯文本版：和网页版同一份内容（标题 / 列表 / 表格 / 代码块都转成 Markdown），没有残留标签
@@ -133,12 +148,15 @@ function checkComposed(name, viewFile, engineFile, body) {
       && !/<\/?(div|span|table|thead|tbody|tr|td|th|ul|ol|li|p|h[123]|pre|code|section|header|footer|b|a|dl|dt|dd)\b[^>]*>/i.test(md) && !md.includes("\u0000")
       && (md.match(/^```/gm) || []).length === 2 * mdPre && mdPre >= 10;
     if (mdClean) ok("GET /api-docs.md（免登录；文档纯文本版，无残留标签，" + mdPre + " 个代码块齐全）"); else fail("GET /api-docs.md", "status " + r.status + " 代码块围栏=" + (md.match(/^```/gm) || []).length + "/" + 2 * mdPre);
-    const mdNeed = ["# 车间台账工作台 · AI 数据导入接口文档", "## 5 · 原料称重管理系统", "## 9 · 半制品报废与脱节", "### 3.3 AI 助手的固定工作方式", "1. **接入（只做一次）**",
-      "| **原料称重管理系统** | `weigh` | 胶料收进 `shoujin` | 按业务键新增或修改 |", "| `d` （业务键） | 日期 | 日期 | **必填** |", "| **考勤统计 · 岗效报表** | `kaoqin` | 考勤统计 |", '`{ "YYYY-MM": { "班组|姓名": 天数 } }`', "- 同一份文件里**业务键相同的两行**会报错"];
+    const DOC_W = impMod("weigh"), DOC_K = impMod("kaoqin");   // 称重（跨 4 行）、考勤统计（跨 2 行）
+    const cellMd = (m) => "| **" + m.name + "** （全称 " + m.full + "）";
+    const mdNeed = ["# 车间台账工作台 · AI 数据导入接口文档", "## 5 · " + DOC_W.full, "## 9 · " + impMod("badge").full, "### 3.3 AI 助手的固定工作方式", "1. **接入（只做一次）**",
+      cellMd(DOC_W) + " | `weigh` | 胶料收进 `shoujin` | 按业务键新增或修改 |", "| `d` （业务键） | 日期 | 日期 | **必填** |", cellMd(DOC_K) + " | `kaoqin` | 考勤统计 |", '`{ "YYYY-MM": { "班组|姓名": 天数 } }`', "- 同一份文件里**业务键相同的两行**会报错"];
     const mdMiss = mdNeed.filter((s) => !md.includes(s));
-    if (mdClean && !mdMiss.length && (md.match(/\*\*原料称重管理系统\*\* \| `weigh`/g) || []).length === 4)
+    const mdSpan = (md.match(new RegExp("\\*\\*" + DOC_W.name + "\\*\\* （全称 " + DOC_W.full + "） \\| `weigh`", "g")) || []).length;
+    if (mdClean && !mdMiss.length && mdSpan === 4)
       ok("纯文本版的板块对照 / 字段表 / 编号步骤转换正确（跨行单元格每行都带上板块名）");
-    else fail("纯文本版内容", "缺：" + mdMiss.join(" ；") + " 跨行=" + (md.match(/\*\*原料称重管理系统\*\* \| `weigh`/g) || []).length);
+    else fail("纯文本版内容", "缺：" + mdMiss.join(" ；") + " 跨行=" + mdSpan);
 
     // 导入工具免登录下载：给的就是仓库里的那一份（和接口同一个版本）；/api/health 带着它的指纹
     r = await fetch(BASE + "/api-docs/ledger-import.js", { redirect: "manual" });
@@ -192,6 +210,31 @@ function checkComposed(name, viewFile, engineFile, body) {
       const badNext = nextOf ? cases.filter(([i, o]) => nextOf(new URLSearchParams({ next: i })) !== o).map((c) => c[0]) : ["没找到回跳代码"];
       if (!badNext.length) ok("login.html 回跳：新版地址登录后回新版工作台，其余地址不变，外站地址挡掉");
       else fail("login.html 回跳", badNext.join("，"));
+    }
+
+    // 板块登记表（assets/modules.js）：全站的板块名称只有这一份——简称的规则、两个工作台都从它取、发下去的就是仓库里那一份
+    {
+      const problems = REG.check();
+      const wantIds = REG.MODULES.map((m) => m.id).sort().join(",");
+      const disk = fs.readFileSync(path.join(ROOT, "assets", "modules.js"), "utf8");
+      const shells = ["console.html", "console-v2.html"].map(shellOf);
+      const shellsOk = shells.every((s) => s.hooked && !s.literals.length && s.ids.slice().sort().join(",") === wantIds);
+      // 新版管理页演示模式里的示例文字（真的数据由服务端给）：板块名也要和登记表一致，免得演示时又是另一套叫法
+      const av = fs.readFileSync(path.join(ROOT, "admin-v2.html"), "utf8");
+      const demoGroup = /const GROUP = \{([^}]*)\};/.exec(av);
+      const demoPairs = demoGroup ? [...demoGroup[1].matchAll(/(\w+): "([^"]+)"/g)].map((m) => ({ key: m[1], label: m[2] })) : [];
+      const demoBiz = [...av.matchAll(/\{ name: "([^"]+)", path: "([^"]+)"/g)].map((m) => ({ name: m[1], path: m[2] }));
+      const demoOk = demoPairs.length === 5 && demoBiz.length === 9
+        && demoPairs.every((p) => p.label === impName(p.key === "xldays" ? "kaoqin" : p.key))
+        && demoBiz.every((b) => { const m = REG.MODULES.find((x) => x.path === b.path); return !!m && m.name === b.name; });
+      // README「板块简称」一节的那张表：序号 / 简称 / 全称 / 代码名 / 地址，每个业务板块一行，和登记表逐格一致（免得文档里又是另一套叫法）
+      const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+      const readmeMiss = REG.MODULES.filter((m) => m.biz).filter((m) => !readme.includes("| " + (m.step || "–") + " | " + m.name + " | " + m.full + " | `" + m.id + "` | `" + m.path + "`")).map((m) => m.id);
+      r = await fetch(BASE + "/assets/modules.js", { redirect: "manual" });
+      const modBody = r.status === 200 ? await r.text() : "";
+      if (!problems.length && REG.MODULES.length === 11 && shellsOk && demoOk && !readmeMiss.length && r.status === 200 && /javascript/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && modBody === disk)
+        ok("板块登记表 assets/modules.js（11 个板块；简称不重复、互不包含、首字互不相同；两个工作台的侧栏、演示数据里的名称、README 的简称表都取自它；不登录能取、不缓存、与仓库文件一致）");
+      else fail("板块登记表", JSON.stringify({ problems, shells, demoPairs: demoPairs.length, demoBiz: demoBiz.length, readmeMiss, status: r.status }).slice(0, 500));
     }
 
     // 新版外观的共用主题：不登录也能取（公开静态资源，不含业务数据），不缓存，内容与仓库文件一致
@@ -370,7 +413,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     const jpost = async (p, body, headers) => (await fetch(BASE + p, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, headers || hdr), body: JSON.stringify(body) })).json();
     const jget = async (p, headers) => (await fetch(BASE + p, { headers: headers || hdr })).json();
     const lsVal = async (k) => { const d = await jget("/api/ls/get?keys=" + k); return d.data && d.data[k] ? d.data[k].v : null; };
-    // 范围按板块勾选（名字与左侧栏一致）：这里不给「物料收发存系统」
+    // 范围按板块勾选（名字与左侧栏一致）：这里不给「物料收发存」
     const tk = await jpost("/api/admin/tokens", { name: "ci", scopes: ["weigh", "kaoqin", "kaoqinwarn"], expiresInDays: 0 });
     if (tk.ok && /^ldg_[A-Za-z0-9_-]{30,}$/.test(tk.token)) ok("POST /api/admin/tokens（生成导入令牌，明文只返回一次）");
     else fail("POST /api/admin/tokens", JSON.stringify(tk).slice(0, 200));
@@ -381,13 +424,13 @@ function checkComposed(name, viewFile, engineFile, body) {
     const sch = await (await tokGet("/api/import/schema")).json();
     if (sch.ok && ["weigh", "wms", "xldays", "kaoqinwarn", "kaoqin", "badge"].every((k) => sch.modules[k])) ok("GET /api/import/schema（令牌可读模块与字段）");
     else fail("GET /api/import/schema", JSON.stringify(sch).slice(0, 200));
-    const GROUP_NAMES = "原料称重管理系统|物料收发存系统|半制品报废与脱节|考勤统计 · 岗效报表|工时核对 · 加班管控";
-    if ((sch.groups || []).map((g) => g.label).join("|") === GROUP_NAMES && sch.modules.xldays.group === "kaoqin" && sch.modules.kaoqin.groupLabel === "考勤统计 · 岗效报表" && sch.modules.badge.group === "badge")
-      ok("可导入范围按左侧栏的板块划分（在岗天数归在「考勤统计 · 岗效报表」下；半制品报废与脱节自成一个板块）");
+    const GROUP_NAMES = IMPORT_ORDER.map(impName).join("|");
+    if ((sch.groups || []).map((g) => g.label).join("|") === GROUP_NAMES && sch.modules.xldays.group === "kaoqin" && sch.modules.kaoqin.groupLabel === impName("kaoqin") && sch.modules.badge.group === "badge")
+      ok("可导入范围按左侧栏的板块划分（名称取自板块登记表；在岗天数归在「" + impName("kaoqin") + "」下；" + impName("badge") + " 自成一个板块）");
     else fail("import groups", JSON.stringify(sch.groups).slice(0, 300));
     const noScope = await jpost("/api/admin/tokens", { name: "ci-none", scopes: ["nosuch", "xldays"], expiresInDays: 0 });
     const denied = await tokPost("/api/import/wms", { dryRun: true, data: { records: [{ s: "JL-001", d: "2099-01-02", k: "stock", qty: 1 }] } });
-    if (noScope.ok === false && /板块/.test(noScope.error || "") && denied.ok === false && /物料收发存系统/.test(denied.error || ""))
+    if (noScope.ok === false && /板块/.test(noScope.error || "") && denied.ok === false && String(denied.error || "").includes(impName("wms")))
       ok("令牌范围按板块生效（没勾选的板块 403；一个板块都不勾选不能生成）");
     else fail("import scope by group", JSON.stringify({ noScope, denied }).slice(0, 300));
     // 修改已有令牌的可导入板块：上线了新板块时给旧令牌勾上就行，不用换令牌（单独建一个令牌，不动上面那个 ci 令牌）
@@ -462,7 +505,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (u1.ok && u1.undone === 5 && u1.conflicts === 1 && W4.shoujinEntries.length === 0 && W4.weighEntries.length === 0 && W4.registryRows.length === 0 && W4.huisiEntries.length === 1 && W4.huisiEntries[0].kg === 999)
       ok("撤销第一批（导入后被页面改过的行保留，其余恢复）"); else fail("import undo with conflict", JSON.stringify({ u1, W4 }).slice(0, 400));
     const bl = await (await tokGet("/api/import/batches?limit=10")).json();
-    if (bl.ok && bl.batches.length === 2 && bl.batches.every((b) => b.undoneAt) && bl.batches.every((b) => b.groupLabel === "原料称重管理系统")) ok("GET /api/import/batches（批次列表、所属板块与撤销状态）"); else fail("GET /api/import/batches", JSON.stringify(bl).slice(0, 300));
+    if (bl.ok && bl.batches.length === 2 && bl.batches.every((b) => b.undoneAt) && bl.batches.every((b) => b.groupLabel === impName("weigh"))) ok("GET /api/import/batches（批次列表、所属板块与撤销状态）"); else fail("GET /api/import/batches", JSON.stringify(bl).slice(0, 300));
 
     // 其余模块：整份替换 / 月表 / 两级对象，提交后都能精确撤销
     const kw = { dates: ["2099-01-02"], detail: [["2099-01-02", "周五", "白班", "压出", "", "供料", "张三"]] };
@@ -903,10 +946,10 @@ function checkComposed(name, viewFile, engineFile, body) {
     c = cli(["schema", "nosuch"]);
     if (c.code === 2) ok("tools/ledger-import.js 用法错误退出码 2"); else fail("tools/ledger-import.js usage exit", "exit " + c.code);
     c = cli(["whoami"]);
-    if (c.code === 0 && /可导入板块：原料称重管理系统 \/ 考勤统计 · 岗效报表 \/ 工时核对 · 加班管控/.test(c.out) && /接口文档 .*\/api-docs/.test(c.out)) ok("tools/ledger-import.js whoami（显示板块名与接口文档地址）");
+    if (c.code === 0 && c.out.includes("可导入板块：" + ["weigh", "kaoqin", "kaoqinwarn"].map(impName).join(" / ")) && /接口文档 .*\/api-docs/.test(c.out)) ok("tools/ledger-import.js whoami（显示板块名与接口文档地址）");
     else fail("tools/ledger-import.js whoami", "exit " + c.code + " " + c.out.slice(0, 300));
     c = cli(["schema", "xldays"]);
-    if (c.code === 0 && /板块「考勤统计 · 岗效报表」 · 模块 xldays · 考勤在岗天数/.test(c.out) && /\/api-docs/.test(c.out)) ok("tools/ledger-import.js schema（标明所属板块与接口文档地址）");
+    if (c.code === 0 && c.out.includes("板块「" + impName("kaoqin") + "」 · 模块 xldays · 考勤在岗天数") && /\/api-docs/.test(c.out)) ok("tools/ledger-import.js schema（标明所属板块与接口文档地址）");
     else fail("tools/ledger-import.js schema", "exit " + c.code + " " + c.out.slice(0, 300));
 
     // AI 助手的接入流程：setup（保存令牌、给出下一步）→ guide（打印纯文本版文档，记下读的是哪个线上版本）→ 之后不再提醒
@@ -1334,17 +1377,16 @@ function checkComposed(name, viewFile, engineFile, body) {
       const sorted = (a) => a.slice().sort((x, y) => x - y);
       const lastSys = (x) => { const a = (x.notes || []).filter((n) => n.kind === "sys"); return a.length ? a[a.length - 1].body : ""; };
 
-      // 「板块」下拉的名称只有服务端一份，必须和两个工作台左侧栏里的板块名逐个对得上（和导入令牌的可导入范围同一条规矩）
+      // 「板块」下拉的名称、两个工作台左侧栏的板块名，都只有登记表 assets/modules.js 一份：这里核对三处对的是同一批板块
+      // （和导入令牌的可导入范围同一条规矩：按板块选的地方，名称 = 左侧栏显示的简称）
       const meta = await call("/api/feedback/meta", undefined, vwH);
-      const fbSrc = (/const FB_MODULES = \[([\s\S]*?)\];/.exec(fs.readFileSync(path.join(ROOT, "server.js"), "utf8")) || [,""])[1];
-      const fbNames = [...fbSrc.matchAll(/\["[^"]*", "([^"]*)"\]/g)].map((m) => m[1]).filter((n) => n !== "整个工作台 / 其他");
-      const namesOf = (f) => [...fs.readFileSync(path.join(ROOT, f), "utf8").matchAll(/\{ id: "[^"]+", (?:step: \d+, )?path: "[^"]+", name: "([^"]+)"/g)].map((m) => m[1]);
-      const v1Names = namesOf("console.html"), v2Names = namesOf("console-v2.html"), metaNames = ((meta.j && meta.j.modules) || []).map((m) => m.label);
-      const entry = (f) => new RegExp('\\{ id: "feedback", path: "/feedback", name: "意见反馈"').test(fs.readFileSync(path.join(ROOT, f), "utf8"));
-      if (meta.s === 200 && ["idea", "improve", "bug"].every((k) => meta.j.kinds.some((x) => x.key === k)) && fbNames.length === 9 && fbNames.every((n) => v1Names.includes(n) && v2Names.includes(n) && metaNames.includes(n))
-        && metaNames.join("|") === fbNames.concat("整个工作台 / 其他").join("|") && entry("console.html") && entry("console-v2.html"))
-        ok("GET /api/feedback/meta（类型 / 期望 / 状态 / 板块；板块名与两个工作台左侧栏逐个一致，只读账号可读；两个工作台都登记了「意见反馈」入口）");
-      else fail("feedback meta", JSON.stringify({ miss1: fbNames.filter((n) => !v1Names.includes(n)), miss2: fbNames.filter((n) => !v2Names.includes(n)), metaNames, e1: entry("console.html"), e2: entry("console-v2.html") }).slice(0, 400));
+      const metaNames = ((meta.j && meta.j.modules) || []).map((m) => m.label);
+      const wantNames = REG.MODULES.filter((m) => m.biz && m.id !== "feedback").map((m) => m.name).concat("整个工作台 / 其他");
+      const shellsFb = ["console.html", "console-v2.html"].map(shellOf);
+      if (meta.s === 200 && ["idea", "improve", "bug"].every((k) => meta.j.kinds.some((x) => x.key === k)) && metaNames.join("|") === wantNames.join("|")
+        && shellsFb.every((s) => s.hooked && !s.literals.length && s.ids.includes("feedback")))
+        ok("GET /api/feedback/meta（类型 / 期望 / 状态 / 板块；板块名取自登记表，两个工作台的侧栏也从登记表取、都挂着「意见反馈」入口；只读账号可读）");
+      else fail("feedback meta", JSON.stringify({ metaNames, want: wantNames, s1: shellsFb[0], s2: shellsFb[1] }).slice(0, 400));
 
       const anonApi = await fetch(BASE + "/api/feedback", { redirect: "manual" }), anonPage = await fetch(BASE + "/feedback", { redirect: "manual" });
       const tokFb = (await tokGet("/api/feedback")).status, tokCnt = (await tokGet("/api/feedback/count")).status, tokPage = (await tokGet("/feedback")).status;
@@ -1358,7 +1400,7 @@ function checkComposed(name, viewFile, engineFile, body) {
       const c3 = await call("/api/feedback", { kind: "improve", module: "wms", title: "收发存导出想带上备注列", forUser: "ci_editor" });
       const c3dup = await call("/api/feedback", { kind: "idea", module: "", title: "x" });
       const g1 = c1.j || {}, g3 = c3.j || {};
-      if (g1.ok && g1.status === "wait" && g1.kindLabel === "问题" && g1.moduleLabel === "半制品报废与脱节" && g1.hopeLabel === "这周" && g1.mine === true && g1.nAtts === 1 && g1.notes.length === 1 && g1.notes[0].kind === "sys" && g1.moves.join() === "agreed"
+      if (g1.ok && g1.status === "wait" && g1.kindLabel === "问题" && g1.moduleLabel === REG.byId("badge").name && g1.hopeLabel === "这周" && g1.mine === true && g1.nAtts === 1 && g1.notes.length === 1 && g1.notes[0].kind === "sys" && g1.moves.join() === "agreed"
         && c1dup.s === 429 && c2.j && c2.j.ok && c2.j.body === "" && c2.j.moduleLabel === "整个工作台 / 其他" && c2.j.hopeLabel === "不急"
         && g3.ok && g3.forName === "ci" && g3.ownerName === "ci" && g3.mine === false && g3.notes[0].body === "提交了意见（" + g3.byName + " 替 ci 提交）" && g3.moves.length === 5 && c3dup.s === 429)
         ok("提交意见（只读账号也能提交；只有一句话必填，板块 / 期望有默认值；第一条记录是「提交了意见」）；同一个人 8 秒内连着提交被挡（429）；管理员可以替别人提交（提出人 = 那个账号）");
@@ -1426,7 +1468,7 @@ function checkComposed(name, viewFile, engineFile, body) {
       const sp2 = await call("/api/feedback/" + ID2 + "/spec", { spec: "看板顶部加班组下拉，选了以后几张图一起切" });
       const e2 = await call("/api/feedback/" + ID2 + "/edit", { title: "写了确认卡以后再改" }, edH);
       if (n1.j && n1.j.ok && n1.j.nNotes === 1 && n1.j.notes[n1.j.notes.length - 1].kind === "msg" && n1dup.s === 429 && n2.j && n2.j.ok && n2.j.nNotes === 2 && n2.j.atts.length === 2
-        && n2.j.atts[1].noteId === n2.j.notes[n2.j.notes.length - 1].id && nEmpty.s === 400 && e1.j && e1.j.ok && e1.j.title === "回丝率看板按班组看" && e1.j.moduleLabel === "回丝率分析看板" && e1.j.hopeLabel === "今天要"
+        && n2.j.atts[1].noteId === n2.j.notes[n2.j.notes.length - 1].id && nEmpty.s === 400 && e1.j && e1.j.ok && e1.j.title === "回丝率看板按班组看" && e1.j.moduleLabel === REG.byId("huisi").name && e1.j.hopeLabel === "今天要"
         && e1.j.canEdit === true && lastSys(e1.j) === "改了意见的内容" && eNo.s === 403 && sp2.j && sp2.j.changed === true && e2.s === 403 && e2.j && e2.j.ok === false && /不能改/.test(e2.j.error || ""))
         ok("留言（同一个人 2 秒内连发被挡 429；可以带截图，图跟着那条留言；空的 400）；内容在没人处理前提出人自己能改，写了确认卡就不能改了；别人改不了（403）");
       else fail("feedback notes/edit", JSON.stringify({ n1: n1.j && { ok: n1.j.ok, n: n1.j.nNotes }, n1dup: n1dup.s, n2: n2.j && { ok: n2.j.ok, n: n2.j.nNotes, a: n2.j.atts.length }, nEmpty: nEmpty.s, e1: e1.j && { ok: e1.j.ok, err: e1.j.error }, eNo: eNo.s, sp2: sp2.j && sp2.j.changed, e2: e2.s }).slice(0, 400));
@@ -1468,8 +1510,8 @@ function checkComposed(name, viewFile, engineFile, body) {
     else fail("token scope edit boundaries", JSON.stringify({ scopeOnRevoked, scopeByEditor }).slice(0, 300));
     const audit = await jget("/api/admin/audit?limit=300");
     if (["token_create", "import_commit", "import_undo", "token_revoke", "token_scopes"].every((a) => audit.logs.some((l) => l.action === a))
-      && audit.logs.some((l) => l.action === "token_create" && /可导入板块: 原料称重管理系统 \/ 考勤统计 · 岗效报表 \/ 工时核对 · 加班管控/.test(l.detail || ""))
-      && audit.logs.some((l) => l.action === "token_scopes" && /新增：半制品报废与脱节/.test(l.detail || "")))
+      && audit.logs.some((l) => l.action === "token_create" && String(l.detail || "").includes("可导入板块: " + ["weigh", "kaoqin", "kaoqinwarn"].map(impName).join(" / ")))
+      && audit.logs.some((l) => l.action === "token_scopes" && String(l.detail || "").includes("新增：" + REG.byId("badge").name)))
       ok("审计日志记录了令牌与导入操作（令牌按板块名记录）"); else fail("audit log", JSON.stringify(audit).slice(0, 200));
   } catch (e) {
     failed++;

@@ -76,19 +76,23 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   // 1. 结构
   check("结构：没有标签栏、没有二级视图条，内容区一次只有一个页面（首屏是「工作台」）", !s.tabbar && !s.subnav && s.active === "pane-home" && s.hash === "" && s.railActive === "home" && s.back === false, s);
   check("结构：左侧栏分组 = 工作台 › 业务板块（默认展开）› 账号与接入 › 版本与发布 › 数据与审计", s.groups === "工作台 > 业务板块 > 账号与接入 > 版本与发布 > 数据与审计", s.groups);
-  check("结构：管理页面逐项列出（8 项），业务板块 10 项（7 项带序号 + 考勤统计 · 岗效报表 / 综合录入看板 / 意见反馈）", s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel,feedback,admin:users,admin:tokens,admin:update,admin:dashboard,admin:backups,admin:batches,admin:loginlog,admin:operlog", s.items);
+  check("结构：管理页面逐项列出（8 项），业务板块 10 项（7 项带序号 + 考勤统计 / 综合录入 / 意见反馈）", s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel,feedback,admin:users,admin:tokens,admin:update,admin:dashboard,admin:backups,admin:batches,admin:loginlog,admin:operlog", s.items);
+  // 板块的名称只有登记表 assets/modules.js 一份：左侧栏显示简称、悬停提示（title）是全称。这里把 10 个业务板块的两个名字都写死对一遍
+  const BIZ_NAMES = [["weigh", "原料称重", "原料称重管理系统"], ["huisi-fhj", "返回胶汇总", "回丝与返回胶汇总"], ["wms", "物料收发存", "物料收发存系统"], ["glm", "隔离膜台账", "隔离膜台账看板"], ["badge", "报废脱节", "半制品报废与脱节"], ["huisi", "回丝率看板", "回丝率分析看板"], ["kaoqin-warn-kpi", "工时核对", "工时核对 · 加班管控"], ["kaoqin-gangxiao", "考勤统计", "考勤统计 · 岗效报表"], ["panel", "综合录入", "综合录入看板"], ["feedback", "意见反馈", "意见反馈"]];
+  const bizLabels = await A.ev(`[...document.querySelectorAll("#railNav .nav-item")].filter((b) => !b.dataset.nav.includes(":") && b.dataset.nav !== "home").map((b) => b.dataset.nav + "=" + b.querySelector(".nav-label").textContent + "|" + b.getAttribute("title"))`);
+  check("板块名称：10 个业务板块左侧栏显示简称、悬停提示是全称（登记表 assets/modules.js）", bizLabels.join(";") === BIZ_NAMES.map(([id, n, f]) => id + "=" + n + "|" + f).join(";"), bizLabels);
   check("结构：舞台 → 悬浮圆角外框 → 导航轨 + 工作区（顶栏 + 内容区），与演示模式同一套类名", await A.ev(`(() => { const st = document.querySelector("body > .stage"), fr = st && st.querySelector(":scope > .app-frame#frame"), rail = fr && fr.querySelector(":scope > .rail.m-rail"), ws = fr && fr.querySelector(":scope > .workspace#workspace"); return !!(st && fr && rail && ws && ws.querySelector(":scope > .topbar") && ws.querySelector(":scope > .content#stage") && fr.querySelector(".rail-brand .brand-mark") && document.getElementById("navThumb")); })()`));
   check("首页：问候 + 今日工作流 + 4 张指标卡；没有板块卡片、最近访问、系统运行栏", await A.ev(`(() => { const h = document.getElementById("pane-home"); const n = (sel) => h.querySelectorAll(sel).length; return n("#flowCard") === 1 && n(".kpi-card") === 4 && n("#heroGreeting") === 1 && !h.querySelector("#domainGrid, #recentSection, #sysBand, #sysFrame"); })()`));
   check("首页：面包屑只有「工作台」，品牌区带 V2.0，页面无横向溢出", s.crumbs === "|none|工作台" && (await A.ev(`document.querySelector(".brand-ver").textContent`)) === "V2.0" && s.docScrollW <= s.vw, s.crumbs);
   check("导航指示块：贴着「工作台」那一项", s.thumb && s.thumb.op === "1" && Math.abs(s.thumb.dy) <= 1 && Math.abs(s.thumb.dh) <= 1 && s.thumb.w > 100, s.thumb);
   // 2. 真实鼠标点左侧栏
-  check("点「3 物料收发存系统」", await A.clickEl(`[...document.querySelectorAll("#railNav .nav-item")].find((b) => b.dataset.nav === "wms")`));
+  check("点「3 物料收发存」", await A.clickEl(`[...document.querySelectorAll("#railNav .nav-item")].find((b) => b.dataset.nav === "wms")`));
   await sleep(2500);
   s = await A.ev(S);
-  check("业务板块：内容区显示收发存，地址 #/wms-v2?mod=compound，面包屑「业务板块 / 物料收发存系统」，左侧栏高亮、出现「返回工作台」", s.active === "pane-wms" && s.hash === "#/wms-v2?mod=compound" && s.crumbs === "业务板块||物料收发存系统" && s.railActive === "wms" && s.back && s.title.startsWith("物料收发存系统"), s);
-  check("导航指示块：跟着移到「3 物料收发存系统」", s.thumb && Math.abs(s.thumb.dy) <= 1 && s.thumb.w > 100, s.thumb);
+  check("业务板块：内容区显示收发存，地址 #/wms-v2?mod=compound，面包屑「业务板块 / 物料收发存」（浏览器标签上写全称），左侧栏高亮、出现「返回工作台」", s.active === "pane-wms" && s.hash === "#/wms-v2?mod=compound" && s.crumbs === "业务板块||物料收发存" && s.railActive === "wms" && s.back && s.title.startsWith("物料收发存系统"), s);
+  check("导航指示块：跟着移到「3 物料收发存」", s.thumb && Math.abs(s.thumb.dy) <= 1 && s.thumb.w > 100, s.thumb);
   await A.ev(`document.querySelector("#pane-wms iframe").contentWindow.__keep = 42`);
-  check("点「7 工时核对 · 加班管控」", await A.clickEl(`[...document.querySelectorAll("#railNav .nav-item")].find((b) => b.dataset.nav === "kaoqin-warn-kpi")`));
+  check("点「7 工时核对」", await A.clickEl(`[...document.querySelectorAll("#railNav .nav-item")].find((b) => b.dataset.nav === "kaoqin-warn-kpi")`));
   await sleep(2500);
   s = await A.ev(S);
   check("单页切换：内容区只剩工时核对这一块；收发存那块还在文档里只是不显示，左侧栏标出「已装入」", s.active === "pane-kaoqin-warn-kpi" && (await A.ev(`(() => { const p = document.getElementById("pane-wms"); return !!p && getComputedStyle(p).display === "none" && !!document.querySelector('#railNav .nav-item[data-nav="wms"].is-loaded .open-dot'); })()`)), s.active);
@@ -125,7 +129,7 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   check("旧地址 /admin?tab=users → 账号管理", s.railActive === "admin:users" && s.active === "pane-admin", s.railActive);
   await A.ev(`openModule("/kaoqin")`); await sleep(2500);
   s = await A.ev(S);
-  check("合并页 /kaoqin → 考勤统计 · 岗效报表，没有二级视图条，面包屑「业务板块 / 考勤统计 · 岗效报表」", s.active === "pane-kaoqin-gangxiao" && !s.subnav && s.crumbs === "业务板块||考勤统计 · 岗效报表" && s.railActive === "kaoqin-gangxiao", s);
+  check("合并页 /kaoqin → 考勤统计，没有二级视图条，面包屑「业务板块 / 考勤统计」", s.active === "pane-kaoqin-gangxiao" && !s.subnav && s.crumbs === "业务板块||考勤统计" && s.railActive === "kaoqin-gangxiao", s);
   // 5. 浏览器后退 / 前进
   const hA = s.hash;
   await A.ev(`history.back()`); await sleep(1200);
