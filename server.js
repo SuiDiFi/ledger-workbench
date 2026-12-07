@@ -274,6 +274,51 @@ const LS_DDL = [
     ip TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS idx_import_batches_module ON import_batches(module, id)`,
+  /* ===== 新增：意见反馈（意见 / 留言与记录 / 截图；规则见「意见反馈」一节） ===== */
+  `CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    module TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    hope TEXT NOT NULL,
+    status TEXT NOT NULL,
+    spec TEXT NOT NULL DEFAULT '',
+    ver TEXT NOT NULL DEFAULT '',
+    live_ver TEXT NOT NULL DEFAULT '',
+    live_note TEXT NOT NULL DEFAULT '',
+    by_user TEXT NOT NULL,
+    by_name TEXT NOT NULL,
+    for_user TEXT NOT NULL DEFAULT '',
+    for_name TEXT NOT NULL DEFAULT '',
+    deleted_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status, id)`,
+  `CREATE TABLE IF NOT EXISTS feedback_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fid INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL,
+    by_user TEXT NOT NULL,
+    by_name TEXT NOT NULL,
+    at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_feedback_notes_fid ON feedback_notes(fid, id)`,
+  `CREATE TABLE IF NOT EXISTS feedback_atts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fid INTEGER NOT NULL,
+    note_id INTEGER,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    thumb BLOB NOT NULL,
+    data BLOB NOT NULL,
+    by_user TEXT NOT NULL,
+    at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_feedback_atts_fid ON feedback_atts(fid, id)`,
 ];
 
 for (const ddl of LS_DDL) {
@@ -865,6 +910,8 @@ const PAGE = {
   "/kaoqin-gangxiao": ["combo.html", "text/html; charset=utf-8"],
   // 工时核对 · 加班管控：原「加班预警看板」「工序班次KPI汇总」合并成的统一页面（旧地址 /kaoqin-warn、/kpi 在下方 302 到这里）
   "/kaoqin-warn-kpi": ["workhour.html", "text/html; charset=utf-8"],
+  // 意见反馈：提想法、报问题（新版外观的独立页面，数据走 /api/feedback/*，见「意见反馈」一节）
+  "/feedback": ["feedback.html", "text/html; charset=utf-8"],
 };
 
 // 统一操控台桥接：所有子页在响应时注入 shell-bridge.js（不改动任何业务 HTML 源文件）
@@ -3880,6 +3927,312 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
   return json(res, 404, { ok: false, error: "not found" });
 }
 
+/* ================= 意见反馈：提想法、报问题 → 管理员复述需求 → 提出人确认 → 上线 → 验收 =================
+   一条意见 = 一段对话（feedback_notes：留言 + 系统动作，按时间排）+ 一张「需求确认卡」（feedback.spec，管理员写的
+   「我理解的需求」）+ 截图（feedback_atts）。领导口头说的需求说不清、记不住，靠这一条线落成文字。
+   · 数据在自己的三张表里，不走页面的 localStorage 云同步（那是整包覆盖，两个人同时留言会丢）；每天的热备自动带上。
+   · 登录就能提交、留言；默认只有提出人和管理员看得到某一条（领导的有些想法未必适合全员看）。
+   · 确认、验收只有提出人；改状态、写确认卡、删除、替别人提交只有管理员。只读账号也能提交：
+     EDITOR_WRITE_PATHS 是白名单，这些接口不在里面。导入令牌进不来（登录校验那里只放 /api/import/*）。
+   · 文字一律当纯文本存，页面按纯文本显示；截图只收 JPEG / PNG / WebP（按文件头核对），缩略图与原图分开存，列表只取缩略图。 */
+const FB_KINDS = { idea: "新想法", improve: "改进", bug: "问题" };
+const FB_HOPES = { today: "今天要", week: "这周", later: "不急" };
+const FB_STATUS = { wait: "待确认", agreed: "已确认", doing: "开发中", live: "待验收", done: "已完成", hold: "暂缓", drop: "不做" };
+const FB_OPEN = ["wait", "agreed", "doing", "live", "hold"];          // 没办完的
+const FB_RANK = { wait: 0, live: 1, doing: 2, agreed: 3, hold: 4, done: 5, drop: 6 };   // 列表先后：等人的在前
+// 状态能怎么改：管理员一行；提出人只能「确认」「验收通过」「验收没通过」
+const FB_ADMIN_MOVES = {
+  wait: ["agreed", "doing", "live", "hold", "drop"], agreed: ["doing", "live", "wait", "hold", "drop"], doing: ["live", "wait", "hold", "drop"],
+  live: ["done", "doing", "wait", "hold"], done: ["doing", "wait"], hold: ["agreed", "doing", "live", "wait", "drop"], drop: ["agreed", "wait"],
+};
+const FB_OWNER_MOVES = { wait: ["agreed"], live: ["done", "doing"] };
+// 「在哪个板块」的名称 = 左侧栏里的板块名（和导入令牌的可导入范围同一条规矩，冒烟测试比对两处）
+const FB_MODULES = [
+  ["weigh", "原料称重管理系统"], ["huisi-fhj", "回丝与返回胶汇总"], ["wms", "物料收发存系统"], ["glm", "隔离膜台账看板"],
+  ["badge", "半制品报废与脱节"], ["huisi", "回丝率分析看板"], ["kaoqin-warn-kpi", "工时核对 · 加班管控"],
+  ["kaoqin-gangxiao", "考勤统计 · 岗效报表"], ["panel", "综合录入看板"], ["", "整个工作台 / 其他"],
+];
+const FB_MODULE_LABEL = Object.fromEntries(FB_MODULES);
+const FB_LIM = { title: 120, body: 5000, spec: 5000, note: 2000, liveNote: 1000, name: 30 };
+const FB_ATT = {   // 截图在浏览器里压好再传来；这里按压缩后的大小限制，并按文件头核对类型（webp = "RIFF" … "WEBP"）
+  max: 6, thumbMax: 80 * 1024, dataMax: 450 * 1024,
+  types: { "image/jpeg": [[0, 0xff], [1, 0xd8], [2, 0xff]], "image/png": [[0, 0x89], [1, 0x50], [2, 0x4e], [3, 0x47]],
+    "image/webp": [[0, 0x52], [1, 0x49], [2, 0x46], [3, 0x46], [8, 0x57], [9, 0x45], [10, 0x42], [11, 0x50]] },
+};
+const FB_ORDER_SQL = "CASE f.status " + Object.entries(FB_RANK).map(([k, v]) => "WHEN '" + k + "' THEN " + v).join(" ") + " END, f.id DESC";
+
+function fbErr(status, message) { const e = new Error(message); e.status = status; return e; }
+function fbText(v, max) {
+  return String(v == null ? "" : v).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, max);
+}
+// 同一个人连着提交的最短间隔（内存里的简单节流，防手滑连点）。被挡下的那一次不重新计时，等够原来的间隔就能再提交。
+// 本地预览要一次灌一批示例数据时，用环境变量 FEEDBACK_THROTTLE_MS=0 关掉；线上不设
+const FB_THROTTLE_MS = Number(process.env.FEEDBACK_THROTTLE_MS === undefined ? 8000 : process.env.FEEDBACK_THROTTLE_MS);
+const fbLastAt = new Map();
+function fbTooFast(user, key, ms) {
+  const k = user.username + ":" + key, now = Date.now();
+  if (now - (fbLastAt.get(k) || 0) < ms) return true;
+  fbLastAt.set(k, now);
+  if (fbLastAt.size > 5000) fbLastAt.clear();
+  return false;
+}
+function fbLoad(id) { return db.prepare("SELECT * FROM feedback WHERE id = ?").get(Number(id)) || null; }
+function fbOwner(f) { return f.for_user || f.by_user; }   // 提出人：替别人提交时是那个人
+function fbIsOwner(f, user) { return fbOwner(f) === user.username; }
+function fbCanSee(f, user) { return user.role === "admin" || f.by_user === user.username || Boolean(f.for_user) && f.for_user === user.username; }
+function fbMoves(f, user) {
+  if (user.role === "admin") return FB_ADMIN_MOVES[f.status] || [];
+  return fbIsOwner(f, user) ? (FB_OWNER_MOVES[f.status] || []) : [];
+}
+function fbNote(fid, kind, body, user, at) {
+  db.prepare("INSERT INTO feedback_notes (fid, kind, body, by_user, by_name, at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(fid, kind, fbText(body, FB_LIM.note + 300), user.username, user.display_name, at);
+}
+function fbView(f, user, nNotes, nAtts) {
+  return {
+    id: f.id, kind: f.kind, kindLabel: FB_KINDS[f.kind] || f.kind, module: f.module, moduleLabel: FB_MODULE_LABEL[f.module] || f.module,
+    title: f.title, body: f.body, hope: f.hope, hopeLabel: FB_HOPES[f.hope] || f.hope,
+    status: f.status, statusLabel: FB_STATUS[f.status] || f.status, ver: f.ver, spec: f.spec, liveVer: f.live_ver, liveNote: f.live_note,
+    byName: f.by_name, forName: f.for_name, ownerName: f.for_name || f.by_name,
+    mine: fbIsOwner(f, user), byMe: f.by_user === user.username, createdAt: f.created_at, updatedAt: f.updated_at,
+    nNotes: nNotes, nAtts: nAtts,
+  };
+}
+function fbDetail(f, user) {
+  const n = db.prepare("SELECT kind, COUNT(*) AS c FROM feedback_notes WHERE fid = ? GROUP BY kind").all(f.id).reduce((a, r) => (a[r.kind] = r.c, a), { msg: 0, sys: 0 });
+  const view = fbView(f, user, n.msg, db.prepare("SELECT COUNT(*) AS c FROM feedback_atts WHERE fid = ?").get(f.id).c);
+  const notes = db.prepare("SELECT id, kind, body, by_user, by_name, at FROM feedback_notes WHERE fid = ? ORDER BY id").all(f.id)
+    .map((r) => ({ id: r.id, kind: r.kind, body: r.body, by: r.by_name, byMe: r.by_user === user.username, at: r.at }));
+  const atts = db.prepare("SELECT id, note_id, name, mime, size FROM feedback_atts WHERE fid = ? ORDER BY id").all(f.id)
+    .map((r) => ({ id: r.id, noteId: r.note_id, name: r.name, mime: r.mime, size: r.size }));
+  return Object.assign(view, {
+    notes, atts, moves: fbMoves(f, user),
+    // 内容还能改：还没写确认卡、还没人开始处理的时候；删除：管理员随时，提出人只在自己的意见还没人回复过时
+    canEdit: f.status === "wait" && !f.spec && (user.role === "admin" || fbIsOwner(f, user)),
+    canDelete: user.role === "admin" || (fbIsOwner(f, user) && f.status === "wait" && n.msg === 0),
+  });
+}
+// 截图：data URL 或纯 base64。只认 JPEG / PNG / WebP，按文件头核对；缩略图没带时先用原图顶着
+function fbAttIn(raw, where) {
+  if (!raw || typeof raw !== "object") throw fbErr(400, where + "：格式不对");
+  const data = String(raw.data || ""), thumb = String(raw.thumb || "");
+  const head = /^data:([\w.+-]+\/[\w.+-]+);base64,/i.exec(data);
+  const mime = fbText(raw.mime || (head ? head[1] : ""), 40).toLowerCase();
+  const sig = FB_ATT.types[mime];
+  if (!sig) throw fbErr(400, where + "：截图只支持 JPEG / PNG / WebP");
+  const dec = (s, what) => {
+    const b64 = String(s || "").replace(/^data:[^,]*,/i, "");
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) throw fbErr(400, where + "：" + what + "不是 base64");
+    return Buffer.from(b64, "base64");
+  };
+  const buf = dec(data, "原图"), tb = thumb ? dec(thumb, "缩略图") : buf;
+  if (!buf.length) throw fbErr(400, where + "：截图是空的");
+  if (buf.length > FB_ATT.dataMax) throw fbErr(413, where + "：压缩后还是太大（超过 " + Math.round(FB_ATT.dataMax / 1024) + " KB）");
+  if (tb.length > FB_ATT.thumbMax) throw fbErr(413, where + "：缩略图太大（超过 " + Math.round(FB_ATT.thumbMax / 1024) + " KB）");
+  if (!sig.every(([i, v]) => buf[i] === v)) throw fbErr(400, where + "：文件内容不是 " + mime);
+  return { name: fbText(raw.name, FB_LIM.name) || "截图", mime, size: buf.length, thumb: tb, data: buf };
+}
+function fbAttsIn(list) {
+  if (list == null) return [];
+  if (!Array.isArray(list)) throw fbErr(400, "截图的格式不对");
+  if (list.length > FB_ATT.max) throw fbErr(400, "一次最多带 " + FB_ATT.max + " 张截图");
+  return list.map((a, i) => fbAttIn(a, "第 " + (i + 1) + " 张截图"));
+}
+function fbAttSave(fid, noteId, list, user, at) {
+  if (!list.length) return;
+  const st = db.prepare("INSERT INTO feedback_atts (fid, note_id, name, mime, size, thumb, data, by_user, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  for (const a of list) st.run(fid, noteId, a.name, a.mime, a.size, a.thumb, a.data, user.username, at);
+}
+
+// 待办数字（两个工作台左侧栏的角标）：提出人看「待确认 + 待验收」，管理员看「还没写确认卡的新意见 + 已确认待开发」
+function fbCount(user) {
+  const admin = user.role === "admin";
+  const rows = db.prepare("SELECT status, spec, by_user, for_user FROM feedback WHERE deleted_at IS NULL" + (admin ? "" : " AND (by_user = ? OR for_user = ?)"))
+    .all(...(admin ? [] : [user.username, user.username]));
+  const c = { mine: { wait: 0, live: 0 }, admin: { fresh: 0, agreed: 0 }, total: rows.length };
+  for (const r of rows) {
+    if (fbOwner(r) === user.username) { if (r.status === "wait") c.mine.wait++; else if (r.status === "live") c.mine.live++; }
+    if (admin && ((r.status === "wait" && !r.spec) || r.status === "agreed")) c.admin[r.status === "agreed" ? "agreed" : "fresh"]++;
+  }
+  c.todo = admin ? c.admin.fresh + c.admin.agreed : c.mine.wait + c.mine.live;
+  return Object.assign({ ok: true }, c);
+}
+
+function fbList(sp, user) {
+  const admin = user.role === "admin";
+  const where = ["f.deleted_at IS NULL"], args = [];
+  if (!admin) { where.push("(f.by_user = ? OR f.for_user = ?)"); args.push(user.username, user.username); }
+  // 先按「这个人能看到的全部」数一遍，给页签用；下面的筛选不影响它
+  const counts = { open: 0, done: 0, all: 0, mineWait: 0, mineLive: 0, queue: 0 };
+  for (const r of db.prepare("SELECT f.status AS s, f.spec AS spec, f.by_user AS by_user, f.for_user AS for_user FROM feedback f WHERE " + where.join(" AND ")).all(...args)) {
+    counts.all++;
+    if (FB_OPEN.includes(r.s)) counts.open++;
+    if (r.s === "done") counts.done++;
+    if (fbOwner(r) === user.username) { if (r.s === "wait") counts.mineWait++; else if (r.s === "live") counts.mineLive++; }
+    if (admin && ((r.s === "wait" && !r.spec) || r.s === "agreed")) counts.queue++;
+  }
+  // 范围：mine = 我提的（页签「待我确认 / 待我验收」再配 status）；queue = 管理员的待办（还没写确认卡的新意见 + 已确认待开发）
+  const scope = fbText(sp.get("scope"), 12);
+  if (scope === "mine") { where.push("((f.for_user = '' AND f.by_user = ?) OR f.for_user = ?)"); args.push(user.username, user.username); }
+  else if (scope === "queue" && admin) where.push("((f.status = 'wait' AND f.spec = '') OR f.status = 'agreed')");
+  const want = String(sp.get("status") || "").split(",").map((s) => s.trim()).filter((s) => FB_STATUS[s]);
+  if (want.length) { where.push("f.status IN (" + want.map(() => "?").join(",") + ")"); args.push(...want); }
+  const kind = fbText(sp.get("kind"), 12);
+  if (FB_KINDS[kind]) { where.push("f.kind = ?"); args.push(kind); }
+  const module = fbText(sp.get("module"), 24);   // 注意「整个工作台 / 其他」的键就是空串：不带参数 = 不筛，带了 module= 才筛
+  if (sp.has("module") && module in FB_MODULE_LABEL) { where.push("f.module = ?"); args.push(module); }
+  const q = fbText(sp.get("q"), 60);
+  if (q) {
+    const like = "%" + q.replace(/[\\%_]/g, "\\$0") + "%";
+    where.push("(f.title LIKE ? ESCAPE '\\' OR f.body LIKE ? ESCAPE '\\')");
+    args.push(like, like);
+  }
+  const rows = db.prepare("SELECT f.*, (SELECT COUNT(*) FROM feedback_notes n WHERE n.fid = f.id AND n.kind = 'msg') AS n_notes, " +
+    "(SELECT COUNT(*) FROM feedback_atts a WHERE a.fid = f.id) AS n_atts FROM feedback f WHERE " + where.join(" AND ") + " ORDER BY " + FB_ORDER_SQL + " LIMIT 300").all(...args);
+  return { ok: true, counts, items: rows.map((f) => fbView(f, user, f.n_notes, f.n_atts)) };
+}
+
+function fbCreate(b, user) {
+  const admin = user.role === "admin";
+  const kind = fbText(b.kind, 12);
+  if (!FB_KINDS[kind]) throw fbErr(400, "请选一个类型（新想法 / 改进 / 问题）");
+  const module = fbText(b.module, 24);
+  if (!(module in FB_MODULE_LABEL)) throw fbErr(400, "板块不对，请从下拉里选");
+  const title = fbText(b.title, FB_LIM.title);
+  if (!title) throw fbErr(400, "请先用一句话说明");
+  const body = fbText(b.body, FB_LIM.body);
+  const hope = FB_HOPES[b.hope] ? b.hope : "later";
+  let forUser = "", forName = "";
+  if (admin && b.forUser) {   // 替别人提交：只能选已有的账号，提出人 = 那个人，之后由他确认、验收
+    forUser = fbText(b.forUser, 40);
+    const u = forUser && forUser !== user.username ? db.prepare("SELECT display_name FROM users WHERE username = ? AND enabled = 1").get(forUser) : null;
+    if (!u) throw fbErr(400, "替谁提交：这个账号不存在或已停用");
+    forName = u.display_name;
+  }
+  const atts = fbAttsIn(b.atts);
+  if (fbTooFast(user, "create", FB_THROTTLE_MS)) throw fbErr(429, "刚提交过一条，稍等几秒再提交");
+  const now = Date.now(), label = versionInfo().label;
+  let id;
+  impTransaction(() => {   // 意见 + 第一条记录 + 截图一起写（与 AI 导入共用同一个事务小函数）
+    id = Number(db.prepare("INSERT INTO feedback (kind, module, title, body, hope, status, ver, by_user, by_name, for_user, for_name, created_at, updated_at) " +
+      "VALUES (?, ?, ?, ?, ?, 'wait', ?, ?, ?, ?, ?, ?, ?)")
+      .run(kind, module, title, body, hope, label, user.username, user.display_name, forUser, forName, now, now).lastInsertRowid);
+    fbNote(id, "sys", forName ? "提交了意见（" + user.display_name + " 替 " + forName + " 提交）" : "提交了意见", user, now);
+    fbAttSave(id, null, atts, user, now);
+  });
+  return Object.assign({ ok: true }, fbDetail(fbLoad(id), user));
+}
+
+// 状态变化的说法：时间线里读出来是一句人话（「王主任 确认了需求，可以照这个做」）
+function fbMoveText(f, to, byOwner, note, liveVer, liveNote) {
+  const tail = note ? "：" + note : "";
+  if (to === "agreed") return byOwner ? "确认了需求，可以照这个做" : "确认为需求" + tail;
+  if (to === "doing") return (f.status === "live" ? "验收没通过，退回继续做" : "开始做") + tail;
+  if (to === "live") return "已经上线" + (liveVer ? "（" + liveVer + "）" : "") + (liveNote ? "：" + liveNote : "") + tail;
+  if (to === "done") return "验收通过" + tail;
+  if (to === "hold") return "先放一放（暂缓）" + tail;
+  if (to === "drop") return "不做了" + tail;
+  if (to === "wait") return "需要提出人再确认一下" + tail;
+  return (FB_STATUS[f.status] || f.status) + " → " + (FB_STATUS[to] || to) + tail;
+}
+
+async function handleFeedbackApi(req, res, url, pathname, user, ip) {
+  const refuse = (code, error) => json(res, code, { ok: false, error });
+  try {
+    if (req.method === "GET" && pathname === "/api/feedback/meta") {
+      const pairs = (o) => Object.entries(o).map(([key, label]) => ({ key, label }));
+      return json(res, 200, { ok: true, kinds: pairs(FB_KINDS), hopes: pairs(FB_HOPES), statuses: pairs(FB_STATUS), open: FB_OPEN,
+        modules: FB_MODULES.map(([key, label]) => ({ key, label })), limits: FB_LIM, attMax: FB_ATT.max, version: versionInfo() });
+    }
+    if (req.method === "GET" && pathname === "/api/feedback/count") return json(res, 200, fbCount(user));
+    if (req.method === "GET" && pathname === "/api/feedback") return json(res, 200, fbList(url.searchParams, user));
+    if (req.method === "POST" && pathname === "/api/feedback") return json(res, 200, fbCreate(await readBody(req, 12e6), user));
+
+    let m = /^\/api\/feedback\/atts\/(\d+)$/.exec(pathname);
+    if (m) {
+      if (req.method !== "GET") return refuse(404, "接口不存在");
+      const a = db.prepare("SELECT a.mime, a.thumb, a.data, f.deleted_at, f.by_user, f.for_user FROM feedback_atts a JOIN feedback f ON f.id = a.fid WHERE a.id = ?").get(Number(m[1]));
+      if (!a || a.deleted_at) return refuse(404, "这张截图不存在");
+      if (user.role !== "admin" && a.by_user !== user.username && a.for_user !== user.username) return refuse(403, "这条意见只有提出人和管理员能看");
+      const buf = Buffer.from(url.searchParams.get("p") === "full" ? a.data : a.thumb);   // 不带 p = 缩略图（列表、对话流里用）
+      res.writeHead(200, { "Content-Type": a.mime, "Content-Length": buf.length, "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff" });
+      res.end(buf);
+      return;
+    }
+    m = /^\/api\/feedback\/(\d+)(?:\/(notes|status|spec|edit))?$/.exec(pathname);
+    if (!m) return refuse(404, "接口不存在");
+    const f = fbLoad(m[1]);
+    if (!f || f.deleted_at) return refuse(404, "这条意见不存在（可能已经被删除）");
+    if (!fbCanSee(f, user)) return refuse(403, "这条意见只有提出人和管理员能看");
+    const act = m[2] || "", admin = user.role === "admin", owner = fbIsOwner(f, user);
+    if (req.method === "GET" && !act) return json(res, 200, Object.assign({ ok: true }, fbDetail(f, user)));
+    if (req.method === "DELETE" && !act) {
+      if (!(admin || (owner && f.status === "wait" && !db.prepare("SELECT 1 FROM feedback_notes WHERE fid = ? AND kind = 'msg' LIMIT 1").get(f.id)))) {
+        return refuse(403, "已经有人回复过，这条意见不能自己撤回了");
+      }
+      db.prepare("UPDATE feedback SET deleted_at = ?, updated_at = ? WHERE id = ?").run(Date.now(), Date.now(), f.id);
+      writeAudit(user, "feedback_delete", "#" + f.id + " " + f.title.slice(0, 80), ip);
+      return json(res, 200, { ok: true, id: f.id });
+    }
+    if (req.method !== "POST") return refuse(404, "接口不存在");
+    const b = await readBody(req, 12e6), now = Date.now();
+
+    // 留言（可以带截图）。谁能看到这条意见，谁就能留言
+    if (act === "notes") {
+      const body = fbText(b.body, FB_LIM.note), atts = fbAttsIn(b.atts);
+      if (!body && !atts.length) return refuse(400, "写点什么或者贴张图再发送");
+      if (fbTooFast(user, "note", Math.round(FB_THROTTLE_MS / 4))) return refuse(429, "发得太快了，稍等一下再发");
+      impTransaction(() => {
+        const r = db.prepare("INSERT INTO feedback_notes (fid, kind, body, by_user, by_name, at) VALUES (?, 'msg', ?, ?, ?, ?)").run(f.id, body, user.username, user.display_name, now);
+        fbAttSave(f.id, Number(r.lastInsertRowid), atts, user, now);
+        db.prepare("UPDATE feedback SET updated_at = ? WHERE id = ?").run(now, f.id);
+      });
+      return json(res, 200, Object.assign({ ok: true }, fbDetail(fbLoad(f.id), user)));
+    }
+    if (act === "status") {
+      const to = fbText(b.to, 12);
+      if (!FB_STATUS[to]) return refuse(400, "没有这个状态");
+      if (to === f.status) return refuse(400, "这条意见已经在「" + FB_STATUS[to] + "」了");
+      if (!fbMoves(f, user).includes(to)) return refuse(403, admin ? "不能从「" + FB_STATUS[f.status] + "」直接改成「" + FB_STATUS[to] + "」" : "当前状态（" + FB_STATUS[f.status] + "）下你不用操作，等管理员处理就行");
+      const note = fbText(b.note, FB_LIM.note), liveNote = fbText(b.liveNote, FB_LIM.liveNote);
+      if (to === "drop" && !note) return refuse(400, "标成「不做」要写一下原因");
+      const label = versionInfo().label;
+      const liveVer = to === "live" && label !== "开发版" ? label : "";   // 本地开发没有版本号，记录里就不带
+      db.prepare("UPDATE feedback SET status = ?, live_ver = ?, live_note = ?, updated_at = ? WHERE id = ?").run(to, liveVer || f.live_ver, liveNote || (to === "live" ? "" : f.live_note), now, f.id);
+      fbNote(f.id, "sys", fbMoveText(f, to, owner && !admin, note, liveVer, liveNote), user, now);
+      return json(res, 200, Object.assign({ ok: true }, fbDetail(fbLoad(f.id), user)));
+    }
+    // 需求确认卡：管理员把「我理解的需求」写下来，提出人看过点头才算数。已经确认过的卡改了内容 → 退回「待确认」重新确认
+    if (act === "spec") {
+      if (!admin) return refuse(403, "需求确认卡只有管理员能写");
+      const spec = fbText(b.spec, FB_LIM.spec);
+      if (spec === f.spec) return json(res, 200, Object.assign({ ok: true, changed: false }, fbDetail(f, user)));
+      const reopen = f.status === "agreed";
+      db.prepare("UPDATE feedback SET spec = ?, status = ?, updated_at = ? WHERE id = ?").run(spec, reopen ? "wait" : f.status, now, f.id);
+      fbNote(f.id, "sys", reopen ? "改了需求确认卡，请提出人重新确认" : (f.spec ? "改了需求确认卡" : "写了需求确认卡"), user, now);
+      return json(res, 200, Object.assign({ ok: true, changed: true, reopened: reopen }, fbDetail(fbLoad(f.id), user)));
+    }
+    // 改内容：还没写确认卡、没开始处理的时候，提出人自己（或管理员）可以改
+    if (act === "edit") {
+      if (!(f.status === "wait" && !f.spec && (admin || owner))) return refuse(403, "已经开始处理的内容不能改了，有补充请在下面留言");
+      const title = fbText(b.title, FB_LIM.title);
+      if (!title) return refuse(400, "标题不能是空的");
+      const kind = FB_KINDS[fbText(b.kind, 12)] ? fbText(b.kind, 12) : f.kind;
+      const module = fbText(b.module, 24) in FB_MODULE_LABEL ? fbText(b.module, 24) : f.module;
+      const hope = FB_HOPES[b.hope] ? b.hope : f.hope;
+      db.prepare("UPDATE feedback SET title = ?, body = ?, kind = ?, module = ?, hope = ?, updated_at = ? WHERE id = ?")
+        .run(title, fbText(b.body, FB_LIM.body), kind, module, hope, now, f.id);
+      fbNote(f.id, "sys", "改了意见的内容", user, now);
+      return json(res, 200, Object.assign({ ok: true }, fbDetail(fbLoad(f.id), user)));
+    }
+    return refuse(404, "接口不存在");
+  } catch (e) {
+    if (e && e.status) return refuse(e.status, e.message);
+    if (/body too large|JSON|Unexpected/.test(String((e && e.message) || e))) return refuse(400, "提交的内容不对（太大或格式有误）");
+    throw e;
+  }
+}
+
 /* ================= HTTP 服务器 ================= */
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
@@ -5083,6 +5436,11 @@ const server = http.createServer(async (req, res) => {
         }
         throw e;
       }
+    }
+
+    /* ---------- 12. 意见反馈（登录即可提交；谁能改状态、谁能看，规则见「意见反馈」一节） ---------- */
+    if (pathname === "/api/feedback" || pathname.startsWith("/api/feedback/")) {
+      return await handleFeedbackApi(req, res, url, pathname, currentUser, ip);
     }
 
     json(res, 404, { ok: false, error: "not found" });

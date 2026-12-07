@@ -569,6 +569,7 @@ const ICONS = {
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
   monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+  message: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="11" y2="13"/></svg>',
 };
 /* 外壳顶栏与左侧栏分组标题用的图标（与 /admin-v2 同一套线性图标） */
 Object.assign(ICONS, {
@@ -590,6 +591,8 @@ const BIZ = [
   { id: "kaoqin-warn-kpi", step: 7, path: "/kaoqin-warn-kpi", name: "工时核对 · 加班管控", desc: "标准工时核对、超工时明细与在岗人员连班管控", icon: "alert", kw: "gongshi 工时 核对 chaogongshi 超工时 定员 warn jiaban 加班 预警 连班 连续 kpi 工序 班次 排休 休息 kaoqin-warn 当班人员 考勤核对 出勤名单" },
   { id: "kaoqin-gangxiao", path: "/kaoqin-gangxiao", name: "考勤统计 · 岗效报表", desc: "班组考勤录入与岗效工时、人员产出分析（二合一）", icon: "calendar", kw: "kaoqin kq 考勤 统计 班次 gangxiao gx 岗效 报表 二合一" },
   { id: "panel", path: "/panel", name: "综合录入看板", desc: "五模块统一录入、明细查询与趋势", icon: "grid", kw: "panel zonghe 综合 看板 趋势" },
+  // 意见反馈：提想法、报问题；口头说的需求在这里记成文字（提的人确认、上线后验收），见 server.js「意见反馈」一节
+  { id: "feedback", path: "/feedback", name: "意见反馈", desc: "提想法、报问题、看处理进度", icon: "message", kw: "feedback yijian fankui 意见 反馈 建议 需求 问题 想法 bug" },
 ];
 
 /* 管理页面（仅管理员）：页面是 admin-v2.html，按演示模式的分法列在左侧栏三组里；清单要与 admin-v2.html 里的 NAV / PAGES 保持一致。
@@ -644,6 +647,16 @@ function visibleModules() { return ALL_MODULES.filter(m => !m.adminOnly || isAdm
 /* ===== 新版本提示 =====
    管理员打开工作台时向服务端询问 GitHub 上是否有尚未更新到线上的提交（服务端检查后缓存 5 分钟，之后每 30 分钟再问一次） */
 let updateAvailable = null;   // null = 未知
+/* 意见反馈的待办数（左侧栏「意见反馈」入口上的数字）：提出人看「待确认 + 待验收」，管理员看「还没写确认卡的新意见 + 已确认待开发」。
+   打开工作台时、之后每 5 分钟、切回这个标签页时各问一次；意见页里有变化时也会发消息过来（ledger:feedback-changed） */
+let feedbackTodo = 0;
+async function refreshFeedbackCount() {
+  try {
+    const r = await getJson("/api/feedback/count");
+    const n = Number(r && r.todo) || 0;
+    if (n !== feedbackTodo) { feedbackTodo = n; renderSidebar(); }
+  } catch (e) {}
+}
 async function refreshUpdateHint() {
   if (!isAdmin()) return;
   try {
@@ -677,7 +690,7 @@ function renderSidebar() {
   const open = bizOpen();
   const biz = `<div class="nav-group${open ? " is-open" : ""}" id="bizGroup">
       <button type="button" class="nav-group-title" id="bizToggle" aria-expanded="${open}" title="业务板块"><span class="nav-ico" style="color:var(--ink-soft)">${ico("grid")}</span><span class="nav-group-name">业务板块</span>${chev}</button>
-      <div class="nav-list">${BIZ.map(m => `<button type="button" class="nav-item${activeId === m.id ? " is-active" : ""}${openTabs.some(t => t.id === m.id) ? " is-loaded" : ""}" data-nav="${m.id}" title="${esc(m.name)}"${m.step ? ` aria-label="第 ${m.step} 步，${esc(m.name)}"` : ""} onclick="openModule('${m.path}')">${ico(m.icon)}<span class="nav-step">${m.step || ""}</span><span class="nav-label">${esc(m.name)}</span><i class="open-dot"></i></button>`).join("")}</div>
+      <div class="nav-list">${BIZ.map(m => `<button type="button" class="nav-item${activeId === m.id ? " is-active" : ""}${openTabs.some(t => t.id === m.id) ? " is-loaded" : ""}" data-nav="${m.id}" title="${esc(m.name)}"${m.step ? ` aria-label="第 ${m.step} 步，${esc(m.name)}"` : ""} onclick="openModule('${m.path}')">${ico(m.icon)}<span class="nav-step">${m.step || ""}</span><span class="nav-label">${esc(m.name)}</span>${m.id === "feedback" && feedbackTodo ? `<span class="nav-badge" title="意见反馈里有 ${feedbackTodo} 条等你处理">${feedbackTodo}</span>` : ""}<i class="open-dot"></i></button>`).join("")}</div>
     </div>`;
   let html = `<div class="nav-group is-static"><div class="nav-list">
       <button type="button" class="nav-item${activeId === "home" ? " is-active" : ""}" data-nav="home" title="工作台" onclick="activateHome()">${ico("home")}<span class="nav-label">工作台</span></button>
@@ -1079,6 +1092,7 @@ window.addEventListener("message", e => {
     applyUpdateHint();
     if (d.version && typeof d.version === "object") applyVersionDisplay(d.version);
   }
+  else if (d.type === "ledger:feedback-changed") refreshFeedbackCount();   // 意见页里有新意见 / 状态变了：左侧栏的待办数字重新问一次
   else if (d.type === "ledger:ready") {
     // 子页已就绪：补发之前因未就绪而暂存的视图切换请求（合并页按旧地址打开时使用）
     const tab = openTabs.find(t => {
@@ -1394,6 +1408,9 @@ function applyVersionDisplay(vinfo) {
   loadDashboardMetrics();
   refreshUpdateHint();
   setInterval(refreshUpdateHint, 30 * 60 * 1000);
+  refreshFeedbackCount();
+  setInterval(refreshFeedbackCount, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFeedbackCount(); });
   // 「工作台」页往下滑之后顶栏垫一层底（见 updateTopBar）
   const dash = document.querySelector("#pane-home .dash");
   if (dash) dash.addEventListener("scroll", () => { if (activeId === "home") updateTopBar(); }, { passive: true });

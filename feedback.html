@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+</script>
+<meta name="referrer" content="same-origin">
+<title>意见反馈</title>
+<link rel="stylesheet" href="/assets/v2-theme.css">
+<style>
+/* ============================================================
+   意见反馈 · 新版外观（/feedback）
+   ------------------------------------------------------------
+   提想法、报问题，管理员把需求复述成「确认卡」，提出人确认，上线后验收。
+   设计取值（颜色、字色、圆角、阴影、材质、字体、浅色 + 深色）都在 /assets/v2-theme.css，
+   这里只写本页的布局和控件；控件写法与 /wms-v2 同一套（玻璃胶囊按钮、凹槽里的分段控件、玻璃面卡片）。
+   数据都在服务端（/api/feedback/*，规则见 server.js「意见反馈」一节），本页只负责画和收。
+   ============================================================ */
+
+/* ---------- 1. 本页的布局尺寸 ---------- */
+:root {
+  --page-px: 24px;          /* 页面左右留白 */
+  --page-max: 1680px;       /* 内容最宽 */
+  --fb-p: 13px;             /* 卡片内边距：跟着外观设置里的「表格密度」走 */
+  --fb-list-w: 38%;         /* 宽屏时列表占的宽度 */
+  --fb-sheet-w: 560px;      /* 提意见 / 确认卡这类侧滑面板的宽度 */
+}
+html[data-density="compact"] { --fb-p: 9px; }
+html[data-density="comfy"] { --fb-p: 17px; }
+html.fb-in-shell { --page-px: 18px; }
+/* 浅色下的红字：主题的 --red-text 压在浅红底（标签、待办数字、删除按钮）上只有 3.8:1，这里换更深一档才够 4.5:1；深色下主题的红本来就够 */
+:root { --fb-red-ink: #b02a22; }
+:root[data-theme="dark"] { --fb-red-ink: var(--red-text); }
+
+/* ---------- 2. 基础 ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body.fb {
+  min-width: 320px; overflow: hidden;
+  color: var(--ink); background: var(--canvas);
+  font-family: var(--font-sans); font-size: 13px; line-height: 1.6;
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility;
+}
+/* 画布：两团静态的极淡漫射光，固定在视口上不随内容滚动 */
+body.fb::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(55% 45% at 92% 0%, var(--ambient-a), transparent 70%),
+    radial-gradient(45% 40% at 20% 100%, var(--ambient-b), transparent 70%);
+}
+.fb :where(button, input, select, textarea) { font: inherit; color: inherit; }
+.fb :where(button) { cursor: pointer; }
+.fb :where(button:disabled) { cursor: not-allowed; opacity: .5; }
+/* 遮罩、侧滑面板、图片查看都自带 display，hidden 属性要显式压过它才藏得住 */
+.fb [hidden], .fb-mask[hidden], .fb-sheet[hidden], .fb-lightbox[hidden] { display: none !important; }
+.fb :where(.fb-btn, .fb-icobtn, .fb-textbtn, .fb-item, .fb-seg > button, .fb-thumb-x):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fb svg { width: 16px; height: 16px; flex: none; }
+.fb-tnum { font-variant-numeric: tabular-nums; }
+/* 独立打开时，页头有「返回工作台」按钮；桥接脚本在左边缘加的那条书签这里不要 */
+.fb #__ledger_floating_home { display: none !important; }
+
+/* ---------- 3. 控件（与 /wms-v2 同一套写法） ---------- */
+.fb-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 34px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--pill-bg); box-shadow: var(--e1), var(--edge-strong);
+  font-size: 13px; font-weight: 620; white-space: nowrap; flex: none; user-select: none; text-decoration: none;
+  transition: background .2s ease, border-color .2s ease, box-shadow .2s ease, color .2s ease;
+}
+.fb-btn:hover { border-color: rgba(var(--shade), .2); }
+.fb-btn:active { background: var(--press-bg); box-shadow: var(--edge); }
+.fb-btn.is-primary { border-color: transparent; background: var(--blue); color: var(--on-blue); box-shadow: var(--e-accent); }
+.fb-btn.is-primary:hover { background: var(--blue-hover); }
+.fb-btn.is-ghost { border-color: transparent; background: none; box-shadow: none; color: var(--ink-muted); }
+.fb-btn.is-ghost:hover { background: var(--hover-bg); color: var(--ink); }
+.fb-btn.is-danger { color: var(--fb-red-ink); background: var(--red-soft); border-color: transparent; box-shadow: none; }
+.fb-btn.is-danger:hover { background: color-mix(in srgb, var(--red-soft) 60%, var(--red) 12%); }
+.fb-btn.is-sm { height: 30px; padding: 0 12px; border-radius: 9px; font-size: 12.5px; }
+.fb-icobtn {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 34px; height: 34px; border: 0; border-radius: 10px; background: none; padding: 0; color: var(--ink-soft);
+  transition: background .15s ease, color .15s ease;
+}
+.fb-icobtn:hover { background: var(--hover-bg); color: var(--ink); }
+.fb-textbtn { border: 0; background: none; padding: 3px 6px; border-radius: 7px; font-size: 12.5px; font-weight: 650; color: var(--blue-text); white-space: nowrap; }
+.fb-textbtn:hover { background: var(--blue-soft); }
+.fb-input {
+  height: 34px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink);
+  font-size: 13.5px; font-weight: 620; font-variant-numeric: tabular-nums;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.fb-input:hover { border-color: rgba(var(--shade), .2); }
+.fb-input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); outline: 0; }
+.fb-input-full { width: 100%; }
+.fb-textarea {
+  display: block; width: 100%; min-height: 104px; padding: 9px 12px; border-radius: 10px; resize: vertical;
+  border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink);
+  font-size: 13.5px; line-height: 1.65;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.fb-textarea:hover { border-color: rgba(var(--shade), .2); }
+.fb-textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); outline: 0; }
+.fb-textarea::placeholder, .fb-input::placeholder { color: var(--ink-faint); font-weight: 500; }
+/* 下拉：箭头用边线画，颜色跟着主题走 */
+.fb-selwrap { position: relative; display: inline-flex; min-width: 0; }
+.fb-select {
+  appearance: none; -webkit-appearance: none; height: 34px; padding: 0 30px 0 10px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink); font-size: 13px; max-width: 100%;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.fb-select:hover { border-color: rgba(var(--shade), .2); }
+.fb-select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); outline: 0; }
+.fb-selwrap::after {
+  content: ""; position: absolute; right: 12px; top: 13px; width: 7px; height: 7px; pointer-events: none;
+  border-right: 1.6px solid var(--ink-soft); border-bottom: 1.6px solid var(--ink-soft); transform: rotate(45deg);
+}
+.fb-seg {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 12px; max-width: 100%;
+  border: 1px solid var(--glass-line-soft); background: var(--groove-bg); box-shadow: var(--groove-inset);
+}
+.fb-seg > button {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 9px;
+  border: 1px solid transparent; background: none; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); white-space: nowrap;
+  transition: color .15s ease, background .15s ease, box-shadow .2s ease;
+}
+.fb-seg > button:hover { color: var(--ink); }
+.fb-seg > button.on { color: var(--ink); font-weight: 650; background: var(--pill-bg); border-color: var(--glass-line); box-shadow: var(--e1), var(--edge-strong), var(--pill-inset); }
+.fb-cnt {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px;
+  font-family: var(--font-mono); font-size: 12px; font-weight: 650; color: var(--ink-soft); background: rgba(var(--shade), .07);
+}
+.fb-cnt.is-hot { color: var(--fb-red-ink); background: var(--red-soft); }
+.fb-seg > button.on .fb-cnt { background: rgba(var(--shade), .1); }
+/* 标签：类型用蓝 / 紫 / 红，状态里只有「待确认」用琥珀提醒 */
+.fb-tag {
+  display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px;
+  font-size: 12px; font-weight: 650; white-space: nowrap; color: var(--ink-soft); background: rgba(var(--shade), .07);
+}
+.fb-tag.is-idea { color: var(--blue-text); background: var(--blue-soft); }
+.fb-tag.is-improve { color: var(--violet-text); background: var(--violet-soft); }
+.fb-tag.is-bug { color: var(--fb-red-ink); background: var(--red-soft); }
+.fb-tag.is-wait { color: var(--amber-text); background: var(--amber-soft); }
+.fb-tag.is-agreed { color: var(--ink-soft); background: rgba(var(--shade), .07); }
+.fb-tag.is-doing { color: var(--violet-text); background: var(--violet-soft); }
+.fb-tag.is-live { color: var(--ink); font-weight: 680; background: var(--lime-soft); }
+.fb-tag.is-done, .fb-tag.is-hold, .fb-tag.is-drop { color: var(--ink-soft); }
+.fb-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--lime); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .1); }
+
+/* ---------- 4. 外壳：页头 → 页签行 → 列表 + 详情 ---------- */
+.fb-app { display: flex; flex-direction: column; height: 100dvh; }
+.fb-top, .fb-bar { flex: none; }
+.fb-top, .fb-bar, .fb-main { padding-left: max(var(--page-px), calc((100% - var(--page-max)) / 2 + var(--page-px))); padding-right: max(var(--page-px), calc((100% - var(--page-max)) / 2 + var(--page-px))); }
+.fb-top {
+  position: relative; z-index: 20;
+  display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding-top: 12px; padding-bottom: 12px;
+  border-bottom: 1px solid var(--line); background: var(--rail-bg); backdrop-filter: blur(22px) saturate(1.18); -webkit-backdrop-filter: blur(22px) saturate(1.18);
+}
+.fb-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.fb-brand-mark {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 34px; height: 34px; border-radius: var(--r-sm); color: var(--plate-ink); background: var(--plate-bg);
+  box-shadow: var(--e1), inset 0 1px 0 var(--plate-line);
+}
+.fb-brand-mark svg { width: 17px; height: 17px; }
+.fb-brand-txt { display: flex; flex-direction: column; min-width: 0; }
+.fb-brand-txt b { font-size: 15px; font-weight: 720; line-height: 1.25; letter-spacing: -.01em; white-space: nowrap; }
+.fb-brand-txt small { font-size: 12px; line-height: 1.35; color: var(--ink-soft); white-space: nowrap; }
+/* 外壳的面包屑 / 页签里已经有名字，内嵌时只留图标（与 /wms-v2 一致） */
+html.fb-in-shell .fb-brand-txt { display: none; }
+.fb-back { display: inline-flex; }
+html.fb-in-shell .fb-back { display: none; }
+.fb-sp { flex: 1 1 0; min-width: 0; }
+.fb-search {
+  display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 11px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink-soft); flex: 0 1 260px; min-width: 150px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.fb-search:hover { border-color: rgba(var(--shade), .2); }
+.fb-search:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.fb-search svg { width: 15px; height: 15px; }
+.fb-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: 0; font-size: 13.5px; color: var(--ink); }
+.fb-search input::placeholder { color: var(--ink-faint); }
+.fb-bar {
+  position: relative; z-index: 10;
+  display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding-top: 10px; background: var(--canvas);
+}
+.fb-filters { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+.fb-main {
+  flex: 1; min-height: 0; display: grid; gap: 14px; padding-top: 12px;   /* 左右留白同页头；详情面贴到窗口底边，所以不加下留白 */
+  grid-template-columns: minmax(300px, var(--fb-list-w)) minmax(0, 1fr);
+}
+.fb-list-pane { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 14px; scrollbar-width: thin; scrollbar-color: rgba(var(--shade), .2) transparent; }
+.fb-list-pane::-webkit-scrollbar, .fb-d-body::-webkit-scrollbar, .fb-sheet-body::-webkit-scrollbar { width: 8px; }
+.fb-list-pane::-webkit-scrollbar-thumb, .fb-d-body::-webkit-scrollbar-thumb, .fb-sheet-body::-webkit-scrollbar-thumb { border-radius: 999px; background: rgba(var(--shade), .16); border: 2px solid transparent; background-clip: padding-box; }
+
+/* 列表卡片 */
+.fb-list { display: flex; flex-direction: column; gap: 10px; }
+.fb-item {
+  display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left;
+  padding: var(--fb-p) 14px; border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  background: var(--surface); box-shadow: var(--e1), var(--edge);
+  transition: border-color .15s ease, box-shadow .2s ease;
+}
+.fb-item:hover { border-color: rgba(var(--shade), .2); box-shadow: var(--e2), var(--edge-strong); }
+.fb-item.on { border-color: color-mix(in srgb, var(--blue) 45%, var(--line-strong)); box-shadow: var(--e1), var(--edge), 0 0 0 3px var(--blue-soft); }
+.fb-item-top, .fb-item-meta, .fb-item-title { display: flex; }
+.fb-item-top { align-items: center; gap: 8px; min-width: 0; }
+.fb-item-mod { flex: 1; min-width: 0; font-size: 12px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fb-item-time { flex: none; font-size: 12px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.fb-item-title { font-size: 14px; font-weight: 680; line-height: 1.5; overflow-wrap: anywhere; }
+.fb-item-meta { flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; color: var(--ink-faint); }
+.fb-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 48px 20px; text-align: center; color: var(--ink-soft); font-size: 13px; }
+.fb-empty svg { width: 28px; height: 28px; color: var(--ink-faint); }
+.fb-empty p { margin: 0; }
+.fb-empty-sub { font-size: 12.5px; color: var(--ink-faint); }
+
+/* 详情：一张玻璃面，头 + 滚动区（原话 / 确认卡 / 讨论 / 输入框） */
+.fb-detail-pane {
+  min-height: 0; display: flex; flex-direction: column;
+  border: 1px solid var(--line-strong); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: var(--surface); box-shadow: var(--edge), var(--e1); overflow: hidden;
+}
+.fb-detail { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.fb-d { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.fb-d-head { flex: none; padding: 14px 20px 0; border-bottom: 1px solid var(--line); }
+.fb-d-back { display: none; margin-left: -6px; padding-left: 2px; }
+.fb-d-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.fb-d-id { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--ink-faint); }
+.fb-d-title { margin: 8px 0 0; font-size: 19px; font-weight: 740; line-height: 1.4; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.fb-d-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); }
+.fb-sep { display: inline-block; width: 3px; height: 3px; border-radius: 50%; background: var(--tick-strong); }
+.fb-d-hint { margin-top: 10px; padding: 8px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.6; color: var(--ink-muted); background: var(--hover-bg); }
+.fb-d-hint.is-live { color: var(--ink); background: var(--lime-soft); }
+.fb-d-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-bottom: 14px; }
+.fb-d-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 16px 20px; scrollbar-width: thin; scrollbar-color: rgba(var(--shade), .2) transparent; }
+.fb-d-content { flex: 1 0 auto; }
+.fb-d-quote { margin: 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--tick-strong); font-size: 14px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fb-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.fb-imgs img { display: block; height: 96px; max-width: 220px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--groove-bg); object-fit: cover; cursor: zoom-in; }
+/* 需求确认卡：管理员写的「我理解的需求」 */
+.fb-spec { margin-top: 14px; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid color-mix(in srgb, var(--blue) 22%, var(--line)); background: color-mix(in srgb, var(--blue-soft) 55%, var(--surface-solid)); }
+.fb-spec-title { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 680; color: var(--blue-text); }
+.fb-spec-title svg { width: 15px; height: 15px; }
+.fb-spec-title span { font-weight: 500; color: var(--ink-soft); }
+.fb-spec-body { margin-top: 6px; font-size: 13.5px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fb-sec { margin: 20px 0 6px; font-size: 12px; font-weight: 650; letter-spacing: .06em; color: var(--ink-faint); }
+.fb-sec:first-child { margin-top: 0; }   /* 没有原话、截图、确认卡时，「讨论与记录」直接接在操作按钮后面 */
+/* 讨论：留言带头像和名字；系统动作是一条带小圆点的灰底记录 */
+.fb-evs { display: flex; flex-direction: column; gap: 2px; }
+.fb-ev { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; padding: 6px 0; }
+.fb-ev-ava {   /* 别人的头像用中性灰（和标签、数字同一套），「我」的才是蓝的 */
+  display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 10px;
+  font-size: 13px; font-weight: 700; color: var(--ink-muted); background: var(--hover-bg); box-shadow: inset 0 0 0 1px var(--tick);
+}
+.fb-ev.is-me .fb-ev-ava { color: var(--blue-text); background: var(--blue-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 30%, transparent); }
+.fb-ev-dot { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--tick-strong); }
+.fb-ev-main { min-width: 0; }
+.fb-ev-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-size: 12.5px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.fb-ev-head b { font-size: 13px; font-weight: 680; color: var(--ink); }
+.fb-ev-body { margin-top: 2px; font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fb-ev.is-sys { padding: 2px 0; }
+.fb-ev.is-sys .fb-ev-ava { background: none; box-shadow: none; }
+.fb-ev.is-sys .fb-ev-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 6px 10px; border-radius: 10px; background: var(--hover-bg); }
+.fb-ev.is-sys .fb-ev-body { margin: 0; font-size: 12.5px; color: var(--ink-soft); }
+.fb-ev.is-sys .fb-ev-time { font-size: 12px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+/* 输入框：固定在详情底部，上面的讨论区自己滚 */
+.fb-comp { flex: none; padding: 10px 20px 14px; border-top: 1px solid var(--line); }
+.fb-comp-box { border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--input-bg); box-shadow: var(--edge); transition: border-color .15s ease, box-shadow .15s ease; }
+.fb-comp-box:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.fb-comp-box.over { border-color: var(--blue); background: var(--blue-soft); }
+.fb-comp textarea { display: block; width: 100%; min-height: 46px; max-height: 180px; padding: 10px 12px 2px; border: 0; background: none; outline: 0; resize: none; font-size: 13.5px; line-height: 1.6; color: var(--ink); }
+.fb-comp textarea::placeholder { color: var(--ink-faint); }
+.fb-comp-bar { display: flex; align-items: center; gap: 6px; padding: 2px 6px 6px 6px; }
+.fb-comp-hint { flex: 1; min-width: 0; font-size: 12px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 待发送的截图 */
+.fb-thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.fb-thumbs:empty { display: none; }
+.fb-comp .fb-thumbs { padding: 0 2px; margin-bottom: 8px; }
+.fb-thumb { position: relative; width: 60px; height: 60px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-strong); background: var(--groove-bg); }
+.fb-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fb-thumb-x {
+  position: absolute; top: 3px; right: 3px; display: flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; color: var(--plate-ink); background: var(--plate-bg);
+}
+.fb-thumb-x svg { width: 11px; height: 11px; }
+
+/* ---------- 5. 侧滑面板（提意见 / 确认卡 / 各种说明）、图片查看、提示 ---------- */
+.fb-mask { position: fixed; inset: 0; z-index: 60; background: var(--overlay); opacity: 0; transition: opacity .2s ease; }
+.fb-mask.on { opacity: 1; }
+.fb-sheet {
+  position: fixed; z-index: 61; top: 0; right: 0; bottom: 0; width: min(var(--fb-sheet-w), 100vw);
+  display: flex; flex-direction: column;
+  background: var(--float-bg); backdrop-filter: blur(26px) saturate(1.2); -webkit-backdrop-filter: blur(26px) saturate(1.2);
+  box-shadow: var(--e3), var(--float-inset);
+  transform: translateX(100%); transition: transform .28s var(--ease-premium);
+}
+.fb-sheet.on { transform: none; }
+.fb-sheet-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 24px 12px 20px; border-bottom: 1px solid var(--line); }   /* 右侧 24px：关闭按钮离窗口右边缘的距离同页面留白 */
+.fb-sheet-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 720; letter-spacing: -.01em; }
+.fb-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 20px; scrollbar-width: thin; scrollbar-color: rgba(var(--shade), .2) transparent; }
+.fb-sheet-foot { flex: none; display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+.fb-field { margin-bottom: 16px; }
+.fb-field:last-child { margin-bottom: 0; }
+.fb-label { display: block; margin-bottom: 6px; font-size: 12.5px; font-weight: 650; color: var(--ink-soft); }
+.fb-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.fb-cols .fb-field { margin-bottom: 0; }
+.fb-hint { display: block; margin-top: 6px; font-size: 12px; line-height: 1.6; color: var(--ink-faint); }
+.fb-p { margin: 0 0 12px; color: var(--ink-muted); line-height: 1.7; }
+.fb-drop {
+  display: flex; align-items: center; gap: 10px; padding: 14px; border-radius: var(--r-md);
+  border: 1px dashed var(--tick-strong); background: var(--hover-bg); color: var(--ink-soft); font-size: 12.5px; cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+.fb-drop b { color: var(--ink); font-weight: 680; }
+.fb-drop.over { border-color: var(--blue); background: var(--blue-soft); }
+.fb-drop svg { color: var(--ink-faint); }
+.fb-sheet .fb-thumbs { margin-top: 10px; }
+.fb-sim { margin-top: 14px; padding: 10px 12px; border-radius: var(--r-sm); font-size: 12.5px; line-height: 1.6; color: var(--amber-text); background: var(--amber-soft); }
+.fb-sim b { font-weight: 680; }
+.fb-sim-item { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; color: var(--ink); }
+.fb-sim-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fb-lightbox {
+  position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 28px;
+  background: color-mix(in srgb, var(--dark-surface) 90%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); cursor: zoom-out;
+}
+.fb-lightbox img { display: block; max-width: 100%; max-height: calc(100dvh - 96px); border-radius: var(--r-sm); box-shadow: var(--e3); }
+.fb-lightbox-cap { font-size: 12.5px; color: var(--plate-ink); opacity: .86; cursor: default; }
+.fb-lightbox-x { position: absolute; top: 18px; right: 18px; color: var(--plate-ink); }
+.fb-lightbox-x:hover { background: rgba(255, 255, 255, .12); }
+.fb-toast {
+  position: fixed; left: 50%; bottom: 30px; z-index: 80; max-width: min(92vw, 560px); padding: 9px 16px; border-radius: 999px;
+  background: var(--plate-bg); color: var(--plate-ink); font-size: 13px; line-height: 1.5; box-shadow: var(--e2);
+  opacity: 0; pointer-events: none; transform: translate(-50%, 10px); transition: opacity .2s ease, transform .2s ease;
+}
+.fb-toast.on { opacity: 1; transform: translate(-50%, 0); }
+.fb-toast.is-err { background: var(--surface-solid); color: var(--fb-red-ink); box-shadow: var(--e1), var(--float-inset), inset 0 0 0 1px color-mix(in srgb, var(--red-text) 30%, transparent); }
+
+/* ---------- 6. 窄屏：列表和详情上下切换，面板从底部升起 ---------- */
+@media (max-width: 959px) {
+  :root { --fb-list-w: 100%; }
+  .fb-main { grid-template-columns: minmax(0, 1fr); }
+  .fb-detail-pane { display: none; border: 0; border-radius: var(--r-lg); border-bottom: 0; }
+  .fb-main.show-detail .fb-detail-pane { display: flex; }
+  .fb-main.show-detail .fb-list-pane { display: none; }
+  .fb-d-back { display: inline-flex; }
+  .fb-filters { margin-left: 0; width: 100%; }
+  .fb-filters .fb-selwrap { flex: 1; }
+  .fb-filters .fb-select { width: 100%; }
+  /* 上下切换时，看详情用不到页签、筛选、搜索和「提意见」，收起来给内容让地方（返回列表后都回来） */
+  .fb-app:has(.fb-main.show-detail) .fb-bar, .fb-app:has(.fb-main.show-detail) .fb-search, .fb-app:has(.fb-main.show-detail) #btnNew { display: none; }
+}
+@media (max-width: 719px) {
+  :root { --page-px: 16px; }
+  .fb-sheet-head { padding-right: 16px; }
+  .fb-brand-txt small { white-space: normal; }
+  /* 页头两行：名字 + 返回工作台 ／ 搜索框 + 提意见 */
+  .fb-search { flex: 1 1 150px; min-width: 0; order: 5; }
+  #btnNew { order: 6; }
+  .fb-top { gap: 8px 10px; }
+  /* 页签一行（放不下时自己横向滚）、两个筛选下拉第二行各占一半 */
+  .fb-bar { row-gap: 8px; }
+  #tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  #tabs::-webkit-scrollbar { display: none; }
+  .fb-filters .fb-select { max-width: none; }
+  .fb-d-head, .fb-d-body, .fb-comp { padding-left: 14px; padding-right: 14px; }
+  .fb-d-title { font-size: 17px; }
+  .fb-d-actions .fb-btn { flex: 1 1 auto; }
+  .fb-sheet { top: auto; left: 0; width: 100%; max-height: 92dvh; border-radius: var(--r-xl) var(--r-xl) 0 0; transform: translateY(100%); box-shadow: var(--e3), var(--float-inset); }
+  .fb-sheet.on { transform: none; }
+  .fb-lightbox { padding: 14px; }
+  .fb-lightbox img { max-height: calc(100dvh - 84px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb *, .fb *::before, .fb *::after { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body class="fb">
+<div class="fb-app" id="app">
+  <header class="fb-top">
+    <div class="fb-brand">
+      <span class="fb-brand-mark" id="brandMark" aria-hidden="true"></span>
+      <span class="fb-brand-txt"><b>意见反馈</b><small>提想法、报问题、看处理进度</small></span>
+    </div>
+    <a class="fb-btn is-ghost fb-back" id="backHome" href="/#/feedback">返回工作台</a>
+    <span class="fb-sp"></span>
+    <label class="fb-search" id="searchBox"><span id="searchIco" aria-hidden="true"></span><input id="q" type="search" placeholder="搜索意见" autocomplete="off" aria-label="搜索意见"></label>
+    <button type="button" class="fb-btn is-primary" id="btnNew">提意见</button>
+  </header>
+  <div class="fb-bar">
+    <div class="fb-seg" id="tabs" role="tablist" aria-label="按状态筛选"></div>
+    <div class="fb-filters">
+      <span class="fb-selwrap"><select class="fb-select" id="fKind" aria-label="按类型筛选"></select></span>
+      <span class="fb-selwrap"><select class="fb-select" id="fModule" aria-label="按板块筛选"></select></span>
+    </div>
+  </div>
+  <main class="fb-main" id="main">
+    <section class="fb-list-pane" id="listPane" aria-label="意见列表"><div class="fb-list" id="list"></div></section>
+    <section class="fb-detail-pane" id="detailPane" aria-label="意见详情"><div class="fb-detail" id="detail"></div></section>
+  </main>
+</div>
+<div class="fb-mask" id="mask" hidden></div>
+<aside class="fb-sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="fbSheetTitle" hidden></aside>
+<div class="fb-lightbox" id="lightbox" role="dialog" aria-label="查看截图" hidden>
+  <button type="button" class="fb-icobtn fb-lightbox-x" id="lbClose" aria-label="关闭"></button>
+  <img id="lbImg" alt="">
+  <div class="fb-lightbox-cap" id="lbCap"></div>
+</div>
+<div class="fb-toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="filePick" accept="image/*" multiple hidden>
+<script src="/assets/v2-appearance.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  /* ===== 意见反馈页面 =====
+     数据都在服务端（/api/feedback/*，规则见 server.js「意见反馈」一节），这里只做三件事：
+       1. 列表 + 详情：一条意见 = 原话 / 截图 + 需求确认卡 + 讨论（留言和系统动作按时间排）；
+       2. 收：提意见（只有「一句话」必填，截图可以直接粘贴）、留言；
+       3. 流转：提出人确认 / 验收，管理员写确认卡、改状态。按钮按服务端返回的 moves 画，页面不自己定规则。
+     用户填的文字一律按纯文本显示（esc），不解析里面的标签。 */
+
+  const IN_SHELL = (function () {
+    try { return window.self !== window.top && window.top.location.origin === window.location.origin; }
+    catch (e) { return false; }
+  })();
+  if (IN_SHELL) document.documentElement.classList.add("fb-in-shell");
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.prototype.slice.call((root || document).querySelectorAll(sel));
+  const el = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const PATHS = {
+    msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+    back: '<path d="m15 18-6-6 6-6"/>',
+    close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+    clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  };
+  const ico = (name) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (PATHS[name] || "") + "</svg>";
+
+  const narrow = window.matchMedia("(max-width: 959px)");
+  const coarse = window.matchMedia("(pointer: coarse)");
+  const DRAFT_KEY = "ledger.feedback.draft.v1";   // 没提交的草稿只存在本机（文字；截图不存）
+  const MAX_ATT = 6;
+  const S = { me: null, meta: null, users: [], items: [], pool: [], counts: {}, tab: "open", kind: "", module: "", q: "", cur: null };
+  const isAdmin = () => Boolean(S.me && S.me.role === "admin");
+
+  /* ---------- 小工具 ---------- */
+  async function api(path, body, method) {
+    const opt = { method: method || (body === undefined ? "GET" : "POST"), headers: {} };
+    if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+    const r = await fetch(path, opt);
+    let d = null;
+    try { d = await r.json(); } catch (e) {}
+    if (!r.ok || !d || d.ok === false) throw new Error((d && d.error) || "请求没有成功（" + r.status + "），请刷新页面再试");
+    return d;
+  }
+  let toastT = 0;
+  function toast(msg, isErr) {
+    const t = el("toast");
+    t.textContent = msg || "";
+    t.classList.toggle("is-err", Boolean(isErr));
+    t.classList.add("on");
+    clearTimeout(toastT);
+    toastT = setTimeout(() => t.classList.remove("on"), isErr ? 4200 : 2400);
+  }
+  function notifyShell() {   // 告诉外面两个工作台：意见有变化，左侧栏的待办数字重新问一次
+    if (!IN_SHELL) return;
+    try { window.parent.postMessage({ type: "ledger:feedback-changed" }, window.location.origin); } catch (e) {}
+  }
+  const p2 = (n) => String(n).padStart(2, "0");
+  function fmtDT(ts) {
+    const d = new Date(Number(ts) || 0), n = new Date();
+    const md = p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
+    return d.getFullYear() === n.getFullYear() ? md : d.getFullYear() + "-" + md;
+  }
+  function fmtFull(ts) {
+    const d = new Date(Number(ts) || 0);
+    return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
+  }
+  const initial = (name) => Array.from(String(name || "?").trim())[0] || "?";
+
+  /* ---------- 列表 ---------- */
+  function tabQuery(key) {
+    if (key === "open") return "status=" + (S.meta.open || []).join(",");
+    if (key === "done") return "status=done";
+    if (key === "mine") return "scope=mine&status=wait";
+    if (key === "accept") return "scope=mine&status=live";
+    if (key === "queue") return "scope=queue";
+    return "";
+  }
+  let listBusy = false, listAgain = false, listSeq = 0;
+  async function loadList(silent) {
+    if (listBusy) { listAgain = true; return; }
+    listBusy = true;
+    const seq = ++listSeq;
+    if (!silent) el("list").innerHTML = '<div class="fb-empty">' + ico("inbox") + "<p>读取中…</p></div>";
+    try {
+      const qs = [tabQuery(S.tab)];
+      if (S.kind) qs.push("kind=" + encodeURIComponent(S.kind));
+      if (S.module) qs.push("module=" + encodeURIComponent(S.module));
+      if (S.q) qs.push("q=" + encodeURIComponent(S.q));
+      // 再取一份「我能看到的全部」不带筛选：提交时拿它找相似的老意见
+      const pair = await Promise.all([api("/api/feedback?" + qs.join("&")), api("/api/feedback")]);
+      if (seq !== listSeq) return;
+      S.counts = pair[0].counts || {}; S.items = pair[0].items || []; S.pool = pair[1].items || [];
+      renderTabs(); renderList();
+    } catch (e) {
+      if (!silent) el("list").innerHTML = '<div class="fb-empty">' + ico("alert") + "<p>" + esc(e.message || "读取失败") + '</p><button type="button" class="fb-btn" id="retry">重试</button></div>';
+    } finally {
+      listBusy = false;
+      if (listAgain) { listAgain = false; loadList(true); }
+    }
+  }
+  function renderTabs() {
+    const c = S.counts;
+    const tabs = isAdmin()
+      ? [["open", "没办完", c.open, false], ["queue", "待我处理", c.queue, true], ["done", "已完成", c.done, false], ["all", "全部", c.all, false]]
+      : [["open", "没办完", c.open, false], ["mine", "待我确认", c.mineWait, true], ["accept", "待我验收", c.mineLive, true], ["done", "已完成", c.done, false], ["all", "全部", c.all, false]];
+    if (!tabs.some((t) => t[0] === S.tab)) S.tab = "open";
+    el("tabs").innerHTML = tabs.map((t) => '<button type="button" role="tab"' + (t[0] === S.tab ? ' class="on" aria-selected="true"' : ' aria-selected="false"') + ' data-tab="' + t[0] + '">' + esc(t[1]) +
+      (t[2] ? '<span class="fb-cnt' + (t[3] ? " is-hot" : "") + '">' + t[2] + "</span>" : "") + "</button>").join("");
+  }
+  function statusTag(it) { return '<span class="fb-tag is-' + esc(it.status) + '">' + (it.status === "live" ? '<i class="fb-dot"></i>' : "") + esc(it.statusLabel) + "</span>"; }
+  function renderList() {
+    const box = el("list");
+    if (!S.items.length) {
+      const filtered = Boolean(S.q || S.kind || S.module);
+      const empty = { queue: "没有等你处理的意见", mine: "没有等你确认的意见", accept: "没有等你验收的意见", done: "还没有已完成的意见" };
+      const msg = filtered ? "没有符合条件的意见" : (empty[S.tab] || (S.tab === "all" ? "" : "手头没有没办完的意见。") +
+        (isAdmin() ? "领导随口说的，也可以点「提意见」替他记一条。" : "有想法、发现问题，点「提意见」。"));
+      box.innerHTML = '<div class="fb-empty">' + ico(filtered ? "search" : "inbox") + "<p>" + esc(msg) + "</p></div>";
+      return;
+    }
+    box.innerHTML = S.items.map((it) => {
+      const meta = [statusTag(it), "期望 " + esc(it.hopeLabel)];
+      if (it.nNotes) meta.push(it.nNotes + " 条讨论");
+      if (it.nAtts) meta.push(it.nAtts + " 张截图");
+      if (isAdmin() && it.forName) meta.push(esc(it.forName) + " 提出");
+      return '<button type="button" class="fb-item' + (S.cur && S.cur.id === it.id ? " on" : "") + '" data-id="' + it.id + '" title="' + esc(it.title) + '">' +
+        '<span class="fb-item-top"><span class="fb-tag is-' + esc(it.kind) + '">' + esc(it.kindLabel) + '</span><span class="fb-item-mod">' + esc(it.moduleLabel) + '</span><span class="fb-item-time">' + esc(fmtDT(it.createdAt)) + "</span></span>" +
+        '<span class="fb-item-title">' + esc(it.title) + "</span>" +
+        '<span class="fb-item-meta">' + meta.map((m) => "<span>" + m + "</span>").join("") + "</span></button>";
+    }).join("");
+  }
+  function markActive() { $$(".fb-item").forEach((b) => b.classList.toggle("on", Boolean(S.cur) && Number(b.dataset.id) === S.cur.id)); }
+
+  /* ---------- 详情 ---------- */
+  let compPending = [], keepText = "";   // 输入框里打了一半的留言、贴了没发的图：重画详情时留着
+  async function openById(id) {
+    if (S.cur && S.cur.id === id) { el("main").classList.add("show-detail"); return; }
+    try {
+      setDetail(await api("/api/feedback/" + id));
+      el("main").classList.add("show-detail");
+    } catch (e) { toast(e.message, true); loadList(true); }
+  }
+  function setDetail(d, opt) {
+    opt = opt || {};
+    const prevId = S.cur ? S.cur.id : 0, same = prevId === d.id;
+    const box = $(".fb-d-body");
+    const stick = same && box && box.scrollHeight - box.scrollTop - box.clientHeight < 90;   // 本来就停在底下：有新留言时继续停在底下
+    S.cur = d;
+    renderDetail(prevId);
+    const nb = $(".fb-d-body");
+    if (nb) nb.scrollTop = opt.bottom || stick ? nb.scrollHeight : (same ? (box ? box.scrollTop : 0) : 0);
+    if (!same) { try { history.replaceState(null, "", "#f" + d.id); } catch (e) {} }
+    markActive();
+  }
+  function hideDetail() {
+    S.cur = null;
+    try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+    renderDetail(-1);
+    el("main").classList.remove("show-detail");
+    markActive();
+  }
+  // 管理员的状态按钮怎么叫：「开始做」在「待验收」下就是「退回继续做」；管理员自己提的意见不说「代为」
+  function adminLabel(st, to, own) {
+    if (to === "agreed") return st === "wait" ? (own ? "确认需求" : "代为确认") : "排进计划";
+    if (to === "doing") return st === "live" ? "退回继续做" : (st === "done" ? "重新打开" : (st === "hold" ? "继续做" : "开始做"));
+    if (to === "wait") return st === "live" ? "请他补充" : "请他再确认";
+    if (to === "done") return own ? "验收通过" : "代为验收通过";
+    return { live: st === "doing" ? "已上线" : "直接上线", hold: "暂缓", drop: "不做" }[to] || to;
+  }
+  function ownerHint(d) {
+    if (d.status === "wait") return d.spec ? "请看一下下面的需求确认卡：是你要的就点「对，就这样」，不对就在讨论里说。" : "已收到。已经说清楚的可以直接点确认；哪里还想补充，在下面写。";
+    if (d.status === "agreed") return "已确认，接下来排期开发。";
+    if (d.status === "doing") return "正在做，上线后会在这里请你验收。";
+    if (d.status === "live") return (d.liveVer ? "已经上线 " + d.liveVer : "已经上线") + (d.liveNote ? "：" + d.liveNote : "，请试一下。");
+    if (d.status === "done") return "已完成。";
+    if (d.status === "hold") return "先放一放，原因见下面的记录。";
+    if (d.status === "drop") return "这条不做了，原因见下面的记录。";
+    return "";
+  }
+  function renderDetail(prevId) {
+    const d = S.cur, box = el("detail");
+    const ta0 = $("#compText");
+    if (ta0 && prevId === (d ? d.id : -1)) keepText = ta0.value;   // 同一条意见重画：留着没发出去的留言
+    else if (d && prevId !== d.id) { compPending = []; keepText = ""; }
+    if (!d) {
+      const mine = isAdmin() ? "选一条意见看详情" : "选一条你提的意见看详情";
+      box.innerHTML = '<div class="fb-empty">' + ico("msg") + "<p>" + (narrow.matches ? "" : esc(mine)) + "</p>" +
+        (narrow.matches || !isAdmin() ? "" : '<span class="fb-empty-sub">领导口头说的，点右上角「提意见」可以替他记下来。</span>') + "</div>";
+      return;
+    }
+    const st = d.status, owner = d.mine && !isAdmin();   // 管理员自己提的意见只给管理员的按钮（「代为确认」那套已经包含提出人能做的）
+    const btn = (label, act, cls) => '<button type="button" class="fb-btn' + (cls ? " " + cls : "") + '" data-act="' + act + '">' + esc(label) + "</button>";
+    const acts = [];
+    if (owner) {
+      if (d.moves.includes("agreed")) acts.push(btn(d.spec ? "对，就这样" : "确认，照这个做", "agree", "is-primary"));
+      if (d.moves.includes("done")) acts.push(btn("验收通过", "done", "is-primary"));
+      if (d.moves.includes("doing")) acts.push(btn("还不对", "reject", "is-ghost"));
+      if (st === "wait") acts.push(btn("补充说明", "focus", "is-ghost"));
+    }
+    if (isAdmin()) {
+      let prim = st === "wait" && !d.spec;
+      if (st === "wait" || d.spec) acts.push(btn(d.spec ? "改确认卡" : "写确认卡", "spec", prim ? "is-primary" : "is-ghost"));
+      d.moves.forEach((to) => {
+        const isPrim = !prim && ["doing", "live", "done"].includes(to);
+        if (isPrim) prim = true;
+        acts.push(btn(adminLabel(st, to, d.mine), "to:" + to, isPrim ? "is-primary" : "is-ghost"));   // 「不做」只是改状态（面板里才要写原因），不做成红色；红色只留给「删除」
+      });
+    }
+    if (d.canEdit) acts.push(btn("修改内容", "edit", "is-ghost"));
+    if (d.canDelete) acts.push(btn(d.mine && !isAdmin() ? "撤回这条意见" : "删除", "del", "is-danger"));
+    const meta = [
+      d.forName ? esc(d.byName) + " 替 " + esc(d.forName) + " 提交" : esc(d.ownerName) + " 提交",
+      '<span title="' + esc(fmtFull(d.createdAt)) + '">' + esc(fmtDT(d.createdAt)) + "</span>",
+      esc(d.moduleLabel), "期望 " + esc(d.hopeLabel),
+    ];
+    if (d.ver) meta.push("当时版本 " + esc(d.ver));
+    const imgs = (noteId) => {
+      const list = d.atts.filter((a) => (noteId === null ? !a.noteId : a.noteId === noteId));
+      return list.length ? '<span class="fb-imgs">' + list.map((a) => '<img src="/api/feedback/atts/' + a.id + '" data-full="/api/feedback/atts/' + a.id + '?p=full" alt="' + esc(a.name) + '" loading="lazy" title="点击看原图">').join("") + "</span>" : "";
+    };
+    const evs = d.notes.map((n) => n.kind === "sys"
+      ? '<div class="fb-ev is-sys"><span class="fb-ev-ava"><i class="fb-ev-dot"></i></span><div class="fb-ev-main"><div class="fb-ev-body">' + esc(n.by) + " " + esc(n.body) + '</div><span class="fb-ev-time" title="' + esc(fmtFull(n.at)) + '">' + esc(fmtDT(n.at)) + "</span></div></div>"
+      : '<div class="fb-ev is-msg' + (n.byMe ? " is-me" : "") + '"><span class="fb-ev-ava" aria-hidden="true">' + esc(initial(n.by)) + '</span><div class="fb-ev-main"><div class="fb-ev-head"><b>' + esc(n.by) + '</b><span title="' + esc(fmtFull(n.at)) + '">' + esc(fmtDT(n.at)) + "</span></div>" +
+        (n.body ? '<div class="fb-ev-body">' + esc(n.body) + "</div>" : "") + imgs(n.id) + "</div></div>").join("");
+    const hint = owner ? ownerHint(d) : (st === "live" ? "已经上线" + (d.liveVer ? " " + d.liveVer : "") + (d.liveNote ? "：" + d.liveNote : "") + "，等提出人验收。" :
+      st === "wait" ? (d.spec ? "等提出人确认需求。" : "还没写需求确认卡。") : st === "agreed" ? "已确认，可以做。" : st === "doing" ? "正在做。" : "");
+    box.innerHTML = '<div class="fb-d">' +
+      '<div class="fb-d-head">' +
+        '<button type="button" class="fb-textbtn fb-d-back" data-act="back">' + ico("back") + "返回列表</button>" +
+        '<div class="fb-d-tags"><span class="fb-tag is-' + esc(d.kind) + '">' + esc(d.kindLabel) + "</span>" + statusTag(d) + '<span class="fb-d-id">#' + d.id + "</span></div>" +
+        '<h2 class="fb-d-title">' + esc(d.title) + "</h2>" +
+        '<div class="fb-d-meta">' + meta.map((m) => "<span>" + m + "</span>").join('<i class="fb-sep" aria-hidden="true"></i>') + "</div>" +
+        (hint ? '<div class="fb-d-hint' + (st === "live" ? " is-live" : "") + '">' + esc(hint) + "</div>" : "") +
+        (acts.length ? '<div class="fb-d-actions">' + acts.join("") + "</div>" : "") +
+      "</div>" +
+      '<div class="fb-d-body"><div class="fb-d-content">' +
+        (d.body ? '<div class="fb-d-quote">' + esc(d.body) + "</div>" : "") + imgs(null) +
+        (d.spec ? '<section class="fb-spec"><div class="fb-spec-title">' + ico("check") + '需求确认卡<span>管理员理解的需求</span></div><div class="fb-spec-body">' + esc(d.spec) + "</div></section>" : "") +
+        '<div class="fb-sec">讨论与记录</div><div class="fb-evs">' + evs + "</div>" +
+      "</div></div>" +   // 上面是滚动区（原话 / 截图 / 确认卡 / 讨论）；下面是固定在详情底部的输入框
+      '<div class="fb-comp"><div class="fb-thumbs"></div>' +
+        '<div class="fb-comp-box" data-drop><textarea id="compText" rows="1" maxlength="2000" aria-label="写留言" placeholder="补充说明、追问都写在这里"></textarea>' +
+          '<div class="fb-comp-bar"><button type="button" class="fb-icobtn" id="compClip" title="添加截图" aria-label="添加截图">' + ico("clip") + "</button>" +
+            '<span class="fb-comp-hint">' + (coarse.matches ? "截图可以直接粘贴到这里" : "Enter 发送，Shift + Enter 换行；截图可以直接粘贴") + "</span>" +
+            '<button type="button" class="fb-btn is-primary is-sm" id="compSend">' + ico("send") + "发送</button></div>" +
+        "</div></div></div>";
+    bindComposer();
+  }
+  function bindComposer() {
+    const ta = $("#compText"), zone = $(".fb-comp-box");
+    if (!ta || !zone) return;
+    ta.value = keepText;
+    autoGrow(ta);
+    ta.addEventListener("input", () => { keepText = ta.value; autoGrow(ta); });
+    // 回车发送（输入法正在选字时的回车是「上屏」，不算）；触屏上回车换行，用「发送」按钮
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing && (!coarse.matches || e.ctrlKey)) { e.preventDefault(); sendNote(); }
+    });
+    zone.addEventListener("paste", onPaste);
+    bindDrop(zone, null, false);
+    $("#compClip").addEventListener("click", () => el("filePick").click());
+    $("#compSend").addEventListener("click", sendNote);
+    renderPending();
+  }
+  function autoGrow(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; }
+  async function sendNote() {
+    const d = S.cur;
+    if (!d) return;
+    const ta = $("#compText");
+    const body = (ta.value || "").trim(), atts = compPending.map((a) => ({ name: a.name, mime: a.mime, thumb: a.thumb, data: a.data }));
+    if (!body && !atts.length) { toast("写点什么或者贴张图再发送", true); return; }
+    const btn = $("#compSend");
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api("/api/feedback/" + d.id + "/notes", { body, atts });
+      ta.value = "";   // 先把输入框清掉再重画：重画时会照着输入框里现有的字接着留
+      compPending = []; keepText = "";
+      setDetail(r, { bottom: true });
+      await loadList(true);
+      notifyShell();
+    } catch (e) { toast(e.message || "没有发出去，请重试", true); }
+    finally { if (btn) btn.disabled = false; }
+  }
+
+  /* ---------- 状态流转 ---------- */
+  async function move(to, extra, okMsg) {
+    const r = await api("/api/feedback/" + S.cur.id + "/status", Object.assign({ to }, extra || {}));
+    setDetail(r);
+    await loadList(true);
+    notifyShell();
+    toast(okMsg || "已更新");
+  }
+  function askNote(cfg) {   // 改状态前要写一句话的那些：标题、说明、按钮文字、要不要必填
+    openSheet({
+      title: cfg.title,
+      body: '<textarea class="fb-textarea" id="fbNote" data-autofocus maxlength="2000" placeholder="' + esc(cfg.ph || "") + '"></textarea>' +
+        '<div class="fb-hint">' + esc(cfg.hint || "") + "</div>",
+      foot: '<button type="button" class="fb-btn' + (cfg.danger ? " is-danger" : " is-primary") + '" data-save>' + esc(cfg.submit) + "</button>",
+      async onSave(sh) {
+        const note = ($("#fbNote", sh).value || "").trim();
+        if (cfg.required && !note) { toast(cfg.required, true); $("#fbNote", sh).focus(); return false; }
+        await move(cfg.to, cfg.extra(note), cfg.ok);
+      },
+    });
+  }
+  function openSpec(d) {
+    openSheet({
+      title: d.spec ? "修改需求确认卡" : "写需求确认卡",
+      body: '<p class="fb-p">用你自己的话把需求复述一遍（一条一行）。提出人看过点「对，就这样」，需求才算定下来。</p>' +
+        '<textarea class="fb-textarea" id="fbSpec" data-autofocus maxlength="5000" placeholder="1. ……&#10;2. ……">' + esc(d.spec || "") + "</textarea>",
+      foot: '<button type="button" class="fb-btn is-primary" data-save>' + (d.spec ? "保存" : "保存，请提出人确认") + "</button>",
+      async onSave(sh) {
+        const r = await api("/api/feedback/" + d.id + "/spec", { spec: $("#fbSpec", sh).value.trim() });
+        setDetail(r);
+        await loadList(true);
+        notifyShell();
+        toast(r.reopened ? "确认卡改过了，等提出人重新确认" : (r.changed ? "已保存，等提出人确认" : "内容没有变化"));
+      },
+    });
+  }
+  function askDelete() {
+    const d = S.cur, self = d.mine && !isAdmin();
+    openSheet({
+      title: self ? "撤回这条意见？" : "删除这条意见？",
+      body: '<p class="fb-p">「' + esc(d.title) + "」" + (self ? "撤回以后列表里不再有它，之前的讨论也一起收起。" : "删除以后列表里不再有它。只是暂时不做的，用「暂缓」。") + "</p>",
+      foot: '<button type="button" class="fb-btn is-danger" data-save>' + (self ? "撤回" : "删除") + "</button>",
+      async onSave() {
+        await api("/api/feedback/" + d.id, {}, "DELETE");
+        hideDetail();
+        await loadList(true);
+        notifyShell();
+        toast(self ? "已撤回" : "已删除");
+      },
+    });
+  }
+  async function onAct(act) {
+    const d = S.cur;
+    if (!d) return;
+    if (act === "back") return hideDetail();
+    if (act === "agree") return move("agreed", {}, "已确认，谢谢");
+    if (act === "done") return move("done", {}, "验收通过，已记下");
+    if (act === "focus") { const ta = $("#compText"); if (ta) ta.focus(); return; }
+    if (act === "spec") return openSpec(d);
+    if (act === "edit") return openSubmit(d);
+    if (act === "del") return askDelete();
+    if (act === "reject") return askNote({ title: "哪里还不对", ph: "说一下哪里还不对，改完再请你验收", submit: "退回继续做", to: "doing", extra: (n) => ({ note: n }), ok: "已退回" });
+    if (act.startsWith("to:")) {
+      const to = act.slice(3);
+      if (to === "drop") return askNote({ title: "这条不做了", ph: "原因（必填）——提出人会看到", required: "标成「不做」要写一下原因", submit: "确定不做", danger: true, to, extra: (n) => ({ note: n }), ok: "已记为不做" });
+      if (to === "live") return askNote({ title: "已经上线了", ph: "这次改了什么，提出人会看到（可不填）", submit: "确认上线", to, extra: (n) => ({ liveNote: n }), ok: "已记为上线，等提出人验收" });
+      if (to === "hold") return askNote({ title: "先放一放", ph: "原因（可不填）", submit: "暂缓", to, extra: (n) => ({ note: n }), ok: "已暂缓" });
+      if (to === "wait") return askNote({ title: "请提出人再确认一下", ph: "想请他确认或补充什么（可不填）", submit: "发给提出人", to, extra: (n) => ({ note: n }), ok: "已退回待确认" });
+      return move(to, {});
+    }
+  }
+
+  /* ---------- 提意见 ---------- */
+  const PLACEHOLDER = {
+    bug: { title: "哪里有什么问题，一句话", body: "做了什么、出现了什么、你觉得应该怎样" },
+    improve: { title: "哪里不方便、想怎么改，一句话", body: "现在用起来哪里不顺手，改了以后希望是什么样" },
+    idea: { title: "想要一个什么功能，一句话", body: "想达到什么效果、给谁用、什么时候用" },
+  };
+  function loadDraft() {
+    try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); return d && typeof d === "object" ? d : null; } catch (e) { return null; }
+  }
+  let draftT = 0;
+  function saveDraft(v) {   // 打了一半的文字存在本机，关掉页面再打开还在
+    clearTimeout(draftT);
+    draftT = setTimeout(() => {
+      try {
+        if (v.title.trim() || v.body.trim()) localStorage.setItem(DRAFT_KEY, JSON.stringify(v));
+        else localStorage.removeItem(DRAFT_KEY);
+      } catch (e) {}
+    }, 300);
+  }
+  // 相似的老意见：标题两字一组比对。常见的两字（「想加」「看板」这种很多条里都有的）算轻一点，只有个别意见里出现过的算重。
+  // 这是提示不是拦截，宁可多提示一条：至少重合 3 组、打出来的标题里三成对得上就提示，最多列 3 条
+  function grams(s) {
+    const t = String(s || "").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, ""), out = new Set();
+    for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2));
+    return out;
+  }
+  function similarOf(title, pool) {
+    const a = grams(title);
+    if (a.size < 3) return [];
+    const df = new Map();
+    pool.forEach((it) => grams(it.title).forEach((g) => df.set(g, (df.get(g) || 0) + 1)));
+    const w = (g) => Math.log(1 + pool.length / (df.get(g) || 1));
+    let total = 0;
+    a.forEach((g) => { total += w(g); });
+    return pool.map((it) => {
+      const b = grams(it.title);
+      let n = 0, hit = 0;
+      a.forEach((g) => { if (b.has(g)) { n++; hit += w(g); } });
+      return { it, n, score: hit / (total || 1) };
+    }).filter((x) => x.n >= 3 && x.score >= 0.3).sort((x, y) => y.score - x.score).slice(0, 3);
+  }
+  function openSubmit(edit, pre) {
+    const d = edit || null;
+    sheetPending = [];
+    const v = Object.assign({ kind: "idea", module: "", title: "", body: "", hope: "later" }, d ? { kind: d.kind, module: d.module, title: d.title, body: d.body, hope: d.hope } : loadDraft(), pre || {});
+    const opt = (val, t) => '<option value="' + esc(val) + '">' + esc(t) + "</option>";
+    const users = S.users.filter((u) => u.username !== (S.me || {}).username);
+    openSheet({
+      title: d ? "修改内容" : "提意见",
+      body:
+        '<div class="fb-field"><span class="fb-label">类型</span><div class="fb-seg" data-seg="kind">' +
+          S.meta.kinds.map((k) => '<button type="button" data-v="' + esc(k.key) + '"' + (k.key === v.kind ? ' class="on"' : "") + ">" + esc(k.label) + "</button>").join("") + "</div></div>" +
+        '<div class="fb-field"><div class="fb-cols">' +
+          '<div><label class="fb-label" for="fbModule">在哪个板块</label><span class="fb-selwrap"><select class="fb-select fb-input-full" id="fbModule">' + S.meta.modules.map((m) => opt(m.key, m.label)).join("") + "</select></span></div>" +
+          '<div><label class="fb-label" for="fbHope">期望什么时候</label><span class="fb-selwrap"><select class="fb-select fb-input-full" id="fbHope">' + S.meta.hopes.map((h) => opt(h.key, h.label)).join("") + "</select></span></div>" +
+        "</div></div>" +
+        '<div class="fb-field"><label class="fb-label" for="fbTitle">一句话说明</label><input class="fb-input fb-input-full" id="fbTitle" data-autofocus maxlength="120" autocomplete="off"></div>' +
+        '<div class="fb-field"><label class="fb-label" for="fbBody">补充说明（可不填）</label><textarea class="fb-textarea" id="fbBody" maxlength="5000"></textarea></div>' +
+        '<div class="fb-field"><span class="fb-label">截图（可不填，最多 ' + MAX_ATT + " 张）</span>" +
+          '<div class="fb-drop" data-drop tabindex="0" role="button" aria-label="添加截图">' + ico("clip") + "<span>点这里选图，或者直接 <b>Ctrl + V</b> 粘贴截图、把图拖进来</span></div>" +
+          '<div class="fb-thumbs" data-thumbs></div></div>' +
+        (isAdmin() && !d && users.length ? '<div class="fb-field"><label class="fb-label" for="fbFor">替谁提交</label><span class="fb-selwrap"><select class="fb-select fb-input-full" id="fbFor"><option value="">我自己提的</option>' +
+          users.map((u) => opt(u.username, u.display_name)).join("") + '</select></span><span class="fb-hint">领导口头说的可以替他记下来，之后由他确认、验收。</span></div>' : "") +
+        (d ? "" : '<div class="fb-sim" id="fbSim" hidden></div>'),
+      foot: '<button type="button" class="fb-btn is-primary" data-save>' + (d ? "保存" : "提交") + "</button>",
+      onOpen(sh) {
+        const title = $("#fbTitle", sh), ta = $("#fbBody", sh), seg = $("[data-seg=kind]", sh);
+        $("#fbModule", sh).value = v.module; $("#fbHope", sh).value = v.hope;
+        title.value = v.title; ta.value = v.body;
+        const refresh = () => {
+          const ph = PLACEHOLDER[v.kind] || PLACEHOLDER.idea;
+          title.placeholder = ph.title; ta.placeholder = ph.body;
+          if (!d) {
+            saveDraft({ kind: v.kind, module: $("#fbModule", sh).value, title: title.value, body: ta.value, hope: $("#fbHope", sh).value });
+            renderSim(sh);
+          }
+        };
+        seg.addEventListener("click", (e) => {
+          const b = e.target.closest("button[data-v]");
+          if (!b) return;
+          $$("button", seg).forEach((x) => x.classList.toggle("on", x === b));
+          v.kind = b.dataset.v; refresh();
+        });
+        title.addEventListener("input", refresh); ta.addEventListener("input", refresh);
+        $("#fbModule", sh).addEventListener("change", refresh); $("#fbHope", sh).addEventListener("change", refresh);
+        bindDrop($("[data-drop]", sh), sh, true);
+        refresh();
+      },
+      async onSave(sh) {
+        const title = $("#fbTitle", sh).value.trim();
+        if (!title) { toast("请先用一句话说明", true); $("#fbTitle", sh).focus(); return false; }
+        const form = { kind: v.kind, title, body: $("#fbBody", sh).value, module: $("#fbModule", sh).value, hope: $("#fbHope", sh).value };
+        if (d) {
+          setDetail(await api("/api/feedback/" + d.id + "/edit", form));
+          await loadList(true);
+          toast("已修改");
+          return;
+        }
+        const r = await api("/api/feedback", Object.assign(form, {
+          forUser: $("#fbFor", sh) ? $("#fbFor", sh).value : "",
+          atts: sheetPending.map((a) => ({ name: a.name, mime: a.mime, thumb: a.thumb, data: a.data })),
+        }));
+        sheetPending = [];
+        try { localStorage.removeItem(DRAFT_KEY); } catch (e) {}
+        S.tab = "open";
+        await loadList(true);
+        setDetail(r);
+        el("main").classList.add("show-detail");
+        notifyShell();
+        toast(r.forName ? "已提交，提出人记为 " + r.forName : "已提交");
+      },
+    });
+  }
+  function renderSim(sh) {
+    const box = $("#fbSim", sh);
+    if (!box) return;
+    const title = $("#fbTitle", sh).value;
+    const hits = similarOf(title, S.pool);
+    box.hidden = !hits.length;
+    box.innerHTML = hits.length ? "<b>已有相似的意见</b>（点开看看，免得同一件事提两遍）" + hits.map((h) =>
+      '<div class="fb-sim-item"><span>#' + h.it.id + " " + esc(h.it.title) + "（" + esc(h.it.statusLabel) + "）</span>" +
+      '<button type="button" class="fb-textbtn" data-open="' + h.it.id + '">查看</button></div>').join("") : "";
+  }
+
+  /* ---------- 截图：粘贴 / 拖入 / 选图 → 在浏览器里压成 WebP（另带一张缩略图） → 随表单提交 ---------- */
+  let sheetPending = [];
+  const pending = () => (sheetCfg ? sheetPending : compPending);
+  function renderPending() {
+    const box = sheetCfg ? $("[data-thumbs]", el("sheet")) : $(".fb-comp .fb-thumbs");
+    if (!box) return;
+    box.innerHTML = pending().map((a, i) => '<span class="fb-thumb"><img src="' + a.thumb + '" alt="' + esc(a.name) + '"><button type="button" class="fb-thumb-x" data-i="' + i + '" aria-label="去掉这张图">' + ico("close") + "</button></span>").join("");
+  }
+  function bindDrop(zone, scope, pickOnClick) {
+    if (pickOnClick) {
+      zone.addEventListener("click", () => el("filePick").click());
+      zone.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el("filePick").click(); } });
+    }
+    ["dragenter", "dragover"].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.add("over"); }));
+    ["dragleave", "drop"].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.remove("over"); }));
+    zone.addEventListener("drop", (e) => addImages(e.dataTransfer && e.dataTransfer.files));
+    if (scope) scope.addEventListener("paste", onPaste);
+  }
+  function onPaste(e) {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    const files = [];
+    for (let i = 0; i < items.length; i++) if (items[i].kind === "file" && /^image\//.test(items[i].type)) files.push(items[i].getAsFile());
+    if (files.length) { e.preventDefault(); addImages(files); }
+  }
+  function addImages(list) {
+    const all = Array.prototype.slice.call(list || []);
+    const files = all.filter((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || ""));
+    if (!files.length) { if (all.length) toast("只能贴图片（截图、照片）", true); return; }
+    const cur = pending(), room = MAX_ATT - cur.length;
+    if (files.length > room) toast("一次最多带 " + MAX_ATT + " 张截图，多出来的没有加", true);
+    files.slice(0, Math.max(0, room)).forEach((f) => {
+      compressImage(f).then((img) => { if (pending() !== cur || cur.length >= MAX_ATT) return; cur.push(img); renderPending(); })
+        .catch((e2) => toast((e2 && e2.message) || "这张图处理不了，换一张试试", true));
+    });
+  }
+  function loadImg(url) {
+    return new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = () => rej(new Error("这张图打不开（可能是手机拍的 HEIC 原图），请截图后再粘贴"));
+      im.src = url;
+    });
+  }
+  const toDataUrl = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(new Error("读图失败")); fr.readAsDataURL(blob); });
+  async function shrink(img, edge, q) {
+    const k = Math.min(1, edge / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(1, Math.round(img.naturalWidth * k)); cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    const blob = await new Promise((r) => cv.toBlob(r, "image/webp", q));
+    if (!blob) throw new Error("图片压缩失败");
+    return blob;
+  }
+  async function compressImage(file) {
+    const url = URL.createObjectURL(file);
+    let img;
+    try { img = await loadImg(url); } finally { URL.revokeObjectURL(url); }
+    let full = await shrink(img, 1280, 0.82);
+    for (const step of [[1280, 0.6], [1100, 0.45]]) { if (full.size <= 400 * 1024) break; full = await shrink(img, step[0], step[1]); }
+    if (full.size > 430 * 1024) throw new Error("这张图压缩后还是太大，请截小一点再贴");
+    let thumb = await shrink(img, 320, 0.75);
+    if (thumb.size > 75 * 1024) thumb = await shrink(img, 240, 0.6);
+    const [data, t] = await Promise.all([toDataUrl(full), toDataUrl(thumb)]);
+    return { name: file.name || "截图", mime: full.type, size: full.size, data, thumb: t };
+  }
+
+  /* ---------- 侧滑面板 / 图片查看 ---------- */
+  let sheetCfg = null, sheetT = 0;
+  function openSheet(cfg) {
+    clearTimeout(sheetT);
+    sheetCfg = cfg;
+    const sh = el("sheet");
+    sh.innerHTML = '<div class="fb-sheet-head"><div class="fb-sheet-title" id="fbSheetTitle">' + esc(cfg.title) + '</div>' +
+      '<button type="button" class="fb-icobtn" data-x aria-label="关闭">' + ico("close") + "</button></div>" +
+      '<div class="fb-sheet-body">' + cfg.body + "</div>" +
+      '<div class="fb-sheet-foot"><button type="button" class="fb-btn" data-x>取消</button>' + cfg.foot + "</div>";
+    el("mask").hidden = false; sh.hidden = false;
+    void sh.offsetWidth;   // 先画出一帧「在屏幕外」，再加 on 才有滑入的过渡
+    el("mask").classList.add("on"); sh.classList.add("on");
+    if (cfg.onOpen) cfg.onOpen(sh);
+    const f = $("[data-autofocus]", sh);
+    if (f && !coarse.matches) setTimeout(() => f.focus(), 90);   // 触屏上不自动弹键盘
+  }
+  function closeSheet() {
+    const sh = el("sheet");
+    if (sh.hidden) return;
+    sheetCfg = null;
+    el("mask").classList.remove("on"); sh.classList.remove("on");
+    clearTimeout(sheetT);
+    sheetT = setTimeout(() => { if (sheetCfg) return; sh.hidden = true; el("mask").hidden = true; sh.innerHTML = ""; }, 300);
+  }
+  async function runSave() {
+    if (!sheetCfg || !sheetCfg.onSave) return;
+    const btn = $("[data-save]", el("sheet"));
+    if (!btn || btn.disabled) return;
+    const old = btn.innerHTML;
+    btn.disabled = true; btn.textContent = "处理中…";
+    try { const keep = await sheetCfg.onSave(el("sheet"), btn); if (keep !== false) closeSheet(); }
+    catch (e) { toast((e && e.message) || "没有保存成功，请重试", true); }
+    finally { btn.disabled = false; btn.innerHTML = old; }
+  }
+  function openLightbox(src, name) {
+    const lb = el("lightbox"), im = el("lbImg");
+    im.src = src; im.alt = name || "截图";
+    el("lbCap").textContent = "点击任意位置关闭";
+    lb.hidden = false;
+    el("lbClose").focus();
+  }
+  function closeLightbox() { const lb = el("lightbox"); lb.hidden = true; el("lbImg").removeAttribute("src"); }
+
+  /* ---------- 启动 ---------- */
+  function buildFilters() {
+    const opt = (val, t) => '<option value="' + esc(val) + '">' + esc(t) + "</option>";
+    el("fKind").innerHTML = opt("", "全部类型") + S.meta.kinds.map((k) => opt(k.key, k.label)).join("");
+    el("fModule").innerHTML = opt("", "全部板块") + S.meta.modules.filter((m) => m.key).map((m) => opt(m.key, m.label)).join("");
+  }
+  let tickBusy = false;
+  async function tick() {   // 每分钟悄悄对一次：别人新提的、状态变了的；自己正在打字时不动
+    if (document.hidden || tickBusy || sheetCfg) return;
+    const ta = $("#compText");
+    if ((ta && ta.value.trim()) || compPending.length) return;
+    tickBusy = true;
+    try {
+      await loadList(true);
+      if (S.cur) setDetail(await api("/api/feedback/" + S.cur.id));
+    } catch (e) {} finally { tickBusy = false; }
+  }
+  function bind() {
+    el("brandMark").innerHTML = ico("msg");
+    el("searchIco").innerHTML = ico("search");
+    el("btnNew").innerHTML = ico("plus") + "提意见";
+    el("btnNew").addEventListener("click", () => openSubmit(null));
+    el("backHome").innerHTML = ico("back") + "返回工作台";
+    el("lbClose").innerHTML = ico("close");
+    el("tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (!b) return; S.tab = b.dataset.tab; loadList(); });
+    el("fKind").addEventListener("change", (e) => { S.kind = e.target.value; loadList(); });
+    el("fModule").addEventListener("change", (e) => { S.module = e.target.value; loadList(); });
+    let qT = 0;
+    el("q").addEventListener("input", (e) => { clearTimeout(qT); qT = setTimeout(() => { S.q = e.target.value.trim(); loadList(); }, 260); });
+    el("list").addEventListener("click", (e) => {
+      const r = e.target.closest("#retry");
+      if (r) { loadList(); return; }
+      const b = e.target.closest(".fb-item");
+      if (b) openById(Number(b.dataset.id));
+    });
+    el("detail").addEventListener("click", async (e) => {
+      const x = e.target.closest(".fb-thumb-x");
+      if (x) { pending().splice(Number(x.dataset.i), 1); renderPending(); return; }
+      const b = e.target.closest("[data-act]");
+      if (b && !b.disabled) { try { await onAct(b.dataset.act); } catch (err) { toast((err && err.message) || "操作没有成功，请重试", true); } return; }
+      const im = e.target.closest("img[data-full]");
+      if (im) openLightbox(im.dataset.full, im.alt);
+    });
+    el("mask").addEventListener("click", closeSheet);
+    el("sheet").addEventListener("click", (e) => {
+      const x = e.target.closest(".fb-thumb-x");
+      if (x) { sheetPending.splice(Number(x.dataset.i), 1); renderPending(); return; }
+      const o = e.target.closest("[data-open]");
+      if (o) { closeSheet(); openById(Number(o.dataset.open)); return; }
+      if (e.target.closest("[data-x]")) closeSheet();
+      else if (e.target.closest("[data-save]")) runSave();
+    });
+    el("sheet").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runSave(); } });
+    el("lightbox").addEventListener("click", closeLightbox);
+    el("filePick").addEventListener("change", (e) => { addImages(e.target.files); e.target.value = ""; });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (!el("lightbox").hidden) closeLightbox();
+      else if (!el("sheet").hidden) closeSheet();
+      else if (S.cur && narrow.matches) hideDetail();
+    });
+    const onNarrow = () => { el("main").classList.toggle("show-detail", narrow.matches && Boolean(S.cur)); renderDetail(S.cur ? S.cur.id : -1); };
+    if (narrow.addEventListener) narrow.addEventListener("change", onNarrow); else narrow.addListener(onNarrow);
+  }
+  async function boot() {
+    try {
+      const me = await api("/api/auth/me"), meta = await api("/api/feedback/meta");
+      S.me = me.user; S.meta = meta;
+      if (isAdmin()) { try { const u = await api("/api/admin/users"); S.users = (u.users || []).filter((x) => x.enabled); } catch (e) { S.users = []; } }
+    } catch (e) {
+      el("list").innerHTML = '<div class="fb-empty">' + ico("alert") + "<p>" + esc(e.message || "读取失败") + '</p><button type="button" class="fb-btn" id="retry">重试</button></div>';
+      return;
+    }
+    bind();
+    buildFilters();
+    await loadList();
+    const sp = new URLSearchParams(location.search);
+    const want = String(sp.get("id") || location.hash.replace(/^#/, ""));
+    if (/^\d+$/.test(want)) {
+      try { setDetail(await api("/api/feedback/" + want)); el("main").classList.add("show-detail"); } catch (e) { toast(e.message, true); renderDetail(-1); }
+    } else renderDetail(-1);   // 没指定哪一条：详情区先放上「选一条意见看详情」
+    if (sp.get("new") === "1") openSubmit(null, { module: S.meta.modules.some((m) => m.key === sp.get("module")) ? sp.get("module") : "" });   // 以后别的页面做「反馈此页」时直接落到提意见，?module= 带上板块
+    setInterval(tick, 60 * 1000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+  }
+  el("list").addEventListener("click", (e) => { if (!S.me && e.target.closest("#retry")) boot(); });   // 第一次没连上时的「重试」
+  boot();
+})();
+</script>
+</body>
+</html>
