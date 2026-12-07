@@ -164,14 +164,23 @@ function sendErr(res, e) {
 }
 
 async function readBody(req, maxBytes = 20e6) {
-  let chunks = [], size = 0;
-  for await (const c of req) {
-    chunks.push(c);
-    size += c.length;
-    if (size > maxBytes) throw new Error("body too large");
-  }
-  const data = Buffer.concat(chunks).toString("utf8");
-  return JSON.parse(data || "{}");
+  /* 超限时把剩下的请求体读完再报错（最多再读 60MB，更大的 nginx 那头就挡了）：一边回应、客户端还在发的话，
+     对方只会看到连接被重置（fetch failed），看不到「文件太大、该怎么办」的提示 */
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0, over = false;
+    req.on("data", (c) => {
+      size += c.length;
+      if (over) { if (size > maxBytes + 60e6) { over = false; req.destroy(); reject(new Error("body too large")); } return; }
+      if (size > maxBytes) { over = true; chunks.length = 0; return; }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      if (over) { reject(new Error("body too large")); return; }
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}")); } catch (e) { reject(e); }
+    });
+    req.on("error", reject);
+  });
 }
 
 function getClientIp(req) {
@@ -209,6 +218,17 @@ const LS_DDL = [
     month TEXT, name TEXT, state TEXT, grp TEXT, banzu TEXT, gongcheng TEXT, gangwei TEXT,
     first_seen TEXT, last_seen TEXT, n INTEGER, note TEXT, updated_at BIGINT,
     PRIMARY KEY (month, name)
+  )`,
+  `CREATE TABLE IF NOT EXISTS kaoqin_review (
+    month TEXT, grp TEXT, name TEXT, d INT, kind TEXT, src TEXT,
+    suggest TEXT, note TEXT, crop TEXT, box TEXT, page TEXT,
+    state TEXT, batch_id INT, created_at BIGINT,
+    PRIMARY KEY (month, grp, name, d)
+  )`,
+  `CREATE TABLE IF NOT EXISTS kaoqin_cal_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    month TEXT, kind TEXT, grp TEXT, name TEXT, d INT,
+    raw TEXT, suggest TEXT, result TEXT, how TEXT, by TEXT, at BIGINT
   )`,
   `CREATE TABLE IF NOT EXISTS weigh_records (id TEXT PRIMARY KEY, m TEXT, s TEXT, d TEXT, k TEXT, qty REAL, doc TEXT, party TEXT, sh TEXT, rm TEXT, ts REAL)`,
   `CREATE TABLE IF NOT EXISTS weigh_entries (id TEXT PRIMARY KEY, t TEXT, d TEXT, sh TEXT, m TEXT, v REAL, rm TEXT, ts REAL)`,
@@ -1007,6 +1027,8 @@ const EDITOR_WRITE_PATHS = new Set([
   "/api/kaoqin/cells",
   "/api/kaoqin/person",
   "/api/kaoqin/import",
+  "/api/kaoqin/review/keep",
+  "/api/kaoqin/review/name",
   "/api/kpi/quota",
   "/api/kpi/import",
   "/api/kaoqin-warn/import",
@@ -1209,7 +1231,7 @@ function kqGangweiOf(proc, post, mid) {
 
 /* 考勤名单（所有月份）+ 对照表 + 自动录入记录 → 一个索引。一份考勤名单都没有时返回 null（不校准） */
 async function kqNameIndex() {
-  const [alias, rows] = await Promise.all([lsJson("gangxiao_alias_v1", {}), exec("SELECT month, grp, name, banzu, gongcheng, gangwei FROM kaoqin_people")]);
+  const [alias, rows] = await Promise.all([lsJson("gangxiao_alias_v1", {}), exec("SELECT month, grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people")]);
   if (!rows.length) return null;
   const byBase = new Map(), latest = new Map();
   for (const p of rows) {
@@ -2077,9 +2099,10 @@ const IMPORT_MODULES = {
   },
   kaoqin: {
     label: "考勤统计", kind: "kaoqin",
-    desc: "整月考勤：文件里出现的班组整组替换（与页面导入 Excel 相同），不在文件里的班组保持原样。同一班组里同名的人照原表填，系统按「姓名(班组)」区分。导入后系统顺带核对「每日出勤名单」里的新员工并自动录入（见接口文档 8.2），结果写在返回的 warnings 里。",
+    desc: "整月考勤：文件里出现的班组整组替换（与页面导入 Excel 相同），不在文件里的班组保持原样。同一班组里同名的人照原表填，系统按「姓名(班组)」区分。识别手写扫描件时拿不准的格子写成「？」并在这个人身上加 review（原图裁片 + 候选值），拿不准的姓名加 nameReview；导入的姓名还会按历史考勤自动校准（规则见接口文档 7.1）。导入后系统顺带核对「每日出勤名单」里的新员工并自动录入（见接口文档 8.2），结果写在返回的 warnings 里。",
     example: { month: "2026-12", teams: [{ grp: "坛丰劳务", people: [
-      { name: "徐甫寿", bh: "1", banzu: "A", gongcheng: "压出", gangwei: "内衬供料", days: { "1": "Y1", "2": "Y3", "3": "休" } },
+      { name: "徐甫寿", bh: "1", banzu: "A", gongcheng: "压出", gangwei: "内衬供料", days: { "1": "？", "2": "Y1", "3": "休" },
+        review: { "1": { suggest: ["Y3", "Y1"], note: "先写 Y1 又划改成 Y3，最后一笔像 3", crop: "data:image/jpeg;base64,…（这一格的裁片，四周多留半格）", box: [96, 96, 144, 144], page: 3 } } },
       { name: "方晨", bh: "6", banzu: "A", gongcheng: "压出", gangwei: "胎侧卷取", days: { "1": "Y1", "2": "休" } },
       { name: "方晨", bh: "41", banzu: "B", gongcheng: "压出", gangwei: "胎侧卷取", days: { "1": "Y3", "2": "休" } },
     ] }] },
@@ -2351,7 +2374,7 @@ function impContext(mod, doc) {
 
 /* ---------- 计划：只读当前数据，算出「将要发生什么」，不改任何东西 ---------- */
 function impPlan(mod, data, state, ctx) {
-  if (mod.kind === "kaoqin") return impPlanKaoqin(data);
+  if (mod.kind === "kaoqin") return impPlanKaoqin(data, ctx);
   if (mod.kind === "badge") return impPlanBadge(mod, data, state, ctx || {});
   if (mod.kind === "replace") return impPlanReplace(mod, data, state);
   if (mod.kind === "map") return impPlanMap(mod, data, state);
@@ -2531,6 +2554,200 @@ function impPlanReplace(mod, data, state) {
   return { errors, warnings, changes, summary };
 }
 
+/* ================= 考勤识别存疑（AI 导入时带原图的「？」格、拿不准的姓名）=================
+   考勤月表是 AI 识别手写考勤表的扫描件写进来的，书写不标准会认错。拿不准的格子写成「？」并带上那一格的原图裁片，
+   人在考勤页上看着原图几秒钟就能校准（选中那一格立刻弹出原图和候选值）。
+   - 存放：kaoqin_review 一行一处。格子存疑 kind = 'cell'、d = 几号；姓名存疑 kind = 'name'、d = 0。跟着考勤格走：
+     导入按班组整组替换、批次撤销、页面导入 Excel 都和考勤格一起处理（impKaoqinGrpRows / Clear / Write）
+   - 待校准 = state 还是 pending。格子存疑的格子一旦不再是「？」——打字、选码、粘贴、刷满，不管从哪个入口改的——
+     就算校准过：kqReviewAfterWrite 把记录删掉、结果记进 kaoqin_cal_log。确实看不清的点「维持「？」」→ state = keep，不再催
+   - 姓名：导入的名字在历史考勤（所有月份）里找不到、却恰好和一个已有的名字只差一个字、这次导入里又没有那个人 →
+     自动改成已有的写法（kqCalImportNames，预览和写入的 warnings 里逐条列出）。有好几个候选、编号对不上、或 AI 自己标了
+     存疑（nameReview）的 → 记成姓名存疑，留给人指定是谁
+   - kaoqin_cal_log：校准结果（AI 原来写的 → 最后定的、谁定的、怎么定的）。写入 AI 可以读回去改识别
+     （GET /api/import/kaoqin/cal-log） */
+const KQRV_COLS = "name, d, kind, src, suggest, note, crop, box, page, state";
+const KQRV_CROP_MAX = 80 * 1024;            // 一张裁片解码后的上限
+const KQRV_ITEMS_MAX = 1000;                // 一次导入最多带多少处存疑（格子 + 姓名）
+
+/* 一条存疑记录的校验（格子的 review 和姓名的 nameReview 共用）：suggest 候选值（数组或单个）、note 说明、crop 裁片（dataURL）、
+   box 这一部在裁片里的像素位置、page 页码。返回 { suggest, note, crop, box, page } 或 { err } */
+function kqReviewOne(r, where, maxLen) {
+  if (!r || typeof r !== "object" || Array.isArray(r)) return { err: where + "：必须是对象" };
+  const crop = String(r.crop == null ? "" : r.crop).trim();
+  const head = /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(crop);
+  if (!head) return { err: where + "：crop 必须是图片的 dataURL（data:image/png;base64,<图片数据>；支持 png / jpeg / webp），示例里的 … 要换成真实的裁片数据" };
+  const mime = head[1].toLowerCase(), sig = FB_ATT.types[mime];
+  if (!sig) return { err: where + "：裁片只支持 png / jpeg / webp" };
+  const buf = Buffer.from(head[2].replace(/\s+/g, ""), "base64");
+  if (!buf.length) return { err: where + "：裁片是空的" };
+  if (buf.length > KQRV_CROP_MAX) return { err: where + "：裁片太大（解码后超过 80KB），请缩小一点或改用 jpeg" };
+  if (!sig.every(([i, v]) => buf[i] === v)) return { err: where + "：裁片的内容不是 " + mime };
+  const arr = r.suggest == null ? [] : (Array.isArray(r.suggest) ? r.suggest : [r.suggest]);
+  const suggest = arr.slice(0, 6).map((s) => String(s == null ? "" : s).trim()).filter(Boolean);
+  if (suggest.some((s) => s.length > maxLen)) return { err: where + "：suggest 里的候选值不能超过 " + maxLen + " 个字" };
+  let box = null;
+  if (r.box != null) {
+    if (!Array.isArray(r.box) || r.box.length !== 4 || !r.box.every((x) => Number.isFinite(Number(x)))) return { err: where + "：box 要写成 [x0, y0, x1, y1] 四个数（这一格在裁片里的像素位置）" };
+    box = r.box.map((x) => Math.round(Number(x)));
+  }
+  return { suggest, note: String(r.note == null ? "" : r.note).trim().slice(0, 200), crop, box, page: r.page == null ? "" : String(r.page).trim().slice(0, 40) };
+}
+
+/* 导入的姓名按历史考勤校准（页面导入 Excel 和 AI 导入都走这里）。ctx.kqIdx = kqNameIndex()；ctx.allBases = 这次导入里所有的名字
+   （去掉「(班组)」后缀）。就地把人改名，并在人上留 nameCal（自动校准过）或 nameDoubt（留给人定）。返回提醒 */
+/* 历史考勤里这个写法实际存成的名字：有不带「(班组)」后缀的就用它，否则用最近一次带后缀的 */
+function kqStoredName(idx, base) {
+  const rows = idx.byBase.get(base) || [];
+  const plain = rows.find((r) => !kqSplitName(r.name).sfx);
+  return plain ? plain.name : (idx.latest.get(base) || rows[0] || { name: base }).name;
+}
+
+function kqCalImportNames(month, grp, people, ctx) {
+  const warnings = [];
+  const idx = ctx && ctx.kqIdx;
+  if (!idx) return warnings;
+  for (const p of people) {
+    if (p.nameDoubt) continue;                                     // AI 自己标了存疑的：不猜
+    const base = kqSplitName(p.name).base;
+    if (!base || idx.byBase.has(base)) continue;                   // 历史考勤里就有这个写法
+    // 姓名对照表里指定过的写法（每日出勤名单页上「王钢 → 王刚」）：照对照表改。这次导入里另有着个名字的人时不动（会是两个人）
+    const al = String(idx.alias[base] == null ? "" : idx.alias[base]).trim();
+    if (al && idx.byBase.has(al) && !ctx.allBases.has(al)) {
+      const to = kqStoredName(idx, al);
+      warnings.push(`姓名按对照表改正：${grp}「${p.name}」→「${to}」（姓名对照表里指定过的写法）`);
+      p.nameCal = { raw: p.name, to, by: "alias" };
+      p.name = to;
+      continue;
+    }
+    const near = idx.names.filter((n) => whEdit1(base, n) && !ctx.allBases.has(n));   // 这次导入里另有那个人写法的不算
+    if (!near.length) continue;
+    const bh = String(p.bh || "").trim();
+    const okBh = near.filter((n) => { const lb = String(idx.latest.get(n).bh == null ? "" : idx.latest.get(n).bh).trim(); return !bh || !lb || lb === bh; });
+    if (near.length === 1 && okBh.length === 1) {
+      const to = kqStoredName(idx, near[0]);                      // 库里带着「(班组)」后缀的，用库里的写法
+      warnings.push(`姓名自动校准：${grp}「${p.name}」→「${to}」——历史考勤里没有「${base}」，只有一个只差一个字的「${near[0]}」。如果确是新员工，请在考勤页上改回来`);
+      p.nameCal = { raw: p.name, to };
+      p.name = to;
+    } else {
+      const lb = near.map((n) => String(idx.latest.get(n).bh == null ? "" : idx.latest.get(n).bh).trim());
+      const why = near.length > 1 ? `写法只差一个字的有：${near.join("、")}` : `历史考勤里只有「${near[0]}」只差一个字，但编号对不上（表里 ${bh || "没写"}，库里 ${lb[0] || "没写"}）`;
+      p.nameDoubt = { src: "auto", suggest: okBh.concat(near.filter((n) => !okBh.includes(n))), note: `历史考勤里没有「${base}」，${why}。是其中的哪一位，还是新员工？` };
+    }
+  }
+  return warnings;
+}
+
+/* 这一组人身上带的存疑记录（导入写入时用） */
+function kqReviewRowsOf(people) {
+  const out = [];
+  for (const p of people) {
+    if (p.nameDoubt) out.push({ name: p.name, d: 0, kind: "name", src: p.nameDoubt.src, suggest: p.nameDoubt.suggest || [], note: p.nameDoubt.note || "", crop: p.nameDoubt.crop || "", box: p.nameDoubt.box ? JSON.stringify(p.nameDoubt.box) : "", page: p.nameDoubt.page || "", state: "pending" });
+    for (const [d, r] of Object.entries(p.review || {})) out.push({ name: p.name, d: Number(d), kind: "cell", src: "ai", suggest: r.suggest, note: r.note, crop: r.crop, box: r.box ? JSON.stringify(r.box) : "", page: r.page, state: "pending" });
+  }
+  return out;
+}
+
+function kqCalLog(o) {
+  db.prepare("INSERT INTO kaoqin_cal_log (month, kind, grp, name, d, raw, suggest, result, how, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(o.month, o.kind, o.grp || "", o.name || "", o.d == null ? 0 : Number(o.d), o.raw == null ? "" : String(o.raw), JSON.stringify(o.suggest || []), o.result == null ? "" : String(o.result), o.how || "", o.by || "", Date.now());
+}
+
+/* 格子被改写后收尾存疑记录（/api/kaoqin/cell、/api/kaoqin/cells 每次写入后调用）：格子不再是「？」→ 这一处的存疑算校准过。
+   改成空（清空）的不记日志，只把记录去掉 */
+function kqReviewAfterWrite(month, cells, by) {
+  const get = db.prepare("SELECT suggest FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ? AND kind = 'cell'");
+  const del = db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ?");
+  let n = 0;
+  for (const c of cells) {
+    const code = kqNormCode(c.code);
+    if (code === "？") continue;
+    const row = get.get(month, c.grp, c.name, Number(c.d));
+    if (!row) continue;
+    del.run(month, c.grp, c.name, Number(c.d));
+    if (code) {
+      const sug = JSON.parse(row.suggest || "[]");
+      kqCalLog({ month, kind: "cell", grp: c.grp, name: c.name, d: Number(c.d), raw: "？", suggest: sug, result: code, how: sug.includes(code) ? "suggest" : "manual", by });
+      n++;
+    }
+  }
+  return n;
+}
+
+/* 队伍 / 班组变了的人：和这个人在这个月之前最后一次出现时的记录比（只看更早的月份；拿后面的月份来比没有意义）。
+   带「(班组)」后缀的名字各算各的 */
+function kqMovesOf(month) {
+  const latest = new Map();
+  for (const p of db.prepare("SELECT month, grp, name, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month < ? ORDER BY month").all(month)) {
+    const key = kqSplitName(p.name).sfx ? p.name : kqSplitName(p.name).base;
+    if (key) latest.set(key, p);                                   // 按月份升序，最后留下的是最近的
+  }
+  // 人已经确认过的（「队伍没错」，或者改过之后就是这个队伍班组）这个月不再列
+  const done = new Set(db.prepare("SELECT grp, name, result FROM kaoqin_cal_log WHERE month = ? AND kind = 'move'").all(month).map((l) => l.grp + "\u0001" + l.name + "\u0001" + l.result));
+  const out = [];
+  for (const p of db.prepare("SELECT grp, name, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY grp, rowid").all(month)) {
+    const sp = kqSplitName(p.name);
+    const old = latest.get(sp.sfx ? p.name : sp.base);
+    if (!old) continue;
+    const bz = String(p.banzu == null ? "" : p.banzu).trim(), obz = String(old.banzu == null ? "" : old.banzu).trim();
+    if (old.grp !== p.grp || (bz && obz && obz !== bz)) {            // 这次没写班组的不算变了（导入常不带班组，算了就是满屏提示）
+      if (done.has(p.grp + "\u0001" + p.name + "\u0001" + p.grp + "|" + bz)) continue;
+      out.push({ grp: p.grp, name: p.name, banzu: bz, gongcheng: p.gongcheng || "", gangwei: p.gangwei || "", from: { month: old.month, grp: old.grp, banzu: obz, gongcheng: old.gongcheng || "", gangwei: old.gangwei || "" } });
+    }
+  }
+  return out;
+}
+
+/* 页面用：这个月还等着人校准的存疑（格子存疑只列格子仍是「？」的）、自动校准过的姓名、队伍 / 班组和以前不一样的人。
+   人已经不在、格子已经被别的入口改掉的记录顺手清掉 */
+function kqReviewView(month) {
+  const del = db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ?");
+  const person = db.prepare("SELECT 1 FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?");
+  const cell = db.prepare("SELECT code FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ? AND d = ?");
+  const items = [];
+  for (const r of db.prepare(`SELECT grp, ${KQRV_COLS} FROM kaoqin_review WHERE month = ? AND state = 'pending' ORDER BY grp, name, d`).all(month)) {
+    if (!person.get(month, r.grp, r.name)) { del.run(month, r.grp, r.name, r.d); continue; }
+    if (r.kind === "cell") {
+      const c = cell.get(month, r.grp, r.name, Number(r.d));
+      if (!c || kqNormCode(c.code) !== "？") { del.run(month, r.grp, r.name, r.d); continue; }
+    }
+    // 清单不带原图（一个月几百处时页面不用一次拉几 MB）：打开哪一处，页面再用 /api/kaoqin/review/crop 取那一处的
+    items.push({ grp: r.grp, name: r.name, d: r.d, kind: r.kind, src: r.src, suggest: JSON.parse(r.suggest || "[]"), note: r.note || "", hasCrop: !!r.crop, box: r.box ? JSON.parse(r.box) : null, page: r.page || "" });
+  }
+  const auto = [], seen = new Set();
+  for (const l of db.prepare("SELECT grp, result, raw, at FROM kaoqin_cal_log WHERE month = ? AND kind = 'name' AND how = 'auto' ORDER BY id").all(month)) {
+    const k = l.grp + "\u0001" + l.result;
+    if (!seen.has(k) && person.get(month, l.grp, l.result)) { seen.add(k); auto.push({ grp: l.grp, raw: l.raw, name: l.result, at: l.at }); }
+  }
+  return { items, auto, moves: kqMovesOf(month) };
+}
+
+/* 把这个人（这一月的这一行）改成 toGrp / toName。目标那里已经有人 → 两行并成一行：目标已有的格子保留，空着的格子用搬过来的填；
+   否则直接改名 / 换队伍。考勤格和格子存疑的记录都跟着走。返回 { merged, moved, dropped } */
+function kqPersonMove(month, grp, name, toGrp, toName) {
+  const same = toGrp === grp && toName === name;
+  const tgt = db.prepare("SELECT 1 FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").get(month, toGrp, toName);
+  if (tgt && !same) {
+    const moved = [], dropped = [];
+    const hasT = db.prepare("SELECT 1 FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ? AND d = ?");
+    for (const r of db.prepare("SELECT d FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ?").all(month, grp, name)) (hasT.get(month, toGrp, toName, r.d) ? dropped : moved).push(Number(r.d));
+    const inList = (arr) => arr.map(() => "?").join(",");
+    if (moved.length) {
+      db.prepare(`UPDATE kaoqin_days SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ? AND d IN (${inList(moved)})`).run(toGrp, toName, month, grp, name, ...moved);
+      db.prepare(`UPDATE OR REPLACE kaoqin_review SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ? AND kind = 'cell' AND d IN (${inList(moved)})`).run(toGrp, toName, month, grp, name, ...moved);
+    }
+    db.prepare("DELETE FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+    db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+    db.prepare("DELETE FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+    return { merged: true, moved: moved.length, dropped: dropped.length };
+  }
+  if (same) return { merged: false, moved: 0, dropped: 0 };
+  db.prepare("UPDATE kaoqin_people SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ?").run(toGrp, toName, month, grp, name);
+  db.prepare("UPDATE kaoqin_days SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ?").run(toGrp, toName, month, grp, name);
+  db.prepare("UPDATE kaoqin_review SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ?").run(toGrp, toName, month, grp, name);
+  return { merged: false, moved: 0, dropped: 0 };
+}
+
 /* ---------- 考勤月表：文件里出现的班组整组替换 ----------
    页面导入 Excel（/api/kaoqin/import）和 AI 导入（/api/import/kaoqin）在这里汇合：解析脚本只负责把表读出来，
    代码规范化、同名区分和各项提醒都是下面这一份，两条导入路径对同一份表得到同样的结果。 ---------- */
@@ -2538,20 +2755,27 @@ function impKaoqinGrpRows(month, grp) {
   return {
     people: db.prepare("SELECT name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? AND grp = ? ORDER BY name").all(month, grp),
     days: db.prepare("SELECT name, d, code FROM kaoqin_days WHERE month = ? AND grp = ? ORDER BY name, d").all(month, grp),
+    review: db.prepare(`SELECT ${KQRV_COLS} FROM kaoqin_review WHERE month = ? AND grp = ? ORDER BY name, d`).all(month, grp),
   };
 }
 
 function impKaoqinClear(month, grp) {
   db.prepare("DELETE FROM kaoqin_days WHERE month = ? AND grp = ?").run(month, grp);
   db.prepare("DELETE FROM kaoqin_people WHERE month = ? AND grp = ?").run(month, grp);
+  db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ?").run(month, grp);
 }
 
-/* 原样写入一组人员与考勤格。撤销时也走这里，所以值不做任何加工：库里有 NULL 就写回 NULL，不做 NULL ↔ "" 的转换 */
-function impKaoqinWrite(month, grp, people, days) {
+/* 原样写入一组人员与考勤格。撤销时也走这里，所以值不做任何加工：库里有 NULL 就写回 NULL，不做 NULL ↔ "" 的转换。
+   review 是这个班组的存疑记录（见下面「考勤识别存疑」）：导入时是这次带进来的，撤销时是导入前的那一份（保留原来的 state） */
+function impKaoqinWrite(month, grp, people, days, review, batchId) {
   const insP = db.prepare("INSERT INTO kaoqin_people (month, grp, name, bh, banzu, gongcheng, gangwei) VALUES (?, ?, ?, ?, ?, ?, ?)");
   const insD = db.prepare("INSERT INTO kaoqin_days (month, grp, name, d, code) VALUES (?, ?, ?, ?, ?)");
   for (const p of people) insP.run(month, grp, p.name, p.bh, p.banzu, p.gongcheng, p.gangwei);
   for (const r of days) insD.run(month, grp, r.name, Number(r.d), r.code);
+  if (review && review.length) {
+    const insR = db.prepare("INSERT INTO kaoqin_review (month, grp, name, d, kind, src, suggest, note, crop, box, page, state, batch_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    for (const r of review) insR.run(month, grp, r.name, Number(r.d), r.kind || "cell", r.src || "", typeof r.suggest === "string" ? r.suggest : JSON.stringify(r.suggest || []), r.note || "", r.crop || "", r.box || "", r.page || "", r.state || "pending", r.batch_id == null ? (batchId || null) : r.batch_id, r.created_at || Date.now());
+  }
 }
 
 /* 该月的指纹：人数 / 考勤格数 / 两个表的最大 rowid。只用来发现「预览之后又有增删」；格内修改由提交结果与预览的汇总比对兜底 */
@@ -2657,9 +2881,11 @@ function kqResolveNames(month, grp, people) {
 
 /* 一组人员入库前的加工，返回提醒：
    ① 考勤代码归到规范写法（y1 → Y1、Y.3 → Y3、全角 → 半角）；不认识的代码原样保存，只提醒——表是用户核对过的，不替用户改
-   ② 同名的人区分开（kqResolveNames）
-   ③ Excel 自带的「在岗天数」和按代码实算的对不上时提醒（岗效报表优先用 Excel 的数，两者不一致得让人知道） */
-function kqPrepareTeam(month, grp, people) {
+   ② 姓名按历史考勤校准（kqCalImportNames：写法只差一个字的自动改，拿不准的留给人）
+   ③ 同名的人区分开（kqResolveNames）
+   ④ Excel 自带的「在岗天数」和按代码实算的对不上时提醒（岗效报表优先用 Excel 的数，两者不一致得让人知道）
+   ctx = { kqIdx }（kqNameIndex() 的结果，调用方在事务外读好带进来）和 allBases（这次导入里所有的名字）；没有 ctx 时跳过 ② */
+function kqPrepareTeam(month, grp, people, ctx) {
   const warnings = [];
   for (const p of people) {
     for (const [d, raw] of Object.entries(p.days)) {
@@ -2668,6 +2894,7 @@ function kqPrepareTeam(month, grp, people) {
       if (!KAOQIN_KNOWN_CODES.has(c)) warnings.push(`${grp}/${p.name} ${d}日: 代码[${raw}]系统不认识，已原样保存，请核对它的含义`);
     }
   }
+  warnings.push(...kqCalImportNames(month, grp, people, ctx || { kqIdx: null }));
   warnings.push(...kqResolveNames(month, grp, people));
   for (const p of people) {
     if (p.xl_days === undefined || p.xl_days === "" || p.xl_days == null) continue;
@@ -2689,13 +2916,15 @@ function kqDayOfKey(dk, month) {
   return Number.isInteger(Number(s)) ? Number(s) : null;
 }
 
-function impPlanKaoqin(data) {
+function impPlanKaoqin(data, ctx) {
   const errors = [], warnings = [], changes = [];
-  const summary = { addPeople: 0, removePeople: 0, infoUpd: 0, addCells: 0, updCells: 0, removeCells: 0, sameCells: 0 };
+  const summary = { addPeople: 0, removePeople: 0, infoUpd: 0, addCells: 0, updCells: 0, removeCells: 0, sameCells: 0, review: 0, nameReview: 0 };
   const month = String((data && data.month) || "").trim();
   if (!/^\d{4}-\d{2}$/.test(month)) return { errors: ["month 必须是 YYYY-MM"], warnings, changes, summary };
   if (!Array.isArray(data.teams) || !data.teams.length) return { errors: ["teams 必须是非空数组"], warnings, changes, summary };
+  if (data.review !== undefined) errors.push("识别存疑要写在每个人里面（teams[].people[].review，键是几号），不要放在 data.review 下面；写法见接口文档 7.1");
   const nd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+  const nctx = Object.assign({}, ctx || {}, { allBases: new Set() });   // 姓名校准用：历史考勤的姓名索引 + 这次导入里所有的名字
   const teams = [];
   data.teams.forEach((t, ti) => {
     const grp = String((t && typeof t === "object" && t.grp) || "").trim();
@@ -2718,15 +2947,40 @@ function impPlanKaoqin(data) {
         if (c.includes("\uFFFD")) { errors.push(pw + "：" + d + " 日的代码不是有效的文字（乱码），请按原表重新填写"); continue; }
         days[d] = c;
       }
-      people.push({ name, bh: String((p && p.bh) || "").trim(), banzu: String((p && p.banzu) || "").trim(), gongcheng: String((p && p.gongcheng) || "").trim(), gangwei: String((p && p.gangwei) || "").trim(), days });
+      // 识别存疑：格子里的「？」带原图裁片（review）；姓名拿不准（nameReview）。两条的校验是同一份（kqReviewOne）
+      const person = { name, bh: String((p && p.bh) || "").trim(), banzu: String((p && p.banzu) || "").trim(), gongcheng: String((p && p.gongcheng) || "").trim(), gangwei: String((p && p.gangwei) || "").trim(), days };
+      if (p && p.review !== undefined && p.review !== null) {
+        if (typeof p.review !== "object" || Array.isArray(p.review)) errors.push(pw + "：review 必须是对象，键是几号");
+        else {
+          const review = {};
+          for (const [dk, r] of Object.entries(p.review)) {
+            const d = kqDayOfKey(dk, month);
+            if (d === null || d < 1 || d > nd) { errors.push(pw + "：review 的键 " + dk + " 不是 " + month + " 里的日子（写成几号，如 \"3\"）"); continue; }
+            const one = kqReviewOne(r, pw + " " + d + " 日的 review", 8);
+            if (one.err) { errors.push(one.err); continue; }
+            if (kqNormCode(days[d]) !== "？") { warnings.push(`${grp}/${name} ${d}日：带了 review，但格子里写的是「${days[d] || "空"}」——存疑的格子要写「？」，这一条没有收`); continue; }
+            review[d] = one;
+          }
+          if (Object.keys(review).length) person.review = review;
+        }
+      }
+      if (p && p.nameReview !== undefined && p.nameReview !== null) {
+        const one = kqReviewOne(p.nameReview, pw + " 的 nameReview", 20);
+        if (one.err) errors.push(one.err);
+        else person.nameDoubt = { src: "ai", suggest: one.suggest, note: one.note, crop: one.crop, box: one.box, page: one.page };
+      }
+      nctx.allBases.add(kqSplitName(name).base);
+      people.push(person);
     });
     teams.push({ grp, people });
   });
   if (teams.reduce((a, t) => a + t.people.length, 0) > IMP_MAX_ROWS) errors.push("一次最多导入 " + IMP_MAX_ROWS + " 人，请分批");
+  const nRv = teams.reduce((a, t) => a + t.people.reduce((b, p) => b + Object.keys(p.review || {}).length + (p.nameDoubt ? 1 : 0), 0), 0);
+  if (nRv > KQRV_ITEMS_MAX) errors.push("一次最多带 " + KQRV_ITEMS_MAX + " 处识别存疑（本次 " + nRv + " 处），请分批");
   if (errors.length) return { errors, warnings, changes, summary };
-  // 同一个班组里同名的人在这里区分开（以前是直接报「姓名重复」拒掉整份文件；实际名单里 A 班、B 班各有一个同名的人很常见）
+  // 代码规范化、姓名按历史考勤校准、同名的人区分开，都在这里（以前是直接报「姓名重复」拒掉整份文件；实际名单里 A 班、B 班各有一个同名的人很常见）
   for (const t of teams) {
-    warnings.push(...kqPrepareTeam(month, t.grp, t.people));
+    warnings.push(...kqPrepareTeam(month, t.grp, t.people, nctx));
     const dup = t.people.map((p) => p.name).filter((n, i, a) => a.indexOf(n) !== i);
     if (dup.length) errors.push(t.grp + "：同名的人区分之后仍有重名（" + [...new Set(dup)].join("、") + "），请检查名单");
   }
@@ -2734,11 +2988,15 @@ function impPlanKaoqin(data) {
   const cur = new Map();
   for (const p of db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY grp, rowid").all(month)) {
     if (!cur.has(p.grp)) cur.set(p.grp, new Map());
-    cur.get(p.grp).set(p.name, { info: p, days: new Map() });
+    cur.get(p.grp).set(p.name, { info: p, days: new Map(), rv: {} });
   }
   for (const r of db.prepare("SELECT grp, name, d, code FROM kaoqin_days WHERE month = ?").all(month)) {
     const g = cur.get(r.grp);
     if (g && g.has(r.name)) g.get(r.name).days.set(Number(r.d), r.code);
+  }
+  for (const r of db.prepare("SELECT grp, name, d, kind FROM kaoqin_review WHERE month = ?").all(month)) {
+    const g = cur.get(r.grp);
+    if (g && g.has(r.name)) g.get(r.name).rv[Number(r.d)] = r.kind;
   }
   for (const grp of cur.keys()) if (!teams.some((t) => t.grp === grp)) warnings.push(grp + "：不在本次文件里，保持原样（只替换文件里出现的班组）");
   for (const t of teams) {
@@ -2752,10 +3010,23 @@ function impPlanKaoqin(data) {
     for (const p of t.people) {
       const rec = g.get(p.name);
       const n = Object.keys(p.days).length;
+      // 存疑的摘要：格子存疑几处、姓名存疑（谁标的）、姓名自动校准（原写法 → 改成）
+      const rvN = Object.keys(p.review || {}).length;
+      const rvDiff = (old) => {
+        const d = [];
+        const oldCell = Object.values(old).filter((k) => k === "cell").length;
+        if (rvN !== oldCell) d.push({ f: "review", label: "识别存疑（？+ 原图）", from: oldCell + " 处", to: rvN + " 处" });
+        const nd0 = p.nameDoubt ? (p.nameDoubt.src === "ai" ? "AI 标记存疑" : "系统发现：和历史考勤里的名字只差一个字") : "";
+        if (nd0 !== (old[0] === "name" ? "存疑" : "")) d.push({ f: "nameReview", label: "姓名存疑", from: old[0] === "name" ? "存疑" : "", to: nd0 });
+        if (p.nameCal) d.push({ f: "name", label: "姓名自动校准", from: p.nameCal.raw, to: p.nameCal.to });
+        return d;
+      };
+      summary.review += rvN;
+      if (p.nameDoubt) summary.nameReview++;
       if (!rec) {
         summary.addPeople++;
         summary.addCells += n;
-        changes.push({ op: "add", label: t.grp + " " + p.name, diff: [{ f: "person", label: "人员", from: "", to: "新增（" + n + " 天）" }] });
+        changes.push({ op: "add", label: t.grp + " " + p.name, diff: [{ f: "person", label: "人员", from: "", to: "新增（" + n + " 天）" }].concat(rvDiff({})) });
         continue;
       }
       const diff = [];
@@ -2772,6 +3043,7 @@ function impPlanKaoqin(data) {
       for (const [d, c] of rec.days) {
         if (!(String(d) in p.days)) { summary.removeCells++; diff.push({ f: d + "日", label: d + " 日", from: c, to: "(清空)" }); }
       }
+      diff.push(...rvDiff(rec.rv));
       if (diff.length) changes.push({ op: "upd", label: t.grp + " " + p.name, diff: impTrimDiff(diff, 12) });
     }
   }
@@ -3388,10 +3660,15 @@ function impApply(mod, plan, state) {
       impKaoqinClear(plan.month, t.grp);
       const days = [];
       for (const p of t.people) for (const [d, c] of Object.entries(p.days)) days.push({ name: p.name, d: Number(d), code: c });
-      impKaoqinWrite(plan.month, t.grp, t.people.map(kqInfoRow), days);
+      impKaoqinWrite(plan.month, t.grp, t.people.map(kqInfoRow), days, kqReviewRowsOf(t.people));
+      // 姓名自动校准过的记进校准日志（同一次导入反复预览 / 提交、同一班组重导时不重复记）
+      for (const p of t.people) if (p.nameCal && !db.prepare("SELECT 1 FROM kaoqin_cal_log WHERE month = ? AND kind = 'name' AND grp = ? AND raw = ? AND result = ? AND how = 'auto'").get(plan.month, t.grp, p.nameCal.raw, p.name)) {
+        kqCalLog({ month: plan.month, kind: "name", grp: t.grp, name: p.name, raw: p.nameCal.raw, suggest: [kqSplitName(p.nameCal.to).base], result: p.name, how: "auto", by: "system" });
+      }
       nPeople += t.people.length;
       nDays += days.length;
-      plan.snap[t.grp] = { before, after: impKaoqinGrpRows(plan.month, t.grp) };
+      // 撤销只拿 before 里的存疑记录原样写回；after 只用来比「导入之后又改过没有」，不带裁片（免得批次记录白白存一份图）
+      plan.snap[t.grp] = { before, after: (() => { const a = impKaoqinGrpRows(plan.month, t.grp); return { people: a.people, days: a.days }; })() };
     }
     // 注意：这里是直接走 SQLite，没有 exec() 里那层 now() 改写，时间用参数传
     db.prepare("INSERT INTO synclog (sync_time, direction, local_count, cloud_count, pushed_add, pushed_update, pulled_to_local) VALUES (?, ?, ?, ?, 1, 0, 0)")
@@ -3455,9 +3732,11 @@ function impUndo(mod, stored) {
   let undone = 0, conflicts = 0;
   if (mod.kind === "kaoqin") {
     for (const [grp, s] of Object.entries(stored.groups || {})) {
-      if (impCanonical(impKaoqinGrpRows(stored.month, grp)) !== impCanonical(s.after)) { conflicts++; continue; }
+      // 只比人员和考勤格：存疑记录在人校准之后会变（记录删掉、点了「维持」），那不算「导入之后又改过」
+      const nowRows = impKaoqinGrpRows(stored.month, grp);
+      if (impCanonical({ people: nowRows.people, days: nowRows.days }) !== impCanonical({ people: s.after.people, days: s.after.days })) { conflicts++; continue; }
       impKaoqinClear(stored.month, grp);
-      impKaoqinWrite(stored.month, grp, s.before.people, s.before.days);
+      impKaoqinWrite(stored.month, grp, s.before.people, s.before.days, s.before.review || []);
       undone++;
     }
     return { undone, conflicts };
@@ -3509,7 +3788,7 @@ function impUndo(mod, stored) {
 }
 
 function impSummaryText(mod, s) {
-  if (mod.kind === "kaoqin") return `新增 ${s.addPeople} 人 / 移除 ${s.removePeople} 人 / 人员信息 ${s.infoUpd} 处 / 考勤格 +${s.addCells} ~${s.updCells} -${s.removeCells}`;
+  if (mod.kind === "kaoqin") return `新增 ${s.addPeople} 人 / 移除 ${s.removePeople} 人 / 人员信息 ${s.infoUpd} 处 / 考勤格 +${s.addCells} ~${s.updCells} -${s.removeCells}` + (s.review ? ` / 识别存疑 ${s.review} 处` : "") + (s.nameReview ? ` / 姓名存疑 ${s.nameReview} 人` : "");
   return `新增 ${s.add || 0} / 修改 ${s.upd || 0}` + (s.same ? ` / 无变化 ${s.same}` : "");
 }
 
@@ -3553,6 +3832,11 @@ function impRun(modKey, body, commit, user, ip, ctx) {
   const info = db.prepare("INSERT INTO import_batches (module, note, batch_key, created_at, by_user, by_token_id, summary, changes, base_after, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .run(modKey, note, batchKey, createdAt, user.username, user.token ? user.tokenId : null, JSON.stringify(plan.summary), JSON.stringify(stored), baseAfter, String(ip || ""));
   const id = Number(info.lastInsertRowid);
+  // 这次导入带进来的存疑记录记上批次（只记这次导入的班组：页面导入 Excel 带进来的不属于任何批次）
+  if (mod.kind === "kaoqin" && plan.teams.length) {
+    const gs = plan.teams.map((t) => t.grp);
+    db.prepare(`UPDATE kaoqin_review SET batch_id = ? WHERE month = ? AND grp IN (${gs.map(() => "?").join(",")}) AND batch_id IS NULL`).run(id, plan.month, ...gs);
+  }
   writeAudit(user, "import_commit", `${mod.label} ${impSummaryText(mod, plan.summary)} · 批次 #${id}${note ? " · " + note : ""}`, ip);
   return { ok: true, dryRun: false, module: modKey, moduleLabel: mod.label, changed: true, base: baseAfter, summary: plan.summary, warnings: plan.warnings,
     batch: { id, module: modKey, moduleLabel: mod.label, note, created_at: createdAt, summary: plan.summary } };
@@ -3832,6 +4116,16 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
 
   if (req.method === "GET" && pathname === "/api/import/schema") return json(res, 200, impSchema());
 
+  if (req.method === "GET" && pathname === "/api/import/kaoqin/cal-log") {
+    /* 考勤识别的校准结果（AI 原来写的 → 最后定的），给写入 AI 读回去改识别。要有「考勤统计 · 岗效报表」板块的令牌权限。
+       how：auto 系统按历史考勤自动改的 / suggest 人选了候选值 / manual 人另外定的 / keep 人维持原样（？或原名字） */
+    if (user.token && !user.scopes.includes(IMPORT_GROUP_OF.get("kaoqin"))) return json(res, 403, { ok: false, error: "该导入令牌没有「" + impGroupOf("kaoqin").label + "」的权限" });
+    const month = String(url.searchParams.get("month") || "").trim();
+    if (!/^\d{4}-\d{2}$/.test(month)) return json(res, 400, { ok: false, error: "month 要写成 YYYY-MM" });
+    const rows = db.prepare("SELECT kind, grp, name, d, raw, suggest, result, how, at FROM kaoqin_cal_log WHERE month = ? ORDER BY id").all(month);
+    return json(res, 200, { ok: true, month, items: rows.map((r) => ({ kind: r.kind, grp: r.grp, name: r.name, d: r.d, raw: r.raw, suggest: JSON.parse(r.suggest || "[]"), result: r.result, how: r.how, at: r.at })) });
+  }
+
   if (req.method === "GET" && pathname === "/api/import/batches") {
     const limit = Math.min(Number(url.searchParams.get("limit")) || 50, 300);
     const m = String(url.searchParams.get("module") || "");
@@ -3888,7 +4182,12 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
     const mod = IMPORT_MODULES[key];
     if (!mod) return json(res, 404, { ok: false, error: "未知的导入模块：" + key });
     if (user.token && !user.scopes.includes(IMPORT_GROUP_OF.get(key))) return json(res, 403, { ok: false, error: "该导入令牌没有「" + impGroupOf(key).label + "」的导入权限" });
-    const body = await readBody(req, 20e6);
+    let body;
+    try { body = await readBody(req, 20e6); }
+    catch (e) {                                                 // 带原图裁片的考勤一次带多了会超：说清楚怎么办（按班组拆开，每次是一个班组完整的名单）
+      if (/body too large/.test(String(e && e.message))) throw impErr(413, "导入文件超过 20MB：请按班组拆成几次提交（每次带一个或几个班组的完整名单，系统按班组整组替换；裁片也可以缩小一点或改用 jpeg）");
+      throw e;
+    }
     const dryRun = body.dryRun !== false;               // 不明确写 false 一律只预览
     const batchKey = String(body.batchKey || "").trim();
     if (batchKey && !/^[A-Za-z0-9._-]{1,80}$/.test(batchKey)) return json(res, 400, { ok: false, error: "batchKey 只能含字母、数字、._-，且不超过 80 位" });
@@ -3902,6 +4201,8 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
     // 同时读好考勤名单，导入的姓名按它自动改正（规则见 nmParse）
     const ctx = key === "badge"
       ? Object.assign(body.fillRoster !== false ? { roster: await loadKqRosterModel() } : { roster: null, noRoster: true }, { names: await kqNameResolver() })
+      // 考勤月表：导入的姓名按历史考勤校准，姓名索引在事务外读好带进去（事务里不能 await）
+      : key === "kaoqin" ? { kqIdx: await kqNameIndex().catch(() => null) }
       : {};
     impTransaction(() => { out = impRun(key, body, !dryRun, user, ip, ctx); });
     if (!dryRun && out.changed) impRemirrorAll(mod);
@@ -5007,6 +5308,7 @@ const server = http.createServer(async (req, res) => {
       } else {
         await exec(`INSERT INTO kaoqin_days (month, grp, name, d, code) VALUES (${qs(m)}, ${qs(grp)}, ${qs(name)}, ${qn(d)}, ${qs(code)}) ON CONFLICT (month, grp, name, d) DO UPDATE SET code = EXCLUDED.code`);
       }
+      kqReviewAfterWrite(m, [{ grp, name, d, code }], currentUser.username);   // 这一格原来带着识别存疑的记录：改了就算校准过
       json(res, 200, { ok: true });
       return;
     }
@@ -5015,10 +5317,11 @@ const server = http.createServer(async (req, res) => {
       const { m, cells } = await readBody(req);
       if (!/^\d{4}-\d{2}$/.test(m) || !Array.isArray(cells)) return json(res, 400, { ok: false, error: "bad request" });
       if (cells.length > 20000) return json(res, 400, { ok: false, error: "too many cells" });
-      const dels = [], inss = [];
+      const dels = [], inss = [], valid = [];
       for (const c of cells) {
         const g = c.grp, n = c.name, d = Number(c.d), code = String(c.code ?? "");
         if (!g || !n || !Number.isInteger(d) || d < 1 || d > 31) continue;
+        valid.push({ grp: g, name: n, d, code });
         if (!code) dels.push(`(grp=${qs(g)} AND name=${qs(n)} AND d=${qn(d)})`);
         else inss.push(`(${qs(m)},${qs(g)},${qs(n)},${qn(d)},${qs(code)})`);
       }
@@ -5026,6 +5329,7 @@ const server = http.createServer(async (req, res) => {
         await exec(`DELETE FROM kaoqin_days WHERE month=${qs(m)} AND (${dels.slice(i, i + 400).join(" OR ")})`);
       for (let i = 0; i < inss.length; i += 400)
         await exec(`INSERT INTO kaoqin_days (month,grp,name,d,code) VALUES ${inss.slice(i, i + 400).join(",")} ON CONFLICT (month,grp,name,d) DO UPDATE SET code=EXCLUDED.code`);
+      kqReviewAfterWrite(m, valid, currentUser.username);                    // 其中原来带着识别存疑记录的格子：改了就算校准过
       json(res, 200, { ok: true, n: dels.length + inss.length });
       return;
     }
@@ -5040,6 +5344,7 @@ const server = http.createServer(async (req, res) => {
         if (dup.length) return json(res, 400, { ok: false, error: `${grp} 里已有「${nn}」` });
         await exec(`UPDATE kaoqin_people SET name=${qs(nn)} WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
         await exec(`UPDATE kaoqin_days SET name=${qs(nn)} WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
+        await exec(`UPDATE kaoqin_review SET name=${qs(nn)} WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);   // 识别存疑的记录跟着人走
         /* 这个人要是系统自动录入的新员工：记录跟着改名（各月份的记录是同一个人），原写法进「姓名对照表」（名单里再出现这个写法就知道是他） */
         if ((await exec("SELECT 1 FROM kaoqin_enroll WHERE name = " + qs(kqSplitName(name).base) + " AND state <> 'off'")).length) {
           try { await exec("UPDATE kaoqin_enroll SET name = " + qs(kqSplitName(nn).base) + ", updated_at = " + Date.now() + " WHERE name = " + qs(kqSplitName(name).base)); }
@@ -5068,6 +5373,7 @@ const server = http.createServer(async (req, res) => {
         await exec("UPDATE kaoqin_enroll SET state = 'off', note = '用户删除，不再自动录入', updated_at = " + Date.now() + " WHERE month = " + qs(m) + " AND name = " + qs(nm) + " AND state <> 'off'");
         if (had) db.prepare("INSERT OR IGNORE INTO kaoqin_enroll (month, name, state, note, updated_at) VALUES (?, ?, 'off', '用户删除，不再自动录入', ?)").run(m, nm, Date.now());
         await exec(`DELETE FROM kaoqin_days WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
+        await exec(`DELETE FROM kaoqin_review WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
         await exec(`DELETE FROM kaoqin_people WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
         json(res, 200, { ok: true });
         return;
@@ -5079,6 +5385,88 @@ const server = http.createServer(async (req, res) => {
       }
       json(res, 400, { ok: false, error: "unknown action" });
       return;
+    }
+
+    /* ---------- 考勤识别存疑：考勤页看着原图校准（规则见上面「考勤识别存疑」一段） ---------- */
+    if (req.method === "GET" && pathname === "/api/kaoqin/review") {
+      const m = url.searchParams.get("m");
+      if (!/^\d{4}-\d{2}$/.test(m)) return json(res, 400, { ok: false, error: "bad month" });
+      return json(res, 200, Object.assign({ ok: true, month: m }, kqReviewView(m)));
+    }
+
+    if (req.method === "GET" && pathname === "/api/kaoqin/review/crop") {
+      /* 校准卡 / 姓名卡打开时才取这一处的原图（清单接口不带图）。只给还等着校准的 */
+      const q = url.searchParams, m = String(q.get("m") || ""), grp = String(q.get("grp") || ""), name = String(q.get("name") || ""), d = Number(q.get("d"));
+      if (!/^\d{4}-\d{2}$/.test(m) || !grp || !name || !Number.isInteger(d)) return json(res, 400, { ok: false, error: "bad request" });
+      const row = db.prepare("SELECT crop, box FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ? AND state = 'pending'").get(m, grp, name, d);
+      if (!row) return json(res, 404, { ok: false, error: "这一处没有存疑记录（可能已经校准过）" });
+      return json(res, 200, { ok: true, crop: row.crop, box: row.box ? JSON.parse(row.box) : null });
+    }
+
+    if (req.method === "GET" && pathname === "/api/kaoqin/persons") {
+      /* 姓名存疑时找人：历史考勤（所有月份）里名字含 q 的人，最近的在前。m = 现在看的月份，用来标出这个人本月有没有行 */
+      const q = String(url.searchParams.get("q") || "").trim().slice(0, 20);
+      const m = String(url.searchParams.get("m") || "");
+      const inMonth = new Set(db.prepare("SELECT name FROM kaoqin_people WHERE month = ?").all(m).map((r) => kqSplitName(r.name).base));
+      const seen = new Map();
+      for (const p of db.prepare("SELECT name, grp, banzu, gongcheng, gangwei, month FROM kaoqin_people WHERE month <> ? AND name LIKE ? ORDER BY month DESC").all(m, "%" + q + "%")) {
+        const sp = kqSplitName(p.name), key = sp.sfx ? p.name : sp.base;
+        if (!seen.has(key)) seen.set(key, { name: p.name, grp: p.grp, banzu: p.banzu == null ? "" : p.banzu, gongcheng: p.gongcheng == null ? "" : p.gongcheng, gangwei: p.gangwei == null ? "" : p.gangwei, month: p.month, inMonth: inMonth.has(sp.base) });
+      }
+      return json(res, 200, { ok: true, persons: [...seen.values()].slice(0, 30) });
+    }
+
+    if (req.method === "POST" && pathname === "/api/kaoqin/review/keep") {
+      /* 看不清、先维持「？」：这一处不再催。格子还是「？」，异常查询的「待确认」里照样有它 */
+      const { m, grp, name, d } = await readBody(req);
+      if (!/^\d{4}-\d{2}$/.test(m) || !grp || !name || !d) return json(res, 400, { ok: false, error: "bad request" });
+      const row = db.prepare("SELECT suggest, state FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ? AND kind = 'cell'").get(m, grp, name, Number(d));
+      if (!row) return json(res, 404, { ok: false, error: "这一处没有存疑记录（可能已经校准过）" });
+      if (row.state === "keep") return json(res, 200, { ok: true });                     // 已经维持过：不重复记
+      db.prepare("UPDATE kaoqin_review SET state = 'keep' WHERE month = ? AND grp = ? AND name = ? AND d = ?").run(m, grp, name, Number(d));
+      kqCalLog({ month: m, kind: "cell", grp, name, d: Number(d), raw: "？", suggest: JSON.parse(row.suggest || "[]"), result: "？", how: "keep", by: currentUser.username });
+      return json(res, 200, { ok: true });
+    }
+
+    if (req.method === "POST" && pathname === "/api/kaoqin/review/name") {
+      /* 姓名存疑的结论：pick = 是已有的某个人（toGrp、toName；这个人本月已有行就并到那一行）；rename = 名字不对，改成 newName；
+         keep = 名字没错。另一个动作 move = 队伍 / 班组变了的人按以前的改回去（toGrp、banzu、gongcheng、gangwei） */
+      const b = await readBody(req);
+      const m = b.m, grp = b.grp, name = b.name, action = b.action, who = currentUser.username;
+      if (!/^\d{4}-\d{2}$/.test(m) || !grp || !name || !action) return json(res, 400, { ok: false, error: "bad request" });
+      /* move：confirm = 队伍班组没错、这个月不用再列；否则按带来的 toGrp / banzu / gongcheng / gangwei 改。
+         日志的 result 记成「队伍|班组」，kqMovesOf 据它知道这个人在这个月已经确认过 */
+      if (action === "move") {
+        const tg = String(b.toGrp || grp).trim() || grp;
+        const before = db.prepare("SELECT banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").get(m, grp, name);
+        if (!before) return json(res, 404, { ok: false, error: "这个人已经不在了（页面可能需要刷新）" });
+        const sets = [], vals = [];
+        for (const f of ["banzu", "gongcheng", "gangwei"]) if (b[f] !== undefined) { sets.push(f + " = ?"); vals.push(String(b[f] ?? "").trim()); }
+        if (tg.length > 40) return json(res, 400, { ok: false, error: "队伍名不超过 40 字" });
+        const out = impTransaction(() => {
+          const o = kqPersonMove(m, grp, name, tg, name);
+          if (sets.length) db.prepare(`UPDATE kaoqin_people SET ${sets.join(", ")} WHERE month = ? AND grp = ? AND name = ?`).run(...vals, m, tg, name);
+          return o;
+        });
+        const after = db.prepare("SELECT banzu FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").get(m, tg, name) || before;
+        kqCalLog({ month: m, kind: "move", grp, name, raw: [grp, before.banzu == null ? "" : before.banzu].join("|"), suggest: [], result: tg + "|" + (after.banzu == null ? "" : after.banzu), how: b.confirm ? "keep" : "manual", by: who });
+        writeAudit(currentUser, "kq_review_move", `${m} ${grp}/${name}${before.banzu ? "(" + before.banzu + ")" : ""}` + (b.confirm ? " 队伍班组没错" : ` → ${tg}/${name}`) + (sets.length ? " " + sets.map((s, i) => s.split(" ")[0] + "=" + vals[i]).join(" ") : "") + (out.merged ? "（并入已有的一行）" : ""), ip);
+        return json(res, 200, Object.assign({ ok: true }, out));
+      }
+      const doubt = db.prepare(`SELECT suggest FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = 0 AND kind = 'name'`).get(m, grp, name);
+      const sug = doubt ? JSON.parse(doubt.suggest || "[]") : [];
+      db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = 0").run(m, grp, name);
+      if (action === "keep") {
+        kqCalLog({ month: m, kind: "name", grp, name, raw: name, suggest: sug, result: name, how: "keep", by: who });
+        return json(res, 200, { ok: true });
+      }
+      const toGrp = action === "pick" && b.toGrp ? String(b.toGrp).trim() : grp;
+      const toName = String(action === "pick" ? (b.toName || "") : (b.newName || "")).trim();
+      if (!toName || toName.length > 20 || toName.includes("\uFFFD")) return json(res, 400, { ok: false, error: "名字不能为空、不超过 20 个字" });
+      const out = impTransaction(() => kqPersonMove(m, grp, name, toGrp, toName));
+      kqCalLog({ month: m, kind: "name", grp, name: toName, raw: name, suggest: sug, result: toName, how: sug.map((s) => kqSplitName(s).base).includes(kqSplitName(toName).base) ? "suggest" : "manual", by: who });
+      writeAudit(currentUser, "kq_review_name", `${m} ${grp}/${name} → ${toGrp}/${toName}` + (out.merged ? `（并入已有的一行：搬过去 ${out.moved} 格` + (out.dropped ? `，${out.dropped} 格那边已有内容、没有覆盖` : "") + "）" : ""), ip);
+      return json(res, 200, Object.assign({ ok: true }, out));
     }
 
     if (req.method === "POST" && pathname === "/api/kaoqin/import") {
@@ -5104,14 +5492,17 @@ const server = http.createServer(async (req, res) => {
       }
       const parsed = JSON.parse(stdout);
       const warnings = parsed.warnings || [];
-      // 解析脚本只把表读出来；代码规范化、同名区分、提醒都在这里——与 AI 导入（/api/import/kaoqin）是同一段（kqPrepareTeam）
+      // 导入的姓名也按历史考勤校准（和 AI 导入同一段 kqPrepareTeam）：姓名索引在事务里读不了（不能 await），先读好
+      const kqCtx = { kqIdx: await kqNameIndex().catch(() => null), allBases: new Set() };
+      for (const t of parsed.teams || []) for (const p of t.people || []) kqCtx.allBases.add(kqSplitName(String(p.name == null ? "" : p.name).trim()).base);
+      // 解析脚本只把表读出来；代码规范化、姓名校准、同名区分、提醒都在这里——与 AI 导入（/api/import/kaoqin）是同一段（kqPrepareTeam）
       const teams = [];
       for (const t of parsed.teams || []) {
         const people = (t.people || []).map((p) => ({
           name: String(p.name == null ? "" : p.name).trim(), bh: String(p.bh == null ? "" : p.bh).trim(), banzu: String(p.banzu == null ? "" : p.banzu).trim(),
           gongcheng: String(p.gongcheng == null ? "" : p.gongcheng).trim(), gangwei: String(p.gangwei == null ? "" : p.gangwei).trim(), xl_days: p.xl_days, days: Object.assign({}, p.days),
         }));
-        warnings.push(...kqPrepareTeam(month, t.grp, people));
+        warnings.push(...kqPrepareTeam(month, t.grp, people, kqCtx));
         teams.push({ grp: t.grp, people });
       }
       // 与 AI 导入用同一组写入函数，整个月在同一个事务里换完；人员信息留空的照旧存 NULL
@@ -5121,7 +5512,10 @@ const server = http.createServer(async (req, res) => {
           impKaoqinClear(month, t.grp);
           const days = [];
           for (const p of t.people) for (const [d, c] of Object.entries(p.days)) days.push({ name: p.name, d: Number(d), code: c });
-          impKaoqinWrite(month, t.grp, t.people.map(kqInfoRow), days);
+          impKaoqinWrite(month, t.grp, t.people.map(kqInfoRow), days, kqReviewRowsOf(t.people));
+          for (const p of t.people) if (p.nameCal && !db.prepare("SELECT 1 FROM kaoqin_cal_log WHERE month = ? AND kind = 'name' AND grp = ? AND raw = ? AND result = ? AND how = 'auto'").get(month, t.grp, p.nameCal.raw, p.name)) {
+            kqCalLog({ month, kind: "name", grp: t.grp, name: p.name, raw: p.nameCal.raw, suggest: [kqSplitName(p.nameCal.to).base], result: p.name, how: "auto", by: "system" });
+          }
           nPeople += t.people.length;
           nDays += days.length;
         }

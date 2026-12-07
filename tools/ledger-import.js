@@ -25,6 +25,7 @@
  *   node ledger-import.js commit  <文件.json> --yes [--note 说明]             写入（会先自动预览）
  *   node ledger-import.js batches [--module 模块] [--limit 20]                最近的导入批次
  *   node ledger-import.js undo <批次号> --yes                                 撤销一个批次
+ *   node ledger-import.js cal-log [--month YYYY-MM]                           考勤校准记录：人在考勤页上对着原图改了哪些格子 / 姓名
  *
  * 令牌：管理后台「账号与角色 → AI 导入令牌」生成，可导入的范围按左侧栏的板块勾选。默认保存在 ~/.ledger/import.json
  *       （不要放进仓库）；也可用环境变量 LEDGER_URL / LEDGER_TOKEN 或 --url / --token 临时指定。
@@ -53,6 +54,7 @@ const USAGE = `用法：
   ${SELF} commit <文件.json> --yes [--note 说明]
   ${SELF} batches [--module 模块] [--limit 20]
   ${SELF} undo <批次号> --yes
+  ${SELF} cal-log [--month YYYY-MM]           考勤校准记录（不带 --month 看本月）
 
 接口文档：<服务器地址>/api-docs（网页版）/ <服务器地址>/api-docs.md（纯文本版），都免登录
 其他参数：--url / --token 临时指定服务器和令牌；-h --help 显示本说明。`;
@@ -68,7 +70,7 @@ function parseArgs(argv) {
     const x = argv[i];
     if (x === "--yes" || x === "-y") a.yes = true;
     else if (x === "-h" || x === "--help") a.help = true;
-    else if (["--url", "--token", "--module", "--limit", "--note"].includes(x)) {
+    else if (["--url", "--token", "--module", "--limit", "--note", "--month"].includes(x)) {
       if (i + 1 >= argv.length) fail("参数 " + x + " 后面缺少值\n\n" + USAGE, 2);
       a[x.slice(2)] = argv[++i];
     } else if (x.startsWith("--")) fail("未知参数 " + x + "\n\n" + USAGE, 2);
@@ -423,6 +425,31 @@ async function cmdUndo(cfg, args) {
   return 0;
 }
 
+/* 考勤识别的校准记录：人在考勤页上对着原图把哪些「？」格、拿不准的姓名、队伍班组定成了什么。
+   写入 AI 读回去改识别——重点是人另外定的那些（给出的候选值都不对的地方） */
+const HOW_LABEL = { auto: "系统按历史考勤自动改的", suggest: "人选了候选值", manual: "人另外定的", keep: "人维持原样" };
+async function cmdCalLog(cfg, args) {
+  const now = new Date();
+  const month = String(args.month || (now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0")));
+  if (!/^\d{4}-\d{2}$/.test(month)) fail("month 要写成 YYYY-MM，如 --month 2026-12\n\n" + USAGE, 2);
+  const { status, j } = await request(cfg, "GET", "/api/import/kaoqin/cal-log?month=" + month);
+  if (status !== 200 || !j.ok) { printErrors(cfg, j || {}); return 1; }
+  const items = j.items || [];
+  console.log(month + " 的考勤校准记录：共 " + items.length + " 条");
+  if (!items.length) { console.log("这个月还没有校准记录。"); return 0; }
+  const by = {};
+  for (const it of items) by[it.how] = (by[it.how] || 0) + 1;
+  console.log("  " + Object.keys(by).map((h) => (HOW_LABEL[h] || h) + " " + by[h] + " 条").join("；"));
+  const order = ["manual", "suggest", "keep", "auto"];                      // 人另外定的排在最前
+  console.log("\n" + pad("谁", 30) + pad("原来", 12) + pad("候选值", 26) + pad("最后定的", 12) + "怎么定的 · 时间");
+  for (const it of items.slice().sort((a, b) => order.indexOf(a.how) - order.indexOf(b.how))) {
+    const who = it.grp + "/" + it.name + (it.kind === "cell" ? " " + it.d + "日" : it.kind === "name" ? "（姓名）" : "（队伍班组）");
+    console.log(pad(who, 30) + pad(it.raw || "-", 12) + pad(it.suggest && it.suggest.length ? it.suggest.join(" ") : "-", 26) + pad(it.result || "-", 12) + (HOW_LABEL[it.how] || it.how) + " · " + fmtTime(it.at));
+  }
+  console.log("\n重点看「人另外定的」那些：那是你给的候选值都不对的地方，下次识别同类写法时按它改。");
+  return 0;
+}
+
 /* 读接口规则：打印文档的纯文本版（免登录，不需要令牌），并记下读的是哪个线上版本 */
 async function cmdGuide(url) {
   let r;
@@ -448,8 +475,9 @@ async function cmdGuide(url) {
     : cmd === "commit" ? cmdCommit(cfg, args)
     : cmd === "batches" ? cmdBatches(cfg, args)
     : cmd === "undo" ? cmdUndo(cfg, args)
+    : cmd === "cal-log" ? cmdCalLog(cfg, args)
     : fail("未知命令 " + cmd + "\n\n" + USAGE, 2));
   // 查字段、预览、写入这三步顺手提醒：文档读没读、手里的工具是不是线上那一份
-  if (cmd === "schema" || cmd === "preview" || cmd === "commit") await toolNotes(cfg.url);
+  if (cmd === "schema" || cmd === "preview" || cmd === "commit" || cmd === "cal-log") await toolNotes(cfg.url);
   return code;
 })().then((code) => { if (code) process.exit(code); }).catch((e) => fail(e && e.stack ? e.stack : e, 1));

@@ -18,6 +18,12 @@ main{max-width:1680px;margin:14px auto;padding:0 14px}
 .bar b{color:#1d3a5c}
 .bar .dot{width:8px;height:8px;border-radius:50%;background:#2e9e5b;display:inline-block;margin-right:5px}
 .bar .warn{color:#b45309}
+/* 顶部提醒：本月还有考勤识别存疑没校准（在岗天数 / 奖罚都建在考勤上，先提醒去校准）。没有存疑时不占位置 */
+.kqrv{display:none;background:#fff8ee;border:1px solid #f6cf94;border-radius:10px;padding:8px 14px;margin-bottom:12px;font-size:13px;color:#7a4a10;gap:10px;align-items:center;flex-wrap:wrap}
+.kqrv.on{display:flex}
+.kqrv b{color:#c62828;font-size:16px;margin:0 2px}
+.kqrv button{font:inherit;font-size:13px;padding:4px 12px;border:1px solid #e65100;border-radius:6px;background:#fff;color:#b4400a;cursor:pointer;font-weight:600}
+.kqrv button:hover{background:#e65100;color:#fff}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:12px}
 .kpi{background:#fff;border:1px solid #e1e7ef;border-radius:10px;padding:12px 14px;border-left:4px solid #2e6fbd}
 .kpi b{display:block;font-size:21px;color:#12243a;line-height:1.25}
@@ -106,6 +112,7 @@ td.miss{color:#b45309;background:#fff8e8}
   <span class="muted" style="color:#bcd0e6">数据源：报废·脱节系统 + 考勤统计系统</span>
 </header>
 <main>
+  <div class="kqrv" id="kqrv"></div>
   <div class="bar" id="bar">正在加载…</div>
   <div class="kpis" id="kpis"></div>
   <div class="card">
@@ -538,6 +545,21 @@ function ledgerMonths(db){
 }
 function hasPersons(db,mon){return !!db&&ledgerMonths(db).includes(mon);}
 let MONNOTE=''; // 月份提示（当月台账还没数据、自动显示了上个月时说明一句）
+/* 考勤识别存疑（AI 导入手写考勤表时拿不准、等着人校准的格子 / 姓名）：本月还有 → 顶部提醒一句。规则和清单在服务端（GET /api/kaoqin/review），
+   校准在考勤统计页做；在岗天数建在考勤上，校准完那里会跟着变 */
+let KQ_RV=null;
+function renderKqRv(){
+  const el=document.getElementById('kqrv');if(!el)return;
+  const its=KQ_RV&&Array.isArray(KQ_RV.items)?KQ_RV.items:[];
+  if(!its.length){el.classList.remove('on');el.innerHTML='';return;}
+  let c=0,n=0;its.forEach(x=>x.kind==='name'?n++:c++);
+  el.innerHTML='<span>本月还有<b>'+its.length+'</b>处考勤待校准</span><span class="muted">（AI 识别手写考勤表时拿不准：格子 '+c+' 处'+(n?'、姓名 '+n+' 个':'')+'；校准前这些格子不计出勤）</span><button type="button" onclick="kqRvGo()">去考勤统计校准 ›</button>';
+  el.classList.add('on');
+}
+function kqRvGo(){
+  try{if(window.parent&&window.parent!==window&&typeof window.parent.show==='function'){window.parent.show('kaoqin');return;}}catch(e){}
+  window.open('/kaoqin-gangxiao?view=kaoqin','_blank');
+}
 function renderEmpty(){
   document.getElementById('kpis').innerHTML='';
   document.getElementById('tbl').innerHTML=`<div class="muted" style="padding:18px 4px 8px;text-align:center">「${MON}」还没有可显示的行</div>`;
@@ -556,16 +578,18 @@ async function boot(){
   WEEKS=monthWeeksOf(MON);
   const tn=new Date();TODAY=(tn.getFullYear()+'-'+String(tn.getMonth()+1).padStart(2,'0')===MON)?tn.getDate():0;
   document.getElementById('bar').innerHTML='正在加载 '+MON+' 数据…';
-  const [br,kr,er,ar,xr]=await Promise.all([
+  const [br,kr,er,ar,xr,rv]=await Promise.all([
     fetch('/api/ls/get?keys=badge_v3').then(r=>r.json()).catch(()=>null),
     fetch('/api/kaoqin/data?m='+MON).then(r=>r.json()).catch(()=>null),
     fetch('/api/ls/get?keys='+EFF_KEY).then(r=>r.json()).catch(()=>null),
     fetch('/api/ls/get?keys='+ALIAS_KEY).then(r=>r.json()).catch(()=>null),
-    fetch('/api/ls/get?keys='+XL_KEY).then(r=>r.json()).catch(()=>null)
+    fetch('/api/ls/get?keys='+XL_KEY).then(r=>r.json()).catch(()=>null),
+    fetch('/api/kaoqin/review?m='+MON).then(r=>r.json()).catch(()=>null)
   ]);
   const parse=v=>{try{return JSON.parse(typeof v==='string'&&v.charAt(0)==='['?JSON.parse(v)[0]:v);}catch(e){return null;}};
   DB=(br&&br.data&&br.data.badge_v3&&br.data.badge_v3.v)?parse(br.data.badge_v3.v):null;
   KQ=(kr&&kr.ok)?kr:null;
+  KQ_RV=(rv&&rv.ok)?rv:null;renderKqRv();
   if(MON===cur)CUR_KQ=rosterCount()>0;   // 名单以考勤为主：当月考勤里有名单，就算当月台账还没录也停在本月
   loadXL(xr);
   if(er&&er.data&&er.data[EFF_KEY]&&er.data[EFF_KEY].v){try{EFF=parse(er.data[EFF_KEY].v)||{};}catch(e){EFF={};}}
@@ -609,16 +633,18 @@ async function refreshSilent(){
       o[f]=inp.value.trim();
       if(!Object.values(o).some(v=>v!==''))delete EFF[MON][k]; else EFF[MON][k]=o;
     });
-    const [br,kr,ar,xr]=await Promise.all([
+    const [br,kr,ar,xr,rv]=await Promise.all([
       fetch('/api/ls/get?keys=badge_v3').then(r=>r.json()),
       fetch('/api/kaoqin/data?m='+MON).then(r=>r.json()),
       fetch('/api/ls/get?keys='+ALIAS_KEY).then(r=>r.json()),
-      fetch('/api/ls/get?keys='+XL_KEY).then(r=>r.json())
+      fetch('/api/ls/get?keys='+XL_KEY).then(r=>r.json()),
+      fetch('/api/kaoqin/review?m='+MON).then(r=>r.json()).catch(()=>null)
     ]);
     const parse=v=>{try{return JSON.parse(typeof v==='string'&&v.charAt(0)==='['?JSON.parse(v)[0]:v);}catch(e){return null;}};
     const nb=(br&&br.data&&br.data.badge_v3&&br.data.badge_v3.v)?parse(br.data.badge_v3.v):null;
     if(!nb) return;
     DB=nb; if(kr&&kr.ok)KQ=kr; loadXL(xr);
+    if(rv&&rv.ok){KQ_RV=rv;renderKqRv();}
     NM_CACHE=new Map();RECON=null;
     /* 对照表在别的页面改过：跟着换（本页正开着对照表面板时不打扰） */
     if(ar&&ar.data&&ar.data[ALIAS_KEY]&&ar.data[ALIAS_KEY].v&&!document.getElementById('aliasPanel').classList.contains('on')){

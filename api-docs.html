@@ -135,7 +135,8 @@ node ledger-import.js schema [模块]                                           
 node ledger-import.js preview 导入文件.json                                        # 只预览，不写入
 node ledger-import.js commit  导入文件.json --yes --note "12月3日夜班称重"         # 写入（会先自动预览）
 node ledger-import.js batches [--module 模块] [--limit 20]                         # 最近的导入批次
-node ledger-import.js undo 12 --yes                                                # 撤销批次 #12</code></pre>
+node ledger-import.js undo 12 --yes                                                # 撤销批次 #12
+node ledger-import.js cal-log [--month YYYY-MM]                                    # 考勤校准记录：人把存疑的格子 / 姓名改成了什么</code></pre>
 <p>工具会在命令的结尾提醒两件事：还没读过文档、或文档随线上版本更新过时，提示运行 <code>guide</code>；手里的工具文件和线上不是同一份时，提示重新下载。</p>
 <p>导入文件是一个 JSON：<code>{ "module": "模块", "note": "备注", "data": { … } }</code>。<code>data</code> 的写法见第 5～9 节，每个数据集都给了可以直接提交的示例。退出码：<code>0</code> 成功 · <code>1</code> 数据校验或接口出错 · <code>2</code> 用法或配置问题 · <code>3</code> 只预览未写入（缺 <code>--yes</code>）· <code>4</code> 预览后数据有变化，需要重新预览。</p>
 <h3>3.2 直接调用 HTTP 接口</h3>
@@ -297,6 +298,46 @@ Content-Type: application/json
   <li>每次导入的 <code>warnings</code> 都会写明谁被记成了什么名字（「重名 方晨 已区分为 方晨(B)」），后面写在岗天数时要照这个名字（见 7.2）。</li>
 </ul>
 <!-- gen:example:kaoqin --><!-- /gen -->
+<h3>识别存疑的格子：写成 <code>？</code> 并带上原图（<code>review</code>）</h3>
+<p>考勤表是手写扫描件，拿不准的格子不要猜：把格子写成 <code>？</code>，同时在<b>这个人</b>身上加 <code>review</code>，带上这一格的原图裁片和候选值。系统在考勤页上把这一格标出来，人选中它就立刻看到原图和候选值，点一下即校准。校准之前这一格不计出勤天数，所以别多标——有把握的就直接写代码。</p>
+<pre class="ex"><code>{
+  "name": "李强", "bh": "7", "banzu": "A",
+  "days": { "1": "？", "2": "Y1" },
+  "review": {
+    "1": {
+      "suggest": ["Y3", "Y1"],
+      "note": "先写 Y1 又划改成 Y3，最后一笔像 3",
+      "crop": "data:image/jpeg;base64,…",
+      "box": [96, 96, 144, 144],
+      "page": 3
+    }
+  }
+}</code></pre>
+<ul>
+  <li><b>review 写在每个人里面</b>，键是几号（和 <code>days</code> 的键一样）。不要写成 <code>data.review</code> 那样的平铺表（同名的人是系统入库时才分开的，平铺的键对不上）；写了会整份不收，并提示改到这里。</li>
+  <li>只收「格子里写的是 <code>？</code>」的 review；格子写了别的代码却带了 review，这一条不收，<code>warnings</code> 里说明。</li>
+  <li><code>crop</code>（必填）：这一格的裁片，<code>data:image/png;base64,…</code>（png / jpeg / webp），解码后不超过 80KB。<b>裁片四周各多留大约半格</b>，要能看见格线和上下左右的邻格——人要靠邻格确认行列没有错位；只裁一格、没有参照的图不好判断。</li>
+  <li><code>box</code>（建议带）：这一格在裁片里的位置 <code>[x0, y0, x1, y1]</code>（像素），页面上会在裁片里用红框标出这一格。裁片正好就是一格时可以不写。</li>
+  <li><code>suggest</code>（选填）：候选值，按可能性从大到小排，最多 6 个、每个不超过 8 个字；只有一个时直接写字符串也行。页面上候选值是大按钮，排在前面的最容易被选，所以顺序要有把握。</li>
+  <li><code>note</code>（选填）：一句话说明为什么拿不准（不超过 200 字），如「先写 Y1 又划改成 Y3」，页面上原样显示给人看。</li>
+  <li><code>page</code>（选填）：第几页 / 来源标记，不超过 40 字。</li>
+  <li>一次导入最多带 1000 处存疑（格子 + 姓名），整个文件不超过 20MB——裁片多就按班组分几次导（每次是一个或几个班组完整的名单）。预览和写入结果的 <code>summary.review</code> 是收了几处；每个人的改动里有一行「识别存疑（？+ 原图）」。</li>
+</ul>
+<div class="note"><b>人在页面上怎么校准、之后会发生什么</b>：点那一格立刻弹出原图、候选值和邻格；点候选值（或照常打字 / 选码）即写入，这一处的存疑就算校准过。确实看不清的，人可以点「维持「？」」，这一格留待以后。每次导入按班组整组替换，所以<b>这次仍然拿不准的格子要照样带上 review</b>（不带的话它就只是一格普通的「？」，没有原图）。校准的结果都记在系统的校准日志里，可以读回：<code>GET /api/import/kaoqin/cal-log?month=YYYY-MM</code>（要有本板块的令牌权限；用命令行工具就是 <code>node ledger-import.js cal-log --month YYYY-MM</code>）。返回的 <code>items</code> 每条有：<code>kind</code>（<code>cell</code> 格子 / <code>name</code> 姓名 / <code>move</code> 队伍班组归属）、<code>grp</code>、<code>name</code>、<code>d</code>、<code>raw</code>（原来写的）、<code>suggest</code>、<code>result</code>（最后定的）、<code>how</code>（<code>suggest</code> 人选了候选值 / <code>manual</code> 人另外定的 / <code>keep</code> 维持原样 / <code>auto</code> 系统自动改的）。常读一读 <code>how = manual</code> 的那些：那是你给的候选值都不对的地方。</div>
+<h3>拿不准的姓名（<code>nameReview</code>）和系统自动校准</h3>
+<p>名字认错比格子认错麻烦：认错的名字会在考勤统计里多出一个不存在的人，本人那一行反而没有考勤。所以导入时系统先拿<b>历史考勤（所有月份）里已有的姓名</b>校准一遍：</p>
+<ul>
+  <li>名字在历史考勤里有 → 照用。每日出勤名单页上指定过的写法（姓名对照表，如「王钢 → 王刚」）也照对照表改，<code>warnings</code> 里写明。</li>
+  <li>历史考勤里没有这个名字，却恰好和一个已有的名字<b>只差一个字</b>，这次导入里又没有那个人，编号也对得上 → <b>自动改成已有的写法</b>，<code>warnings</code> 里逐条写明「姓名自动校准：某队「李张」→「李强」」。要是这其实是新员工，人会在考勤页上改回来。</li>
+  <li>有好几个只差一个字的候选、编号对不上、或者你自己标了 <code>nameReview</code> → 不改，记成「姓名存疑」，等人在考勤页上指定是谁。</li>
+</ul>
+<p>手写的名字拿不准时用 <code>nameReview</code>（写在这个人身上，字段和格子存疑是同一组）：<code>name</code> 写你认为最可能的写法；<code>suggest</code> 是候选姓名（每个不超过 20 个字）；<code>crop</code> 是<b>名字那一格</b>的裁片；<code>note</code> 说明哪里拿不准。</p>
+<pre class="ex"><code>{
+  "name": "赵六",
+  "nameReview": { "suggest": ["赵柳", "赵六"], "note": "第二个字像「六」也像「柳」", "crop": "data:image/png;base64,…", "box": [40, 20, 120, 52], "page": 1 },
+  "days": { "1": "Y3", "2": "Y1" }
+}</code></pre>
+<p>人在考勤页上会看到名字的裁片和候选的人（历史考勤里写法相近的人也一并列出），可以指定「是已有的某个人」（那个人这一月已经有行时，两行并成一行，已有的格子不被覆盖）、「名字没错」或「改成别的名字」。另外，这个月里队伍 / 班组和以前不一样的人，考勤页上会列出来让人确认。这些结论同样进校准日志（<code>kind = name</code> / <code>move</code>）。</p>
 <h3>7.2 在岗天数 <code>xldays</code> · 按月份合并</h3>
 <p>Excel 表核对过的在岗天数。出勤 / 在岗天数按考勤统计的班次格自动算（12h / 8h 班 = 1 天，H/2 也算 1 天，假别、旷工、待确认都算休息天数，改完格子即更新）；这份在岗天数只给<b>没有班次格</b>的人兜底。只改文件里出现的月份和人员；不支持通过导入删除某人的天数，需要删除请在页面上操作。有两种写法：</p>
 <p><b>写法一 · 对象</b>（名单里没有同名的人时用这种）：<code>{ "YYYY-MM": { "班组|姓名": 天数 } }</code>。班组和姓名必须与考勤统计里<b>完全一致</b>（就是考勤统计页面上显示的名字），中间是竖线 <code>|</code>；天数是不小于 0 的数字，保留一位小数。</p>
