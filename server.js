@@ -917,7 +917,6 @@ const PAGE = {
   "/": ["console.html", "text/html; charset=utf-8"],
   // 新版外观的操控台外壳（样板）：与 / 并行，功能相同，只是换了一套界面
   "/console-v2": ["console-v2.html", "text/html; charset=utf-8"],
-  "/classic": ["launcher.html", "text/html; charset=utf-8"],
   "/panel": ["index.html", "text/html; charset=utf-8"],
   "/weigh": ["sys/原料称重管理系统.html", "text/html; charset=utf-8"],
   "/wms": ["sys/物料收发存系统.html", "text/html; charset=utf-8"],
@@ -5197,6 +5196,13 @@ const server = http.createServer(async (req, res) => {
     // 已下线的页面：压出产量工作台（各工序产量汇总改由报废系统内的产量统计承接）。旧书签 / 旧链接改开报废系统
     if (req.method === "GET" && (pathname === "/yywb" || pathname === "/yywb/")) {
       res.writeHead(302, { Location: "/badge" });
+      res.end();
+      return;
+    }
+
+    // 已下线的页面：旧入口页 V0.5（/classic，只是一张链接菜单，各板块都在两个工作台的侧栏里）。旧书签 / 旧链接改开当前工作台
+    if (req.method === "GET" && (pathname === "/classic" || pathname === "/classic/")) {
+      res.writeHead(302, { Location: "/" });
       res.end();
       return;
     }

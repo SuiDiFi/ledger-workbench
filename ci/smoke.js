@@ -206,9 +206,9 @@ function checkComposed(name, viewFile, engineFile, body) {
       const m = /const nextUrl = \(\(\) => \{[\s\S]*?\n\}\)\(\);/.exec(loginDisk);
       const nextOf = m ? new Function("params", m[0] + "\nreturn nextUrl;") : null;
       const cases = [["/admin-v2", "/console-v2#/admin-v2"], ["/wms-v2?mod=compound", "/console-v2#/wms-v2?mod=compound"], ["/console-v2", "/console-v2"], ["/console-v2?x=1", "/console-v2?x=1"],
-        ["/", "/"], ["/classic", "/classic"], ["/#/wms", "/#/wms"], ["/admin", "/#/admin"], ["/badge?m=11", "/#/badge?m=11"], ["//evil.example/", "/"], ["https://evil.example/", "/"]];
+        ["/", "/"], ["/classic", "/"], ["/#/wms", "/#/wms"], ["/admin", "/#/admin"], ["/badge?m=11", "/#/badge?m=11"], ["//evil.example/", "/"], ["https://evil.example/", "/"]];
       const badNext = nextOf ? cases.filter(([i, o]) => nextOf(new URLSearchParams({ next: i })) !== o).map((c) => c[0]) : ["没找到回跳代码"];
-      if (!badNext.length) ok("login.html 回跳：新版地址登录后回新版工作台，其余地址不变，外站地址挡掉");
+      if (!badNext.length) ok("login.html 回跳：新版地址登录后回新版工作台，已下线的 /classic 回首页，其余地址不变，外站地址挡掉");
       else fail("login.html 回跳", badNext.join("，"));
     }
 
@@ -350,6 +350,12 @@ function checkComposed(name, viewFile, engineFile, body) {
     r = await fetch(BASE + "/yywb", { headers: { Cookie: cookie }, redirect: "manual" });
     if (r.status === 302 && r.headers.get("location") === "/badge") ok("GET /yywb（已下线页面 → 302 /badge）");
       else fail("GET /yywb 旧地址跳转", "status " + r.status + " location " + r.headers.get("location"));
+    // 已下线的页面：旧入口页 V0.5（/classic，只是一张链接菜单）→ 当前工作台；页面文件不再随版本下发
+    r = await fetch(BASE + "/classic", { headers: { Cookie: cookie }, redirect: "manual" });
+    if (r.status === 302 && r.headers.get("location") === "/") ok("GET /classic（旧入口页已下线 → 302 /）");
+      else fail("GET /classic 旧地址跳转", "status " + r.status + " location " + (r.headers.get("location") || ""));
+    if (!fs.existsSync(path.join(ROOT, "launcher.html"))) ok("launcher.html 已删除（旧入口页的文件不再随版本下发）");
+      else fail("launcher.html", "旧入口页已下线，文件应删除");
     // 已合并的旧页面：加班预警看板 / 工序班次KPI汇总 → 统一页「工时核对 · 加班管控」的对应页签
     for (const [oldPath, view] of [["/kaoqin-warn", "kaoqin-warn"], ["/kpi", "kpi"]]) {
       r = await fetch(BASE + oldPath, { headers: { Cookie: cookie }, redirect: "manual" });

@@ -77,7 +77,8 @@ const params = new URLSearchParams(location.search);
 const nextUrl = (() => {
   const n = params.get("next") || "/";
   if (!n.startsWith("/") || n.startsWith("//")) return "/";
-  if (n === "/" || n === "/classic" || n.startsWith("/#")) return n;
+  if (n === "/classic") return "/"; // 旧入口页已下线：带着它的旧地址来登录，登录后直接进工作台首页
+  if (n === "/" || n.startsWith("/#")) return n;
   // 新版外观（V2.0）的地址：登录后回到新版工作台里的那一页。/console-v2 是工作台外壳；其余新版页面是它里面的一个标签
   if (n === "/console-v2" || n.startsWith("/console-v2?") || n.startsWith("/console-v2#")) return n;
   const v2 = /^\/(admin-v2|wms-v2)(\?.*)?$/.exec(n);
