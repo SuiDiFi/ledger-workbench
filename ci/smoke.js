@@ -753,10 +753,10 @@ function checkComposed(name, viewFile, engineFile, body) {
     const NMM = "2026-10", NMD = "2026-10-07";
     const person = (name, banzu) => ({ name, banzu, days: { "1": "Y1" } });
     const kqNm = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-names", data: { month: NMM, teams: [
-      { grp: "ci甲班", people: ["刘兴朝", "严学中", "陈小宾", "彭凯", "梁聚平", "何北峰", "张苗霞", "马宇涛", "王强", "李伟"].map((n) => person(n, "A")) },
+      { grp: "ci甲班", people: ["刘兴朝", "严学中", "陈小宾", "彭凯", "梁聚平", "何北峰", "张苗霞", "马宇涛", "王强", "王洋", "李伟"].map((n) => person(n, "A")) },
       { grp: "ci乙班", people: [person("方晨", "B")] }, { grp: "ci丙班", people: [person("方晨", "C")] }] } });
     const nmq = await jpost("/api/badge/name-map", { month: NMM, names: ["刘兴朝", "何刘兴朝", "王严学中", "晨小宾陈小宾", "陈小宾陈小宾", "彭凯.", "梁聚平-", "何北 峰", ".张苗霞", "，马宇涛",
-      "刘兴朝/李伟", "李伟王强", "赵王强", "王小刘兴朝", "张三", "方晨", "张苗霞"] });
+      "刘兴朝/李伟", "李伟王强", "赵王强", "王小刘兴朝", "张三", "方晨", "张苗霞", "梁聚坪", "王祥"] });
     const N = nmq.map || {};
     const st = (s) => (N[s] || {}).status, pn = (s) => ((N[s] || {}).persons || []).join(","), fx = (s) => (N[s] || {}).fix;
     const nmAll = await jpost("/api/badge/name-map", { names: ["刘兴朝"] });
@@ -766,10 +766,11 @@ function checkComposed(name, viewFile, engineFile, body) {
       && [["何刘兴朝", "partial", "刘兴朝", "刘兴朝"], ["王严学中", "partial", "严学中", "严学中"], ["晨小宾陈小宾", "partial", "陈小宾", "陈小宾"], ["陈小宾陈小宾", "dirty", "陈小宾", "陈小宾"],
         ["彭凯.", "dirty", "彭凯", "彭凯"], ["梁聚平-", "dirty", "梁聚平", "梁聚平"], ["何北 峰", "ok", "何北峰", "何北峰"], [".张苗霞", "dirty", "张苗霞", "张苗霞"], ["，马宇涛", "dirty", "马宇涛", "马宇涛"],
         ["刘兴朝/李伟", "compound", "刘兴朝,李伟", null], ["李伟王强", "compound", "李伟,王强", null], ["赵王强", "partial", "王强", null], ["王小刘兴朝", "partial", "刘兴朝", null],
+        ["梁聚坪", "near", "梁聚平", "梁聚平"], ["王祥", "near", "", null],
         ["张三", "unknown", "", null], ["方晨", "ambiguous", "", null]].every(([s, a, b, c]) => st(s) === a && pn(s) === b && fx(s) === c)
       && nmAll.ok && nmAll.month === "" && ((nmAll.map || {}).刘兴朝 || {}).status === "ok"
       && nmBig.ok === false && /5000/.test(nmBig.error || "") && nmTok.status === 403)
-      ok("POST /api/badge/name-map（姓名格 → 考勤名单里的人：多了符号 / 空格、多打一个字、同一个名字打错一遍或写了两遍的给出应改成的名单姓名；两人一格给出两个人；对不上的、同名的、两头都对不上的不改；只读、导入令牌调不了）");
+      ok("POST /api/badge/name-map（姓名格 → 考勤名单里的人：多了符号 / 空格、多打一个字、同一个名字打错一遍或写了两遍的给出应改成的名单姓名；只差一个字且候选唯一的错别字也自动改（梁聚坪 → 梁聚平），候选不止一个的（王祥：王强 / 王洋 都像）仍列疑似不改；两人一格给出两个人；对不上的、同名的、两头都对不上的不改；只读、导入令牌调不了）");
     else fail("badge name-map", JSON.stringify({ nmq: { ok: nmq.ok, err: nmq.error, month: nmq.month }, got: Object.fromEntries(Object.keys(N).map((s) => [s, [st(s), pn(s), fx(s)]])), nmAll: nmAll.ok, nmBig: nmBig.error, nmTok: nmTok.status }).slice(0, 900));
 
     // 保存：/api/ls/put 存 badge_v3 时顺手改正，响应里的 nameFixes 列出改了哪些写法；两人一格、对不上的原样保存；已经是干净的不带这个字段
@@ -791,7 +792,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     const rawDb = new DatabaseSync(path.join(tmp, "ledger_ci.db"));
     try { rawDb.exec("PRAGMA busy_timeout=5000"); } catch (e) {}
     rawDb.prepare("INSERT INTO ls_store (key, value, updated_at) VALUES ('badge_v3', ?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at")
-      .run(JSON.stringify(Object.assign({}, D1, { recs: Object.assign({}, D1.recs, { [KA]: { o: "何刘兴朝", a1: "彭凯.", s: 12, d: 30 }, [KB]: { o: "王严学中", a1: "梁聚平-", s: 2 }, [KC]: { o: "王小虎", s: 3 } }) })), Date.now() - 1000);
+      .run(JSON.stringify(Object.assign({}, D1, { recs: Object.assign({}, D1.recs, { [KA]: { o: "何刘兴朝", a1: "彭凯.", a2: "梁聚坪", s: 12, d: 30 }, [KB]: { o: "王严学中", a1: "梁聚平-", s: 2 }, [KC]: { o: "王小虎", s: 3 } }) })), Date.now() - 1000);
     rawDb.close();
     const fx1 = await jpost("/api/badge/fix-names", {});
     const fx2 = await jpost("/api/badge/fix-names", {});
@@ -802,13 +803,13 @@ function checkComposed(name, viewFile, engineFile, body) {
     const fx3 = await jpost("/api/badge/fix-names", {});
     const D2b = JSON.parse(await lsVal("badge_v3"));
     await jpost("/api/ls/put", { k: "gangxiao_alias_v1", v: "{}" });
-    const wantFx = { "何刘兴朝": "刘兴朝", "彭凯.": "彭凯", "王严学中": "严学中", "梁聚平-": "梁聚平" };
-    if (fx1.ok && fx1.n === 4 && JSON.stringify(fx1.fixes) === JSON.stringify(wantFx) && fx2.ok && fx2.n === 0
-      && JSON.stringify(D2.recs[KA]) === JSON.stringify({ o: "刘兴朝", a1: "彭凯", s: 12, d: 30 }) && JSON.stringify(D2.recs[KB]) === JSON.stringify({ o: "严学中", a1: "梁聚平", s: 2 })
+    const wantFx = { "何刘兴朝": "刘兴朝", "彭凯.": "彭凯", "梁聚坪": "梁聚平", "王严学中": "严学中", "梁聚平-": "梁聚平" };
+    if (fx1.ok && fx1.n === 5 && JSON.stringify(fx1.fixes) === JSON.stringify(wantFx) && fx2.ok && fx2.n === 0
+      && JSON.stringify(D2.recs[KA]) === JSON.stringify({ o: "刘兴朝", a1: "彭凯", a2: "梁聚平", s: 12, d: 30 }) && JSON.stringify(D2.recs[KB]) === JSON.stringify({ o: "严学中", a1: "梁聚平", s: 2 })
       && JSON.stringify(D2.recs[KC]) === JSON.stringify({ o: "王小虎", s: 3 }) && D2.tpl.length === D1.tpl.length && JSON.stringify(D2.params) === JSON.stringify(D1.params)
       && au.logs.some((l) => l.action === "badge_name_fix" && /王严学中→严学中/.test(l.detail || ""))
       && alPut.ok && fx3.ok && fx3.n === 1 && JSON.stringify(fx3.fixes) === JSON.stringify({ "王小虎": "王强" }) && JSON.stringify(D2b.recs[KC]) === JSON.stringify({ o: "王强", s: 3 }))
-      ok("POST /api/badge/fix-names（页面打开时把云端台账里的错写法按考勤名单改正：4 格；对不上的不动；再调一次 0 格；记审计；对照表里指定过的写法也改）");
+      ok("POST /api/badge/fix-names（页面打开时把云端台账里的错写法按考勤名单改正：5 格，含只差一个字的错别字「梁聚坪」；对不上的不动；再调一次 0 格；记审计；对照表里指定过的写法也改）");
     else fail("badge fix-names", JSON.stringify({ fx1: fx1 && { ok: fx1.ok, n: fx1.n, fixes: fx1.fixes, error: fx1.error }, fx2, a: D2.recs[KA], b: D2.recs[KB], c: D2.recs[KC], fx3, c2: D2b.recs[KC], audit: (au.logs || []).filter((l) => l.action === "badge_name_fix").length }).slice(0, 700));
 
     // AI 导入：填错的姓名按名单改正，预览的提醒里逐条列出；两人一格、对不上的原样导入
