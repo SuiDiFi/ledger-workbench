@@ -1958,12 +1958,18 @@ const WMS_KINDS = [
 const KAOQIN_INFO_LABEL = { bh: "编号", banzu: "班组", gongcheng: "工程", gangwei: "岗位" };
 /* 考勤代码表。2026-12-07 起官方记法「休息」那一行里原来不认识的 A 产假 / B 探亲 / 婚 / 丧 / 哺 / 护 / S 计生 / * 工伤 / 甲 调休 也认了
    （公 = 公出原来就在表里）：导入不再提醒「系统不认识」，页面上有颜色、都算休息天数（用户定的规则） */
-const KAOQIN_KNOWN_CODES = new Set(["Y1", "Y2", "Y3", "1", "H/2", "E", "+", "M", "休", "0", "？", "?", "离职", "调岗", "调走", "开除", "旷离", "公", "Y", "Y11", "Y3Y", "3Y", "3",
-  "A", "B", "婚", "丧", "哺", "护", "S", "*", "甲"]);
+const KAOQIN_KNOWN_CODES = new Set(["Y1", "Y2", "Y3", "1", "2", "H/2", "H", "E", "+", "M", "休", "0", "？", "?", "离职", "调岗", "调走", "开除", "旷离", "公", "Y", "Y11", "Y3Y", "3Y", "3",
+  "A", "B", "婚", "丧", "哺", "护", "S", "*", "甲", "Ø", "ø", "X", "x", "⊕"]);
+/* 出勤那一行的记法（用户 2026-12-07 定，和 PR #54 时的「不用管」不同）：中班 2、加班 H、迟到 ø、早退 x、迟到早退 ⊕ 都算出勤 1 天（迟到早退不进奖罚）；
+   额外加班写成「班次-小时」（A-B），如 1-1 = 早班加班 1 小时、Y3-2 = 夜班加班 2 小时，也算出勤 1 天。
+   这份规则页面 kaoqin.html 的 CODES、岗效报表的 WORK 各有一份，冒烟测试比对三处是否一致 */
+const KAOQIN_OT_RE = /^(?:1|2|3|Y1|Y2|Y3)-[123]$/;
+const kqCodeKnown = (c) => KAOQIN_KNOWN_CODES.has(c) || KAOQIN_OT_RE.test(c);
 /* 考勤代码的常见错写（大小写、全角 / 半角的差别在 kqNormCode 里统一，这里只列统一之后仍然对不上的） */
-const KAOQIN_CODE_ALIAS = { YI: "Y1", "Y1Y": "Y1", "Y.3": "Y3", "Y3.": "Y3" };
+const KAOQIN_CODE_ALIAS = { YI: "Y1", Y1Y: "Y1", "Y.3": "Y3", "Y3.": "Y3" };
 /* 各代码折合的出勤天数，与 kaoqin.html 里 CODES 的 day 一致；只用来核对 Excel 自带的「在岗天数」列 */
-const KAOQIN_CODE_DAY = { Y1: 1, Y: 1, Y11: 1, Y2: 1, Y3: 1, "3": 1, Y3Y: 1, "3Y": 1, "1": 1, "H/2": 1 };
+const KAOQIN_CODE_DAY = { Y1: 1, Y: 1, Y11: 1, Y2: 1, Y3: 1, "3": 1, Y3Y: 1, "3Y": 1, "1": 1, "2": 1, "H/2": 1, "H": 1, "Ø": 1, "ø": 1, "X": 1, "x": 1, "⊕": 1 };
+const kqCodeDay = (c) => KAOQIN_CODE_DAY[c] || (KAOQIN_OT_RE.test(c) ? 1 : 0);
 const IMP_MAX_ROWS = 5000;
 const IMP_MAX_NOTE = 200;
 
@@ -2891,7 +2897,7 @@ function kqPrepareTeam(month, grp, people, ctx) {
     for (const [d, raw] of Object.entries(p.days)) {
       const c = kqNormCode(raw);
       if (c !== raw) p.days[d] = c;
-      if (!KAOQIN_KNOWN_CODES.has(c)) warnings.push(`${grp}/${p.name} ${d}日: 代码[${raw}]系统不认识，已原样保存，请核对它的含义`);
+      if (!kqCodeKnown(c)) warnings.push(`${grp}/${p.name} ${d}日: 代码[${raw}]系统不认识，已原样保存，请核对它的含义`);
     }
   }
   warnings.push(...kqCalImportNames(month, grp, people, ctx || { kqIdx: null }));
@@ -2900,7 +2906,7 @@ function kqPrepareTeam(month, grp, people, ctx) {
     if (p.xl_days === undefined || p.xl_days === "" || p.xl_days == null) continue;
     const xl = Number(p.xl_days);
     if (!Number.isFinite(xl)) continue;
-    const calc = Object.values(p.days).reduce((a, c) => a + (KAOQIN_CODE_DAY[c] || 0), 0);
+    const calc = Object.values(p.days).reduce((a, c) => a + kqCodeDay(c), 0);
     if (Math.abs(calc - xl) > 0.51) warnings.push(`${grp}/${p.name}: Excel出勤${xl}天 vs 系统计算${calc}天`);
   }
   return warnings;
