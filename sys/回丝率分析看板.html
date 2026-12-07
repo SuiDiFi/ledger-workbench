@@ -1861,7 +1861,9 @@ const HS_CAT='回丝';
 const HS_SHIFTS=['白班','夜班'];
 const HS={date:'',shift:'',q:'',cat:'',only:false,specs:[],byCode:{},alias:{},recs:[],meta:{names:{},cats:{}},view:{},sums:null,rows:[],msg:'',warn:false,fetched:false,fetchedAt:0,net:0,legacy:[],dirtyN:0};
 const hsEsc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const hsPad=n=>String(n).padStart(2,'0');
+/* 补零函数写成函数声明（不是 const）：脚本前部的 ymBoot() 在全新设备上第一次打开时会调 hsToday()，
+   那时还没执行到这里——const 会有「初始化前不能访问」的报错，整个脚本停住、页面停在半截；函数声明在脚本一开始就可用 */
+function hsPad(n){return String(n).padStart(2,'0')}
 function hsToday(){const d=new Date();return d.getFullYear()+'-'+hsPad(d.getMonth()+1)+'-'+hsPad(d.getDate())}
 function hsShiftDate(s,n){const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return d.getFullYear()+'-'+hsPad(d.getMonth()+1)+'-'+hsPad(d.getDate())}
 const hsR3=v=>Math.round(v*1000)/1000;            /* 吨保留到 kg；页面上的 kg 数也用它保留 3 位小数 */
