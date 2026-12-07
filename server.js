@@ -3930,14 +3930,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 新版管理后台已并入新版工作台（2026-12-07）：直接打开 /admin-v2 也落到工作台里的「系统管理」，
+    // 新版管理后台已并入新版工作台（2026-12-07）：直接打开 /admin-v2 也落到工作台里（管理页面列在工作台左侧栏），
     // 没登录时由下面的登录校验送去登录页。只有「要嵌进工作台里的那一页」和演示模式还在这里原样下发：
     // 页面是纯静态文件、不含任何数据；带了 Authorization 头（导入令牌）的请求不走这里，照旧落到下面的登录校验被 302：导入令牌不能浏览任何页面。
-    //   · embed=1 —— 工作台「系统管理」标签里嵌的那一页；panel=1 —— 总览页「系统运行」一栏里嵌的那一页；
+    //   · embed=1 —— 工作台内容区里嵌的那一页（各管理页面）；
     //   · demo=1 —— 演示模式（示例数据在内存里，不登录、不写任何东西），留作独立展示用。
     const v2AdminQuery = url.searchParams;
     if (req.method === "GET" && pathname === "/admin-v2" && !req.headers.authorization &&
-        (v2AdminQuery.get("embed") === "1" || v2AdminQuery.get("panel") === "1" || v2AdminQuery.get("demo") === "1")) {
+        (v2AdminQuery.get("embed") === "1" || v2AdminQuery.get("demo") === "1")) {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
       res.end(fs.readFileSync(path.join(__dirname, "admin-v2.html"), "utf8"));
       return;

@@ -155,28 +155,32 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (!cookie) throw new Error("登录未返回 Cookie");
     ok("POST /api/auth/login");
 
-    // 新版管理后台已并入新版工作台（2026-12-07）：直接打开 /admin-v2 = 落到工作台里的「系统管理」；
-    // 只有嵌进工作台的那一页（embed=1 / panel=1）和演示模式（demo=1）还原样下发这个静态文件（不含数据，不注入操控台桥接脚本）
+    // 新版管理后台已并入新版工作台（2026-12-07）：直接打开 /admin-v2 = 落到工作台里的管理页面（左侧栏「账号与接入 / 版本与发布 / 数据与审计」）；
+    // 只有嵌进工作台的那一页（embed=1）和演示模式（demo=1）还原样下发这个静态文件（不含数据，不注入工作台桥接脚本）
     const v2Disk = fs.readFileSync(path.join(ROOT, "admin-v2.html"), "utf8");
     r = await fetch(BASE + "/admin-v2?demo=1", { redirect: "manual" });
     const v2Body = r.status === 200 ? await r.text() : "";
     if (r.status === 200 && v2Body === v2Disk && !v2Body.includes("/assets/shell-bridge.js") && !/ldg_[A-Za-z0-9_-]{24,}/.test(v2Body)) ok("GET /admin-v2?demo=1（管理后台演示模式：不用登录，与 admin-v2.html 一致，不含桥接脚本与令牌）");
     else fail("GET /admin-v2?demo=1", "status " + r.status + " 一致=" + (v2Body === v2Disk));
     r = await fetch(BASE + "/admin-v2", { redirect: "manual" });
-    if (r.status === 302 && (r.headers.get("location") || "").startsWith("/login?next=")) ok("GET /admin-v2（未登录 → 登录页，登录后回到工作台里的「系统管理」）");
+    if (r.status === 302 && (r.headers.get("location") || "").startsWith("/login?next=")) ok("GET /admin-v2（未登录 → 登录页，登录后回到工作台里的管理页面）");
     else fail("GET /admin-v2 未登录", "status " + r.status + " " + (r.headers.get("location") || ""));
     r = await fetch(BASE + "/admin-v2", { headers: { Cookie: cookie }, redirect: "manual" });
-    if (r.status === 302 && r.headers.get("location") === "/console-v2#/admin-v2") ok("GET /admin-v2（已登录 → 落到新版工作台里的「系统管理」）");
+    if (r.status === 302 && r.headers.get("location") === "/console-v2#/admin-v2") ok("GET /admin-v2（已登录 → 落到新版工作台里的管理页面）");
     else fail("GET /admin-v2 已登录", "status " + r.status + " " + (r.headers.get("location") || ""));
     r = await fetch(BASE + "/admin-v2?view=users&new=1", { headers: { Cookie: cookie }, redirect: "manual" });
     if (r.status === 302 && r.headers.get("location") === "/console-v2#/admin-v2?view=users&new=1") ok("GET /admin-v2 带的参数一起带到工作台");
     else fail("GET /admin-v2 带参数", "status " + r.status + " " + (r.headers.get("location") || ""));
-    for (const q of ["embed=1", "panel=1"]) {
-      r = await fetch(BASE + "/admin-v2?" + q, { headers: { Cookie: cookie } });
+    r = await fetch(BASE + "/admin-v2?embed=1", { headers: { Cookie: cookie } });
+    {
       const b = await r.text();
-      if (r.status === 200 && b === v2Disk && !b.includes("/assets/shell-bridge.js")) ok("GET /admin-v2?" + q + "（嵌进工作台的那一页，原样下发、不注入桥接脚本）");
-      else fail("GET /admin-v2?" + q, "status " + r.status + " 一致=" + (b === v2Disk));
+      if (r.status === 200 && b === v2Disk && !b.includes("/assets/shell-bridge.js")) ok("GET /admin-v2?embed=1（嵌进工作台的那一页，原样下发、不注入桥接脚本）");
+      else fail("GET /admin-v2?embed=1", "status " + r.status + " 一致=" + (b === v2Disk));
     }
+    // 「首页面板」形态（panel=1）已随单页切换一起去掉：「系统运行」成了左侧栏里单独的一项，不再是原样下发的页面
+    r = await fetch(BASE + "/admin-v2?panel=1", { headers: { Cookie: cookie }, redirect: "manual" });
+    if (r.status === 302 && r.headers.get("location") === "/console-v2#/admin-v2?panel=1") ok("GET /admin-v2?panel=1（旧的总览面板形态已取消：和管理页一样落到工作台）");
+    else fail("GET /admin-v2?panel=1", "status " + r.status + " " + (r.headers.get("location") || ""));
     // 登录页的回跳：新版地址登录后回新版工作台里的那一页（以前会落到旧版操控台），其余地址的行为不变
     {
       const loginDisk = fs.readFileSync(path.join(ROOT, "login.html"), "utf8");
@@ -214,6 +218,28 @@ function checkComposed(name, viewFile, engineFile, body) {
       }
       if (bad.length) fail("主题取值都有定义", [...new Set(bad)].slice(0, 8).join("，"));
       else ok("主题取值都有定义（三个页面用到的变量都有出处）");
+    }
+    // 新版工作台的外壳与演示模式的管理后台是同一个（单页切换）：结构上必须是
+    //   .stage > .app-frame > [.rail（#railNav + #navThumb）+ .workspace（.topbar + .content#stage）]
+    // 没有标签栏、二级视图条、首页面板形态；脚本里不留对它们的引用。
+    {
+      const shell = fs.readFileSync(path.join(ROOT, "console-v2.html"), "utf8");
+      const admin = fs.readFileSync(path.join(ROOT, "admin-v2.html"), "utf8");
+      const need = ['<div class="stage" id="shell">', '<div class="app-frame" id="frame">', '<aside class="rail m-rail"', '<nav class="rail-nav" id="railNav"', '<div class="workspace" id="workspace">', '<header class="topbar">', '<main class="content" id="stage">', '<section class="pane active" id="pane-home">', 'id="bizToggle"', 'class="grain-layer"'];
+      const gone = [/class="tabbar"/, /id="tabsScroll"/, /id="subnavBar"/, /id="subnavList"/, /id="sysFrame"/, /id="sysBand"/, /id="domainGrid"/, /id="recentSection"/, /id="navScroll"/, /id="sideVer"/, /id="crumbGrp"/, /closeOtherTabs/, /renderSubnav/, /mountSysPanel/, /ledger_side_collapsed/];
+      const missing = need.filter((s) => !shell.includes(s)), left = gone.filter((re) => re.test(shell)).map(String);
+      // 外壳的样式在共用主题文件里，两个页面都靠它：关键的几条不能丢
+      const themeNeed = [/^\.stage \{ position: relative; min-height: 100dvh; padding: 8px;/m, /^\.app-frame \{/m, /^\.rail \{ position: relative; z-index: 5;/m, /^\.nav-thumb \{/m, /^\.nav-item \{/m, /^\.topbar \{/m, /^\.crumbs \{/m, /^\.cmd-trigger \{/m, /^\.user-chip \{/m, /^\.content \{ position: relative; min-height: 0; overflow-y: auto;/m, /^\.m-pill \{/m, /^\.icon-btn \{/m, /^\.grain-layer \{/m, /--rail-w: 232px;/, /--topbar-h: 64px;/];
+      const themeMiss = themeNeed.filter((re) => !re.test(themeDisk)).map(String);
+      // 管理页：各管理页面逐项列在工作台左侧栏（清单要与 admin-v2 的 PAGES 对上），「系统运行」= 它的工作台那一页
+      const adminKeys = [...admin.matchAll(/^\s{2}([a-z]+): \{ title:/gm)].map((m) => m[1]).sort().join(",");
+      const shellKeys = [...shell.matchAll(/\{ v: "([a-z]+)", name:/g)].map((m) => m[1]).sort().join(",");
+      if (!missing.length && !left.length && adminKeys && adminKeys === shellKeys && /v: "dashboard", name: "系统运行"/.test(shell) && /IN_SHELL \? "系统运行" : "工作台"/.test(admin)) ok("新版工作台外壳：与演示模式同一个结构，没有标签栏 / 视图条 / 首页面板；左侧栏的管理页面清单与管理页一致（" + adminKeys + "）");
+      else fail("新版工作台外壳结构", JSON.stringify({ missing, left, adminKeys, shellKeys }));
+      if (!themeMiss.length) ok("共用主题里有外壳样式（舞台 / 外框 / 导航轨 / 顶栏 / 内容区 / 图标按钮 / 颗粒层）");
+      else fail("共用主题缺外壳样式", themeMiss.join(" "));
+      if (!/is-panel|renderPanel|ledger:resize|SHELL_MODE === "panel"/.test(admin)) ok("管理页里不留「首页面板」形态");
+      else fail("管理页里还有首页面板形态的残留");
     }
     // 外观设置只在用户动手改的时候写存储（V2_APPEARANCE.set），各页面 <head> 里那段只在带过来老设置时写一次。
     // 跟着别处变的时候不许往存储里写：几个标签页同时开着，会互相盖掉刚存进去的设置（2026-12-07 修过管理页的一处）。
