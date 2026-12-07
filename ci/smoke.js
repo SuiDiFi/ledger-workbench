@@ -453,13 +453,15 @@ function checkComposed(name, viewFile, engineFile, body) {
     const d2 = await tokPost("/api/import/kaoqin", { dryRun: true, data: duo(true) });
     if (d1.ok && (d1.warnings || []).join("|").includes("重名 方晨 已区分为 方晨(B)") && dd === "方晨(B)=Y3,方晨=Y1" && d2.ok && d2.total === 0)
       ok("导入考勤月表：同名的人按「姓名(班组)」区分，不再整份拒绝；顺序颠倒后按编号对回原来那个人"); else fail("import kaoqin same name", JSON.stringify({ d1, dd, d2 }).slice(0, 500));
-    // 考勤代码：公认的错写归到正字（y1 / Y.3 / 全角 / 半角问号），日期形式的键也认；不认识的代码原样保存并提醒；乱码报错
-    const kc2 = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-codes", data: { month: "2099-02", teams: [{ grp: "ci代码", people: [{ name: "甲", days: { "1": "y1", "2": "Y.3", "3": "A", "2099-02-04": "休", "02-05": "ｅ", "6": "?" } }] }] } });
+    // 考勤代码：公认的错写归到正字（y1 / Y.3 / 全角 / 半角问号），日期形式的键也认；官方记法「休息」那一行的假别（产假 A、婚假 婚、工伤 * …）都认、不提醒；
+    // 不认识的代码（Z）原样保存并提醒；乱码报错
+    const kc2 = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-codes", data: { month: "2099-02", teams: [{ grp: "ci代码", people: [{ name: "甲", days: { "1": "y1", "2": "Y.3", "3": "Ａ", "2099-02-04": "休", "02-05": "ｅ", "6": "?", "7": "ｓ", "8": "婚", "9": "＊", "10": "Z" } }] }] } });
     const kd2 = (((await jget("/api/kaoqin/data?m=2099-02")).teams.find((t) => t.grp === "ci代码") || { people: [{}] }).people[0].days || {});
     const kbad = await tokPost("/api/import/kaoqin", { dryRun: true, data: { month: "2099-02", teams: [{ grp: "ci代码", people: [{ name: "乙\uFFFD", days: { "1": "Y1" } }] }] } });
-    if (kc2.ok && kd2["1"] === "Y1" && kd2["2"] === "Y3" && kd2["3"] === "A" && kd2["4"] === "休" && kd2["5"] === "E" && kd2["6"] === "？" &&
-        (kc2.warnings || []).some((w) => /代码\[A\]系统不认识，已原样保存/.test(w)) && kbad.ok === false && /乱码/.test((kbad.errors || [])[0] || ""))
-      ok("导入考勤月表：代码错写归正、不认识的代码原样保存并提醒、乱码姓名报错"); else fail("import kaoqin codes", JSON.stringify({ kc2, kd2, kbad }).slice(0, 500));
+    const kunk = (kc2.warnings || []).filter((w) => /系统不认识/.test(w));
+    if (kc2.ok && kd2["1"] === "Y1" && kd2["2"] === "Y3" && kd2["3"] === "A" && kd2["4"] === "休" && kd2["5"] === "E" && kd2["6"] === "？" && kd2["7"] === "S" && kd2["8"] === "婚" && kd2["9"] === "*" && kd2["10"] === "Z" &&
+        kunk.length === 1 && /代码\[Z\]系统不认识，已原样保存/.test(kunk[0]) && kbad.ok === false && /乱码/.test((kbad.errors || [])[0] || ""))
+      ok("导入考勤月表：代码错写归正、产假 A / 婚假 婚 / 工伤 * 等假别都认（不提醒）、不认识的代码原样保存并提醒、乱码姓名报错"); else fail("import kaoqin codes", JSON.stringify({ kc2, kd2, kbad }).slice(0, 500));
     // 在岗天数：名单里有同名的人时用列表写法带上班组，服务端按考勤统计里的名字认人；两条指向同一个人要报错；对象写法里写错的名字给提醒
     const xl1 = await tokPost("/api/import/xldays", { dryRun: true, data: { "2099-02": [{ grp: "ci同名", name: "方晨", banzu: "B", days: 20 }, { grp: "ci同名", name: "方晨", days: 21 }] } });
     const xl2 = await tokPost("/api/import/xldays", { dryRun: true, data: { "2099-02": [{ grp: "ci同名", name: "方晨", days: 1 }, { grp: "ci同名", name: "方晨", days: 2 }] } });

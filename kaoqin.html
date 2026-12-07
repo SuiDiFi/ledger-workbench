@@ -49,6 +49,8 @@
   .c-Q  { background:#fff176; color:#f57f17; outline:2px dashed #f57f17; outline-offset:-2px; }
   .c-X  { background:#cfd8dc; color:#455a64; }
   .c-休 { background:#e8eaf6; color:#3949ab; }
+  .c-L  { background:#b2dfdb; color:#00695c; } /* 其他假别：产假 A / 探亲 B / 婚 / 丧 / 哺乳 哺 / 护理 护 / 计生 S */
+  .c-O  { background:#d7ccc8; color:#3e2723; } /* 工伤 * / 公出 公 / 调休 甲 */
   .we { background:#f3f6fa; }
   td.cell.rng { box-shadow: inset 0 0 0 2px rgba(26,96,192,.55); background-image:linear-gradient(rgba(26,96,192,.16),rgba(26,96,192,.16)); }
   td.cell.rng.sel { box-shadow: inset 0 0 0 2px #2e9e5b, inset 0 0 0 5px rgba(26,96,192,.30); }
@@ -205,6 +207,9 @@
     <span><b class="c-1">1</b>白班8h</span><span><b class="c-H">H/2</b>4小时·计1天</span>
     <span><b class="c-E">E</b>事假</span><span><b class="c-B">+</b>病假</span><span><b class="c-M">M</b>年休</span><span><b class="c-休">休</b>休息</span>
     <span><b class="c-K">0</b>旷工</span><span><b class="c-Q">？</b>待确认</span><span><b class="c-X">离职/调岗</b>标记</span>
+    <span><b class="c-L">A</b>产假</span><span><b class="c-L">B</b>探亲</span><span><b class="c-L">婚</b>婚假</span><span><b class="c-L">丧</b>丧假</span>
+    <span><b class="c-L">哺</b>哺乳假</span><span><b class="c-L">护</b>护理假</span><span><b class="c-L">S</b>计生假</span>
+    <span><b class="c-O">*</b>工伤</span><span><b class="c-O">公</b>公出</span><span><b class="c-O">甲</b>调休</span>
   </div>
   <div class="tabs" id="tabs"></div>
   <div class="tabs">
@@ -225,7 +230,7 @@
     <label class="on"><input type="checkbox" id="a-shi" checked onchange="render()">事假(E)</label>
     <label class="on"><input type="checkbox" id="a-bing" checked onchange="render()">病假(+)</label>
     <label class="on"><input type="checkbox" id="a-nian" checked onchange="render()">年休(M)</label>
-    <label class="on" title="产假(A) / 探亲(B) / 婚假(婚) / 丧假(丧) / 哺乳假(哺) / 护理假(护) / 计生假(S)：这几种假系统还不认识，格子里有这些符号就在这里列出来"><input type="checkbox" id="a-oth" checked onchange="render()">其他假别</label>
+    <label class="on" title="产假(A) / 探亲(B) / 婚假(婚) / 丧假(丧) / 哺乳假(哺) / 护理假(护) / 计生假(S)：这几种假和事假一样列出来核对，都算休息天数"><input type="checkbox" id="a-oth" checked onchange="render()">其他假别</label>
     <label class="on" title="工伤(*) / 公出(公) / 调休(甲)"><input type="checkbox" id="a-oth2" checked onchange="render()">工伤/公出/调休</label>
     <span class="an-sep"></span>
     <span class="an-tail" id="an-tail" title="这几项只在「全部」里起作用：待核对 / 已核对只列有请假类记录的人">
@@ -269,22 +274,29 @@ const CODES = {
   "1":{cls:"c-1",day:1,h:8},
   "H/2":{cls:"c-H",day:1,h:12}, // 用户 2026-12-05 定：H/2 虽是 4 小时，出勤按 12h 班算 1 天
   "E":{cls:"c-E",day:0,h:0}, "+":{cls:"c-B",day:0,h:0}, "M":{cls:"c-M",day:0,h:0},
+  // 官方记法「休息」那一行里原来不认识的几种（用户 2026-12-07：规则都是算在休息天数里的）：day 0 = 不计出勤、算休息天数
+  "A":{cls:"c-L",day:0,h:0}, "B":{cls:"c-L",day:0,h:0}, "婚":{cls:"c-L",day:0,h:0}, "丧":{cls:"c-L",day:0,h:0},
+  "哺":{cls:"c-L",day:0,h:0}, "护":{cls:"c-L",day:0,h:0}, "S":{cls:"c-L",day:0,h:0},
+  "*":{cls:"c-O",day:0,h:0}, "公":{cls:"c-O",day:0,h:0}, "甲":{cls:"c-O",day:0,h:0},
   "0":{cls:"c-K",day:0,h:0},
   "？":{cls:"c-Q",day:0,h:0}, "?":{cls:"c-Q",day:0,h:0},
   "离职":{cls:"c-X",day:0,h:0}, "调岗":{cls:"c-X",day:0,h:0},
+  // 旷离 / 开除 / 调走：手写表里实际在用的离职类写法，服务端一直认（导入不提醒）；页面上也当标记，和离职 / 调岗一样
+  "旷离":{cls:"c-X",day:0,h:0}, "开除":{cls:"c-X",day:0,h:0}, "调走":{cls:"c-X",day:0,h:0},
   "休":{cls:"c-休",day:0,h:0},
 };
-const LEAVE = new Set(["E","+","M","休","离职","调岗"]); // 请假/休息类，不计在岗天数
-const ORDER = ["Y1","Y2","Y3","1","H/2","E","+","M","休","0","？","离职","调岗"];
-const COUNT = {"Y1":"w12","Y":"w12","Y11":"w12","Y3":"n12","3":"n12","Y3Y":"n12","3Y":"n12","Y2":"m12","1":"h8","H/2":"h4","E":"shi","+":"bing","M":"nian","休":"nian","0":"kuang","？":"unk"};
+const ORDER = ["Y1","Y2","Y3","1","H/2","E","+","M","A","B","婚","丧","哺","护","S","休","0","*","公","甲","？","离职","调岗"];
+const COUNT = {"Y1":"w12","Y":"w12","Y11":"w12","Y3":"n12","3":"n12","Y3Y":"n12","3Y":"n12","Y2":"m12","1":"h8","H/2":"h4","E":"shi","+":"bing","M":"nian","休":"nian","0":"kuang","？":"unk",
+  "A":"oth","B":"oth","婚":"oth","丧":"oth","哺":"oth","护":"oth","S":"oth","*":"oth","公":"oth","甲":"oth"}; // oth = 出勤汇总里的「其他假」一栏
 const NIGHT = new Set(["Y3","3","Y3Y","3Y"]);
 let DATA = null, MON = "2026-11", NDAY = 30, TEAM = "__all", VIEW = "in";
 let XLDAYS = {}; // Excel 表确认的「在岗天数」（用户核对过，优先于代码实算）
 const XL_KEY = "kaoqin_xldays_v1";
-/* 假别：系统还不认识的几种（用户 2026-12-07 给的官方记法「休息」那一行里的）。这里只用于「异常出勤查询」把它们列出来，
-   怎么计出勤 / 在岗没定，calc() 照旧不认 */
+/* 官方记法「休息」那一行里原来不认识的几种（用户 2026-12-07 给的）：现在代码表里都认（CODES），都算休息天数。
+   这里是「异常出勤查询」筛查项用的两组，以及出勤汇总「其他假」一栏的明细 */
 const LEAVE_OTHER = { "A":"产假", "B":"探亲", "婚":"婚假", "丧":"丧假", "哺":"哺乳假", "护":"护理假", "S":"计生假" }; // 「其他假别」
 const LEAVE_ADMIN = { "*":"工伤", "公":"公出", "甲":"调休" };                                                     // 「工伤 / 公出 / 调休」
+const LEAVE_MORE = { ...LEAVE_OTHER, ...LEAVE_ADMIN };                                                           // 以上 10 种：出勤汇总里并成「其他假」一栏
 
 function ndaysOf(m) { const [y, mo] = m.split("-").map(Number); return new Date(y, mo, 0).getDate(); }
 function refDay() { // 漏填检查只统计到参照日（当月=今天，历史月=月末）
@@ -293,15 +305,19 @@ function refDay() { // 漏填检查只统计到参照日（当月=今天，历�
   return MON === cur ? Math.min(now.getDate(), NDAY) : NDAY;
 }
 function allPeople() { return DATA ? DATA.teams.flatMap((t) => t.people.map((p) => ({ ...p, grp: t.grp }))) : []; }
+/* 出勤 / 休息怎么算（用户 2026-12-05、2026-12-07 定，和岗效报表一个口径）：
+   出勤天数 = 班次格相加（12h / 8h 班、H/2 各 1 天）；休息天数 = 当月天数 − 出勤天数——留空、官方记法「休息」那一行的 14 种
+   （病假 + 产假 A 事假 E 探亲 B 旷工 0 工伤 * 公出 公 调休 甲 哺乳假 哺 护理假 护 婚假 婚 计生假 S 年休假 M 丧假 丧）、
+   离职 / 调岗标记、待确认 都算休息天数（以前考勤页把旷工 / 待确认算在岗，和岗效报表对不上） */
 function calc(p) {
-  const r = { days:0, hours:0, onduty:0, rest:0, w12:0, n12:0, m12:0, h8:0, h4:0, shi:0, bing:0, nian:0, kuang:0, unk:0 };
+  const r = { days:0, hours:0, onduty:0, rest:0, w12:0, n12:0, m12:0, h8:0, h4:0, shi:0, bing:0, nian:0, oth:0, kuang:0, unk:0, det:{} };
   for (const c of Object.values(p.days)) {
     const cd = CODES[c]; if (!cd) continue;
-    r.days += cd.day; r.hours += cd.h;
-    if (!LEAVE.has(c)) r.onduty += cd.day > 0 ? cd.day : 1; // 除假外都算在岗：旷工/待确认也计 1 天
+    r.days += cd.day; r.hours += cd.h; r.onduty += cd.day;
     const k = COUNT[c]; if (r[k] !== undefined) r[k]++;
+    const nm = LEAVE_MORE[c]; if (nm) r.det[nm] = (r.det[nm] || 0) + 1; // 「其他假」一栏的明细
   }
-  r.rest = Math.max(0, NDAY - r.onduty); // 休息天数 = 当月天数 − 在岗天数（留空=休息）
+  r.rest = Math.max(0, NDAY - r.onduty); // 休息天数 = 当月天数 − 出勤天数（留空 = 休息）
   // 出勤按格子里的班次代码实算（用户 2026-12-05 定）：人工纠错就在本页，改完格子数要跟着变。
   // Excel 表的「在岗天数」只给没有班次格的人兜底
   if (r.days === 0 && r.onduty === 0) {
@@ -442,7 +458,8 @@ function renderIn(ps) {
       for (let d = 1; d <= NDAY; d++) {
         const code = p.days[String(d)] || "";
         const cd = CODES[code];
-        body += `<td class="cell ${cd ? cd.cls : ""} ${isWeekend(d) && !cd ? "we" : ""}" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-d="${d}" tabindex="-1" onmousedown="cellDown(event,this)">${cd ? esc(code) : ""}</td>`;
+        // 代码表里没有的写法（如 旷离 / 开除）：照原样显示成字、加黄虚线框（和刚打完字时一样）。以前重画后是空格，看着像休息，其实格子里有字
+        body += `<td class="cell ${cd ? cd.cls : code ? "unknown" : ""} ${isWeekend(d) && !cd ? "we" : ""}" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-d="${d}" tabindex="-1" onmousedown="cellDown(event,this)">${code ? esc(code) : ""}</td>`;
       }
       body += "</tr>";
     });
@@ -803,13 +820,14 @@ anWho();
 function renderSum(ps) {
   const el = document.getElementById("content");
   if (!ps.length) { el.innerHTML = emptyHtml(); return; }
-  const cols = ["w12","n12","m12","h8","h4","shi","bing","nian","kuang","unk"];
-  const colNames = {w12:"白12h",n12:"夜12h",m12:"中12h",h8:"8h",h4:"4h",shi:"事假",bing:"病假",nian:"年休",kuang:"旷工",unk:"待定"};
-  const head = `<tr><th>队伍</th><th>姓名</th><th>班组</th><th>工程</th><th>出勤天数</th><th>休息天数</th>${cols.map((c) => `<th>${colNames[c]}</th>`).join("")}</tr>`;
+  const cols = ["w12","n12","m12","h8","h4","shi","bing","nian","oth","kuang","unk"];
+  const colNames = {w12:"白12h",n12:"夜12h",m12:"中12h",h8:"8h",h4:"4h",shi:"事假",bing:"病假",nian:"年休",oth:"其他假",kuang:"旷工",unk:"待定"};
+  const head = `<tr><th>队伍</th><th>姓名</th><th>班组</th><th>工程</th><th>出勤天数</th><th>休息天数</th>${cols.map((c) => `<th${c === "oth" ? ' title="产假 / 探亲 / 婚假 / 丧假 / 哺乳假 / 护理假 / 计生假 / 工伤 / 公出 / 调休的天数，鼠标放在数字上看明细"' : ""}>${colNames[c]}</th>`).join("")}</tr>`;
   const zero = () => ({ days:0, hours:0, onduty:0, rest:0, ...Object.fromEntries(cols.map((k) => [k, 0])) });
   const sum = (arr) => arr.reduce((a, p) => { const c = calc(p); cols.forEach((k) => (a[k] += c[k])); a.days += c.days; a.hours += c.hours; a.onduty += c.onduty; a.rest += c.rest; return a; }, zero());
   const fmt2 = (v) => (v % 1 ? v.toFixed(1) : v);
-  const row = (p) => { const c = calc(p); return `<tr><td>${esc(p.grp)}</td><td style="font-weight:600">${esc(p.name)}</td><td>${esc(p.banzu)}</td><td>${esc(p.gongcheng)}</td><td><b>${fmt2(c.days)}</b></td><td><b>${fmt2(c.rest)}</b></td>${cols.map((k) => `<td>${c[k] || ""}</td>`).join("")}</tr>`; };
+  const detTip = (c) => Object.entries(c.det || {}).map(([nm, n]) => `${nm} ${n} 天`).join("、"); // 「其他假」里都是什么假
+  const row = (p) => { const c = calc(p), tip = detTip(c); return `<tr><td>${esc(p.grp)}</td><td style="font-weight:600">${esc(p.name)}</td><td>${esc(p.banzu)}</td><td>${esc(p.gongcheng)}</td><td><b>${fmt2(c.days)}</b></td><td><b>${fmt2(c.rest)}</b></td>${cols.map((k) => `<td${k === "oth" && tip ? ` title="${esc(tip)}"` : ""}>${c[k] || ""}</td>`).join("")}</tr>`; };
   const sub = (label, s) => `<tr class="sub"><td colspan="4">${label} 小计</td><td>${fmt2(s.days)}</td><td>${fmt2(s.rest)}</td>${cols.map((k) => `<td>${s[k] || ""}</td>`).join("")}</tr>`;
   const byGrp = {};
   ps.forEach((p) => (byGrp[p.grp] = byGrp[p.grp] || []).push(p));
@@ -817,13 +835,13 @@ function renderSum(ps) {
   for (const [g, arr] of Object.entries(byGrp)) body += arr.map(row).join("") + sub(esc(g), sum(arr));
   const t = sum(ps);
   body += `<tr class="total"><td colspan="4">总计（${ps.length} 人）</td><td>${fmt2(t.days)}</td><td>${fmt2(t.rest)}</td>${cols.map((k) => `<td>${t[k] || ""}</td>`).join("")}</tr>`;
-  el.innerHTML = `<table class="tbl">${head}${body}</table><p class="muted" style="margin-top:8px">出勤天数：12h/8h 班 = 1 天，H/2 也按 1 天算；休息天数 = 当月天数 − 在岗天数（在岗 = 除事假 E / 病假 + / 年休 M / 休息外都算上班，旷工、待确认也计入）。出勤按班次格自动算，改完格子即更新。</p>`;
+  el.innerHTML = `<table class="tbl">${head}${body}</table><p class="muted" style="margin-top:8px">出勤天数：12h/8h 班 = 1 天，H/2 也按 1 天算；休息天数 = 当月天数 − 出勤天数——留空，事假 E / 病假 + / 年休 M / 其他假 / 旷工 / 待确认，离职·调岗标记都算休息天数（和岗效报表一个口径）。「其他假」= 产假 A / 探亲 B / 婚 / 丧 / 哺 / 护 / S 计生 / 工伤 * / 公出 公 / 调休 甲 的天数，鼠标放在数字上看明细。出勤按班次格自动算，改完格子即更新。</p>`;
 }
 
 const fmt = (v) => (v % 1 ? v.toFixed(1) : v);
 
 /* ============ 考勤格子：类 Excel 键盘录入（自由输入 + 方向键） ============ */
-const STD_CODES = ["Y1","Y2","Y3","1","H/2","E","+","M","休","0","？","离职","调岗"];
+const STD_CODES = ["Y1","Y2","Y3","1","H/2","E","+","M","休","0","？","离职","调岗","A","B","婚","丧","哺","护","S","*","公","甲"];
 let SEL = null;            // 当前选中格（活动格）{g,n,d}
 let EDIT = null;           // 当前编辑 {td,inp,old,done}
 let SAVEQ = Promise.resolve();
@@ -1533,8 +1551,9 @@ function openSelect(td) {
    保存走 applyBatch：和粘贴 / 刷满一样可以 Ctrl+Z 撤销；单格写完选中格跳到右边一格，和打字录入一致。
    位置：优先放在格子上方并隔开一行（录入时下一步更可能点下方、右边的格子，不挡它们）；指针离开「格子 + 代码条」就收起。 */
 const PK_DWELL = 350, PK_LEAVE = 160, PK_BIG = 62;          // 停住多久弹出 / 离开多久收起 / 选区超过多少格要先确认
-const PK_ROWS = [["Y1","Y3","Y2","1","H/2","E","+"], ["M","休","0","？","离职","调岗",""]];   // 顺序同页首图例；"" = 清空
-const PK_NAMES = { "Y1":"白班 12h","Y3":"夜班 12h","Y2":"中班 12h","1":"白班 8h","H/2":"4 小时·计 1 天","E":"事假","+":"病假","M":"年休","休":"休息","0":"旷工","？":"待确认","离职":"离职标记","调岗":"调岗标记","":"清空（留空 = 休息）" };
+const PK_ROWS = [["Y1","Y3","Y2","1","H/2","E","+"], ["M","休","0","？","离职","调岗",""], ["A","B","婚","丧","哺","护","S","*","公","甲"]];   // 顺序同页首图例；"" = 清空；第三行 = 其他假别（都算休息天数）
+const PK_NAMES = { "Y1":"白班 12h","Y3":"夜班 12h","Y2":"中班 12h","1":"白班 8h","H/2":"4 小时·计 1 天","E":"事假","+":"病假","M":"年休","休":"休息","0":"旷工","？":"待确认","离职":"离职标记","调岗":"调岗标记","":"清空（留空 = 休息）",
+  "A":"产假","B":"探亲","婚":"婚假","丧":"丧假","哺":"哺乳假","护":"护理假","S":"计生假","*":"工伤","公":"公出","甲":"调休" };
 let PK_HOVER = true;                                        // 悬停弹出开关
 try { PK_HOVER = localStorage.getItem("kq_pick_hover") !== "0"; } catch (e) {}
 let PK = { open:false, td:null, cells:[], hover:null, tried:true, tDwell:null, tLeave:null, x:-1, y:-1 }; // tried = 这一格的停留已经用过（弹过或在打字），换格才重新计
@@ -2039,7 +2058,8 @@ const EXP_COLORS = {
   "Y1":"C8E6C9","Y":"C8E6C9","Y11":"C8E6C9",
   "Y3":"BBDEFB","3":"BBDEFB","Y3Y":"BBDEFB","3Y":"BBDEFB",
   "Y2":"FFE0B2","1":"DCEDC8","H/2":"FFF9C4","E":"FFCCBC","+":"F8BBD0",
-  "M":"D1C4E9","休":"E8EAF6","0":"EF5350","？":"FFF176","?":"FFF176","离职":"CFD8DC","调岗":"CFD8DC"
+  "M":"D1C4E9","休":"E8EAF6","0":"EF5350","？":"FFF176","?":"FFF176","离职":"CFD8DC","调岗":"CFD8DC","旷离":"CFD8DC","开除":"CFD8DC","调走":"CFD8DC",
+  "A":"B2DFDB","B":"B2DFDB","婚":"B2DFDB","丧":"B2DFDB","哺":"B2DFDB","护":"B2DFDB","S":"B2DFDB","*":"D7CCC8","公":"D7CCC8","甲":"D7CCC8"
 };
 function X(v,k,t){ return {v:v,k:k,t:t}; }
 function expEsc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;"); }
@@ -2141,7 +2161,7 @@ function expDetailSheet(grp,arr){
   const rows=[];
   rows.push({ht:30,cells:[X(`${MON.replace("-","年")}月 考勤明细表 — ${grp}`,"title")]});
   rows.push({ht:18,cells:[X(`导出时间 ${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())} ｜ 共 ${arr.length} 人 ｜ 表头第4行起为数据，可用「导入 Excel 考勤表」回导`,"note")]});
-  rows.push({ht:18,cells:[X("班次代码：Y1白班12h / Y3夜班12h / Y2中班12h / 1白班8h / H/2四小时 / E事假 / +病假 / M年休 / 休休息 / 0旷工 / ？待确认 / 离职·调岗标记","note")]});
+  rows.push({ht:18,cells:[X("班次代码：Y1白班12h / Y3夜班12h / Y2中班12h / 1白班8h / H/2四小时 / E事假 / +病假 / M年休 / 休休息 / 0旷工 / ？待确认 / 离职·调岗标记 / A产假 / B探亲 / 婚 / 丧 / 哺哺乳 / 护护理 / S计生 / *工伤 / 公公出 / 甲调休（假别和旷工都算休息天数）","note")]});
   const hd=[X("编号","head"),X("姓名","head"),X("班组","head"),X("工程","head"),X("岗位","head"),X("出勤天数","head"),X("工时h","head")];
   for(let d=1;d<=NDAY;d++) hd.push(X(d,isWeekend(d)?"headW":"head","n"));
   rows.push({ht:24,cells:hd});
@@ -2163,12 +2183,12 @@ function expDetailSheet(grp,arr){
 }
 /* 出勤汇总表 */
 function expSumSheet(ps){
-  const cols=["w12","n12","m12","h8","h4","shi","bing","nian","kuang","unk"];
-  const names={w12:"白12h",n12:"夜12h",m12:"中12h",h8:"8h",h4:"4h",shi:"事假",bing:"病假",nian:"年休",kuang:"旷工",unk:"待定"};
+  const cols=["w12","n12","m12","h8","h4","shi","bing","nian","oth","kuang","unk"];
+  const names={w12:"白12h",n12:"夜12h",m12:"中12h",h8:"8h",h4:"4h",shi:"事假",bing:"病假",nian:"年休",oth:"其他假",kuang:"旷工",unk:"待定"};
   const ncol=6+cols.length, last=expCol(ncol), now=new Date(), pad=(n)=>String(n).padStart(2,"0");
   const rows=[];
   rows.push({ht:30,cells:[X(`${MON.replace("-","年")}月 出勤汇总表`,"title")]});
-  rows.push({ht:18,cells:[X(`导出时间 ${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())} ｜ 共 ${ps.length} 人 ｜ 出勤天数：12h/8h班=1天，H/2也按1天；E/+ /M/0 不计出勤`,"note")]});
+  rows.push({ht:18,cells:[X(`导出时间 ${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())} ｜ 共 ${ps.length} 人 ｜ 出勤天数：12h/8h班=1天，H/2也按1天；假别、旷工都不计出勤，算休息天数；「其他假」= 产假/探亲/婚假/丧假/哺乳假/护理假/计生假/工伤/公出/调休`,"note")]});
   rows.push({ht:24,cells:[X("队伍","head"),X("姓名","head"),X("班组","head"),X("工程","head"),X("出勤天数","head"),X("工时h","head")].concat(cols.map(c=>X(names[c],"head")))});
   const zsum=(a)=>a.reduce((o,p)=>{ const c=calc(p); cols.forEach(k=>o[k]+=c[k]); o.days+=c.days; o.hours+=c.hours; return o; },{days:0,hours:0,...Object.fromEntries(cols.map(k=>[k,0]))});
   const byGrp={}; ps.forEach(p=>(byGrp[p.grp]=byGrp[p.grp]||[]).push(p));
