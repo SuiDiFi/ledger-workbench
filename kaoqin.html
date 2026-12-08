@@ -566,7 +566,7 @@ function renderIn(ps) {
     const s = sum(arr);
     body += `<tr class="sub" data-sub="${esc(g)}"><td colspan="5">${esc(g)} 小计（${arr.length}人）</td><td>${fmt2(s.days)}</td><td>${fmt2(s.rest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">${mixText(s)}</td></tr>`;
   }
-  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / H / 2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉；<b>鼠标停在格子上停一会儿、或右键格子</b>会弹出代码条，点一下代码即写入（框选一片后点＝刷满整片，点错按 Ctrl+Z 撤销；不想悬停就弹，点代码条右上角的「悬停弹出」关掉，之后右键格子仍能弹出）。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次勾选删除多名人员（可以按队伍选、只选离职 / 异动人员），删除前自动在云端留备份，7 天内可点「撤销删除」恢复。<b>队伍管理</b> 给队伍改名、并入别的队伍、删除整队（删除整队同样可撤销）。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>橙色框的「？」格</b>是 AI 识别手写考勤表时拿不准的，带着原图：点一下就弹出原图和候选值，点候选值即校准（表格上方有「逐处校准」，一处一处来）。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
+  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / H / 2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉；<b>鼠标停在格子上停一会儿、或右键格子</b>会弹出代码条，点一下代码即写入（框选一片后点＝刷满整片，点错按 Ctrl+Z 撤销；不想悬停就弹，点代码条右上角的「悬停弹出」关掉，之后右键格子仍能弹出）。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次勾选删除多名人员（可以按队伍选、只选离职 / 异动人员），删除前自动在云端留备份，7 天内可点「撤销删除」恢复。<b>队伍管理</b> 给队伍改名、并入别的队伍、删除整队（删除整队同样可撤销）。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>橙色框的「？」格</b>是 AI 识别手写考勤表时拿不准的，带着原图：点一下就弹出原图和候选值，点候选值即校准（表格上方有「逐处校准」，一处一处来）；点偏了不用怕，按 Ctrl+Z 撤销或者把它改回「？」，原图还会回来。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
   restoreRange();
   paintReadMode();
 }
@@ -1016,7 +1016,8 @@ function finishEdit(v, save, force) {
   if (p) { if (s) p.days[String(d)] = s; else delete p.days[String(d)]; }
   updateDerived(g, n);
   queueSave(g, n, d, s);
-  if (s !== "？") rvFixed([{ g, n, d }]);                        // 这一格原来带着识别存疑：改了就算校准过
+  if (s !== "？") rvFixed([{ g, n, d }]);                        // 这一格原来带着识别存疑：改了就算校准过（原图留着）
+  else rvBack([{ g, n, d, code: s }]);                          // 改回了「？」：以前校准过的存疑记录会回来（原图跟着回来）
 }
 function flushEdit() { if (EDIT && !EDIT.done) finishEdit(EDIT.inp.value, true, false); }
 /* 标准代码打完整就自动保存并跳右一格（Y1/Y3/H/2 等多字符码等到最后一个字符） */
@@ -1572,10 +1573,11 @@ function applyBatch(changes, label, noUndo) {
   }
   if (!eff.length) { setMsg("选区内容没有变化"); return; }
   if (!noUndo) UNDO = undo;
-  rvFixed(eff);                                                // 其中原来带着识别存疑的格子：改了就算校准过（服务端同时删记录、记日志）
+  rvFixed(eff);                                                // 其中原来带着识别存疑的格子：改了就算校准过（服务端把记录改成校准过、原图留着，记日志）
   render();                                                    // 一次重绘全表（含出勤/小计），选区随后自动恢复
   setMsg(label + " " + eff.length + " 格，正在保存…");
   batchSave(eff);
+  rvBack(eff);                                                 // 其中改回了「？」的格子：以前校准过的存疑记录会回来
 }
 function batchSave(eff) {
   if (BATCH_API) {
@@ -1825,8 +1827,9 @@ document.documentElement.addEventListener("mouseleave", () => { if (PK.open && !
    数据：GET /api/kaoqin/review —— 这个月还等着人校准的（items：kind = cell 格子 / name 姓名）、系统按历史考勤自动校准过的姓名（auto）、
          队伍 / 班组和以前不一样的人（moves）。
    格子：带原图的「？」格加橙框；鼠标点一下立刻弹出校准卡（快捷选码条顶上加一节：原图 + 红框 + AI 说明 + 系统里左右两格和上下两人 + 候选值大按钮），
-         鼠标停留 / 右键弹出的代码条对着这种格子时也带这一节。点候选值、照常打字、选码、粘贴——只要格子离开「？」就算校准过；
-         确实看不清的「维持「？」」。记录什么时候删、日志怎么记都在服务端（kqReviewAfterWrite），页面只跟着更新
+         鼠标停留 / 右键弹出的代码条对着这种格子时也带这一节。点候选值、照常打字、选码、粘贴——只要格子离开「？」就算校准过，
+         原图留着；之后格子又改回「？」（比如点偏了候选值按 Ctrl+Z），这一处重新等着校准、原图跟着回来（rvBack 等存完再重新拉清单）。
+         确实看不清的「维持「？」」。记录怎么留着、日志怎么记都在服务端（kqReviewAfterWrite），页面只跟着更新
    姓名：名字带「存疑」标记的，点名字弹出姓名卡：原图 + 候选的人（AI 给的 + 历史考勤里写法相近的，还能搜）→ 是已有的某个人 / 名字没错 / 改成别的名字
    逐处校准：按顺序一处一处来（姓名先、格子后），改完一处自动跳到下一处 */
 let RV = { items: [], auto: [], moves: [], newTeams: [], teamsBefore: null, delUndo: [], by: new Map(), queue: null, qi: 0, cur: null, done: false };
@@ -1887,11 +1890,31 @@ function renderRv() {
       : `<span class="rv-done">✓ 本月的识别存疑都校准完了</span>`)
     + (mv ? `<button type="button" onclick="rvMovesOpen()">队伍 / 班组和以前不一样 ${mv} 人 ›</button>` : "");
 }
-/* 这些格子写了新值：其中原来带着识别存疑的，算校准过（服务端已删记录、记日志） */
+/* 这些格子写了新值：其中原来带着识别存疑的，算校准过（服务端把记录改成校准过、原图留着，记日志）。改成的还是「？」的不算 */
 function rvFixed(cells) {
   let hit = false;
-  for (const c of cells) if (RV.by.delete(rvKey(c.g, c.n, c.d))) hit = true;
+  for (const c of cells) if (normCode(c.code) !== "？" && RV.by.delete(rvKey(c.g, c.n, c.d))) hit = true;
   if (hit) rvChanged();
+}
+/* 格子改回了「？」：以前校准过的存疑记录服务端会恢复成待校准（原图跟着回来）。等这几格存完再重新拉存疑清单，
+   回来的那几处在表格上补上橙框——只动这几格，不整表重画（不打断连续录入、不动选区） */
+function rvBack(cells) {
+  const mon = MON, back = cells.filter((c) => normCode(c.code) === "？");
+  if (!back.length) return;
+  SAVEQ.then(() => fetch(`/api/kaoqin/review?m=${mon}`).then((x) => x.json()).catch(() => null)).then((rr) => {
+    if (!(rr && rr.ok) || MON !== mon) return;                   // 拉清单的时候已经切到别的月份了
+    const keep = { queue: RV.queue, qi: RV.qi, cur: RV.cur, done: RV.done };
+    rvSet(rr);
+    Object.assign(RV, keep);
+    for (const c of back) {
+      const td = cellOf(c.g, c.n, c.d);
+      if (!td || normCode(td.textContent) !== "？") continue;   // 这几格又被改成别的了
+      const it = rvCell(c.g, c.n, c.d);
+      td.classList.toggle("rv", !!it);
+      if (it) td.title = "AI 识别存疑，带着这一格的原图：点一下看原图校准"; else td.removeAttribute("title");
+    }
+    renderRv();
+  }).catch(() => {});
 }
 function rvChanged() {
   RV.items = RV.items.filter((it) => RV.by.has(rvItKey(it)));
@@ -1973,7 +1996,7 @@ function rvDecorate() {
     <div class="pk-info"><span class="t">AI 识别存疑 · 原图<small>${it.page ? "第 " + esc(it.page) + " 页" : ""}</small></span>
       ${it.note ? `<div class="pk-note">说明：${esc(it.note)}</div>` : ""}
       <div class="pk-nb">系统里：${esc(nb.join(" ｜ "))}${vert.length ? "　同一天：" + esc(vert.join(" ｜ ")) : ""}</div>
-      <div class="pk-cands">${(it.suggest || []).map((s) => `<button type="button" class="pk-chip pk-big" tabindex="-1" data-code="${esc(s)}" title="点一下写进这一格（点错按 Ctrl+Z 撤销）">${esc(s)}</button>`).join("") || '<span class="muted">AI 没给候选值：照下面的代码条选，或者直接打字</span>'}</div>
+      <div class="pk-cands">${(it.suggest || []).map((s) => `<button type="button" class="pk-chip pk-big" tabindex="-1" data-code="${esc(s)}" title="点一下写进这一格（点错了按 Ctrl+Z 撤销，原图还会回来）">${esc(s)}</button>`).join("") || '<span class="muted">AI 没给候选值：照下面的代码条选，或者直接打字</span>'}</div>
       <button type="button" class="pk-keep" tabindex="-1" title="原图也看不清：先留着「？」，这一处不再提示">维持「？」</button>${RV.queue ? '<button type="button" class="pk-keep pk-skip" tabindex="-1" title="这一处先不定，到下一处">跳过这一处 ›</button>' : ""}</div>`;
   el.style.display = "flex";
   const pic = el.querySelector(".pk-pic"), img = el.querySelector("img"), box = el.querySelector("i"), tip = el.querySelector(".pk-load");

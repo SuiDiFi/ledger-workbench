@@ -2608,8 +2608,10 @@ function impPlanReplace(mod, data, state) {
    人在考勤页上看着原图几秒钟就能校准（选中那一格立刻弹出原图和候选值）。
    - 存放：kaoqin_review 一行一处。格子存疑 kind = 'cell'、d = 几号；姓名存疑 kind = 'name'、d = 0。跟着考勤格走：
      导入按班组整组替换、批次撤销、页面导入 Excel 都和考勤格一起处理（impKaoqinGrpRows / Clear / Write）
-   - 待校准 = state 还是 pending。格子存疑的格子一旦不再是「？」——打字、选码、粘贴、刷满，不管从哪个入口改的——
-     就算校准过：kqReviewAfterWrite 把记录删掉、结果记进 kaoqin_cal_log。确实看不清的点「维持「？」」→ state = keep，不再催
+   - 待校准 = state 还是 pending（格子也还是「？」）。格子存疑的格子一旦不再是「？」——打字、选码、粘贴、刷满，不管从哪个入口改的——
+     就算校准过：kqReviewAfterWrite 把记录改成 state = done（原图留着）、结果记进 kaoqin_cal_log。之后格子又改回「？」→ 记录恢复成 pending、
+     原图跟着回来重新等着校准（用户 2026-12-08 第一次在真实数据上用，就在校准卡上点偏了候选值：按老规则原图立刻被收走、改回「？」也回不来）。
+     确实看不清的点「维持「？」」→ state = keep，不再催（维持过的格子被改写后是 keep-done，改回「？」时回到 keep、不用再看）
    - 姓名：导入的名字在历史考勤（所有月份）里找不到、却恰好和一个已有的名字只差一个字、这次导入里又没有那个人 →
      自动改成已有的写法（kqCalImportNames，预览和写入的 warnings 里逐条列出）。有好几个候选、编号对不上、或 AI 自己标了
      存疑（nameReview）的 → 记成姓名存疑，留给人指定是谁
@@ -2703,18 +2705,32 @@ function kqCalLog(o) {
     .run(o.month, o.kind, o.grp || "", o.name || "", o.d == null ? 0 : Number(o.d), o.raw == null ? "" : String(o.raw), JSON.stringify(o.suggest || []), o.result == null ? "" : String(o.result), o.how || "", o.by || "", Date.now());
 }
 
-/* 格子被改写后收尾存疑记录（/api/kaoqin/cell、/api/kaoqin/cells 每次写入后调用）：格子不再是「？」→ 这一处的存疑算校准过。
-   改成空（清空）的不记日志，只把记录去掉 */
+/* 格子被改写后收尾存疑记录（/api/kaoqin/cell、/api/kaoqin/cells 每次写入后调用）：格子不再是「？」→ 这一处的存疑算校准过，
+   记录不删、原图留着，state 改成 done（原来是待校准的）或 keep-done（原来是维持「？」的）；改成空（清空）的不记日志。
+   之后格子又改回「？」→ 记录回到校准之前的状态（done → pending 重新等着校准；keep-done → keep 还是维持），原图跟着回来。
+   撤掉的是一次真的校准时在校准日志里记一条 how = revert（不然写入 AI 读日志会以为那一次校准的值是最后定的）；
+   只是清空又填回「？」、或者已经撤过一次的，不重复记。已经校准过的格子再改成别的值不算又校准了一次 */
+const kqRvIsDone = (state) => state === "done" || state === "keep-done";
 function kqReviewAfterWrite(month, cells, by) {
-  const get = db.prepare("SELECT suggest FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ? AND kind = 'cell'");
-  const del = db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ?");
+  const get = db.prepare("SELECT suggest, state FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ? AND kind = 'cell'");
+  const setSt = db.prepare("UPDATE kaoqin_review SET state = ? WHERE month = ? AND grp = ? AND name = ? AND d = ?");
+  const last = db.prepare("SELECT result, how FROM kaoqin_cal_log WHERE month = ? AND kind = 'cell' AND grp = ? AND name = ? AND d = ? AND how <> 'keep' ORDER BY id DESC LIMIT 1");
   let n = 0;
   for (const c of cells) {
     const code = kqNormCode(c.code);
-    if (code === "？") continue;
     const row = get.get(month, c.grp, c.name, Number(c.d));
     if (!row) continue;
-    del.run(month, c.grp, c.name, Number(c.d));
+    const wasKeep = row.state === "keep" || row.state === "keep-done";
+    if (code === "？") {                                             // 改回「？」：回到校准之前（维持过的不用再看）
+      if (kqRvIsDone(row.state)) {
+        setSt.run(wasKeep ? "keep" : "pending", month, c.grp, c.name, Number(c.d));
+        const l = last.get(month, c.grp, c.name, Number(c.d));     // 这一刻日志里最后一条不是「撤过」= 撤掉的是一次真的校准
+        if (l && l.how !== "revert") kqCalLog({ month, kind: "cell", grp: c.grp, name: c.name, d: Number(c.d), raw: l.result, suggest: JSON.parse(row.suggest || "[]"), result: "？", how: "revert", by });
+      }
+      continue;
+    }
+    if (kqRvIsDone(row.state)) continue;
+    setSt.run(wasKeep ? "keep-done" : "done", month, c.grp, c.name, Number(c.d));
     if (code) {
       const sug = JSON.parse(row.suggest || "[]");
       kqCalLog({ month, kind: "cell", grp: c.grp, name: c.name, d: Number(c.d), raw: "？", suggest: sug, result: code, how: sug.includes(code) ? "suggest" : "manual", by });
@@ -2749,9 +2765,10 @@ function kqMovesOf(month) {
 }
 
 /* 页面用：这个月还等着人校准的存疑（格子存疑只列格子仍是「？」的）、自动校准过的姓名、队伍 / 班组和以前不一样的人。
-   人已经不在、格子已经被别的入口改掉的记录顺手清掉 */
+   人已经不在的记录顺手清掉；格子已经被别的入口改成不是「？」的（比如撤销删除补回的记录、那一格后来已经填过），不删，改成校准过（原图留着） */
 function kqReviewView(month) {
   const del = db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ?");
+  const setSt = db.prepare("UPDATE kaoqin_review SET state = ? WHERE month = ? AND grp = ? AND name = ? AND d = ?");
   const person = db.prepare("SELECT 1 FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?");
   const cell = db.prepare("SELECT code FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ? AND d = ?");
   const items = [];
@@ -2759,7 +2776,7 @@ function kqReviewView(month) {
     if (!person.get(month, r.grp, r.name)) { del.run(month, r.grp, r.name, r.d); continue; }
     if (r.kind === "cell") {
       const c = cell.get(month, r.grp, r.name, Number(r.d));
-      if (!c || kqNormCode(c.code) !== "？") { del.run(month, r.grp, r.name, r.d); continue; }
+      if (!c || kqNormCode(c.code) !== "？") { setSt.run("done", month, r.grp, r.name, r.d); continue; }
     }
     // 清单不带原图（一个月几百处时页面不用一次拉几 MB）：打开哪一处，页面再用 /api/kaoqin/review/crop 取那一处的
     items.push({ grp: r.grp, name: r.name, d: r.d, kind: r.kind, src: r.src, suggest: JSON.parse(r.suggest || "[]"), note: r.note || "", hasCrop: !!r.crop, box: r.box ? JSON.parse(r.box) : null, page: r.page || "" });
@@ -2873,7 +2890,7 @@ function kqPeopleDelete(month, list, label) {
   });
 }
 /* 撤销删除：按备份补回来——人（这个月这个队里）已经有的不重复加，格子只填还空着的，新员工记录恢复成删之前的状态，
-   识别存疑记录补回删之前还有效的（同一处已经有了的不重复加；格子已经不是「？」的，读清单时会自己清掉）。返回 { people, cells, review } */
+   识别存疑记录补回删之前还有效的（同一处已经有了的不重复加；格子已经不是「？」的，读清单时会改成校准过、原图留着）。返回 { people, cells, review } */
 function kqPeopleRestore(month, id) {
   if (!kqDelList(month).some((x) => x.id === id)) return null;
   let snap;
@@ -5604,7 +5621,7 @@ const server = http.createServer(async (req, res) => {
       const { m, grp, name, d } = await readBody(req);
       if (!/^\d{4}-\d{2}$/.test(m) || !grp || !name || !d) return json(res, 400, { ok: false, error: "bad request" });
       const row = db.prepare("SELECT suggest, state FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ? AND kind = 'cell'").get(m, grp, name, Number(d));
-      if (!row) return json(res, 404, { ok: false, error: "这一处没有存疑记录（可能已经校准过）" });
+      if (!row || kqRvIsDone(row.state)) return json(res, 404, { ok: false, error: "这一处没有存疑记录（可能已经校准过）" });   // 校准过的记录留着（原图），但格子已经不是「？」：不能再维持
       if (row.state === "keep") return json(res, 200, { ok: true });                     // 已经维持过：不重复记
       db.prepare("UPDATE kaoqin_review SET state = 'keep' WHERE month = ? AND grp = ? AND name = ? AND d = ?").run(m, grp, name, Number(d));
       kqCalLog({ month: m, kind: "cell", grp, name, d: Number(d), raw: "？", suggest: JSON.parse(row.suggest || "[]"), result: "？", how: "keep", by: currentUser.username });

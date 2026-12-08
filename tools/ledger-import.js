@@ -427,7 +427,7 @@ async function cmdUndo(cfg, args) {
 
 /* 考勤识别的校准记录：人在考勤页上对着原图把哪些「？」格、拿不准的姓名、队伍班组定成了什么。
    写入 AI 读回去改识别——重点是人另外定的那些（给出的候选值都不对的地方） */
-const HOW_LABEL = { auto: "系统按历史考勤自动改的", suggest: "人选了候选值", manual: "人另外定的", keep: "人维持原样" };
+const HOW_LABEL = { auto: "系统按历史考勤自动改的", suggest: "人选了候选值", manual: "人另外定的", keep: "人维持原样", revert: "人又改回了「？」" };
 async function cmdCalLog(cfg, args) {
   const now = new Date();
   const month = String(args.month || (now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0")));
@@ -440,7 +440,7 @@ async function cmdCalLog(cfg, args) {
   const by = {};
   for (const it of items) by[it.how] = (by[it.how] || 0) + 1;
   console.log("  " + Object.keys(by).map((h) => (HOW_LABEL[h] || h) + " " + by[h] + " 条").join("；"));
-  const order = ["manual", "suggest", "keep", "auto"];                      // 人另外定的排在最前
+  const order = ["manual", "suggest", "keep", "auto", "revert"];          // 人另外定的排在最前
   console.log("\n" + pad("谁", 30) + pad("原来", 12) + pad("候选值", 26) + pad("最后定的", 12) + "怎么定的 · 时间");
   for (const it of items.slice().sort((a, b) => order.indexOf(a.how) - order.indexOf(b.how))) {
     const who = it.grp + "/" + it.name + (it.kind === "cell" ? " " + it.d + "日" : it.kind === "name" ? "（姓名）" : "（队伍班组）");
