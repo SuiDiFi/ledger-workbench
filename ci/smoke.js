@@ -1110,6 +1110,35 @@ function checkComposed(name, viewFile, engineFile, body) {
     const docHtml = await (await fetch(BASE + "/api-docs")).text();
     if (/### 8\.1 机台名称对照/.test(docMd) && /裸钢圈101/.test(docMd) && /立贴210/.test(docMd) && /包布1#/.test(docMd) && /### 8\.2 姓名自动校准与新员工/.test(docMd) && /<!-- gen:kq-machines --><table/.test(docHtml) && /裸钢圈101/.test(docHtml))
       ok("接口文档 8.1 机台名称对照、8.2 姓名校准与新员工（网页版和纯文本版都有，机台表由代码生成）"); else fail("kq docs", docMd.slice(docMd.indexOf("8 · 工时核对"), docMd.indexOf("8 · 工时核对") + 600));
+
+    // 意见 #4：表头词（应刭 / 应到 / 实到 / 合计）不进入人员记录；同机台多人时考勤名单里已确认的排前面（不被未确认写法顶掉）；
+    // 调取预览标出未确认格（warn / warnCount）；/api/badge/name-candidates 按工程给候选（优先写法相近与当天在岗未排其它机台，只读账号也能读）
+    const D4T = "2098-11-01";
+    await tokPost("/api/import/kaoqinwarn", { dryRun: false, data: { dates: [D4T], detail: [
+      [D4T, "周六", "白班", "钢丝压延", "", "主手", "应刭"],
+      [D4T, "周六", "白班", "带束", "C104", "主手", "假错名"],
+      [D4T, "周六", "白班", "带束", "C104", "主手", "赵铁柱"],
+      [D4T, "周六", "白班", "带束", "C104", "副手", "汪百鸣"],
+      [D4T, "周六", "白班", "压出", "B201", "主手", "刘晟全"],
+    ] } });
+    const wh4 = await jget("/api/workhour/data");
+    const rp4 = await jget("/api/workhour/roster-plan?date=" + D4T + "&shift=" + encodeURIComponent("早"));
+    const c104 = rp4.ok && rp4.plan && rp4.plan.rows.find((r) => r.label === "C104");
+    const nc1 = await jget("/api/badge/name-candidates?date=" + D4T + "&shift=" + encodeURIComponent("早") + "&proc=" + encodeURIComponent("胎面") + "&pj=" + encodeURIComponent("压出") + "&raw=" + encodeURIComponent("王钢"));
+    const nc2 = await jget("/api/badge/name-candidates?date=2098-11-09&shift=" + encodeURIComponent("早") + "&proc=" + encodeURIComponent("带束") + "&pj=" + encodeURIComponent("裁断"));
+    const ncVw = await fetch(BASE + "/api/badge/name-candidates?date=" + D4T + "&proc=" + encodeURIComponent("带束"), { headers: vwH });
+    const ncBad = await fetch(BASE + "/api/badge/name-candidates?date=bad", { headers: hdr });
+    const nc1Names = (nc1.candidates || []).map((c) => c.name);
+    const nc1Liu = (nc1.candidates || []).find((c) => c.name === "刘晟全");
+    const nc1Chen = (nc1.candidates || []).find((c) => c.name === "陈小宾");
+    if (wh4.ok && !wh4.records.some((r) => r.n === "应刭") && wh4.issues.some((i) => i.t === "badname" && i.n === "应刭")
+      && rp4.ok && c104 && c104.o === "赵铁柱" && c104.a[0] === "汪百鸣" && c104.warn && c104.warn.a1 && c104.warn.a1.st === "new" && rp4.plan.warnCount >= 1
+      && nc1.ok && nc1.gc === "压出" && nc1.hasDayKq === true && nc1Names.includes("王刚") && nc1Names.includes("王豹")
+      && nc1.candidates[0].near === true && nc1Liu && nc1Liu.usedAt === "B201" && nc1Chen && nc1Chen.onDuty === true && !nc1Chen.usedAt
+      && nc2.ok && nc2.gc === "钢裁" && nc2.hasDayKq === false && nc2.mode === "gc_roster" && nc2.candidates.some((c) => c.name === "赵铁柱")
+      && ncVw.status === 200 && ncBad.status === 400)
+      ok("意见 #4（表头词「应刭」滤掉；同机台已确认主手排前面不被未确认名顶掉；调取预览标待核对 warn/warnCount；GET /api/badge/name-candidates 按工程给候选、只读账号可读）");
+    else fail("badge name warn & candidates", JSON.stringify({ hasYing: wh4.records && wh4.records.some((r) => r.n === "应刭"), c104, warnCount: rp4.plan && rp4.plan.warnCount, nc1: { ok: nc1.ok, gc: nc1.gc, hasDayKq: nc1.hasDayKq, top: (nc1.candidates || []).slice(0, 5) }, nc2: { ok: nc2.ok, gc: nc2.gc, hasDayKq: nc2.hasDayKq, mode: nc2.mode, n: (nc2.candidates || []).length }, vw: ncVw.status, bad: ncBad.status }).slice(0, 900));
     }
 
     /* ===== 考勤识别存疑：拿不准的格子写成「？」并带原图裁片（review）、拿不准的姓名（nameReview）→ 页面读出来校准；
