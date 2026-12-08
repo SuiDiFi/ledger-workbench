@@ -79,13 +79,13 @@ const check = (name, ok, extra) => { console.log((ok ? "ok   " : "FAIL ") + name
   check("1440×900 「业务板块」收起：放得下了，淡出条收掉", !s.hasMore && !s.scrolled && s.max <= 2, s);
   await evaluate(`V2_APPEARANCE.set({ navBizOpen: true })`); await sleep(900);
 
-  // 2026-12-07 左侧栏「业务板块」多了「意见反馈」：管理员账号在 1920×1080 的完整视口下比轨高出 19px（以前刚好放得下）。
+  // 2026-12-07 左侧栏「业务板块」多了「意见反馈」（19px），2026-12-09 又多了「产量统计」（再多 40px → 合计约 59px）。
   // 「窗口够高时全部放得下」改用 1920×1200 验证；1080 下现在的样子单独记一条，别让它变成没人知道的回归。
-  // （真实浏览器里视口不到 1080 高，管理员这一列在此之前就要滚动；只读账号没有下面三组管理页面，放得下。）
+  // （真实浏览器里视口不到 1080 高，管理员这一列在此之前就要滚动；只读/录入账号没有下面三组管理页面，放得下。）
   await viewport(1920, 1080);
   await evaluate(`activateHome()`); await sleep(800);
   s = await evaluate(STATE);
-  check("1920×1080 工作台：条目比轨高一点点（多了「意见反馈」以后差 19px 左右），底边有淡出条、顶边没有", s.hasMore && !s.scrolled && s.max > 0 && s.max <= 30, s);
+  check("1920×1080 工作台：条目比轨高约 59px（多了「意见反馈」「产量统计」），底边有淡出条、顶边没有", s.hasMore && !s.scrolled && s.max > 0 && s.max <= 70, s);
 
   await viewport(1920, 1200);
   await evaluate(`activateHome()`); await sleep(800);

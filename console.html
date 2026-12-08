@@ -723,7 +723,7 @@ const GROUPS = [
   },
   {
     id: "ondemand", title: "按需查看", desc: "不在每天的流程里，需要时再打开", color: "#475569", bg: "#f1f5f9", icon: "grid",
-    items: ["kaoqin-gangxiao", "panel", "feedback"].map(MOD)
+    items: ["kaoqin-gangxiao", "panel", "feedback", "prod"].map(MOD)
   },
   {
     id: "sys", title: "系统运维", desc: "多账号角色管理、零停机在线更新（GitHub / Gitee 双线路）与备份", color: "#b91c1c", bg: "#fef2f2", icon: "settings", adminOnly: true,
@@ -943,12 +943,12 @@ const MERGED_INTO = {
   "/gangxiao": ["/kaoqin-gangxiao", "gangxiao"],
   "/kaoqin-warn": ["/kaoqin-warn-kpi", "kaoqin-warn"],
   "/kpi": ["/kaoqin-warn-kpi", "kpi"],
-  // 已下线的侧栏入口（旧书签、旧链接仍可能用到）：改开报废系统里对应的产量报表
-  "/prodembed": ["/badge", "q_daily"],   // 产量统计系统：报表已并入报废系统，页面文件仍由报废系统内嵌
-  "/yywb": ["/badge", "q_daily"]         // 压出产量工作台：页面与路由均已删除
+  // 旧书签 / 旧链接：改开独立的「产量统计」板块
+  "/prodembed": ["/prod", "daily"],
+  "/yywb": ["/prod", "daily"]
 };
-// 带内部视图的合并页（二合一页面、工时核对·加班管控）：地址自带 ?view= 时只切换视图、不重载
-const COMBO_PAGES = new Set(["/kaoqin-gangxiao", "/kaoqin-warn-kpi"]);
+// 带内部视图的合并页（二合一页面、工时核对·加班管控、产量统计）：地址自带 ?view= 时只切换视图、不重载
+const COMBO_PAGES = new Set(["/kaoqin-gangxiao", "/kaoqin-warn-kpi", "/prod"]);
 
 // 请合并页切到指定视图；子页还没上报就绪（ledger:ready）时先记下，就绪后再发
 function showModuleView(tab, view) {
@@ -970,7 +970,7 @@ function openModule(rawUrl) {
   let view = "";
   if (!mod && MERGED_INTO[basePath]) {
     mod = BY_PATH[MERGED_INTO[basePath][0]];
-    view = MERGED_INTO[basePath][1];
+    view = u.searchParams.get("view") || MERGED_INTO[basePath][1];
   }
   // 合并页地址自带的 ?view=（如子页互跳改写后的地址）：同样只切换视图，标签仍用合并页的基础地址，不触发重载
   if (mod && COMBO_PAGES.has(basePath) && u.searchParams.get("view")) view = u.searchParams.get("view");

@@ -56,12 +56,11 @@
       files: ["sys/隔离膜台账看板.html"],
     },
     {
-      // 产量统计报表内嵌在本页（原「产量统计系统」独立入口已下线），所以文件有两个
       id: "badge", path: "/badge", importKey: "badge",
       name: "报废脱节", full: "半制品报废与脱节",
-      desc: "报废记录、脱节管理、产量统计与报废日报", icon: "shield", step: 5, biz: true,
-      kw: "badge baofei 半制品报废与脱节 报废系统 报废 脱节 半制品 日激励 prodembed prod chanliang 产量统计 产量统计系统 产量日报 机台产能 组长汇总 核对报废 脱节报表",
-      files: ["sys/半制品报废与脱节系统.html", "sys/产量统计系统.html"],
+      desc: "报废记录、脱节管理与报废日报", icon: "shield", step: 5, biz: true,
+      kw: "badge baofei 半制品报废与脱节 报废系统 报废 脱节 半制品 日激励 核对报废 脱节报表",
+      files: ["sys/半制品报废与脱节系统.html"],
     },
     {
       // 回丝的收进 / 发出自 2026-12-05 起在本页「数据录入」里录（原在物料收发存「每日录入 › 回丝」），关键词里留「每日录入」方便搜
@@ -101,6 +100,14 @@
       desc: "提想法、报问题、看处理进度", icon: "message", biz: true,
       kw: "feedback yijian fankui 意见 反馈 建议 需求 问题 想法 bug",
       files: ["feedback.html"],
+    },
+    {
+      // 半制品产量统计独立板块（只读查看；产量数据在「报废脱节 › 今日填报」录入并单向同步到 prod_stat_v1）
+      id: "prod", path: "/prod",
+      name: "产量统计", full: "半制品产量统计",
+      desc: "产量日报、机台产能、人员能力、人机对照、周/月/组长汇总与明细", icon: "chart", biz: true,
+      kw: "prod prodembed yywb chanliang 半制品产量统计 产量统计 产量统计系统 产量日报 机台产能 人员能力 人机对照 产量周汇总 产量月汇总 组长产量汇总 产量明细 产量",
+      files: ["sys/产量统计系统.html"],
     },
     // ---- 系统运维（仅管理员）：说明和搜索词两个工作台各写各的（新版里各管理页是单独的条目）----
     {

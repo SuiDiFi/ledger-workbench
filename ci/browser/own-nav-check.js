@@ -59,6 +59,7 @@ const check = (name, ok, extra) => { console.log((ok ? "ok   " : "FAIL ") + name
 
   const PAGES = [
     { pane: "badge", name: "半制品报废与脱节", box: "aside.side", wait: 7000 },
+    { pane: "prod", name: "半制品产量统计", box: "aside.side", wait: 4500 },
     { pane: "kaoqin-warn-kpi", name: "工时核对 · 加班管控", box: "#tabsBar", wait: 4500 },
     { pane: "kaoqin-gangxiao", name: "考勤统计 · 岗效报表", box: "#comboBar", wait: 5500 },
   ];
