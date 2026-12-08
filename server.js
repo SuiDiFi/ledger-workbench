@@ -1194,15 +1194,18 @@ function normKqDetail(detail) {
    这里只算「谁对应哪一行」，不决定写不写：页面要先给人看预览，导入只填空格 */
 const KQ_ASSIST_RANK = { "供料": 0, "卷曲": 1, "卷取": 1, "副手": 2, "学徒": 3 };
 const KQ_PROC_MID = { "钢丝压延": "B101", "纤维压延": "B102", "剥胶": "剥胶" };
+const kqNstOk = (nst) => !nst || nst === "alias" || nst === "fix";
 function kqRosterPlan(M, date, sh, tpl, recs) {
   const kqShift = sh === "早" ? "白班" : "夜班";
   const list = ((M && M.records) || []).filter((r) => r.d === date && r.s === kqShift);
-  /* 1) 出勤侧：机台归一化分组；组长（类别为空）按工序收 */
+  /* 1) 出勤侧：机台归一化分组；组长（类别为空）按工序收。同机台多人时已确认在考勤名单的排前面（稳定排序），免得未确认的错写顶掉真正主手 */
   const mach = new Map(), leaders = {}, noMid = [], skipped = [];
   for (const r of list) {
     const role = String(r.r || "").trim(), name = String(r.n || "").trim(), proc = String(r.p || "").trim();
     if (!name) continue;
-    if (role === "组长") { (leaders[proc] = leaders[proc] || []).push(name); continue; }
+    const nst = String(r.nst || ""), ok = kqNstOk(nst), near = Array.isArray(r.near) ? r.near : [];
+    const item = { name, ok, nst, near };
+    if (role === "组长") { (leaders[proc] = leaders[proc] || []).push(item); continue; }
     const raw = String(r.m == null ? "" : r.m).trim();
     const mid = raw ? normKqMachine(proc, raw) : (KQ_PROC_MID[proc] || "");
     if (!mid) { noMid.push({ proc, role, name }); continue; }
@@ -1210,23 +1213,40 @@ function kqRosterPlan(M, date, sh, tpl, recs) {
     let g = mach.get(mid);
     if (!g) { g = { mid, raws: new Set(), main: [], assist: [] }; mach.set(mid, g); }
     g.raws.add(raw || mid);
-    if (role === "主手") g.main.push(name);
-    else g.assist.push({ name, rank: KQ_ASSIST_RANK[role] });
+    if (role === "主手") g.main.push(item);
+    else g.assist.push({ name, ok, nst, near, rank: KQ_ASSIST_RANK[role] });
+  }
+  for (const proc of Object.keys(leaders)) {
+    leaders[proc].sort((a, b) => (a.ok ? 0 : 1) - (b.ok ? 0 : 1));
   }
   for (const g of mach.values()) {
-    g.assist.sort((a, b) => a.rank - b.rank);                  /* 稳定排序：同岗位保持名单原顺序 */
+    g.main.sort((a, b) => (a.ok ? 0 : 1) - (b.ok ? 0 : 1));                               /* 稳定排序：已确认在考勤名单的在前，同级保持名单原顺序 */
+    g.assist.sort((a, b) => ((a.ok ? 0 : 1) - (b.ok ? 0 : 1)) || (a.rank - b.rank));     /* 已确认优先，再按岗位优先级（供料→卷取→副手→学徒） */
     g.assistMore = Math.max(0, g.assist.length - 3);
-    g.assist = g.assist.slice(0, 3).map((x) => x.name);
+    g.mainItems = g.main;
+    g.assistItems = g.assist.slice(0, 3);
+    g.main = g.mainItems.map((x) => x.name);
+    g.assist = g.assistItems.map((x) => x.name);
   }
-  /* 2) 报废页侧：模板行按机台号 / 组长工序匹配；cur 是这一行现在已填的姓名 */
+  /* 2) 报废页侧：模板行按机台号 / 组长工序匹配；cur 是这一行现在已填的姓名；warn 标出对不上考勤名单的格 */
   const rows = [], openMids = new Set(mach.keys()), leaderProcs = new Set(Object.keys(leaders));
+  let warnCount = 0;
+  const pickWarn = (slots) => {
+    const w = {};
+    let any = false;
+    for (const [k, it] of slots) {
+      if (it && !it.ok) { w[k] = { st: it.nst || "new", near: it.near || [] }; any = true; warnCount++; }
+    }
+    return any ? w : undefined;
+  };
   tpl.forEach((t, i) => {
     if (t.sh !== sh || t.rt === "值班长") return;
     const cur = (recs && recs[date + "|" + i]) || {};
     if (t.rt === "组长") {
       if (!leaderProcs.has(t.pt)) return;
       const l = leaders[t.pt];
-      rows.push({ i, kind: "leader", label: "组长 · " + t.pt, o: l[0], oExtra: l.slice(1), a: [], raws: [t.pt], cur: { o: cur.o, a1: cur.a1, a2: cur.a2, a3: cur.a3 } });
+      const warn = pickWarn([["o", l[0]]]);
+      rows.push({ i, kind: "leader", label: "组长 · " + t.pt, o: l[0].name, oExtra: l.slice(1).map((x) => x.name), a: [], raws: [t.pt], cur: { o: cur.o, a1: cur.a1, a2: cur.a2, a3: cur.a3 }, warn });
       return;
     }
     if (t.rt !== "机台") return;
@@ -1235,12 +1255,15 @@ function kqRosterPlan(M, date, sh, tpl, recs) {
     const g = mach.get(key);
     if (!g) return;
     openMids.delete(key);
-    rows.push({ i, kind: "machine", label: t.mid, sub: t.pt, o: g.main[0] || "", oExtra: g.main.slice(1), a: g.assist, assistMore: g.assistMore, raws: [...g.raws], cur: { o: cur.o, a1: cur.a1, a2: cur.a2, a3: cur.a3 } });
+    const warn = pickWarn([["o", g.mainItems[0]], ["a1", g.assistItems[0]], ["a2", g.assistItems[1]], ["a3", g.assistItems[2]]]);
+    rows.push({ i, kind: "machine", label: t.mid, sub: t.pt, o: g.main[0] || "", oExtra: g.main.slice(1), a: g.assist, assistMore: g.assistMore, raws: [...g.raws], cur: { o: cur.o, a1: cur.a1, a2: cur.a2, a3: cur.a3 }, warn });
   });
   const unmatchedMids = [...openMids].sort();
   const unmatchedLeaders = [...leaderProcs].filter((p) => !tpl.some((t) => t.sh === sh && t.rt === "组长" && t.pt === p));
   rows.sort((x, y) => x.i - y.i);
-  return { rows, noMid, skipped, unmatchedMids, unmatchedLeaders, mach, leaders, window: (M && M.window) || null, nPeople: list.length, date, sh };
+  const leaderNames = {};
+  for (const [p, arr] of Object.entries(leaders)) leaderNames[p] = arr.map((x) => x.name);
+  return { rows, warnCount, noMid, skipped, unmatchedMids, unmatchedLeaders, mach, leaders: leaderNames, window: (M && M.window) || null, nPeople: list.length, date, sh };
 }
 /* 与 /api/workhour/data 同一份出勤模型（已归一化）；读不到时返回 null，调用方按「没有出勤名单」处理 */
 async function loadKqRosterModel() {
@@ -1276,6 +1299,18 @@ async function lsJson(key, fallback) {
    - 其余：考勤统计（所有月份）里都没有 → 新员工，由 kqEnrollRun 判断要不要自动录入 */
 const KQ_NEW_TEAM = "新员";
 const KQ_PROC_GC = { "压出": "压出", "钢丝圈": "钢丝圈", "带束": "钢裁", "帘布": "帘裁", "钢丝压延": "压延", "纤维压延": "压延", "剥胶": "钢裁" };
+const BD_PT_GC = {
+  "压出": "压出", "胎面": "压出", "胎侧": "压出", "内衬": "压出", "垫胶": "压出", "薄通": "压出",
+  "带束": "钢裁", "剥胶": "钢裁", "钢裁": "钢裁",
+  "帘布": "帘裁", "大冠带": "帘裁", "小冠带": "帘裁", "45度包布": "帘裁", "帘裁": "帘裁",
+  "钢丝圈": "钢丝圈", "钢丝缠绕": "钢丝圈", "立贴": "钢丝圈", "卧贴": "钢丝圈", "三复合卧贴": "钢丝圈", "包布": "钢丝圈",
+  "压延": "压延", "钢丝压延": "压延", "纤维压延": "压延",
+  "半制品": "值班长", "值班长": "值班长",
+};
+const bdProcToGc = (proc, pj) => {
+  const p = String(proc || "").trim(), j = String(pj || "").trim();
+  return BD_PT_GC[p] || KQ_PROC_GC[p] || BD_PT_GC[j] || KQ_PROC_GC[j] || kqGcNorm(p || j);
+};
 const KQ_POST_GW = { "剥胶": "剥胶工", "学徒": "培训生", "徒弟": "培训生", "新员工": "培训生" };
 const kqGcNorm = (g) => { const s = String(g || "").trim(); return s === "帘布" ? "帘裁" : s === "带束" ? "钢裁" : s; };
 /* 新员工的岗位怎么记：出勤名单的岗位照记（剥胶 → 剥胶工、学徒 → 培训生）；压出带上机台名（胎面卷取、内衬供料），与考勤表里的写法一致 */
@@ -1378,7 +1413,12 @@ async function kqCalSource(cand) {
   let idx = null;
   try { idx = await kqNameIndex(); } catch (e) { console.error("[出勤名单姓名校准] 读考勤名单失败", e.message); }
   if (!idx) return;
-  const badWords = new Set(["离职", "辞职", "旷离", "停机", "调岗", "请假", "胎面", "胎侧", "内衬", "垫胶", "冠带", "包布", "立贴", "卧贴", "三复合", "裸钢圈", "零度", "薄通"]);
+  const badWords = new Set([
+    "离职", "辞职", "旷离", "停机", "调岗", "请假", "休假", "调休", "公休", "休息", "待岗", "未到",
+    "应到", "应刭", "实到", "缺勤", "出勤", "合计", "总计", "小计", "人数",
+    "白班", "夜班", "早班", "晚班", "日期", "班次", "工序", "机台", "岗位", "姓名", "备注",
+    "胎面", "胎侧", "内衬", "垫胶", "冠带", "包布", "立贴", "卧贴", "三复合", "裸钢圈", "零度", "薄通",
+  ]);
   const postWords = new Set();
   const dayNames = new Map();
   for (const d of cand.days) {
@@ -6557,10 +6597,156 @@ const server = http.createServer(async (req, res) => {
           const s = String(raw == null ? "" : raw).slice(0, 40);
           if (s in map) continue;
           const pr = resolve(s, month ? month + "-01" : "");
-          map[s] = pr ? { status: pr.status, persons: pr.persons.map((p) => p.name), text: pr.text, fix: pr.fix } : { status: "unknown", persons: [], text: s, fix: null };
+          map[s] = pr
+            ? { status: pr.status, persons: pr.persons.map((p) => p.name), text: pr.text, fix: pr.fix, near: pr.near || [] }
+            : { status: "noroster", persons: [], text: s, fix: null, near: [] };
         }
         return json(res, 200, { ok: true, month, map });
       } catch (e) { return json(res, 400, { ok: false, error: String((e && e.message) || e) }); }
+    }
+
+    /* 今日填报姓名标黄点选替换用的候选人清单（只读，不改任何数据）。
+       参数：date=YYYY-MM-DD，shift=早|夜（可选），proc=制品/工序（如 钢丝压延/胎面/带束），pj=大工序（可选），raw=当前格原文（可选，用来把只差一字的排最前面），row=当前模板行号（可选，不算「已在其它机台」）。
+       口径：同工程优先；当天考勤已有记录时，当天考勤在岗且本班未排其它机台的排最前；当天还没导入考勤时退回本工程考勤名单（本班未排其它机台的在前） */
+    if (req.method === "GET" && pathname === "/api/badge/name-candidates") {
+      const date = String(url.searchParams.get("date") || "").trim();
+      const rawSh = String(url.searchParams.get("shift") || "").trim();
+      const sh = (rawSh === "夜" || rawSh === "夜班" || rawSh === "晚班") ? "夜" : (rawSh ? "早" : "");
+      const proc = String(url.searchParams.get("proc") || "").trim();
+      const pj = String(url.searchParams.get("pj") || "").trim();
+      const raw = String(url.searchParams.get("raw") || "").trim().slice(0, 40);
+      const rowIdx = url.searchParams.get("row") != null && url.searchParams.get("row") !== "" ? Number(url.searchParams.get("row")) : -1;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(res, 400, { ok: false, error: "参数 date 应为 YYYY-MM-DD" });
+      try {
+        const month = date.slice(0, 7), day = Number(date.slice(8, 10));
+        let rosterMonth = month;
+        let people = db.prepare("SELECT grp, name, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ?").all(month);
+        if (!people.length) {
+          const latest = db.prepare("SELECT MAX(month) AS m FROM kaoqin_people").get();
+          if (latest && latest.m) {
+            rosterMonth = latest.m;
+            people = db.prepare("SELECT grp, name, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ?").all(rosterMonth);
+          }
+        }
+        const gc = bdProcToGc(proc, pj);
+        // 收集当天考勤格（只有在考勤月份就是当月时才读当天）
+        const dayCode = new Map();
+        let hasDayKq = false;
+        if (rosterMonth === month && day >= 1 && day <= 31) {
+          const dRows = db.prepare("SELECT name, code FROM kaoqin_days WHERE month = ? AND d = ?").all(month, day);
+          for (const r of dRows) {
+            const c = String(r.code || "").trim();
+            if (!c) continue;
+            const b = kqSplitName(r.name).base;
+            if (!b) continue;
+            if (!dayCode.has(b) || kqCodeDay(c) > kqCodeDay(dayCode.get(b))) dayCode.set(b, c);
+          }
+        }
+        // 按 base 名去重，并先筛同工程；若该工程没人（例如未知工序）退回全员
+        const dedup = (arr) => {
+          const m = new Map();
+          for (const p of arr) {
+            const b = kqSplitName(p.name).base;
+            if (!b || m.has(b)) continue;
+            m.set(b, { name: b, grp: p.grp || "", banzu: p.banzu || "", gc: kqGcNorm(p.gongcheng), gw: p.gangwei || "" });
+          }
+          return [...m.values()];
+        };
+        const allPeople = dedup(people);
+        let pool = gc ? allPeople.filter((p) => p.gc === gc) : allPeople;
+        let mode = gc && pool.length ? "gc_roster" : "all_roster";
+        if (!pool.length) pool = allPeople;
+        // 看这个工程里当天有没有考勤格（有至少一条即视为当天考勤已录入）
+        for (const p of pool) { if (dayCode.has(p.name)) { hasDayKq = true; break; } }
+        if (hasDayKq) mode = "day_kq";
+
+        // 本班已在其它机台/行出现过的人（badge_v3 当前日期同班次 + 出勤名单当天同班次）；同时记录本机台与当天出勤名单里的人
+        const usedAt = new Map();
+        const selfRoster = new Set();
+        const dayRoster = new Set();
+        const bRow = db.prepare("SELECT value FROM ls_store WHERE key = 'badge_v3'").get();
+        let bDoc = null;
+        try { bDoc = bRow && bRow.value ? JSON.parse(String(bRow.value)) : null; } catch (e) {}
+        if (bDoc && Array.isArray(bDoc.tpl) && bDoc.recs) {
+          bDoc.tpl.forEach((t, i) => {
+            if (i === rowIdx) return;
+            if (sh && t.sh !== sh) return;
+            const rec = bDoc.recs[date + "|" + i];
+            if (!rec) return;
+            const label = t.rt === "机台" ? t.mid : (t.rt === "组长" ? "组长·" + t.pt : t.rt);
+            for (const f of NM_FIELDS) {
+              const v = String(rec[f] || "").trim();
+              if (v && !usedAt.has(v)) usedAt.set(v, label);
+            }
+          });
+        }
+        if (sh) {
+          const M = await loadKqRosterModel();
+          const kqShift = sh === "早" ? "白班" : "夜班";
+          if (M && Array.isArray(M.records)) {
+            const selfRow = (bDoc && Array.isArray(bDoc.tpl) && rowIdx >= 0 && bDoc.tpl[rowIdx]) ? bDoc.tpl[rowIdx] : null;
+            const selfMid = selfRow && selfRow.rt === "机台" ? normKqMachineBase("", selfRow.mid || "") : "";
+            for (const r of M.records) {
+              if (r.d !== date || r.s !== kqShift || !r.n) continue;
+              if (kqNstOk(r.nst)) dayRoster.add(r.n);
+              const mid = r.m ? normKqMachineBase("", r.m) : (KQ_PROC_MID[r.p] || "");
+              if (selfMid && mid === selfMid) {
+                if (kqNstOk(r.nst)) selfRoster.add(r.n);
+                continue;
+              }
+              if (!usedAt.has(r.n)) usedAt.set(r.n, mid || r.p || "出勤名单");
+            }
+          }
+        }
+
+        // 写法相近（near）集合：基于 raw 用 nmParse + whEdit1 找，哪怕跨工程也一并带出标在最前
+        const nearSet = new Set();
+        if (raw) {
+          const resolve = await kqNameResolver();
+          const pr = resolve ? resolve(raw, date) : null;
+          if (pr && Array.isArray(pr.near)) pr.near.forEach((n) => nearSet.add(n));
+          const cleanRaw = nmClean(raw);
+          if (cleanRaw) {
+            for (const p of allPeople) {
+              if (whEdit1(cleanRaw, p.name) || (cleanRaw.length >= 2 && p.name.endsWith(cleanRaw))) nearSet.add(p.name);
+            }
+          }
+        }
+
+        // 组装候选清单（pool 里的所有人 + 跨工程的 near / 本机出勤名单候选）
+        const inPool = new Set(pool.map((p) => p.name));
+        const extra = allPeople.filter((p) => (nearSet.has(p.name) || selfRoster.has(p.name)) && !inPool.has(p.name));
+        const candidates = [...extra, ...pool].map((p) => {
+          const code = dayCode.get(p.name) || "";
+          const onDuty = code ? kqCodeDay(code) > 0 : dayRoster.has(p.name);
+          const u = usedAt.get(p.name) || "";
+          return {
+            name: p.name,
+            gw: p.gw,
+            grp: p.grp,
+            banzu: p.banzu,
+            gc: p.gc,
+            sameGc: !gc || p.gc === gc,
+            code,
+            onDuty,
+            selfMach: selfRoster.has(p.name),
+            usedAt: u,
+            near: nearSet.has(p.name),
+          };
+        });
+        candidates.sort((a, b) => {
+          if (a.selfMach !== b.selfMach) return a.selfMach ? -1 : 1;
+          if (a.near !== b.near) return a.near ? -1 : 1;
+          if (a.sameGc !== b.sameGc) return a.sameGc ? -1 : 1;
+          if ((hasDayKq || dayRoster.size) && a.onDuty !== b.onDuty) return a.onDuty ? -1 : 1;
+          const au = a.usedAt ? 1 : 0, bu = b.usedAt ? 1 : 0;
+          if (au !== bu) return au - bu;
+          return a.name.localeCompare(b.name, "zh-CN");
+        });
+        return json(res, 200, { ok: true, date, shift: sh, proc, gc, rosterMonth, hasDayKq, mode, candidates });
+      } catch (e) {
+        return json(res, 500, { ok: false, error: String((e && e.message) || e) });
+      }
     }
 
     /* 页面打开时：把云端台账里写错的姓名按考勤名单改正（与保存时同一条规则，见 nmParse）。

@@ -153,9 +153,31 @@ select.inp{padding-right:26px;cursor:pointer}
 }
 .tb input.cell:hover{border-color:#dbe4f0;background:#fff}
 .tb input.cell:focus{border-color:#93b4f5;background:#fff;box-shadow:0 0 0 2px rgba(37,99,235,.13)}
-/* 姓名格有疑问（两人写在一格 / 多了符号）：不拦保存，标出来并说明 */
-.tb input.cell.nm-warn{border-color:#f59e0b;background:#fffbeb;color:#92400e}
+/* 姓名格有疑问（两人写在一格 / 多了符号 / 考勤名单里对不上）：不拦保存，标出来并说明，点击可从本工程候选替换 */
+.tb input.cell.nm-warn{border-color:#f59e0b;background:#fffbeb;color:#92400e;cursor:pointer}
 .tb input.cell.nm-warn:focus{border-color:#f59e0b;box-shadow:0 0 0 2px rgba(245,158,11,.2)}
+.nm-pop{position:fixed;z-index:2600;width:348px;max-width:calc(100vw - 16px);max-height:390px;background:#fff;border:1px solid #d7e2f1;border-radius:10px;box-shadow:0 14px 32px rgba(15,23,42,.18);display:flex;flex-direction:column;overflow:hidden;font-size:12px;color:#1e293b}
+.nm-pop-h{display:flex;align-items:center;gap:6px;padding:8px 10px;background:#fffbeb;border-bottom:1px solid #fde68a}
+.nm-pop-h b{color:#92400e;font-size:12.5px}
+.nm-pop-h .nm-x{margin-left:auto;border:0;background:transparent;color:#92400e;cursor:pointer;font-size:16px;line-height:1;padding:0 4px}
+.nm-pop-s{padding:6px 10px;border-bottom:1px solid #edf2f7;background:#f8fafc}
+.nm-pop-s input{width:100%;box-sizing:border-box;border:1px solid #d7e2f1;border-radius:6px;padding:4px 8px;font-size:12px;outline:none;background:#fff}
+.nm-pop-s input:focus{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,.12)}
+.nm-pop-b{overflow-y:auto;padding:8px 10px 10px;flex:1}
+.nm-pop-sec{font-size:11px;color:#64748b;margin:8px 0 4px;font-weight:600}
+.nm-pop-sec:first-child{margin-top:0}
+.nm-pop-list{display:flex;flex-wrap:wrap;gap:5px}
+.nm-chip{border:1px solid #dbe4f0;background:#f8fafc;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px;color:#1e293b;display:inline-flex;align-items:center;gap:4px;line-height:1.3;font-family:inherit}
+.nm-chip:hover{border-color:#2563eb;background:#eff6ff;color:#1d4ed8}
+.nm-chip.self{border-color:#10b981;background:#ecfdf5;color:#065f46;font-weight:600}
+.nm-chip.self:hover{border-color:#059669;background:#d1fae5}
+.nm-chip.near{border-color:#f59e0b;background:#fffbeb;color:#92400e;font-weight:600}
+.nm-chip.near:hover{border-color:#d97706;background:#fef3c7}
+.nm-chip.used{opacity:.76}
+.nm-chip .sub{font-size:10.5px;color:#64748b;font-weight:400}
+.nm-pop details{margin-top:8px}
+.nm-pop summary{cursor:pointer;font-size:11px;color:#64748b;font-weight:600;user-select:none;padding:2px 0}
+.kq-warn-pill{display:inline-block;margin-left:3px;padding:0 4px;border-radius:4px;background:#fef3c7;color:#92400e;font-size:10px;font-weight:600;vertical-align:1px;cursor:help}
 .tb input.num{text-align:right;font-variant-numeric:tabular-nums}
 /* 去掉数字框的上下调节箭头：窄格里箭头会把输入区挤没，且方向键导航已接管上下换行 */
 .tb input.num::-webkit-outer-spin-button,
@@ -1356,7 +1378,7 @@ function renderEntry(){
     })()}
     <div class="sp"></div>
     <span class="muted mini">已填 <b id="eFill">0</b>/${rows.filter(x=>x.t.rt==='机台').length} 台</span>
-    <span class="tag g3" id="eNm" style="display:none" title="本班有姓名格看着像两个人写在一格，或名字里多了符号。鼠标放到黄色姓名格上看说明；统计时两人一格按两个人各记一份"></span>
+    <span class="tag g3" id="eNm" style="display:none;cursor:pointer" title="本班有姓名格未在考勤名单，或看着像两个人写在一格 / 多了符号。点击跳转到下一处并打开候选替换"></span>
     <div class="seg" id="eCols" title="隐藏不常填的列，表格变窄不用左右拖">
       <button data-act="colToggle" data-c="bonus" class="${UI.ecols.bonus?'on':''}" title="隐藏 报废奖惩 / 脱节奖惩 / 行计">奖惩</button>
       <button data-act="colToggle" data-c="helper" class="${UI.ecols.helper?'on':''}" title="隐藏 副手2、副手3">副手2·3</button>
@@ -1499,7 +1521,13 @@ function entryBody(rows,dc,sh){
    - 两人一格的原样留着（一台机只有四个姓名格，格子真不够）：「个人查询」「每日公布」「岗效报表」拆成两个人、各记一份
    - 整名写错、对不上名单的，到岗效报表的「姓名对照表」里指定是名单里的谁
    这里只做当场提醒和标黄，不拦着保存 */
-function nameIssue(v){
+function nmEntry(v,date){
+  const s=String(v==null?'':v).trim();
+  if(!s) return null;
+  const m=String(date||UI.ed||DB.month).slice(0,7);
+  return NM.map[m+'\u0001'+s]||NM.map[DB.month+'\u0001'+s]||null;
+}
+function nameIssue(v,date){
   const s=String(v==null?'':v).trim();
   if(!s) return '';
   const core=s.replace(/^[\s.,，。、;；:：'"“”‘’\-—_+·]+|[\s.,，。、;；:：'"“”‘’\-—_+·]+$/g,'');
@@ -1507,25 +1535,37 @@ function nameIssue(v){
   if(/[\/、,，;；&＆|·]/.test(s)) return '名字里有分隔符，像是两个人写在一格：统计时按两个人各记一份，能分开的请分到两个格子';
   if(/[\u4e00-\u9fa5]\s+[\u4e00-\u9fa5]/.test(s)) return '名字中间有空格，像是两个人写在一格：统计时按两个人各记一份，能分开的请分到两个格子';
   if(s.replace(/\s/g,'').length>=5) return '像是一格写了两个人：统计时按两个人各记一份；其实是一个名字打错的，对得上考勤名单会自动改';
+  const e=nmEntry(s,date);
+  if(e){
+    if(e.status==='unknown') return '考勤名单里没有「'+s+'」：点击这格可从本工程在岗候选里直接替换';
+    if(e.status==='near') return '考勤名单里没有「'+s+'」'+(e.near&&e.near.length?'（疑似：'+e.near.join('、')+'）':'')+'：点击这格可直接点选替换';
+    if(e.status==='partial') return '这一格有对不上考勤名单的字：点击这格可核对替换';
+    if(e.status==='ambiguous') return '考勤名单里有多个「'+s+'」，点击这格核对';
+  }
   return '';
 }
 /* 有疑问的姓名格按字数撑宽：两个人的名字写在一格有 5~7 个字，80px 的格子里后半截被挡住，看不出是两个人 */
 function nmMinWidth(v){ const n=String(v==null?'':v).trim().length; return n>=5?Math.ceil(n*13.5+16):0; }
 /* 姓名格输入框：已有的可疑写法直接标黄（说明放在鼠标提示里），并撑宽到能看全 */
 function nameInput(i,f,v,ph){
-  const iss=nameIssue(v), w=nmMinWidth(v);
+  const iss=nameIssue(v,UI.ed), w=nmMinWidth(v);
   return `<input class="cell${iss?' nm-warn':''}" list="dlPeople" data-i="${i}" data-f="${f}" value="${esc(v||'')}"${ph?` placeholder="${ph}"`:''}${iss?` title="${esc(iss)}"`:''}${w?` style="min-width:${w}px"`:''}>`;
 }
 /* 一个姓名格现在的样子：有疑问的标黄（说明放鼠标提示里）、按字数撑宽 */
 function paintNameCell(el,v){
-  const iss=nameIssue(v), w=nmMinWidth(v);
+  const iss=nameIssue(v,UI.ed), w=nmMinWidth(v);
   el.classList.toggle('nm-warn', !!iss);
   if(iss) el.title=iss; else el.removeAttribute('title');
   el.style.minWidth=w?w+'px':'';
 }
+/* 刷新当前录入表全部姓名格的标黄状态（nmLoad 异步拉回考勤名单归属后调用） */
+function paintAllNameCells(){
+  $$('#eTbl input[data-f="o"],#eTbl input[data-f="a1"],#eTbl input[data-f="a2"],#eTbl input[data-f="a3"]').forEach(el=>paintNameCell(el,el.value));
+  paintNameBadge();
+}
 /* 姓名格离开时：按考勤名单自动改正（规则在服务端，见 nmParse；与保存、导入、打开页面时是同一条）。
    能改的当场改进格子并保存：多了符号 / 空格的、多打了一个字的、同一个名字打错了一遍的、对照表里指定过的。
-   两人一格、整名写错的改不了：只记下它在名单里对应的人（统计时用），格子照旧标黄提醒 */
+   两人一格、整名写错的改不了：只记下它在名单里对应的人（统计时用），格子照旧标黄提醒，点击可点选替换 */
 function nmAutoFix(el){
   const i=+el.dataset.i, f=el.dataset.f;
   if(!Number.isFinite(i)||!/^(o|a1|a2|a3)$/.test(f)) return;
@@ -1536,12 +1576,15 @@ function nmAutoFix(el){
     if(!e) return;
     if(UI.ed!==date) return;                         // 用户已经换到别的日期：只记名单归属，不动格子
     const cur=DB.recs[date+'|'+i];
+    const box=document.querySelector('#eTbl input[data-i="'+i+'"][data-f="'+f+'"]');
     if(e.fix&&cur&&String(cur[f]==null?'':cur[f]).trim()===v){   // 离开格子后这一格没再被改过才改
       cur[f]=e.fix; save();
-      const box=document.querySelector('#eTbl input[data-i="'+i+'"][data-f="'+f+'"]');
       if(box){ box.value=e.fix; paintNameCell(box,e.fix); }
       paintEntry();
       toast('已按考勤名单把「'+v+'」改成「'+e.fix+'」');
+    } else if(box&&String(box.value==null?'':box.value).trim()===v){
+      paintNameCell(box,v);
+      paintNameBadge();
     }
   });
 }
@@ -1566,9 +1609,140 @@ function nmLoad(){
   });
   if(!byM[DB.month]) byM[DB.month]=new Set();
   return Promise.all(Object.keys(byM).filter((m)=>byM[m].size).map((m)=>nmQuery([...byM[m]],m+'-01'))).then(()=>{
-    /* 名单归属到了：按人的几张表重画。今日填报只重画数字（整表重画会把正在填的格子冲掉） */
-    if(UI.v==='entry') paintEntry();
+    /* 名单归属到了：按人的几张表重画。今日填报只刷标黄和数字（整表重画会把正在填的格子冲掉） */
+    if(UI.v==='entry'){ paintAllNameCells(); paintEntry(); }
     else if(UI.v==='bulletin'||UI.v==='person'||UI.v==='month') render();
+  });
+}
+/* ---------- 标黄姓名格：点选候选替换浮层 ---------- */
+let NM_POP=null;
+function nmClosePicker(){
+  if(!NM_POP) return;
+  try{ NM_POP.el.remove(); }catch(e){}
+  document.removeEventListener('mousedown', NM_POP.onOut, true);
+  document.removeEventListener('keydown', NM_POP.onKey, true);
+  window.removeEventListener('resize', nmClosePicker);
+  NM_POP=null;
+}
+function nmApplyPick(el, picked){
+  const i=+el.dataset.i, f=el.dataset.f;
+  if(!Number.isFinite(i)||!/^(o|a1|a2|a3)$/.test(f)) return;
+  const old=String(el.value==null?'':el.value).trim();
+  const r=recOf(UI.ed,i);
+  r[f]=picked;
+  el.value=picked;
+  const m=String(UI.ed||DB.month).slice(0,7);
+  NM.map[m+'\u0001'+picked]={status:'ok',persons:[picked],text:picked,fix:null,near:[]};
+  paintNameCell(el,picked);
+  if(f==='o'){ const tt=DB.tpl[i]; if(tt) syncProdShift(UI.ed, tt.sh); }
+  save();
+  paintEntry();
+  nmClosePicker();
+  toast(old&&old!==picked ? ('已将「'+old+'」替换为「'+picked+'」') : ('已填入「'+picked+'」'));
+}
+function nmPlacePop(pop, anchor){
+  const rect=anchor.getBoundingClientRect();
+  const pw=Math.min(348, window.innerWidth-16), ph=Math.min(390, window.innerHeight-24);
+  let left=rect.left;
+  if(left+pw>window.innerWidth-8) left=Math.max(8, window.innerWidth-pw-8);
+  let top=rect.bottom+4;
+  if(top+ph>window.innerHeight-8 && rect.top-ph-4>=8) top=rect.top-ph-4;
+  else if(top+ph>window.innerHeight-8) top=Math.max(8, window.innerHeight-ph-8);
+  pop.style.left=Math.round(left)+'px';
+  pop.style.top=Math.round(top)+'px';
+}
+async function nmOpenPicker(el){
+  nmClosePicker();
+  const i=+el.dataset.i, f=el.dataset.f;
+  if(!Number.isFinite(i)||!/^(o|a1|a2|a3)$/.test(f)) return;
+  const t=DB.tpl[i]||{};
+  const raw=String(el.value==null?'':el.value).trim();
+  if(!raw) return;
+  const pop=document.createElement('div');
+  pop.className='nm-pop'; pop.id='nmPickPop';
+  const rowTitle=(t.rt==='机台'?t.mid:(t.rt==='组长'?'组长·'+t.pt:t.rt||''))+(t.pt&&t.rt==='机台'?' · '+t.pt:'');
+  pop.innerHTML=`<div class="nm-pop-h">
+      <b>「${esc(raw)}」替换候选</b>
+      <span class="muted mini">${esc(rowTitle)}</span>
+      <button type="button" class="nm-x" title="关闭">×</button>
+    </div>
+    <div class="nm-pop-s"><input type="text" id="nmPopQ" placeholder="输入姓名或岗位筛选（直接点击下方姓名替换）"></div>
+    <div class="nm-pop-b"><div class="muted mini" style="padding:10px 0">正在读取本工程考勤候选…</div></div>`;
+  document.body.appendChild(pop);
+  nmPlacePop(pop, el);
+  const onOut=e=>{ if(!pop.contains(e.target) && e.target!==el) nmClosePicker(); };
+  const onKey=e=>{ if(e.key==='Escape'){ e.stopPropagation(); nmClosePicker(); } };
+  document.addEventListener('mousedown', onOut, true);
+  document.addEventListener('keydown', onKey, true);
+  window.addEventListener('resize', nmClosePicker);
+  NM_POP={ el: pop, anchor: el, onOut, onKey };
+  pop.querySelector('.nm-x').onclick=nmClosePicker;
+
+  let data=null;
+  try{
+    const qs='date='+encodeURIComponent(UI.ed)+'&shift='+encodeURIComponent(UI.esh)+'&proc='+encodeURIComponent(t.pt||'')+'&pj='+encodeURIComponent(t.pj||'')+'&raw='+encodeURIComponent(raw)+'&row='+encodeURIComponent(String(i));
+    const r=await fetch('/api/badge/name-candidates?'+qs,{cache:'no-store'});
+    data=await r.json();
+  }catch(err){ data={ok:false,error:err.message}; }
+  if(!NM_POP || NM_POP.el!==pop) return;
+  const body=pop.querySelector('.nm-pop-b');
+  if(!data || !data.ok){
+    body.innerHTML=`<div class="note warn mini">候选读取失败：${esc((data&&data.error)||'网络无响应')}</div>`;
+    return;
+  }
+  const cands=data.candidates||[];
+  const renderList=(qStr)=>{
+    const kw=String(qStr||'').trim().toLowerCase();
+    const hit=kw ? cands.filter(c=>c.name.toLowerCase().includes(kw)||(c.gw||'').toLowerCase().includes(kw)||(c.grp||'').toLowerCase().includes(kw)) : cands;
+    if(!hit.length){
+      body.innerHTML='<div class="muted mini" style="padding:10px 0">没有匹配的候选人，可直接在表格里手动输入。</div>';
+      return;
+    }
+    const chip=c=>{
+      const cls='nm-chip'+(c.selfMach?' self':(c.near?' near':''))+(c.usedAt?' used':'');
+      const subs=[];
+      if(c.gw) subs.push(c.gw);
+      if(c.code && data.hasDayKq) subs.push(c.code);
+      if(c.usedAt) subs.push('已在 '+c.usedAt);
+      else if(!c.sameGc && c.gc) subs.push(c.gc);
+      const tip=(c.grp?c.grp+' · ':'')+(c.gc||'')+(c.gw?' · '+c.gw:'')+(c.usedAt?'（本班已在 '+c.usedAt+'）':'');
+      return `<button type="button" class="${cls}" data-pick="${esc(c.name)}" title="${esc(tip)}">${esc(c.name)}${subs.length?`<span class="sub">${esc(subs.join(' · '))}</span>`:''}</button>`;
+    };
+    const sec=(title,arr)=>arr.length?`<div class="nm-pop-sec">${title}（${arr.length}）</div><div class="nm-pop-list">${arr.map(chip).join('')}</div>`:'';
+    let h='';
+    if(!data.hasDayKq){
+      h+=`<div class="muted mini" style="margin-bottom:6px">${esc(data.date)} 当天考勤尚未导入，显示${data.gc?'「'+esc(data.gc)+'」':'全部'}考勤名单（${esc(data.rosterMonth)}）</div>`;
+    }
+    const selfM=hit.filter(c=>c.selfMach);
+    const near=hit.filter(c=>!c.selfMach && c.near);
+    const rest=hit.filter(c=>!c.selfMach && !c.near);
+    h+=sec('本机出勤名单（推荐）', selfM);
+    h+=sec('写法相近', near);
+    if(data.hasDayKq){
+      const free=rest.filter(c=>c.onDuty && !c.usedAt);
+      const used=rest.filter(c=>c.onDuty && c.usedAt);
+      const off=rest.filter(c=>!c.onDuty);
+      h+=sec('当天本工程在岗 · 未排其它机台（推荐）', free);
+      h+=sec('当天本工程在岗 · 本班已在其它机台', used);
+      if(off.length){
+        if(kw) h+=sec('本工程其余人员（当天未记在岗）', off);
+        else h+=`<details><summary>本工程其余人员（当天未记在岗，${off.length} 人）</summary><div class="nm-pop-list" style="margin-top:5px">${off.map(chip).join('')}</div></details>`;
+      }
+    }else{
+      const free=rest.filter(c=>!c.usedAt);
+      const used=rest.filter(c=>c.usedAt);
+      h+=sec('本班未排其它机台（推荐）', free);
+      h+=sec('本班已在其它机台', used);
+    }
+    body.innerHTML=h;
+  };
+  renderList('');
+  const qInp=pop.querySelector('#nmPopQ');
+  qInp.addEventListener('input',()=>renderList(qInp.value));
+  body.addEventListener('click',e=>{
+    const btn=e.target.closest('button[data-pick]');
+    if(!btn) return;
+    nmApplyPick(el, btn.dataset.pick);
   });
 }
 window.addEventListener('pgsync:booted',()=>{ nmLoad(); });
@@ -1618,11 +1792,32 @@ function statTag(s,d){
 }
 
 function afterEntry(dc,sh){
+  nmClosePicker();
   const tb=$('#eTbl');
   if(!tb) return;
+  tb.addEventListener('click',e=>{
+    const el=e.target;
+    if(el && el.tagName==='INPUT' && el.classList.contains('nm-warn') && el.dataset.i!=null && /^(o|a1|a2|a3)$/.test(el.dataset.f||'')){
+      nmOpenPicker(el);
+    }
+  });
+  const eNm=$('#eNm');
+  if(eNm){
+    let nmCur=-1;
+    eNm.onclick=()=>{
+      const list=$$('#eTbl input.nm-warn');
+      if(!list.length) return;
+      nmCur=(nmCur+1)%list.length;
+      const box=list[nmCur];
+      box.scrollIntoView({block:'center',behavior:'smooth'});
+      box.focus();
+      nmOpenPicker(box);
+    };
+  }
   tb.addEventListener('input',e=>{
     const el=e.target;
     if(!el.dataset || el.dataset.i==null) return;
+    if(NM_POP && NM_POP.anchor===el) nmClosePicker();
     onEntryInput(el);
   });
   tb.addEventListener('change',e=>{
@@ -2706,13 +2901,14 @@ async function pullKqRoster(){
   kqShowPlan(date,sh,P);
 }
 
-/* 预览里的一格：现状 → 将要填入的值 */
-function kqCell(cur,v){
+/* 预览里的一格：现状 → 将要填入的值；w 有值表示该姓名未在考勤名单 */
+function kqCell(cur,v,w){
   cur=String(cur==null?'':cur).trim(); v=String(v==null?'':v).trim();
+  const pill=w?`<span class="kq-warn-pill" title="${esc(w.st==='suspect'&&w.near&&w.near.length?('疑似写错，考勤名单相近：'+w.near.join('、')):'考勤名单里没有此人，填入后将标黄，可点选替换')}">待核对</span>`:'';
   if(!v) return cur?esc(cur):'<span class="muted">—</span>';
-  if(!cur) return '<b style="color:#0e7c66">'+esc(v)+'</b>';
-  if(cur===v) return esc(cur);
-  return '<span class="muted">'+esc(cur)+'</span> → <b style="color:#b26a00">'+esc(v)+'</b>';
+  if(!cur) return '<b style="color:#0e7c66">'+esc(v)+'</b>'+pill;
+  if(cur===v) return esc(cur)+pill;
+  return '<span class="muted">'+esc(cur)+'</span> → <b style="color:#b26a00">'+esc(v)+'</b>'+pill;
 }
 function kqCount(rows,ow){
   let fill=0,chg=0,keep=0,same=0;
@@ -2736,7 +2932,7 @@ function kqShowPlan(date,sh,plan){
     ${dfmt(date)} ${sh==='早'?'早班（出勤名单里的白班）':'夜班'} · 出勤 ${P.nPeople} 人次 ·
     名单窗口 ${P.window.from} ~ ${P.window.to} ·
     匹配到 <b>${rows.filter(r=>r.kind==='machine').length}</b> 台机 + <b>${rows.filter(r=>r.kind==='leader').length}</b> 个组长 ·
-    只填 操作工/副手1-3，数字不动</div>`;
+    只填 操作工/副手1-3，数字不动${P.warnCount?` · <b style="color:#b45309">其中 ${P.warnCount} 处姓名未在考勤名单（标「待核对」，填入后标黄可点选替换）</b>`:''}</div>`;
   /* 对照表 */
   if(rows.length){
     body+=`<div class="tblwrap" style="max-height:44vh"><table class="tb"><thead><tr>
@@ -2744,12 +2940,13 @@ function kqShowPlan(date,sh,plan){
       <th style="width:84px">副手1</th><th style="width:84px">副手2</th><th style="width:84px">副手3</th>
       <th>出勤类别原文</th></tr></thead><tbody>`;
     rows.forEach(p=>{
+      const w=p.warn||{};
       const warn=p.oExtra&&p.oExtra.length?` <span title="出勤名单里这台机有多个主手：${esc(p.oExtra.join('、'))}，只取第一个" style="color:#c0392b;cursor:help">⚠</span>`:'';
       const more=p.assistMore?` <span class="muted mini" title="还有 ${p.assistMore} 人未填入（超过 3 个副手位）">+${p.assistMore}</span>`:'';
       body+=`<tr${p.kind==='leader'?' style="background:#fff8e6"':''}>
         <td><b>${esc(p.label)}</b>${p.sub&&p.kind==='machine'?`<span class="muted mini"> ${esc(p.sub)}</span>`:''}${warn}</td>
-        <td>${kqCell(p.cur.o,p.o)}${more}</td>
-        <td>${kqCell(p.cur.a1,p.a[0])}</td><td>${kqCell(p.cur.a2,p.a[1])}</td><td>${kqCell(p.cur.a3,p.a[2])}</td>
+        <td>${kqCell(p.cur.o,p.o,w.o)}${more}</td>
+        <td>${kqCell(p.cur.a1,p.a[0],w.a1)}</td><td>${kqCell(p.cur.a2,p.a[1],w.a2)}</td><td>${kqCell(p.cur.a3,p.a[2],w.a3)}</td>
         <td class="muted mini">${esc(p.raws.join('、'))}</td></tr>`;
     });
     body+='</tbody></table></div>';
@@ -2808,7 +3005,7 @@ function kqShowPlan(date,sh,plan){
     if(e.target.closest('#kqOk')){
       const ow=mask.querySelector('#kqOw').checked;
       const n=kqApplyPlan(date,sh,rows,ow);
-      close(); renderEntry();
+      close(); renderEntry(); nmLoad();
       toast(n?`已从出勤名单填入 ${n} 处姓名`:'没有可填入的姓名（都已填过）');
     }
   });
