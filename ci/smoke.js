@@ -1620,6 +1620,35 @@ function checkComposed(name, viewFile, engineFile, body) {
     }
     }
 
+    /* ===== 异常出勤查询「连续没记录」（意见 #6-2）：纯前端规则——把页面里的规则函数取出来在 Node 里跑 ===== */
+    {
+    const src = fs.readFileSync(path.join(ROOT, "kaoqin.html"), "utf8"), rd0 = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+    const grab = (name) => { const i = src.indexOf("function " + name + "("); if (i < 0) return ""; const j = src.indexOf("\n}\n", i); return j < 0 ? "" : src.slice(i, j + 3); };   // 顶层函数：到行首的 } 为止
+    const MM2 = "2026-10";
+    const leaves = { "甲队|月中走": { leaveDate: MM2 + "-12" }, "甲队|月首走": { leaveDate: MM2 + "-02" }, "甲队|没填日期": { leaveDate: "" },
+      "甲队|表上离职": { leaveDate: MM2 + "-12" }, "甲队|离职前空五天": { leaveDate: MM2 + "-11" } };                     // 页面里的 LEAVES 含表上记号自动认定的（离职日期 = 最早的那一格）
+    const mk = (mon) => new Function("MON", "NDAY", "XLDAYS", "leaveOf", grab("missRefDay") + grab("missScan") + "return { missRefDay, missScan };")(mon, 31, { [MM2]: { "甲队|全空有表": 22 } }, (g, n) => leaves[g + "|" + n] || null);
+    const miss = mk(MM2);
+    const P = (name, days, grp) => ({ grp: grp || "甲队", name, banzu: "", gongcheng: "", days: days || {} });
+    const rng = (a, b, ex) => { const d = {}; for (let i = a; i <= b; i++) d[String(i)] = "Y1"; return Object.assign(d, ex || {}); };
+    const ps = [P("全空"), P("全空有表"), P("月首走"), P("没填日期"), P("月中走", rng(1, 10)), P("十号来", rng(10, 31)), P("中间空四天", rng(1, 5, rng(10, 31))), P("两段", rng(1, 3, rng(7, 7, rng(11, 31)))),
+      P("只空两天", rng(1, 5, rng(8, 31))), P("写的是休", rng(1, 31, Object.fromEntries(Array.from({ length: 31 }, (_, i) => [String(i + 1), i % 2 ? "Y1" : "休"])))), P("表上离职", rng(1, 10, { "12": "离职" })), P("离职前空五天", rng(1, 5, { "11": "离职" })), P("乙尾", rng(1, 20), "乙队")];
+    const line = (m) => m.kind + ":" + m.p.name + ":" + m.runs.map((r) => r.a + "-" + r.b).join(",") + ":" + m.max;
+    const r3 = miss.missScan(ps, 3).map(line).join(" "), r5 = miss.missScan(ps, 5).map(line).join(" "), r7 = miss.missScan(ps, 7).map(line).join(" ");
+    const fut = mk("2999-01");
+    if (grab("missScan") && grab("missRefDay") && miss.missRefDay() === 31
+      && r3 === "all:没填日期:1-31:31 all:全空:1-31:31 mid:离职前空五天:6-10:5 mid:中间空四天:6-9:4 mid:两段:4-6,8-10:3 tail:乙尾:21-31:11"
+      && r5 === "all:没填日期:1-31:31 all:全空:1-31:31 mid:离职前空五天:6-10:5 tail:乙尾:21-31:11"
+      && r7 === "all:没填日期:1-31:31 all:全空:1-31:31 tail:乙尾:21-31:11"
+      && fut.missRefDay() === 0 && fut.missScan([P("下月的人")], 3).length === 0)
+      ok("连续没记录（规则取自页面源码）：过去的月份算到月末；整月没记录 / 中间有空档 / 从某天起一直空着三组；第一条记录之前、离职日期之后的不算；月初就走的、Excel 确认过在岗天数的、只空 2 天的、写「休」的不列；阈值 3 / 5 / 7；还没到的月份不算");
+    else fail("kq miss rule", JSON.stringify({ rd: miss.missRefDay(), r3, r5, r7, fut: fut.missRefDay() }).slice(0, 700));
+    if (/function renderMiss\(/.test(src) && /function expMissSheet\(/.test(src) && /function setMissN\(/.test(src) && /id="an-miss"/.test(src) && /id="an-filters"/.test(src) && /\["miss", "连续没记录"\]/.test(src)
+      && /AN_VIEW ?=== ?"miss" \? expMissSheet\(scope\) : expAnomSheet\(scope\)/.test(src) && /data-k="\$\{c\.todo\}\/\$\{c\.done\}\/\$\{c\.all\}" data-miss=/.test(src) && /连续没记录/.test(rd0) && /入职|还没入职/.test(rd0))
+      ok("考勤页：「连续没记录」页（阈值选择 / 三组 / 标记离职入口 / 导出这一页）都在；待核对 / 已核对 / 全部的人数标记 data-k 还是三段（外部脚本按它对数）；README 有说明");
+    else fail("kq miss page", ["renderMiss", "expMissSheet", "setMissN", 'id="an-miss"', 'id="an-filters"'].filter((k) => !src.includes(k)).join(",") + " readme=" + /连续没记录/.test(rd0));
+    }
+
     /* ===== 意见反馈：提交 → 写确认卡 → 提出人确认 → 做 → 上线 → 验收；谁能看到、截图、待办数 =====
        三个账号各提交一条（同一个人连着提交会被节流，单独验）：只读账号 ci_viewer、录入员 ci_editor、管理员替录入员提交一条 */
     {

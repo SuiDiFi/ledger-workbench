@@ -279,6 +279,17 @@
   html.kq-fs .ro-bar { display:none !important; }           /* 全屏表格时把高度都留给表格；退出全屏再顺延 / 撤销 */
   .ro-empty-btn { margin-top:10px; padding:7px 14px; border:1px solid #1a60c0; background:#1a60c0; color:#fff; border-radius:7px; cursor:pointer; font:inherit; font-size:13px; font-weight:600; }
   .ro-empty-btn:hover { filter:brightness(1.08); }
+  /* 异常出勤查询 ·「连续没记录」页（意见 #6-2，2026-12-09）：三组各一张表；筛查栏换成阈值选择 */
+  .anom-bar .an-filters { display:contents; }
+  .anom-bar .an-miss { display:none; gap:16px; align-items:center; flex-wrap:wrap; }
+  .ms-sec { margin:14px 0 6px; font-size:14px; font-weight:700; color:#1c2b3a; }
+  .ms-sec:first-child { margin-top:0; }
+  .ms-sec b { color:#c62828; }
+  .ms-sec small { font-weight:400; color:#6b7c8f; margin-left:8px; font-size:13px; }
+  .ms-tbl th:nth-child(1), .ms-tbl td:nth-child(1), .ms-tbl th:nth-child(2), .ms-tbl td:nth-child(2) { position:static; }   /* 第一列是队伍（比 40px 宽），不走通用表格的「前两列冻结」 */
+  .ms-tbl td.ms-det { text-align:left; }
+  .ms-tbl button.lv-edit { padding:3px 10px; border:1px solid #c5d0dd; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:#1c2b3a; white-space:nowrap; }
+  .ms-tbl button.lv-edit:hover { background:#1c2b3a; color:#fff; border-color:#1c2b3a; }
 </style>
 </head>
 <body>
@@ -320,6 +331,7 @@
   <div class="rv-bar" id="rvBar"></div>
   <div class="ro-bar" id="roBar"></div>
   <div id="anom-bar" class="anom-bar" style="display:none">
+    <span id="an-filters" class="an-filters">
     <span style="font-weight:600;color:#44576b">筛查项：</span>
     <label class="on"><input type="checkbox" id="a-kuang" checked onchange="render()">旷工(0)</label>
     <span class="an-sep"></span>
@@ -337,6 +349,14 @@
       <label><input type="checkbox" id="a-zero" onchange="render()">全月无班次</label>
     </span>
     <button onclick="render()">重新筛查</button>
+    </span>
+    <span id="an-miss" class="an-miss">
+      <span style="font-weight:600;color:#44576b">连续没有记录</span>
+      <label class="on" title="到昨天为止，连续这么多天一格都没写的人才列出来"><input type="radio" name="an-miss-n" value="3" onchange="setMissN(3)">≥ 3 天</label>
+      <label title="到昨天为止，连续这么多天一格都没写的人才列出来"><input type="radio" name="an-miss-n" value="5" onchange="setMissN(5)">≥ 5 天</label>
+      <label title="到昨天为止，连续这么多天一格都没写的人才列出来"><input type="radio" name="an-miss-n" value="7" onchange="setMissN(7)">≥ 7 天</label>
+      <span class="muted">只算到昨天；入职前、离职日期之后的不算</span>
+    </span>
     <button class="an-exp" id="an-exp" onclick="toggleAnExpand()" title="表格卡片默认只占屏幕的 75%，人多时要滚动、一张截图截不完；点一下整份清单排在一页里（长截图一次截完），再点恢复">展开整页</button>
     <span class="an-st" id="an-st"></span>
   </div>
@@ -673,8 +693,8 @@ function anomalies(p) {
   return out;
 }
 
-/* 三个页面：待核对 / 已核对 / 全部 */
-const AN_VIEWS = [["todo", "待核对"], ["done", "已核对"], ["all", "全部"]];
+/* 四个页面：待核对 / 已核对 / 全部 / 连续没记录（最后一页找漏录考勤的人，见下面「连续没记录」一节） */
+const AN_VIEWS = [["todo", "待核对"], ["done", "已核对"], ["all", "全部"], ["miss", "连续没记录"]];
 function anViewName(v) { return (AN_VIEWS.find((x) => x[0] === v) || [0, v])[1]; }
 /* 哪些异常要核对请假单（用户 2026-12-07）：官方记法「休息」那一行的 14 种——病假 + 产假 A 事假 E 探亲 B 旷工 0 工伤 * 公出 公 调休 甲
    哺乳假 哺 护理假 护 婚假 婚 计生假 S 年休假 M 丧假 丧（anomalies() 里带 v 的）。V_RANK = 这一行的先后，列出来时按它排 */
@@ -683,7 +703,7 @@ function renderAnom(ps) {
   syncAnomBar();
   const el = document.getElementById("content");
   const cntEl = document.getElementById("anom-cnt");
-  if (!ps.length) { el.innerHTML = emptyHtml(); cntEl.style.display = "none"; return; }
+  if (!ps.length) { AN_MISS = []; el.innerHTML = emptyHtml(); cntEl.style.display = "none"; return; }
   const all = [];                                           // 按筛查项命中的所有人
   for (const p of ps) {
     const ans = anomalies(p);
@@ -691,6 +711,8 @@ function renderAnom(ps) {
   }
   const ver = all.filter((r) => r.ans.some((a) => a.v));    // 要核对请假单的：有请假类记录的人
   AN_VER = ver.map((r) => [r.p.grp, r.p.name]); AN_ALLN = all.length;
+  AN_MISS = missScan(ps, AN_MISS_N);                        // 「连续没记录」的人数要显示在切换按钮上：几个页面每次一起算
+  if (AN_VIEW === "miss") { renderMiss(cntEl); return; }
   // 待核对 / 已核对 只列要核对的人，按打没打 √ 分开（打了 √ 的自动从「待核对」清掉）；全部 = 筛查项命中的所有人
   const rows = AN_VIEW === "all" ? all : ver.filter((r) => !!anVal(r.p.grp, r.p.name, "c") === (AN_VIEW === "done"));
   const shown = (r) => AN_VIEW === "all" ? r.ans : r.ans.filter((a) => a.v).sort((x, y) => V_RANK[x.code] - V_RANK[y.code]); // 核对页只列请假类的，漏填 / 连续夜班不掺进来
@@ -728,6 +750,99 @@ function focusAnRow(i) {          // 打完 √ 这一行清掉了：焦点落�
   }, 0);
 }
 
+/* ============ 连续没记录（意见 #6-2，2026-12-09）：找漏录考勤的人 ============
+   用户原话：「连续 3 天以上没有考勤记录的人员在考勤异常名单中单独增加一项便于查询漏失考勤人员」。
+   · 一个人到「截止日」为止，连续 ≥ N 天（3 / 5 / 7，默认 3）格子是空的，就列出来。截止日：当前月算到昨天（今天的记录可能还没录完）；
+     过去的月份算到月末；还没到的月份不算。
+   · 两头的空格不算：第一条记录之前的（还没入职）不算；「离职人员」里标了离职日期的，日期之后的（已经走了）不算。
+     所以月初才来的人、已经离职的人不会误报；Excel 确认过在岗天数、没有逐日记录的人也不列（他的出勤天数是人核对过的）。
+   · 分三组：整月没记录（一条都没写）/ 中间有空档（前后都有记录、中间断了）/ 从某天起一直空着（后面再没写过：多半是漏录，也可能是人走了还没标离职）。
+     两种空档都有的人归在「从某天起一直空着」。
+   · 留空 = 没记录；写了「休」「？」或任何记号都算有记录 */
+function missRefDay() {          // 算到几号
+  const now = new Date(), cur = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+  if (MON < cur) return NDAY;                                    // 过去的月份：算到月末（YYYY-MM 可以直接按字符串比先后）
+  if (MON > cur) return 0;                                       // 还没到的月份：不算
+  return Math.max(0, now.getDate() - 1);                         // 当前月：算到昨天
+}
+function missScan(ps, n) {       // 命中的人 [{ p, kind: all | mid | tail, runs: [{a,b}], max, last, lv }]；按组、再按最长一次的天数排
+  const rd = missRefDay(), out = [];
+  if (!rd) return out;
+  const xl = XLDAYS[MON] || {};
+  for (const p of ps) {
+    const has = (d) => !!p.days[String(d)];
+    const lv = leaveOf(p.grp, p.name), lvD = lv && lv.leaveDate ? Number(String(lv.leaveDate).slice(8)) : 0;
+    const cut = lvD && lvD < rd ? lvD : rd;                     // 离职日期之后不算；没标、或离职日在截止日之后，就算到截止日
+    let first = 0, last = 0;
+    for (let d = 1; d <= rd; d++) if (has(d)) { if (!first) first = d; last = d; }
+    if (!first) {                                               // 到截止日一条记录都没有
+      let x = xl[(p.grp || "") + "|" + p.name];
+      if (x == null) x = xl[p.name];
+      if (cut < n || (x != null && !isNaN(Number(x)))) continue;   // 月初就走了（能算的日子不够阈值）／Excel 确认过在岗天数
+      out.push({ p, kind: "all", runs: [{ a: 1, b: cut }], max: cut, last: 0, lv });
+      continue;
+    }
+    const runs = [];
+    let run = null;
+    for (let d = first + 1; d <= Math.max(last, cut); d++) {    // 第一条记录之前的（还没入职）不算
+      if (!has(d)) { if (run) run.b = d; else run = { a: d, b: d }; }
+      else if (run) { if (run.b - run.a + 1 >= n) runs.push(run); run = null; }
+    }
+    if (run && run.b - run.a + 1 >= n) runs.push(run);
+    if (!runs.length) continue;
+    out.push({ p, kind: runs.some((r) => r.b >= rd) ? "tail" : "mid", runs, max: Math.max(...runs.map((r) => r.b - r.a + 1)), last, lv });
+  }
+  const rank = { all: 0, mid: 1, tail: 2 };
+  return out.sort((x, y) => rank[x.kind] - rank[y.kind] || y.max - x.max || x.p.grp.localeCompare(y.p.grp, "zh") || x.p.name.localeCompare(y.p.name, "zh"));
+}
+const missText = (r) => `${r.a === r.b ? r.a + " 号" : r.a + "–" + r.b + " 号"}（${r.b - r.a + 1} 天）`;
+const MISS_KINDS = [["all", "整月没记录", "一条记录都没有"], ["mid", "中间有空档", "前后都有记录、中间断了"], ["tail", "从某天起一直空着", "后面再没写过"]];
+const missKindName = (k) => (MISS_KINDS.find((x) => x[0] === k) || [0, k])[1];
+function setMissN(n) {           // 阈值 3 / 5 / 7：只记在本机浏览器，下次打开还是这个数
+  AN_MISS_N = n;
+  try { localStorage.setItem("kq_miss_n", String(n)); } catch (e) {}
+  render();
+}
+function missNote(rd) {
+  if (MON > curMonth()) return "这个月还没到，暂时没有可统计的日子（只算到昨天）。";
+  if (!rd) return `今天才 ${new Date().getDate()} 号，还没有可统计的日子（只算到昨天）。`;
+  return `这一页找的是漏录考勤的人：到${MON === curMonth() ? "昨天（" + rd + " 号）" : "月末（" + rd + " 号）"}为止，连续 ${AN_MISS_N} 天（上面可改，只记在本机）一格都没写。算之前先去掉两头的空格——第一条记录之前的（还没入职）和离职日期之后的（在「离职人员」里标了日期的）都不算，所以月初才来的人、已经离职的人不会误报；Excel 确认过在岗天数、没有逐日记录的人也不列。留空 = 没记录，写了「休」算有记录。三组：整月没记录 = 一条都没写；中间有空档 = 前后都有记录、中间断了；从某天起一直空着 = 后面再没写过，多半是漏录，也可能是人走了还没标——是离职就点右边的「标记离职」（填上离职日期），这个人就从这一页清掉。`;
+}
+/* 「连续没记录」页：最上面是四个页面的切换和三组的人数，下面三组各一张表 */
+function renderMiss(cntEl) {
+  const el = document.getElementById("content");
+  const rd = missRefDay(), grp = { all: [], mid: [], tail: [] };
+  AN_MISS.forEach((m) => grp[m.kind].push(m));
+  cntEl.style.display = "flex";
+  cntEl.innerHTML = anSegHtml(anCounts()) + MISS_KINDS.map(([k, name]) => `<div class="ac ${grp[k].length ? "hot" : ""}"><b>${grp[k].length} <small style="font-size:13px;color:#8a9aad">人</small></b><span>${name}</span></div>`).join("");
+  const sec = ([k, name, sub]) => {
+    const arr = grp[k];
+    if (!arr.length) return `<div class="ms-sec">${name} <b>0</b> 人</div><p class="muted" style="margin:2px 0 6px">没有这样的人。</p>`;
+    return `<div class="ms-sec">${name} <b>${arr.length}</b> 人<small>${sub}</small></div>
+      <table class="tbl ms-tbl"><tr><th>队伍</th><th>姓名</th><th>班组</th><th>工程</th><th>出勤天数</th><th>空着的日期</th><th>天数</th><th>最后一条记录</th><th>离职标记</th>${AN_RO ? "" : "<th>操作</th>"}</tr>` +
+      arr.map((m) => `<tr><td>${esc(m.p.grp)}</td><td style="font-weight:600">${esc(m.p.name)}</td><td>${esc(m.p.banzu || "")}</td><td>${esc(m.p.gongcheng || "")}</td><td>${fmt(calc(m.p).days)}</td><td class="ms-det">${m.runs.map(missText).join("；")}</td><td><b>${m.max}</b></td>` +
+        `<td>${m.last ? esc(m.last + " 号 " + (m.p.days[String(m.last)] || "")) : '<span class="muted">—</span>'}</td>` +
+        `<td>${m.lv ? `<span class="lv-src${m.lv.source === "manual" ? " manual" : ""}" title="${esc(m.lv.reason)}">${m.lv.leaveDate ? "已标离职 " + esc(lvDay(m.lv.leaveDate)) : "已标离职 · 未填日期"}</span>` : ""}</td>` +
+        (AN_RO ? "" : `<td>${m.lv ? "" : `<button type="button" class="lv-edit" data-g="${esc(m.p.grp)}" data-n="${esc(m.p.name)}" onclick="openLeaveModal(this.dataset.g,this.dataset.n)" title="人已经走了：标成离职并填离职日期，日期之后的日子就不再算漏录，这个人从这一页清掉">标记离职</button>`}</td>`) + `</tr>`).join("") +
+      "</table>";
+  };
+  el.innerHTML = MISS_KINDS.map(sec).join("") + `<p class="muted" style="margin-top:8px">${missNote(rd)}</p>`;
+  anPaintAll();
+}
+/* 连续没记录清单（「一键导出 Excel」在这个页面时导的那一张）：和页面列的是同一批人、同样的阈值 */
+function expMissSheet(ps) {
+  const rd = missRefDay(), list = missScan(ps, AN_MISS_N);
+  const cnt = { all: 0, mid: 0, tail: 0 };
+  list.forEach((m) => cnt[m.kind]++);
+  const rows = [], last1 = expCol(9);
+  rows.push({ ht: 30, cells: [X(`${MON.replace("-", "年")}月 连续没记录清单（连续 ≥ ${AN_MISS_N} 天）`, "title")] });
+  rows.push({ ht: 18, cells: [X(`按「异常出勤查询 › 连续没记录」生成 ｜ 只算到 ${rd} 号；第一条记录之前、离职日期之后的不算；Excel 确认过在岗天数、没有逐日记录的人不列 ｜ 共 ${list.length} 人（整月没记录 ${cnt.all} · 中间有空档 ${cnt.mid} · 从某天起一直空着 ${cnt.tail}）`, "note")] });
+  rows.push({ ht: 24, cells: ["分组", "队伍", "姓名", "班组", "工程", "空着的日期", "天数", "最后一条记录", "离职标记"].map((h) => X(h, "head")) });
+  if (!list.length) rows.push({ cells: ["按当前条件没有这样的人"].concat(Array(8).fill("")).map((v) => X(v, "txt")) });
+  list.forEach((m, i) => { const z = i % 2 === 1; rows.push({ cells: [missKindName(m.kind), m.p.grp, m.p.name, m.p.banzu || "", m.p.gongcheng || "", m.runs.map(missText).join("；"), String(m.max), m.last ? `${m.last} 号 ${m.p.days[String(m.last)] || ""}` : "", m.lv ? (m.lv.leaveDate ? "已标离职 " + lvDay(m.lv.leaveDate) : "已标离职 · 未填日期") : ""].map((v) => X(v, z ? "txtZ" : "txt")) }); });
+  return { name: "_连续没记录", rows, widths: [18, 14, 12, 10, 10, 44, 8, 16, 18], freeze: { x: 2, y: 3 }, merges: [`A1:${last1}1`, `A2:${last1}2`] };
+}
+
 /* ============ 核对 / 备注（用户 2026-12-07：核对 = 有请假单就打 √，这一行自动从「待核对」清掉；没打的留在「待核对」里截图发群） ============
    存 ls_store 的 kaoqin_anom_notes_v1：{ "<月份>": { "<队伍>|<姓名>": { c:"核对", r:"备注", by:"核对人", at:"核对时间" } } }
    · 三个页面：待核对（默认）/ 已核对 / 全部。前两个只列有请假类记录的人（anomalies() 里带 v 的），按「核对」栏有没有内容分开；
@@ -744,6 +859,8 @@ let AN_DIRTY = {};               // 还没存上的 { 月份、队伍、姓名�
 let AN_VIEW = "todo";            // 当前页面：todo 待核对 / done 已核对 / all 全部
 let AN_FOCUS = -1;               // 打完 √ 表格重画后，焦点落到第几行的核对栏（-1 = 不动焦点）
 let AN_VER = [], AN_ALLN = 0;    // 要核对请假单的人 [[队伍, 姓名]]、筛查项命中的总人数：算三个页面各有多少人
+let AN_MISS = [], AN_MISS_N = 3; // 「连续没记录」：当前命中的人（missScan 的结果）、阈值（连续 ≥ 几天；只记在本机浏览器 kq_miss_n）
+try { const mn = Number(localStorage.getItem("kq_miss_n")); if ([3, 5, 7].includes(mn)) AN_MISS_N = mn; } catch (e) {}
 let AN_USER = "", AN_RO = false, AN_LOCK = ""; // 当前登录人；只读账号；存不了的原因
 let AN_Q = Promise.resolve();    // 保存 / 读取排队：一次只跑一个，后面的等前面的做完
 let AN_N = 0;                    // 排队中的个数（>0 = 正在保存）
@@ -759,9 +876,12 @@ function setLeaveAll(on) { AN_LEAVE_IDS.forEach((id) => (document.getElementById
 function setAnView(v) { anFlush(); AN_VIEW = v; render(); } // 切到 待核对 / 已核对 / 全部
 function toggleAnExpand() { document.getElementById("content").classList.toggle("an-open"); syncAnomBar(); } // 展开整页 / 收起
 function syncAnomBar() {
-  const all = AN_VIEW === "all", tail = document.getElementById("an-tail");
+  const all = AN_VIEW === "all", miss = AN_VIEW === "miss", tail = document.getElementById("an-tail");
   tail.style.display = all ? "" : "none";                   // 待确认 / 漏填 / 连续夜班 / 全月无班次只在「全部」里起作用
   tail.querySelectorAll("input").forEach((x) => (x.disabled = !all));
+  document.getElementById("an-filters").style.display = miss ? "none" : "contents";   // 「连续没记录」不用筛查项：换成阈值选择
+  document.getElementById("an-miss").style.display = miss ? "flex" : "none";
+  document.querySelectorAll("#an-miss input[type=radio]").forEach((r) => { const on = Number(r.value) === AN_MISS_N; r.checked = on; r.closest("label").classList.toggle("on", on); });
   document.getElementById("an-exp").textContent = document.getElementById("content").classList.contains("an-open") ? "收起" : "展开整页";
   document.querySelectorAll("#anom-bar label input[type=checkbox]").forEach((c) => c.closest("label").classList.toggle("on", c.checked));
   const subs = AN_LEAVE_IDS.map((id) => document.getElementById(id)), on = subs.filter((c) => c.checked).length, master = document.getElementById("a-leave");
@@ -774,11 +894,12 @@ function anRec(g, n) { const mm = ANOTES[MON], r = mm && mm[g + "|" + n]; return
 function anStored(g, n, f) { const r = anRec(g, n); return r ? String(r[f] || "") : ""; }
 function anVal(g, n, f) { const d = AN_DIRTY[anK(g, n, f)]; return d === undefined ? anStored(g, n, f) : d; } // 页面上显示的 = 没存上的优先，其次是云端的
 function anAt(t) { const d = new Date(Number(t) || 0), p = (x) => String(x).padStart(2, "0"); return `${d.getMonth() + 1}-${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`; }
-function anCounts() { const todo = AN_VER.filter(([g, n]) => !anVal(g, n, "c")).length; return { todo, done: AN_VER.length - todo, all: AN_ALLN }; }
+function anCounts() { const todo = AN_VER.filter(([g, n]) => !anVal(g, n, "c")).length; return { todo, done: AN_VER.length - todo, all: AN_ALLN, miss: AN_MISS.length }; }
 function anSegBtns(c) {
-  return AN_VIEWS.map(([v, name]) => `<button type="button" class="${v === AN_VIEW ? "on" : ""}" onclick="setAnView('${v}')">${name} <b style="color:${v === AN_VIEW ? "#fff" : v === "todo" ? "#c62828" : v === "done" ? "#2e9e5b" : "#22303f"}">${c[v]}</b></button>`).join("");
+  return AN_VIEWS.map(([v, name]) => `<button type="button" class="${v === AN_VIEW ? "on" : ""}" onclick="setAnView('${v}')">${name} <b style="color:${v === AN_VIEW ? "#fff" : v === "todo" || v === "miss" ? "#c62828" : v === "done" ? "#2e9e5b" : "#22303f"}">${c[v]}</b></button>`).join("");
 }
-function anSegHtml(c) { return `<div class="an-seg" id="an-seg" data-k="${c.todo}/${c.done}/${c.all}">` + anSegBtns(c) + `</div>`; }
+// data-k（待核对 / 已核对 / 全部）保持三段不变，外部脚本按它对数；「连续没记录」的人数另放 data-miss
+function anSegHtml(c) { return `<div class="an-seg" id="an-seg" data-k="${c.todo}/${c.done}/${c.all}" data-miss="${c.miss}">` + anSegBtns(c) + `</div>`; }
 function anCellC(g, n, can) {     // 核对栏：✓ 按钮 + 输入框。can = 这个人有请假类记录、要核对
   const ok = !!anVal(g, n, "c"), rec = anRec(g, n), lock = AN_RO || !can, noc = !can ? " data-ro=\"1\"" : "", nob = !can ? " data-no=\"1\"" : "";
   const tip = !can ? "这个人没有请假类记录，不用核对" : ok ? "已核对：点一下取消，这个人回到「待核对」" : "有请假单：点一下打 √，这一行自动清掉";
@@ -805,8 +926,8 @@ function anPaintAll() {          // 不重画表格，就地更新：✓ 按钮�
   });
   const seg = document.getElementById("an-seg");
   if (seg) {
-    const c = anCounts(), k = c.todo + "/" + c.done + "/" + c.all;
-    if (seg.dataset.k !== k) { seg.dataset.k = k; seg.innerHTML = anSegBtns(c); }
+    const c = anCounts(), k = c.todo + "/" + c.done + "/" + c.all, km = String(c.miss);
+    if (seg.dataset.k !== k || seg.dataset.miss !== km) { seg.dataset.k = k; seg.dataset.miss = km; seg.innerHTML = anSegBtns(c); }
   }
   anStatus();
 }
@@ -3128,14 +3249,14 @@ async function exportKaoqin(){
     if (AN_N) await Promise.race([anQueue(() => {}), new Promise((r) => setTimeout(r, 8000))]); // 没存上的核对 / 备注先存掉再导出
     await SAVEQ;
     const r=await fetch(`/api/kaoqin/data?m=${MON}`).then(x=>x.json()).catch(()=>null);
-    if(r&&r.ok) DATA=r;
+    if(r&&r.ok){ DATA=r; renderLeaveBadge(); } // 离职清单也用最新的一份（「连续没记录」要按离职日期把后面的日子截掉）
     const an=await anQueue(anPull); if(!(an instanceof Error)) ANOTES=an; // 核对 / 备注也用云端最新的一份
     const scope=TEAM==="__all"?allPeople():allPeople().filter(p=>p.grp===TEAM);
     if(!scope.length){ hint.textContent="没有可导出的人员。"; return; }
     const byGrp={}; scope.forEach(p=>(byGrp[p.grp]=byGrp[p.grp]||[]).push(p));
     const sheets=Object.entries(byGrp).map(([g,arr])=>expDetailSheet(g,arr));
     sheets.push(expSumSheet(scope));
-    sheets.push(expAnomSheet(scope));
+    sheets.push(AN_VIEW==="miss" ? expMissSheet(scope) : expAnomSheet(scope)); // 异常查询停在「连续没记录」页时，这一张导的就是那一页
     const buf=expBuild(sheets);
     const now=new Date(), pad=(n)=>String(n).padStart(2,"0");
     const stamp=`${now.getFullYear()}${pad(now.getMonth()+1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
