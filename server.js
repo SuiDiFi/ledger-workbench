@@ -1575,7 +1575,9 @@ function kqEnrollAudit(user, ip, r, why) {
    - 在报表「姓名对照表」里指定过的写法 → 改成对照到的名单姓名
    - 整格是 2～3 个名单姓名（两个人写在一格）：台账原文不动（一台机只有四个姓名格，人多了只能这样记），
      报表、每日公布、个人查询把它拆成两个人、各记一份
-   - 其余一律不动：整名写错、对不上名单的，到报表的「姓名对照表」里指定是名单里的谁
+   - 整名与名单里某个人只差一个字（错别字 / 多字 / 少字）、且名单里没有第二个像的人 → 也自动改成名单姓名
+     （2026-12 起，与出勤名单校准 kqCalOne 同一条思路：廖云祥 → 廖云翔、齐双城 → 齐双成 这类不再留在台账里）
+   - 其余一律不动：像的人不止一个、整名写怪了对不上的，到报表的「姓名对照表」里指定是名单里的谁
    调用方：/api/ls/put 保存 badge_v3 时、AI 导入半制品数据时、页面打开时的 /api/badge/fix-names，
    以及页面拆分两人一格用的 /api/badge/name-map。
    记录是哪个月的就用哪个月的考勤名单；那个月还没有名单时（月初）用所有月份的名单 */
@@ -1696,10 +1698,20 @@ function nmParse(raw, ctx) {
     if (r.fix) r.note += "；已按考勤名单改成「" + r.fix + "」";
     return r;
   }
-  /* ⑥ 对不上：给出疑似错别字，等人到对照表里指定 */
+  /* ⑥ 整名对不上：与名单里某个人只差一个字（错别字 / 多字 / 少字）且候选唯一 → 按考勤名单自动改
+     （与出勤名单校准 kqCalOne 同一条思路，候选唯一才改）；像的人不止一个（如「王祥」：王强 / 王洋 都只差一个字）
+     分不清是谁，仍列出来等人到报表的「姓名对照表」里指定 */
   r.near = nmNear(flat, false, ctx);
   if (!r.near.length && flat.length >= 3) r.near = nmNear(flat, true, ctx);
   r.status = r.near.length ? "near" : "unknown"; r.text = flat;
+  if (r.near.length === 1) {
+    const hit = nmOne(r.near[0], ctx);
+    if (hit) {
+      r.persons = [hit]; r.text = hit.name; r.fix = hit.name;
+      r.note = "考勤名单里没有「" + flat + "」，和「" + hit.name + "」只差一个字且没有第二个像的人——已按考勤名单改成「" + hit.name + "」";
+      return r;
+    }
+  }
   r.note = r.near.length
     ? "考勤名单里没有「" + flat + "」，疑似「" + r.near.join("、") + "」——到报表的「姓名对照表」里指定"
     : "考勤名单里没有「" + flat + "」（不在本月考勤名单里，或写法和名单差得多）——到报表的「姓名对照表」里指定，或到考勤统计页核对";
