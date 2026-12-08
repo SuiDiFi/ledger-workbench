@@ -254,6 +254,31 @@
   .rvn-search { display:flex; gap:8px; align-items:center; margin:8px 0; }
   .rvn-search input { flex:1 1 0; min-width:160px; padding:5px 10px; border:1px solid #d6dde6; border-radius:6px; font:inherit; font-size:13px; }
   html.kq-fs .rv-bar { margin-bottom:8px; }
+  /* 跨月顺延横条 + 离职人员标记与清单（2026-12-09） */
+  .ro-bar { display:none; gap:10px; align-items:center; flex-wrap:wrap; background:#eff7ff; border:1px solid #b5d6f5; border-radius:10px; padding:7px 12px; margin-bottom:12px; font-size:13px; color:#1d4268; }
+  .ro-bar button { padding:4px 11px; border:1px solid #8ab8e6; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:#1558a0; }
+  .ro-bar button:hover { background:#e3f0fd; }
+  .ro-bar button.ro-undo { border-color:#e0a0a0; color:#b71c1c; }
+  .ro-bar button.ro-undo:hover { background:#fff0f0; }
+  .lvtag { display:inline-block; margin-left:4px; padding:0 5px; font-size:11px; font-weight:600; line-height:1.5; border-radius:4px; background:#eceff3; color:#5a6978; border:1px solid #cfd8e3; vertical-align:middle; cursor:pointer; }
+  .lvtag:hover { background:#3a4a5c; color:#fff; border-color:#3a4a5c; }
+  .lv-bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; font-size:13px; color:#44576b; }
+  .lv-bar button { padding:5px 12px; border:1px solid #c5d0dd; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:13px; color:#1c2b3a; }
+  .lv-bar button.lv-add { background:#1c2b3a; border-color:#1c2b3a; color:#fff; font-weight:600; }
+  .lv-bar button.lv-add:hover { filter:brightness(1.12); }
+  .lv-bar button.lv-exp { background:#f1f8f3; border-color:#98c9a3; color:#1b5e20; }
+  .lv-bar button:disabled { opacity:.45; cursor:not-allowed; }
+  .lv-src { display:inline-block; padding:1px 7px; font-size:11.5px; border-radius:999px; background:#f0f4f8; color:#44576b; }
+  .lv-src.manual { background:#eef5ff; color:#1565c0; }
+  .lv-tbl th:nth-child(1), .lv-tbl td:nth-child(1), .lv-tbl th:nth-child(2), .lv-tbl td:nth-child(2) { position:static; }   /* 第一列是队伍（比 40px 宽），不走通用表格的「前两列冻结」 */
+  .lv-tbl td.lv-note { white-space:normal; min-width:160px; max-width:360px; text-align:left; }
+  .lv-tbl button.lv-edit { padding:3px 10px; border:1px solid #c5d0dd; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:#1c2b3a; white-space:nowrap; }
+  .lv-tbl button.lv-edit:hover { background:#1c2b3a; color:#fff; border-color:#1c2b3a; }
+  .rvn-acts button.lv-del { border-color:#e0a0a0; color:#b71c1c; }
+  .rvn-acts button.lv-del:hover { background:#b71c1c; border-color:#b71c1c; color:#fff; }
+  html.kq-fs .ro-bar { display:none !important; }           /* 全屏表格时把高度都留给表格；退出全屏再顺延 / 撤销 */
+  .ro-empty-btn { margin-top:10px; padding:7px 14px; border:1px solid #1a60c0; background:#1a60c0; color:#fff; border-radius:7px; cursor:pointer; font:inherit; font-size:13px; font-weight:600; }
+  .ro-empty-btn:hover { filter:brightness(1.08); }
 </style>
 </head>
 <body>
@@ -283,6 +308,7 @@
     <button id="v-in" class="on" onclick="setView('in')">考勤录入</button>
     <button id="v-anom" onclick="setView('anom')">异常出勤查询</button>
     <button id="v-sum" onclick="setView('sum')">出勤汇总</button>
+    <button id="v-leave" onclick="setView('leave')" title="本月已离职 / 旷离 / 开除 / 调走人员清单（下月不会顺延；可手动标记或导出）">离职人员<span id="lvCnt" style="margin-left:3px;font-size:11.5px;opacity:.85"></span></button>
     <button onclick="addPerson()">＋ 添加人员</button>
     <button onclick="openDelPanel()" style="color:#c62828;border-color:#efb9b9" title="一次删多名人员：在名单里勾选（可以全选、按队伍选、只选带离职 / 调岗标记的人）。删除前自动在云端留一份备份，7 天内可以撤销">－ 删除人员（可多选）</button>
     <button onclick="tmOpen()" title="队伍可以改名、并入另一个队伍、整队删除（删除前自动备份，7 天内可以撤销）。要新建队伍用「＋ 添加人员」">队伍管理</button>
@@ -292,6 +318,7 @@
     <input class="search" id="kw" placeholder="搜索姓名/班组…" oninput="filterRowsOnly()">
   </div>
   <div class="rv-bar" id="rvBar"></div>
+  <div class="ro-bar" id="roBar"></div>
   <div id="anom-bar" class="anom-bar" style="display:none">
     <span style="font-weight:600;color:#44576b">筛查项：</span>
     <label class="on"><input type="checkbox" id="a-kuang" checked onchange="render()">旷工(0)</label>
@@ -427,11 +454,27 @@ async function load() {
   const ck = clearMetaKey(MON);
   anKick(true);
   if (AN_N) await Promise.race([anQueue(() => {}), new Promise((r) => setTimeout(r, 8000))]); // 等排队里的核对 / 备注 存完再拉新的一份（最多等 8 秒）
-  const [r, xr, rr] = await Promise.all([
+  let [r, xr, rr] = await Promise.all([
     fetch(`/api/kaoqin/data?m=${MON}`).then((x) => x.json()),
     fetch(`/api/ls/get?keys=${XL_KEY},${AN_KEY},${ck}`).then((x) => x.json()).catch(() => null),
     fetch(`/api/kaoqin/review?m=${MON}`).then((x) => x.json()).catch(() => null)   // 识别存疑（服务没重启时是 404 → 当作没有）
   ]);
+  // 首次进入还没有名单的新月份：自动从上个月顺延在职人员（跳过离职人员，不带考勤格，可撤销；只读账号由服务端 403 挡掉、静默跳过）。
+  // 只在这个月到了以后才自动做：提前点开下个月不自动——现在带过来的是「到目前为止」的在职名单，月底前再标离职的人不会自动从下个月去掉
+  let autoRoMsg = "";
+  if (r && r.ok && !(r.teams && r.teams.length) && r.canRollover && r.canRollover.auto && MON <= curMonth() && !AN_RO && !RO_AUTO_TRIED.has(MON)) {
+    RO_AUTO_TRIED.add(MON);
+    try {
+      const roRes = await fetch("/api/kaoqin/rollover", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ m: MON, auto: true }) }).then((x) => x.json());
+      if (roRes && roRes.ok && !roRes.skipped) {
+        [r, rr] = await Promise.all([
+          fetch(`/api/kaoqin/data?m=${MON}`).then((x) => x.json()),
+          fetch(`/api/kaoqin/review?m=${MON}`).then((x) => x.json()).catch(() => null),
+        ]);
+        autoRoMsg = `已从 ${roRes.fromMonth} 自动顺延 ${roRes.people} 名在职人员` + (roRes.skippedLeave ? `（跳过离职 ${roRes.skippedLeave} 人）` : "");
+      }
+    } catch (e) {}
+  }
   DATA = r.ok ? r : null;
   rvSet(rr && rr.ok ? rr : null);
   try { const xv = xr && xr.data && xr.data[XL_KEY]; XLDAYS = xv && xv.v ? JSON.parse(xv.v) : {}; } catch (e) { XLDAYS = {}; }
@@ -439,9 +482,12 @@ async function load() {
   if (xr && xr.ok && xr.data && !AN_N) { try { const av = xr.data[AN_KEY]; ANOTES = av && av.v ? JSON.parse(av.v) : {}; } catch (e) { ANOTES = {}; } }
   readClearUndo(xr && xr.data && xr.data[ck]); // 这个月还有没有可撤销的「清空本月考勤」
   renderTabs();
+  renderLeaveBadge();
   render();
   renderRv();
+  renderRoBar();
   document.getElementById("hint").textContent = hintText();
+  if (autoRoMsg) setMsg(autoRoMsg);
   probeBatchApi();
 }
 function renderTabs() {
@@ -462,12 +508,14 @@ function setView(v) {
   document.getElementById("v-in").className = v === "in" ? "on" : "";
   document.getElementById("v-anom").className = v === "anom" ? "on" : "";
   document.getElementById("v-sum").className = v === "sum" ? "on" : "";
+  document.getElementById("v-leave").className = v === "leave" ? "on" : "";
   document.getElementById("anom-bar").style.display = v === "anom" ? "flex" : "none";
   document.getElementById("anom-cnt").style.display = "none"; // 异常统计卡片只属于异常视图：切回录入 / 汇总时收起（异常视图里显示什么由 renderAnom 决定）
   document.getElementById("kqTools").style.display = v === "in" ? "flex" : "none";
   if (v !== "anom") document.getElementById("content").classList.remove("an-open"); // 「展开整页」只属于异常视图，别带到录入 / 汇总里去
   if (v !== "in" && (RV.queue || RVN)) rvExit();                     // 逐处校准做到一半切去别的视图：收掉对话框和进度，别留着
   renderRv();                                                        // 识别存疑的入口横条只属于录入视图
+  renderRoBar();
   render();
 }
 function peopleOf() {
@@ -481,7 +529,11 @@ function isWeekend(d) { const [y, mo] = MON.split("-").map(Number); const w = ne
 /* 这个月还没有考勤数据时的提示：顺带把「等考勤表导入后自动录入」的新员工列出来（服务端 kqEnrollRun） */
 function emptyHtml() {
   const pend = (DATA && Array.isArray(DATA.pending) ? DATA.pending : []).filter((e) => !allPeople().some((p) => p.name === e.name));
-  return "<p class='muted'>暂无数据。请点击右上角「导入 Excel 考勤表」，或「＋ 添加人员」先建队伍。</p>"
+  const cr = DATA && DATA.canRollover;
+  const fut = !!cr && MON > curMonth();                      // 还没到的月份：不自动顺延，只留手动按钮
+  const roBtn = cr && !AN_RO ? `<div><button type="button" class="ro-empty-btn" onclick="doManualRollover()">从 ${esc(cr.fromMonth)} 顺延在职名单（${cr.activeCount} 人${cr.leaveCount ? `，跳过离职 ${cr.leaveCount} 人` : ""}）</button></div>` : "";
+  return (cr ? (fut ? "<p class='muted'>本月还没有名单（也还没到），没有自动顺延。现在就从上个月顺延也可以（下面的按钮），或者导入 Excel 考勤表。</p>" : "<p class='muted'>本月还没有名单。可以从上个月把在职人员顺延过来（下面的按钮），或导入 Excel 考勤表。</p>") : "<p class='muted'>暂无数据。请点击右上角「导入 Excel 考勤表」，或「＋ 添加人员」先建队伍。</p>") + roBtn
+    + (cr && fut && !AN_RO ? "<p class='muted' style='margin-top:6px'>注意：现在顺延带过来的是到目前为止的在职名单，之后上个月再标离职的人不会自动从这个月去掉，要在这里用「删除人员」删。</p>" : "")
     + (pend.length ? `<div class="kq-pend"><b>每日出勤名单里有 ${pend.length} 名考勤名单里没有的新员工</b>：这个月的考勤表导入后，系统自动把他们录进「新员」队伍；也可以现在就添加（点「＋ 添加人员」，打名字能带出工程、岗位）。
       <div class="kq-pend-list">${pend.map((e) => `<span>${esc(e.name)} <span class="muted">${esc(e.gongcheng || "")} ${esc(e.gangwei || "")} · ${esc(String(e.firstSeen || "").slice(5).replace("-", "/"))} 起 ${e.n || 0} 次</span></span>`).join("")}</div></div>` : "");
 }
@@ -491,11 +543,11 @@ function render() {
   anFlush(); // 表格要重画：核对 / 备注 正在输入的那一格先记下来
   closePicker(); // 表格重画后格子的位置 / 内容都变了，快捷选码条先收起
   const ps = peopleOf();
-  if (VIEW === "in") renderIn(ps); else if (VIEW === "anom") renderAnom(ps); else renderSum(ps);
+  if (VIEW === "in") renderIn(ps); else if (VIEW === "anom") renderAnom(ps); else if (VIEW === "leave") renderLeave(); else renderSum(ps);
   applyRowFilter(); // 渲染后按搜索词隐藏行（搜索框本身不再触发整表重绘）
 }
 /* 搜索只隐藏/显示行，不重建 DOM——避免打断正在编辑的单元格（输入 Y1 后去搜索框导致该格被空值提交） */
-function filterRowsOnly() { if (VIEW === "anom") { render(); return; } applyRowFilter(); } // 异常表每行是两个输入框，没法逐行隐藏：按搜索词重画
+function filterRowsOnly() { if (VIEW === "anom" || VIEW === "leave") { render(); return; } applyRowFilter(); } // 异常表每行是两个输入框，没法逐行隐藏：按搜索词重画
 function applyRowFilter() {
   const kw = (document.getElementById("kw").value || "").trim();
   document.querySelectorAll("#kqTbl tr[data-g][data-n]").forEach((tr) => {
@@ -552,7 +604,7 @@ function renderIn(ps) {
   for (const [g, arr] of Object.entries(byGrp)) {
     arr.forEach((p, i) => {
       const c = calc(p);
-      body += `<tr data-g="${esc(p.grp)}" data-n="${esc(p.name)}"><td class="bhcell" title="编号按当前顺序自动生成，删除或添加人员后自动重排"><a class="delbtn" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="删除该人员（含本月全部班次记录）" onclick="delPerson(this)">×</a>${seqMap[p.grp + "\u0001" + p.name]}</td><td class="pname" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="${rvName(p.grp, p.name) ? "这个名字 AI 或系统觉得可能认错了：点一下看着原图指定是谁" : "点击改名"}" onclick="rvNameClick(this)">${esc(p.name)}${rvTags(p)}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="banzu" title="${rvMove(p.grp, p.name) ? "这个月的队伍 / 班组和以前不一样：点一下确认没错，或改回去" : "点击修改班组"}" onclick="rvBanzuClick(this)">${esc(p.banzu || "")}${rvMove(p.grp, p.name) ? '<span class="mvtag">变</span>' : ""}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gongcheng" title="点击修改工程" onclick="editInfo(this)">${esc(p.gongcheng || "")}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gangwei" title="点击修改岗位" onclick="editInfo(this)">${esc(p.gangwei || "")}</td><td>${fmt2(c.days)}</td><td>${fmt2(c.rest)}</td>`;
+      body += `<tr data-g="${esc(p.grp)}" data-n="${esc(p.name)}"><td class="bhcell" title="编号按当前顺序自动生成，删除或添加人员后自动重排"><a class="delbtn" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="删除该人员（含本月全部班次记录）" onclick="delPerson(this)">×</a>${seqMap[p.grp + "\u0001" + p.name]}</td><td class="pname" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" title="${rvName(p.grp, p.name) ? "这个名字 AI 或系统觉得可能认错了：点一下看着原图指定是谁" : "点击改名"}" onclick="rvNameClick(this)">${esc(p.name)}${rvTags(p)}${leaveTag(p.grp, p.name)}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="banzu" title="${rvMove(p.grp, p.name) ? "这个月的队伍 / 班组和以前不一样：点一下确认没错，或改回去" : "点击修改班组"}" onclick="rvBanzuClick(this)">${esc(p.banzu || "")}${rvMove(p.grp, p.name) ? '<span class="mvtag">变</span>' : ""}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gongcheng" title="点击修改工程" onclick="editInfo(this)">${esc(p.gongcheng || "")}</td><td class="pinfo" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" data-f="gangwei" title="点击修改岗位" onclick="editInfo(this)">${esc(p.gangwei || "")}</td><td>${fmt2(c.days)}</td><td>${fmt2(c.rest)}</td>`;
       for (let d = 1; d <= NDAY; d++) {
         const code = p.days[String(d)] || "";
         const cd = CODES[code];
@@ -566,7 +618,7 @@ function renderIn(ps) {
     const s = sum(arr);
     body += `<tr class="sub" data-sub="${esc(g)}"><td colspan="5">${esc(g)} 小计（${arr.length}人）</td><td>${fmt2(s.days)}</td><td>${fmt2(s.rest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">${mixText(s)}</td></tr>`;
   }
-  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / H / 2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉；<b>鼠标停在格子上停一会儿、或右键格子</b>会弹出代码条，点一下代码即写入（框选一片后点＝刷满整片，点错按 Ctrl+Z 撤销；不想悬停就弹，点代码条右上角的「悬停弹出」关掉，之后右键格子仍能弹出）。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次勾选删除多名人员（可以按队伍选、只选离职 / 异动人员），删除前自动在云端留备份，7 天内可点「撤销删除」恢复。<b>队伍管理</b> 给队伍改名、并入别的队伍、删除整队（删除整队同样可撤销）。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>橙色框的「？」格</b>是 AI 识别手写考勤表时拿不准的，带着原图：点一下就弹出原图和候选值，点候选值即校准（表格上方有「逐处校准」，一处一处来）；点偏了不用怕，按 Ctrl+Z 撤销或者把它改回「？」，原图还会回来。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
+  el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / H / 2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉；<b>鼠标停在格子上停一会儿、或右键格子</b>会弹出代码条，点一下代码即写入（框选一片后点＝刷满整片，点错按 Ctrl+Z 撤销；不想悬停就弹，点代码条右上角的「悬停弹出」关掉，之后右键格子仍能弹出）。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次勾选删除多名人员（可以按队伍选、只选离职 / 异动人员），删除前自动在云端留备份，7 天内可点「撤销删除」恢复。<b>队伍管理</b> 给队伍改名、并入别的队伍、删除整队（删除整队同样可撤销）。<b>姓名旁的「离职 / 旷离 / 开除 / 调走」小标</b>是这个人在本月离职清单里（下个月不顺延名单；「调岗」不算离职），点一下修改或撤销，整份清单在「离职人员」页。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>橙色框的「？」格</b>是 AI 识别手写考勤表时拿不准的，带着原图：点一下就弹出原图和候选值，点候选值即校准（表格上方有「逐处校准」，一处一处来）；点偏了不用怕，按 Ctrl+Z 撤销或者把它改回「？」，原图还会回来。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
   restoreRange();
   paintReadMode();
 }
@@ -881,6 +933,7 @@ function anWho() {               // 当前登录人（记在核对里）；只�
     const u = (j && j.user) || {};
     AN_USER = String(u.display_name || u.username || "");
     if (u.role === "viewer") { AN_RO = true; AN_LOCK = "当前账号是只读的"; anPaintAll(); }
+    renderRoBar();                                             // 顺延横条上的「撤销顺延」：只读账号不显示（首次加载时账号信息比名单晚到）
   }).catch(() => {});
 }
 /* 改名后这个人的核对 / 备注跟着走（按「队伍|姓名」存的） */
@@ -1018,6 +1071,7 @@ function finishEdit(v, save, force) {
   queueSave(g, n, d, s);
   if (s !== "？") rvFixed([{ g, n, d }]);                        // 这一格原来带着识别存疑：改了就算校准过（原图留着）
   else rvBack([{ g, n, d, code: s }]);                          // 改回了「？」：以前校准过的存疑记录会回来（原图跟着回来）
+  lvTouch([{ old, now: s }]);                                  // 写了 / 清掉离职类记号：离职清单跟上
 }
 function flushEdit() { if (EDIT && !EDIT.done) finishEdit(EDIT.inp.value, true, false); }
 /* 标准代码打完整就自动保存并跳右一格（Y1/Y3/H/2 等多字符码等到最后一个字符） */
@@ -1583,6 +1637,7 @@ function applyBatch(changes, label, noUndo) {
   setMsg(label + " " + eff.length + " 格，正在保存…");
   batchSave(eff);
   rvBack(eff);                                                 // 其中改回了「？」的格子：以前校准过的存疑记录会回来
+  lvTouch(eff.map((c, i) => ({ old: undo[i] ? undo[i].code : "", now: c.code })));   // 写了 / 清掉离职类记号：离职清单跟上（eff 和 undo 一一对应）
 }
 function batchSave(eff) {
   if (BATCH_API) {
@@ -2214,7 +2269,8 @@ async function rvResync() {
     rvSet(rr && rr.ok ? rr : null);
     Object.assign(RV, keep);
     SEL = null; EDIT = null; RNG = null; ANCHOR = null;
-    renderTabs(); render(); renderRv();
+    renderLeaveBadge();                                        // 删了人 / 改了队伍：离职清单（表上记号那一部分）和顺延横条跟着变
+    renderTabs(); render(); renderRv(); renderRoBar();
     document.getElementById("hint").textContent = hintText();
   } catch (e) {}
 }
@@ -2402,6 +2458,7 @@ function renamePerson(td) {
         const p = t && t.people.find((p) => p.name === old);
         if (p) p.name = nn;
         anRename(g, old, nn); // 这个人在异常查询里的核对 / 备注跟着改名
+        lvRefresh();          // 离职清单按「队伍 + 姓名」存，服务端已经跟着改名：重新拉一份
       }
     }
     render();
@@ -2587,7 +2644,10 @@ async function doAddPerson() {
 function hintText() {
   if (!DATA) return "暂无数据，请先导入 Excel 考勤表";
   const n = (DATA.auto || []).length, w = (DATA.pending || []).length;
-  if (!DATA.teams.length) return "本月还没有考勤数据" + (w ? `：每日出勤名单里有 ${w} 名新员工，等考勤表导入后自动录入「新员」队伍（也可以点「添加人员」现在加）` : "，请先导入 Excel 考勤表，或点「添加人员」先建队伍");
+  if (!DATA.teams.length) {
+    if (DATA.canRollover) return "本月还没有名单：可以从上个月顺延（表格区有按钮），或导入 Excel 考勤表" + (w ? `；每日出勤名单里有 ${w} 名新员工，等考勤表导入后自动录入「新员」队伍` : "");
+    return "本月还没有考勤数据" + (w ? `：每日出勤名单里有 ${w} 名新员工，等考勤表导入后自动录入「新员」队伍（也可以点「添加人员」现在加）` : "，请先导入 Excel 考勤表，或点「添加人员」先建队伍");
+  }
   return `${DATA.teams.length} 个队伍 · ${allPeople().length} 人` + (n ? ` · 其中 ${n} 人是系统从每日出勤名单自动录入的新员工，请核对` : "");
 }
 
@@ -2683,6 +2743,215 @@ document.addEventListener("mouseup", (e) => {
   const pkTd = e.button === 0 && e.target.closest ? e.target.closest("#kqTbl td.cell") : null;
   if (pkTd && !PK.open) { PK.hover = pkTd; PK.tried = false; pkArm(pkTd); }
 });
+
+/* ============ 离职标记、离职人员清单、在职名单跨月顺延（意见 #6-1，2026-12-09） ============
+   · 哪些算离职：考勤格里写了 离职 / 旷离 / 开除 / 调走（「调岗」不算，照常顺延）。清单两个来源：
+       考勤表 = 表上的记号，自动认定，取最早的一天当离职日期；
+       手动标记 = 这里标的，可以补准确的日期和备注，也可以标本月名单里没有的人（月初就离职、表上没出现）。同一个人两种都有时以手动为准。
+   · 跨月顺延：第一次进到还没有名单的新月份，页面自动从上个月把在职人员顺延过来（跳过上个月离职清单里的人；只带队伍 / 班组 / 工程 / 岗位，
+     不带考勤格）。表格上方的蓝条可以撤销——只移除还没录考勤的人，已经录了考勤的保留。
+   · 数据都在服务端（kaoqin_leave / kaoqin_rollover），随 GET /api/kaoqin/data 一起回来；格子里写了 / 清掉离职类记号后清单自己跟上 */
+const RO_AUTO_TRIED = new Set();                       // 这个页面已经试着自动顺延过的月份（一次就够：只读账号 / 失败也不反复试）
+const LEAVE_CODES = new Set(["离职", "旷离", "开除", "调走"]);
+let LEAVES = [];                                       // 本月离职清单（DATA.leaves）
+let LV = null;                                         // 「标记离职」对话框正在改的那一条手动标记 { grp, name }
+let LV_T = null;                                       // 格子里刚写了离职类记号：等存完再重新拉清单的计时器
+function leaveOf(g, n) { return LEAVES.find((x) => x.grp === g && x.name === n) || null; }
+const lvDay = (dt) => (dt ? String(dt).slice(5).replace("-", "/") : "");                        // 2026-11-05 → 11/05
+const lvSrcName = (l) => (l.source === "manual" ? (l.fromCell ? "手动 · 表上也有" : "手动标记") : "考勤表");
+function leaveTag(g, n) {
+  const l = leaveOf(g, n);
+  if (!l) return "";
+  return `<span class="lvtag" data-g="${esc(g)}" data-n="${esc(n)}" title="${esc(l.reason)}${l.leaveDate ? " " + lvDay(l.leaveDate) : ""}：下个月不顺延。点一下修改 / 撤销" onclick="lvTagClick(this,event)">${esc(l.reason)}</span>`;
+}
+function lvTagClick(el, ev) { ev.stopPropagation(); openLeaveModal(el.dataset.g, el.dataset.n); }   // 别带着触发姓名格的「改名」
+function lvSetItems(items) { LEAVES = Array.isArray(items) ? items : []; if (DATA) DATA.leaves = LEAVES; renderLeaveBadge(); }
+function renderLeaveBadge() {
+  LEAVES = DATA && Array.isArray(DATA.leaves) ? DATA.leaves : [];
+  const el = document.getElementById("lvCnt");
+  if (el) el.textContent = LEAVES.length ? `（${LEAVES.length}）` : "";
+}
+/* 格子里写了 / 清了离职类记号：等这几格存完重新拉清单——页签上的数字、姓名旁的标记跟着变（不整表重画，不打断连续录入） */
+function lvTouch(pairs) {
+  if (LV_T || !pairs.some((x) => LEAVE_CODES.has(normCode(x.old)) || LEAVE_CODES.has(normCode(x.now)))) return;
+  LV_T = setTimeout(() => { LV_T = null; lvRefresh(); }, 300);
+}
+function lvRefresh() {           // 重新拉本月离职清单（等排着的保存都落库）：页签上的数字、姓名旁的标记跟着变
+  const mon = MON;
+  SAVEQ.then(() => fetch(`/api/kaoqin/leaves?m=${mon}`)).then((x) => x.json()).then((r) => {
+    if (MON !== mon || !(r && r.ok)) return;                  // 拉清单的时候已经切到别的月份了
+    lvSetItems(r.items);
+    if (VIEW !== "in") return;
+    document.querySelectorAll("#kqTbl td.pname").forEach((td) => {
+      if (td.querySelector("input")) return;                  // 这一格正在改名：改完会整表重画
+      const old = td.querySelector(".lvtag");
+      if (old) old.remove();
+      const html = leaveTag(td.dataset.g, td.dataset.n);
+      if (html) td.insertAdjacentHTML("beforeend", html);
+    });
+  }).catch(() => {});
+}
+/* 表格上方的蓝条：这个月的名单是顺延来的 / 顺延已撤销。只在考勤录入、离职人员两个页面显示（异常查询那页要截图发群，不掺这个） */
+function renderRoBar() {
+  const el = document.getElementById("roBar");
+  if (!el) return;
+  const ro = DATA && DATA.rollover;
+  if (!ro || (VIEW !== "in" && VIEW !== "leave")) { el.style.display = "none"; el.innerHTML = ""; return; }
+  el.style.display = "flex";
+  const who = `${ro.by || "—"}${ro.at ? " · " + clearAt(ro.at) : ""}`;
+  if (ro.state === "done") {
+    el.innerHTML = `<span>本月的名单是从 <b>${esc(ro.fromMonth)}</b> 顺延来的：<b>${ro.nPeople}</b> 名在职人员${ro.nSkipped ? `，跳过离职 ${ro.nSkipped} 人` : ""}<span class="muted" style="margin-left:8px">${esc(who)}</span></span>` +
+      (ro.canUndo
+        ? (AN_RO ? "" : `<button type="button" class="ro-undo" onclick="undoRollover()" title="撤销这次顺延：移除顺延来、还没有录考勤的人（已经录了考勤的保留不动）。撤销后这个月不再自动顺延，需要时在表格区手动顺延">撤销顺延</button>`)
+        : `<span class="muted" title="顺延来的人已经录了考勤，不能再整体撤销；要减人在「删除人员」里删">已录考勤，不能整体撤销</span>`);
+  } else {
+    el.innerHTML = `<span>已撤销从 <b>${esc(ro.fromMonth)}</b> 的顺延<span class="muted" style="margin-left:8px">${esc(who)}</span></span>`;
+  }
+}
+async function doManualRollover() {
+  flushEdit();
+  const cr = DATA && DATA.canRollover;
+  if (!cr || AN_RO) return;
+  if (!confirm(`从 ${cr.fromMonth} 顺延在职人员到 ${MON}？\n\n· 带过来 ${cr.activeCount} 人：队伍 / 班组 / 工程 / 岗位照上个月，不带考勤格${cr.leaveCount ? `\n· 上个月离职清单里的 ${cr.leaveCount} 人不带过来` : ""}\n· 顺延后表格上方可以「撤销顺延」（只移除还没录考勤的人）`)) return;
+  const r = await rvPost("/api/kaoqin/rollover", { m: MON });
+  if (!r.ok) { alert(r.error || "顺延失败"); return; }
+  await load();
+  setMsg(`已从 ${r.fromMonth} 顺延 ${r.people} 名在职人员` + (r.skippedLeave ? `（跳过离职 ${r.skippedLeave} 人）` : ""));
+}
+async function undoRollover() {
+  flushEdit();
+  const ro = DATA && DATA.rollover;
+  if (!ro || !ro.canUndo || AN_RO) return;
+  if (!confirm(`撤销 ${MON} 这次顺延（名单来自 ${ro.fromMonth}）？\n\n· 只移除顺延来、还没有录考勤的人\n· 已经录了考勤的保留不动\n· 撤销后这个月不再自动顺延，需要时手动顺延`)) return;
+  const r = await rvPost("/api/kaoqin/rollover/undo", { m: MON });
+  if (!r.ok) { alert(r.error || "撤销失败"); return; }
+  await load();
+  setMsg(`已撤销顺延：移除 ${r.removed} 人` + (r.kept ? `，另有 ${r.kept} 人已录考勤、保留未动` : ""));
+}
+
+/* ---------- 离职人员清单（按当前页签的队伍、搜索词筛；导出的也是筛出来的这些） ---------- */
+const LV_NOTE = "「考勤表」= 这个月考勤格里写了 离职 / 旷离 / 开除 / 调走，自动列进来，离职日期取最早的一天（要取消就去考勤录入页改掉那一格）；「手动标记」= 这里标的，可以补准确的离职日期和备注，也可以标本月名单里没有的人（月初就离职、表上没出现）。同一个人两种都有时以手动为准。标成这四种的人下个月不顺延；「调岗」不算离职，照常顺延。";
+function lvScope() {
+  let ls = LEAVES.slice();
+  if (TEAM !== "__all") ls = ls.filter((l) => l.grp === TEAM);
+  const kw = document.getElementById("kw").value.trim();
+  if (kw) ls = ls.filter((l) => l.name.includes(kw) || (l.banzu || "").includes(kw) || (l.gongcheng || "").includes(kw) || l.reason.includes(kw));
+  return ls;
+}
+function renderLeave() {
+  const el = document.getElementById("content");
+  const cnt = {};
+  LEAVES.forEach((l) => (cnt[l.reason] = (cnt[l.reason] || 0) + 1));
+  const bar = `<div class="lv-bar"><button type="button" class="lv-add"${AN_RO ? ' disabled title="只读账号不能标记"' : ' title="手动标记离职：可以补准确的离职日期和备注，也可以标本月名单里没有的人"'} onclick="openLeaveModal()">＋ 标记离职</button>` +
+    `<button type="button" class="lv-exp" onclick="exportLeavesCsv()" title="把当前页签（队伍、搜索词）下的离职清单导出成 CSV（Excel 可以直接打开）">⬇ 导出 CSV</button>` +
+    `<span>${LEAVES.length ? `本月离职 <b>${LEAVES.length}</b> 人${[...LEAVE_CODES].filter((r) => cnt[r]).map((r) => ` · ${r} ${cnt[r]}`).join("")}` : "本月还没有离职人员"}</span></div>`;
+  if (!LEAVES.length) { el.innerHTML = bar + (DATA && !allPeople().length ? emptyHtml() : "") + `<p class="muted">${LV_NOTE}</p>`; return; }
+  const head = `<tr><th>队伍</th><th>姓名</th><th>班组</th><th>工程</th><th>岗位</th><th>离职原因</th><th>离职日期</th><th>来源</th><th>备注</th><th>操作</th></tr>`;
+  const body = lvScope().map((l) => `<tr><td>${esc(l.grp)}</td><td style="font-weight:600">${esc(l.name)}</td><td>${esc(l.banzu || "")}</td><td>${esc(l.gongcheng || "")}</td><td>${esc(l.gangwei || "")}</td><td><b>${esc(l.reason)}</b></td><td>${l.leaveDate ? esc(lvDay(l.leaveDate)) : '<span class="muted">未填</span>'}</td>` +
+    `<td><span class="lv-src${l.source === "manual" ? " manual" : ""}" title="${l.source === "manual" ? (l.fromCell ? `手动标记过；考勤表 ${esc(lvDay(l.cellDate))} 也写了「${esc(l.cellCode)}」` : "在这里手动标记的") : `考勤表 ${esc(lvDay(l.cellDate))} 写了「${esc(l.cellCode)}」`}">${esc(lvSrcName(l))}</span></td>` +
+    `<td class="lv-note">${esc(l.note || "")}</td><td>${AN_RO ? "" : `<button type="button" class="lv-edit" data-g="${esc(l.grp)}" data-n="${esc(l.name)}" onclick="openLeaveModal(this.dataset.g,this.dataset.n)">${l.source === "manual" ? "修改 / 撤销" : "补日期 / 备注"}</button>`}</td></tr>`).join("");
+  el.innerHTML = bar + (body ? `<table class="tbl lv-tbl">${head}${body}</table>` : `<p class="muted">当前页签 / 搜索词下没有离职人员。</p>`) + `<p class="muted" style="margin-top:8px">${LV_NOTE}</p>`;
+}
+function exportLeavesCsv() {
+  const list = lvScope();
+  if (!list.length) { alert("当前页签 / 搜索词下没有离职人员"); return; }
+  const q = (v) => { const s = String(v ?? ""); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const lines = [["队伍", "姓名", "班组", "工程", "岗位", "离职原因", "离职日期", "来源", "备注"].map(q).join(",")];
+  for (const l of list) lines.push([l.grp, l.name, l.banzu || "", l.gongcheng || "", l.gangwei || "", l.reason, l.leaveDate || "", lvSrcName(l), l.note || ""].map(q).join(","));
+  const now = new Date(), pad = (n) => String(n).padStart(2, "0");
+  const fn = `离职人员_${MON}_${TEAM === "__all" ? "全部队伍" : TEAM}_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.csv`;
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fn;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+/* ---------- 标记离职对话框（新标记 / 修改手动标记 / 给表上的记号补日期和备注） ---------- */
+function openLeaveModal(g, n) {
+  flushEdit();
+  if (AN_RO || !DATA) return;
+  const l = g ? leaveOf(g, n) : null;
+  const cur = l || { grp: g || (TEAM !== "__all" ? TEAM : ""), name: n || "", reason: "离职", leaveDate: "", note: "" };
+  const manual = !!(l && l.source === "manual");
+  LV = manual ? { grp: l.grp, name: l.name } : null;
+  const ppl = allPeople(), vals = (f) => [...new Set(ppl.map((p) => String(p[f] || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh"));
+  const dl = (id, f) => `<datalist id="${id}">${vals(f).map((v) => `<option value="${esc(v)}">`).join("")}</datalist>`;
+  const onInput = ` onkeydown="if(event.key==='Enter'){saveLeaveModal();event.preventDefault()}"`;
+  document.getElementById("mbox").innerHTML = `<h3>${manual ? "修改离职标记" : "标记离职"}（${MON}）</h3>
+    <p class="muted" style="margin-bottom:10px">标成 离职 / 旷离 / 开除 / 调走 的人进本月「离职人员」清单，下个月顺延名单时自动跳过；「调岗」不算离职，照常顺延。本月名单里有的人，也可以直接在考勤录入页把离职那一天的格子写成「离职」。</p>
+    ${ppl.length ? `<div class="frow"><label>从名单选</label><select id="lv-pick" onchange="lvPick()"><option value="">— 本月名单里的人 —</option>${ppl.map((p) => `<option data-g="${esc(p.grp)}" data-n="${esc(p.name)}"${p.grp === cur.grp && p.name === cur.name ? " selected" : ""}>${esc(p.grp)} · ${esc(p.name)}${p.banzu ? "（" + esc(p.banzu) + "）" : ""}</option>`).join("")}</select></div>` : ""}
+    <div class="frow"><label>队伍</label><input id="lv-grp" list="lv-teams" value="${esc(cur.grp)}" maxlength="40" oninput="lvSyncInfo()"${onInput}><datalist id="lv-teams">${DATA.teams.map((t) => `<option value="${esc(t.grp)}">`).join("")}</datalist></div>
+    <div class="frow"><label>姓名</label><input id="lv-name" value="${esc(cur.name)}" maxlength="20" oninput="lvSyncInfo()"${onInput}></div>
+    <div class="frow"><label>离职原因</label><select id="lv-reason">${[...LEAVE_CODES].map((r) => `<option${cur.reason === r ? " selected" : ""}>${r}</option>`).join("")}</select></div>
+    <div class="frow"><label>离职日期</label><input type="date" id="lv-date" min="${MON}-01" max="${MON}-${String(NDAY).padStart(2, "0")}" value="${esc(cur.leaveDate || "")}"${onInput}><span class="muted">可留空</span></div>
+    <div class="frow"><label>备注</label><input id="lv-note" value="${esc(cur.note || "")}" maxlength="200" placeholder="可留空"${onInput}></div>
+    <div id="lv-info"></div>
+    <div class="rvn-acts">${manual ? `<button type="button" class="lv-del" onclick="delLeaveMark()">撤销这条手动标记</button>` : ""}<button type="button" onclick="saveLeaveModal()">确定</button> <button type="button" onclick="closeModal()">取消</button></div>`;
+  lvSyncInfo(l || null);
+  document.getElementById("modal").style.display = "flex";
+  const nm = document.getElementById("lv-name");
+  if (nm && !cur.name) nm.focus();
+}
+function lvPick() {              // 对话框顶部「从名单选」：带出队伍、姓名
+  const o = document.getElementById("lv-pick");
+  const s = o && o.selectedOptions[0];
+  if (!s || !s.dataset.g) return;
+  document.getElementById("lv-grp").value = s.dataset.g;
+  document.getElementById("lv-name").value = s.dataset.n;
+  lvSyncInfo();
+}
+/* 对话框里现在填的队伍 / 姓名 → 本月名单里的哪个人（队伍没填、名字在名单里唯一时把队伍补上） */
+function lvMatch() {
+  const ge = document.getElementById("lv-grp"), ne = document.getElementById("lv-name");
+  const g = ge.value.trim(), n = ne.value.trim();
+  if (n && !g) {
+    const same = allPeople().filter((x) => x.name === n);
+    if (same.length === 1) { ge.value = same[0].grp; return same[0]; }
+  }
+  return g && n ? findPerson(g, n) || null : null;
+}
+/* 名单里有的人：只显示他的班组 / 工程 / 岗位；名单里没有的（月初就离职）：给三个输入框，导出清单时带着，可留空 */
+function lvSyncInfo(pre) {
+  const el = document.getElementById("lv-info");
+  if (!el) return;
+  const p = lvMatch();
+  if (p) {
+    const nd = p.days ? Object.keys(p.days).length : 0;
+    el.innerHTML = `<p class="muted" style="margin:2px 0 10px">本月名单里有这个人：班组 ${esc(p.banzu || "—")} · 工程 ${esc(p.gongcheng || "—")} · 岗位 ${esc(p.gangwei || "—")}${nd ? ` · 本月已录 ${nd} 格班次` : ""}</p>`;
+    return;
+  }
+  const v = (id) => { const e = document.getElementById(id); return e ? e.value : ""; };
+  const cur = pre || { banzu: v("lv-banzu"), gongcheng: v("lv-gongcheng"), gangwei: v("lv-gangwei") };
+  const ppl = allPeople(), vals = (f) => [...new Set(ppl.map((x) => String(x[f] || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh"));
+  el.innerHTML = `<p class="muted" style="margin:2px 0 6px">本月名单里没有这个人（月初就离职、考勤表上没出现）：可以直接标记。班组 / 工程 / 岗位可留空，填了会跟着导出</p>
+    <div class="frow"><label>信息</label><input id="lv-banzu" list="lv-dl-bz" value="${esc(cur.banzu || "")}" placeholder="班组" maxlength="10"><input id="lv-gongcheng" list="lv-dl-gc" value="${esc(cur.gongcheng || "")}" placeholder="工程" maxlength="20"><input id="lv-gangwei" list="lv-dl-gw" value="${esc(cur.gangwei || "")}" placeholder="岗位" maxlength="20"></div>
+    <datalist id="lv-dl-bz">${vals("banzu").map((x) => `<option value="${esc(x)}">`).join("")}</datalist><datalist id="lv-dl-gc">${vals("gongcheng").map((x) => `<option value="${esc(x)}">`).join("")}</datalist><datalist id="lv-dl-gw">${vals("gangwei").map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
+}
+async function saveLeaveModal() {
+  const g = document.getElementById("lv-grp").value.trim(), n = document.getElementById("lv-name").value.trim();
+  if (!g || !n) { alert("队伍和姓名都要填"); return; }
+  const val = (id) => { const e = document.getElementById(id); return e ? e.value.trim() : ""; };
+  const body = { m: MON, grp: g, name: n, reason: document.getElementById("lv-reason").value, leaveDate: val("lv-date"), note: val("lv-note") };
+  if (!findPerson(g, n)) Object.assign(body, { banzu: val("lv-banzu"), gongcheng: val("lv-gongcheng"), gangwei: val("lv-gangwei") });   // 名单里没有的人：信息存在离职标记上
+  const r = await rvPost("/api/kaoqin/leave", body);
+  if (!r.ok) { alert(r.error || "保存失败"); return; }
+  lvSetItems(r.items);
+  closeModal();
+  render();
+  if (VIEW === "in") setMsg(`已把「${n}」标成${body.reason}（下个月不顺延）`);
+}
+async function delLeaveMark() {
+  const g = LV && LV.grp, n = LV && LV.name;
+  if (!g || !n || !document.getElementById("lv-note")) return;   // 只在「标记离职」对话框里点得到
+  if (!confirm(`撤销「${g} / ${n}」的手动离职标记？`)) return;
+  const r = await rvPost("/api/kaoqin/leave/delete", { m: MON, grp: g, name: n });
+  if (!r.ok) { alert(r.error || "撤销失败"); return; }
+  lvSetItems(r.items);
+  closeModal();
+  render();
+  const still = leaveOf(g, n);
+  if (still) alert(`已撤销手动标记。这个人的考勤表里还写着「${still.cellCode}」（${lvDay(still.cellDate)}），仍在离职清单里；要一起取消，去考勤录入页把那一格改掉`);
+}
 
 /* ============ 一键导出 Excel（纯前端生成 .xlsx，不改服务端、不用重启） ============ */
 const EXP_COLORS = {
