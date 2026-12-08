@@ -1059,6 +1059,11 @@ function pickCell(td, rvOpen) {
     if (e.isComposing || e.keyCode === 229 || inp.dataset.ime) return;
     const k = e.key;
     const MV = { ArrowLeft:[0,-1], ArrowRight:[0,1], ArrowUp:[-1,0], ArrowDown:[1,0] };
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (k || "").toLowerCase() === "z" && (UNDO && UNDO.length || CLEAR_UNDO) && normCode(inp.value) === normCode(EDIT.old)) {
+      // 这一格还没改过：Ctrl+Z 交给页面，撤销上一次批量操作。逐处校准定完一处，焦点自动落在下一格的输入框里——
+      // 这时才发现上一处候选值点偏了，按 Ctrl+Z 别让输入框吃掉（格子改回「？」，那一处的原图会回来）
+      e.preventDefault(); finishEdit(inp.value, true, false); undoBatch(); return;
+    }
     if (e.shiftKey && MV[k]) { e.preventDefault(); finishEdit(inp.value, true); extendRange(MV[k][0], MV[k][1]); return; }
     if (k === "ArrowLeft")  { e.preventDefault(); finishEdit(inp.value, true); moveSel(0, -1); return; }
     if (k === "ArrowRight") { e.preventDefault(); finishEdit(inp.value, true); moveSel(0, 1); return; }
@@ -1663,7 +1668,7 @@ const PK_NAMES = { "Y1":"白班 12h","Y3":"夜班 12h","Y2":"中班 12h","1":"�
 for (const c of OT_CODES) PK_NAMES[c] = PK_NAMES[c.split("-")[0]] + " 加班 " + c.split("-")[1] + " 小时";   // 双击下拉里「班次-小时」的提示
 let PK_HOVER = true;                                        // 悬停弹出开关
 try { PK_HOVER = localStorage.getItem("kq_pick_hover") !== "0"; } catch (e) {}
-let PK = { open:false, td:null, cells:[], hover:null, tried:true, tDwell:null, tLeave:null, x:-1, y:-1 }; // tried = 这一格的停留已经用过（弹过或在打字），换格才重新计
+let PK = { open:false, td:null, cells:[], hover:null, tried:true, tDwell:null, tLeave:null, x:-1, y:-1, jumpAt:0 }; // tried = 这一格的停留已经用过（弹过或在打字），换格才重新计；jumpAt = 逐处校准刚把格子滚到眼前的时间
 function pkEl() { return document.getElementById("pk"); }
 function pkCan() { return VIEW === "in" && !!DATA && !(DRAG && DRAG.active) && document.getElementById("modal").style.display !== "flex"; }
 function pkCodeOf(c) { const p = findPerson(c.g, c.n); return p ? (p.days[String(c.d)] || "") : ""; }
@@ -1812,6 +1817,7 @@ document.addEventListener("keydown", (e) => {
 /* 表格一滚，格子就挪了地方：锚点格还在指针底下（比如点了贴边的格子，页面自己把表格挪了几像素）就跟着挪，
    真离开了指针才连停留计时一起清。窗口大小一变、指针整个移出页面：同样清 */
 function pkScrolled() {
+  if (PK.jumpAt && Date.now() - PK.jumpAt < 400) { if (PK.open) pkPlace(PK.td); return; }   // 逐处校准刚跳过来：自己滚的那一下不算指针离开（指针多半还停在横条按钮上，不然校准卡一闪就没）
   const el = document.elementFromPoint(PK.x, PK.y);
   const td = el && el.closest ? el.closest("#kqTbl td.cell") : null;
   if (td && (td === PK.td || td === PK.hover)) { if (PK.open) pkPlace(PK.td); return; }   // 格子还在指针底下：代码条跟着挪 / 停留照常计
@@ -1914,6 +1920,7 @@ function rvBack(cells) {
       if (it) td.title = "AI 识别存疑，带着这一格的原图：点一下看原图校准"; else td.removeAttribute("title");
     }
     renderRv();
+    if (RV.queue && RV.cur && !PK.open) setTimeout(rvGo, 30);     // 逐处校准中途撤回了上一处：表格重画后当前这一处的校准卡收起了，重新弹出来接着做
   }).catch(() => {});
 }
 function rvChanged() {
@@ -1943,6 +1950,7 @@ function rvGo() {
   const td = cellOf(it.grp, it.name, it.d);
   if (!td) { RV.qi++; rvGo(); return; }
   td.scrollIntoView({ block:"center", inline:"center" });
+  PK.jumpAt = Date.now();                                          // 紧跟着来的滚动事件是这一下自己滚的：别把校准卡收起（见 pkScrolled）
   pickCell(td, true);                                                                // 选中它 → 校准卡跟着弹出来
 }
 function rvSkip() { RV.qi++; rvGo(); }
