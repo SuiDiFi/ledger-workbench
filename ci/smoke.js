@@ -1195,6 +1195,34 @@ function checkComposed(name, viewFile, engineFile, body) {
       && lg({ kind: "name", grp: "ci校准甲", raw: "缪旭皓", result: "缪旭尧", how: "auto" }) && log1.items.filter((x) => x.how === "keep").length === 1 && log1.items.length === 4 && !("by" in log1.items[0]))
       ok("改格子即校准（任何写入口）：选了候选值 / 另外定的 / 维持「？」都进校准日志（GET /api/import/kaoqin/cal-log，令牌可读、不含操作人）；维持过的不重复记；已校准的再维持 → 404");
     else fail("kq review fix", JSON.stringify({ f1, f2, kp, kp2, kpGone, n: v2.items.length, d: [person(k2, "ci校准甲", "覃冠霖"), person(k2, "ci校准甲", "皇甫恩")], log: log1.items }).slice(0, 900));
+    // 校准过的格子原图留着（2026-12-08 用户第一次在真实数据上用，就在校准卡上点偏了候选值）：改回「？」→ 这一处重新等着校准、原图还取得到、日志记 revert；
+    // 只是清空又填回「？」的不重复记；再校准再记一条；已校准的格子改成别的值不重复记；校准过的不能再维持。维持过的：改写后改回「？」还是维持
+    const rvlog = async () => (await tokGet("/api/import/kaoqin/cal-log?month=" + RM)).json();
+    const rvLine = (lg, n, d) => lg.items.filter((x) => x.kind === "cell" && x.name === n && x.d === d).map((x) => [x.raw, x.result, x.how].join(",")).join(";");
+    const crURL = "/api/kaoqin/review/crop?m=" + RM + "&grp=" + encodeURIComponent("ci校准甲") + "&name=" + encodeURIComponent("覃冠霖") + "&d=1";
+    const q1 = await jpost("/api/kaoqin/cell", { m: RM, grp: "ci校准甲", name: "覃冠霖", d: 1, code: "？" });
+    const vq1 = await jget("/api/kaoqin/review?m=" + RM), cq1 = await jget(crURL), lq1 = await rvlog();
+    const q2 = await jpost("/api/kaoqin/cells", { m: RM, cells: [{ grp: "ci校准甲", name: "覃冠霖", d: 1, code: "" }] });
+    const vq2 = await jget("/api/kaoqin/review?m=" + RM);
+    const q3 = await jpost("/api/kaoqin/cells", { m: RM, cells: [{ grp: "ci校准甲", name: "覃冠霖", d: 1, code: "？" }] });
+    const vq3 = await jget("/api/kaoqin/review?m=" + RM), lq3 = await rvlog();
+    const q4 = await jpost("/api/kaoqin/cell", { m: RM, grp: "ci校准甲", name: "覃冠霖", d: 1, code: "Y1" });
+    const q5 = await jpost("/api/kaoqin/cells", { m: RM, cells: [{ grp: "ci校准甲", name: "覃冠霖", d: 1, code: "Y3" }] });
+    const q6 = await jpost("/api/kaoqin/review/keep", { m: RM, grp: "ci校准甲", name: "覃冠霖", d: 1 });
+    const kq1 = await jpost("/api/kaoqin/cell", { m: RM, grp: "ci校准甲", name: "皇甫恩", d: 4, code: "Y1" });
+    const kq2 = await jpost("/api/kaoqin/cell", { m: RM, grp: "ci校准甲", name: "皇甫恩", d: 4, code: "？" });
+    const kq3 = await jpost("/api/kaoqin/cell", { m: RM, grp: "ci校准甲", name: "皇甫恩", d: 4, code: "" });
+    const kq4 = await jpost("/api/kaoqin/cell", { m: RM, grp: "ci校准甲", name: "皇甫恩", d: 4, code: "？" });
+    const vq4 = await jget("/api/kaoqin/review?m=" + RM), lq4 = await rvlog(), kq4d = await kq();
+    const L1 = "？,Y3,suggest;Y3,？,revert", L1b = L1 + ";？,Y1,suggest", L4 = "？,？,keep;？,Y1,manual;Y1,？,revert";
+    if (q1.ok && q2.ok && q3.ok && q4.ok && q5.ok && kq1.ok && kq2.ok && kq3.ok && kq4.ok
+      && it(vq1, "ci校准甲", "覃冠霖", 1) && vq1.items.length === 6 && cq1.ok && cq1.crop === CROP && cq1.box.join() === "96,96,144,144" && rvLine(lq1, "覃冠霖", 1) === L1
+      && !it(vq2, "ci校准甲", "覃冠霖", 1) && vq2.items.length === 5 && it(vq3, "ci校准甲", "覃冠霖", 1) && vq3.items.length === 6 && rvLine(lq3, "覃冠霖", 1) === L1
+      && !it(vq4, "ci校准甲", "覃冠霖", 1) && vq4.items.length === 5 && !it(vq4, "ci校准甲", "皇甫恩", 4) && q6.ok === false
+      && person(kq4d, "ci校准甲", "覃冠霖").days["1"] === "Y3" && person(kq4d, "ci校准甲", "皇甫恩").days["4"] === "？"
+      && rvLine(lq4, "覃冠霖", 1) === L1b && rvLine(lq4, "皇甫恩", 4) === L4 && lq4.items.length === 8)
+      ok("校准过的格子原图留着：改回「？」→ 重新列在待校准里、原图还取得到、日志记 revert；只是清空又填回「？」的不重复记；再校准再记一条，已校准的格子改成别的值不重复记；校准过的不能再维持（404）；维持过的改写后改回「？」还是维持、不用再看");
+    else fail("kq review keep crop", JSON.stringify({ q: [q1, q2, q3, q4, q5, q6, kq1, kq2, kq3, kq4].map((x) => x && x.ok), n: [vq1.items.length, vq2.items.length, vq3.items.length, vq4.items.length], has: [!!it(vq1, "ci校准甲", "覃冠霖", 1), !!it(vq3, "ci校准甲", "覃冠霖", 1), !!it(vq4, "ci校准甲", "覃冠霖", 1)], cq1: cq1 && { ok: cq1.ok, same: cq1.crop === CROP }, l1: rvLine(lq4, "覃冠霖", 1), l4: rvLine(lq4, "皇甫恩", 4), total: lq4.items.length }).slice(0, 700));
     // 姓名存疑的结论：是已有的某个人（那一行不存在 → 改名；已存在 → 并入，那边已有的格子不覆盖）/ 名字没错
     const nPick = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "覃冠风", action: "pick", toName: "覃冠青" });
     const nMerge = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "祁同伟", action: "pick", toName: "祁同玮" });
