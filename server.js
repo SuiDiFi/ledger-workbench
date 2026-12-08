@@ -1075,6 +1075,7 @@ const EDITOR_WRITE_PATHS = new Set([
   "/api/badge/roster-fill",
   "/api/workhour/enroll",
   "/api/workhour/alias",
+  "/api/workhour/mgmt",
 ]);
 
 /* ================= 工时核对 · 加班管控：统一的出勤人日模型 =================
@@ -1082,6 +1083,25 @@ const EDITOR_WRITE_PATHS = new Set([
    口径设置（workhour_settings_v1）与处理记录（workhour_actions_v1）也存在 ls_store。
    服务端只做「清洗 + 每人连续出勤天数 + 管控状态」，工时汇总、筛选和下钻都由页面在同一份模型上计算。 */
 const WORKHOUR_DEFAULTS = { shiftHours: { "白班": 12, "夜班": 12 }, remindDay: 5, restDay: 6, placeholders: ["停机"] };
+
+/* ---------- 每日出勤名单的「管理岗」（意见 #7，2026-12） ----------
+   担当 / 值班长两种岗位的定员与每日实到，存 workhour_mgmt_v1（ls_store）。
+   只给「每日出勤名单」的管理岗卡片和当日 KPI 汇报框用，不参与标准工时 / 超工时 / 加班管控的任何计算。
+   名单里出现这两种岗位时优先按名单数（kqCalOne 清洗后的记录），名单没有才读当天手工填的实到（actual）。 */
+const WH_MGMT_ROLES = ["担当", "值班长"];
+const WH_MGMT_DEFAULT = { quotas: { "担当": 2, "值班长": 1 }, actual: {} };
+/* 读出存储的 mgmt 并兜底：读不到 / 存坏了 / 字段缺了，都回到默认值（页面拿到的结构永远完整） */
+function whMgmtOf(raw) {
+  const out = { quotas: Object.assign({}, WH_MGMT_DEFAULT.quotas), actual: {} };
+  if (raw && typeof raw === "object") {
+    for (const r of WH_MGMT_ROLES) {
+      const v = Number(raw.quotas && raw.quotas[r]);
+      if (Number.isFinite(v) && v >= 0 && v <= 50) out.quotas[r] = v;
+    }
+    if (raw.actual && typeof raw.actual === "object") out.actual = raw.actual;
+  }
+  return out;
+}
 
 /* ---------- 出勤名单「类别」机台号归一化 ----------
    同一台机在不同班组的 Excel 里写法不统一（B201胎面/B201、403内衬/B403、101/101斜裁/C101、
@@ -6506,15 +6526,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && pathname === "/api/workhour/data") {
       try {
         const src = await loadWorkhourSource();
-        const [settings, quotas, actions] = await Promise.all([
-          whSettings(), lsJson("kpi_quota_v1", {}), lsJson("workhour_actions_v1", {}),
+        const [settings, quotas, actions, mgmtRaw] = await Promise.all([
+          whSettings(), lsJson("kpi_quota_v1", {}), lsJson("workhour_actions_v1", {}), lsJson("workhour_mgmt_v1", null),
         ]);
         if (!src) return json(res, 200, { ok: false, error: "暂无考勤原始数据（可在管理后台或接口导入）" });
         const model = buildWorkhourModel(src, settings, quotas || {}, actions || {});
         json(res, 200, Object.assign({
           ok: true, source: src.source, generated: src.generated,
           window: { from: model.dates[0] || "", to: model.dates[model.dates.length - 1] || "", days: model.dates.length },
-          settings, quotas: quotas || {}, machines: KQ_MACHINES, multiOk: [...KQ_MID_MULTI_OK],
+          settings, quotas: quotas || {}, mgmt: whMgmtOf(mgmtRaw), machines: KQ_MACHINES, multiOk: [...KQ_MID_MULTI_OK],
         }, model));
       } catch (e) {
         json(res, 200, { ok: false, error: e.message });
@@ -6645,6 +6665,48 @@ const server = http.createServer(async (req, res) => {
       await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('workhour_settings_v1', ${qs(JSON.stringify(next))}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
       writeAudit(currentUser, "workhour_settings", `提醒 ${remindDay} 天 / 休息 ${restDay} 天 / 时长 ${Object.entries(shiftHours).map(([k, v]) => k + v + "h").join(" ")}`, ip);
       json(res, 200, { ok: true, settings: next });
+      return;
+    }
+
+    /* 每日出勤名单「管理岗」的定员 / 实到（意见 #7）。只服务管理岗卡片和当日 KPI 汇报框，
+       不参与标准工时 / 超工时 / 加班管控的计算。请求体 { quotas?: {...}, date?: "YYYY-MM-DD", actual?: {...} }，
+       quotas 只认 担当 / 值班长（值 0~50 整数），actual 按 date 存（值 null 或 0~50 整数，null = 清除当天手填）。
+       要录入权限（与 /api/workhour/settings 同一道门，只读账号在 EDITOR_WRITE_PATHS 那里被拦） */
+    if (req.method === "POST" && pathname === "/api/workhour/mgmt") {
+      const b = await readBody(req);
+      const numOrNaN = (v) => (v === null || v === undefined || (typeof v === "string" && !v.trim()) ? NaN : Number(v));
+      const badNum = (k, label) => json(res, 400, { ok: false, error: `「${k}」的${label}需为 0 ~ 50 的整数` });
+      const next = whMgmtOf(await lsJson("workhour_mgmt_v1", null));
+      const what = [];
+      if (b.quotas !== undefined && b.quotas !== null) {
+        if (!b.quotas || typeof b.quotas !== "object" || Array.isArray(b.quotas)) return json(res, 400, { ok: false, error: "quotas 应为 { 担当: 定员, 值班长: 定员 }" });
+        for (const [k, v] of Object.entries(b.quotas)) {
+          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长，不认「" + k + "」" });
+          const n = numOrNaN(v);
+          if (!Number.isInteger(n) || n < 0 || n > 50) return badNum(k, "定员");
+          next.quotas[k] = n;
+        }
+        what.push(`定员 担当 ${next.quotas["担当"]} 人 / 值班长 ${next.quotas["值班长"]} 人`);
+      }
+      if (b.actual !== undefined && b.actual !== null) {
+        const dt = String(b.date || "");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || isNaN(Date.parse(dt + "T00:00:00"))) return json(res, 400, { ok: false, error: "日期格式应为合法的 YYYY-MM-DD" });
+        if (!b.actual || typeof b.actual !== "object" || Array.isArray(b.actual)) return json(res, 400, { ok: false, error: "actual 应为 { 担当: 实到人数, 值班长: 实到人数 }" });
+        const day = Object.assign({}, next.actual[dt] || {});
+        for (const [k, v] of Object.entries(b.actual)) {
+          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长，不认「" + k + "」" });
+          if (v === null) { day[k] = null; what.push(dt + " 担当/值班长实到：「" + k + "」已清除"); continue; }
+          const n = numOrNaN(v);
+          if (!Number.isInteger(n) || n < 0 || n > 50) return badNum(k, "实到人数");
+          day[k] = n;
+          what.push(dt + " 「" + k + "」实到 " + n + " 人");
+        }
+        next.actual[dt] = day;
+      }
+      const ts = Date.now();
+      await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('workhour_mgmt_v1', ${qs(JSON.stringify(next))}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
+      writeAudit(currentUser, "workhour_mgmt", what.join("；") || "无修改", ip);
+      json(res, 200, { ok: true, mgmt: next });
       return;
     }
 

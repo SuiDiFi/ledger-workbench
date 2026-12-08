@@ -245,6 +245,7 @@ const SHIFTS=['白班','夜班'];
 const APPR=['学徒','徒弟','新员工','实习','见学'];
 const AUX=['物流','叉车','收发'];
 const ROLE_ORDER=['主手','供料','卷曲'];
+const MG_ROLES=[['担当',2],['值班长',1]];   // 每日出勤名单的管理岗（意见 #7）：[岗位, 默认定员]，不参与工时计算
 const WEEK=['周一','周二','周三','周四','周五','周六','周日'];
 const VIEW_NAME={kpi:'标准工时核对',detail:'超工时明细','kaoqin-warn':'加班管控'};
 const STATE_NAME={normal:'正常',remind:'提醒',rest:'待安排休息',limit:'超限上班'};
@@ -773,6 +774,63 @@ function issueText2(i){
   return '';
 }
 
+/* ---------- 每日出勤名单的管理岗（担当 / 值班长，意见 #7） ----------
+   只出现在下面的管理岗卡片和当日 KPI 汇报框里，不参与标准工时 / 超工时 / 加班管控的计算。
+   实到人数：先数当天名单里岗位正好是这个岗位的记录（跨所有工序），名单一条没有才用当天手工填的实到；
+   都没有显示「未录」，由卡片上的输入框登记。M.mgmt 不存在（旧服务端）时按默认定员、实到为空处理。 */
+function mgQuota(role){
+  const v=M&&M.mgmt&&M.mgmt.quotas?M.mgmt.quotas[role]:undefined;
+  if(v!==undefined&&v!==null)return Number(v);
+  const def=MG_ROLES.find(x=>x[0]===role);
+  return def?def[1]:0;
+}
+function mgmtInfo(date,role){
+  let n=0;
+  for(const r of M.records)if(r.d===date&&r.r===role)n++;
+  if(n)return {v:n,src:'roster'};
+  const day=M.mgmt&&M.mgmt.actual?M.mgmt.actual[date]:null;
+  const v=day?day[role]:undefined;
+  return v!=null?{v:Number(v),src:'manual'}:{v:null,src:'none'};
+}
+// 当日 KPI 汇报的文字（页面展示与「复制文案」共用同一份）
+function kpiReportLines(date){
+  const a=aggRange(date,date);
+  const lines=Object.keys(a).sort(keyCmp).map(k=>{
+    const x=a[k],recs=x.days[date]?x.days[date].recs:[],n=recs.length;
+    const q=M.quotas[k],hasQ=q!==undefined&&q!==null&&q!=='';
+    if(!hasQ)return x.p+' '+x.s+'：定员未填 / 实到 '+n;
+    const d=n-Number(q);
+    return x.p+' '+x.s+'：定员 '+Number(q)+' / 实到 '+n+' / '+(d>=0?'多 ':'少 ')+Math.abs(d);
+  });
+  for(const [role] of MG_ROLES){
+    const q=mgQuota(role),info=mgmtInfo(date,role);
+    lines.push(info.v==null?(role+'：定员 '+q+' / 实到未录'):(role+'：定员 '+q+' / 实到 '+info.v+' / '+(info.v-q>=0?'多 ':'少 ')+Math.abs(info.v-q)));
+  }
+  return lines;
+}
+// 管理岗卡（意见 #7）：与工序卡同款式，担当 / 值班长两块；不计工时
+function mgCardHtml(date){
+  const block=([role])=>{
+    const q=mgQuota(role),info=mgmtInfo(date,role);
+    const diff=info.v==null?null:info.v-q;
+    const diffColor=diff>0?'#c0392b':(diff<0?'#0e7c66':'#5a7d5a');
+    const summary=info.v==null?'定员'+q+'人 · 实到未录':('定员'+q+'人 · 实际'+info.v+'人'+(info.src==='manual'?'（手填）':'')+' · '+(diff>=0?'多':'少')+Math.abs(diff)+'人');
+    const actBox=info.src==='roster'
+      ?'<div style="font-size:25px;font-weight:700;color:#1F3864;line-height:1.25">'+info.v+'<span style="font-size:11px;font-weight:400;color:#6b7c8f"> 人</span></div>'
+      :'<input class="quota" type="number" min="0" max="50" placeholder="未录" value="'+(info.v==null?'':info.v)+'" data-role="'+role+'" aria-label="'+role+'实到人数" onchange="saveMgmtActual(this.dataset.role,this.value)" style="width:100%;border:none;background:transparent;font-size:25px;font-weight:700;color:#1F3864;text-align:center;outline:none;padding:0;line-height:1.25">';
+    return '<div style="padding:6px 0;border-top:1px dashed #dbe3ee">'
+      +'<div class="lbl"><span>'+role+'</span></div>'
+      +'<div style="display:flex;gap:8px;margin:6px 0 4px">'
+        +'<div style="flex:1;background:#EEF4FF;border-radius:8px;padding:5px 6px;text-align:center"><div style="font-size:11px;color:#5a6b85">'+(info.src==='roster'?'实际（名单）':'实到（手填）')+'</div>'+actBox+'</div>'
+        +'<div style="flex:1;background:'+(diff==null?'#FFF7E6':(diff>0?'#FDECEA':(diff<0?'#E8F6F3':'#FFF7E6')))+';border-radius:8px;padding:5px 6px;text-align:center"><div style="font-size:11px;color:#8a6d1a">定员（可填）</div>'
+        +'<input class="quota" type="number" min="0" max="50" placeholder="—" value="'+q+'" data-role="'+role+'" aria-label="'+role+'定员" onchange="saveMgmtRole(this.dataset.role,this.value)" style="width:100%;border:none;background:transparent;font-size:25px;font-weight:700;color:'+(diff==null?'#B26A00':diffColor)+';text-align:center;outline:none;padding:0;line-height:1.25"></div>'
+      +'</div>'
+      +'<div class="sub" style="color:'+(diff==null?'#667':diffColor)+';font-weight:600;min-width:0"><span>'+summary+'</span></div>'
+      +'</div>';
+  };
+  return '<div class="card" style="cursor:default"><div class="lbl" style="display:flex;justify-content:space-between"><span><b>管理岗</b></span><span>全厂 · 不计工时</span></div>'+MG_ROLES.map(block).join('')+'</div>';
+}
+
 // 每日出勤名单：沿用原 KPI 页的版式 —— 工序卡片（实际 / 定员）+ 按 Excel 样板排的岗位明细
 function dayView(){
   const date=F.day;
@@ -813,7 +871,10 @@ function dayView(){
         +'</div>';
     }).join('');
     return '<div class="card" style="cursor:default"><div class="lbl" style="display:flex;justify-content:space-between"><span><b>'+esc(proc)+'</b></span><span>'+segs.length+' 个班次</span></div>'+body+'</div>';
-  }).join('')+'</div>';
+  }).join('')+mgCardHtml(date)+'</div>';
+  // 当日 KPI 汇报框（意见 #7）：一行一个工序班次 + 担当 + 值班长，右侧一键复制整份文字
+  h+='<div class="box" style="padding:10px 14px 12px"><div class="bar" style="margin-bottom:4px"><b style="font-size:13.5px">当日 KPI 汇报 · '+date+' '+weekday(date)+'</b><span class="muted">管理岗（担当 / 值班长）只在这里汇报，不计工时</span><span style="flex:1"></span><button type="button" class="btn sm ghost" onclick="copyKpi()">复制文案</button></div>'
+    +'<div style="font-size:13px;line-height:1.9">'+kpiReportLines(date).map(l=>esc(l)).join('<br>')+'</div></div>';
 
   // 按 Excel 样板：工序×班次 一块，组长单独一行；下面各机台行「岗位|姓名」成对横向展开，不再重复组长
   // 岗位固定顺序：主手 → 供料 → 卷曲，其余岗位保持名单原顺序依次排在其后（同岗位多人相邻，内部仍按名单原顺序）
@@ -945,6 +1006,40 @@ async function saveQuota(k,v){
     if(!j.ok)throw new Error(j.error);
     M.quotas=j.quotas;toast('定员已保存');renderAll();
   }catch(e){toast('保存失败：'+e.message,true)}
+}
+// 管理岗（担当 / 值班长）定员：改完立即保存，行为与上面的 .quota 输入框一致
+async function saveMgmtRole(role,v){
+  if(v===''){toast('定员不能留空',true);renderDetail();return}
+  const body={quotas:{}};body.quotas[role]=Number(v);
+  try{
+    const r=await fetch('/api/workhour/mgmt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(x=>x.json());
+    if(!r.ok)throw new Error(r.error||'保存失败');
+    M.mgmt=r.mgmt;toast(role+'定员已保存');renderDetail();
+  }catch(e){toast('保存失败：'+e.message,true);renderDetail()}
+}
+// 管理岗实到：按天手工登记；名单里本来就有这个岗位的人时以名单为准，这里填的只在名单没有时生效（null = 清除）
+async function saveMgmtActual(role,v){
+  const body={date:F.day,actual:{}};body.actual[role]=v===''?null:Number(v);
+  try{
+    const r=await fetch('/api/workhour/mgmt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(x=>x.json());
+    if(!r.ok)throw new Error(r.error||'保存失败');
+    M.mgmt=r.mgmt;toast(role+'实到已保存');renderDetail();
+  }catch(e){toast('保存失败：'+e.message,true);renderDetail()}
+}
+// 复制当日 KPI 汇报文字；剪贴板 API 不可用时退回隐藏 textarea + execCommand
+async function copyKpi(){
+  const txt=kpiReportLines(F.day).join('\n');
+  try{
+    await navigator.clipboard.writeText(txt);
+    toast('已复制当日 KPI 汇报');
+  }catch(e){
+    const ta=document.createElement('textarea');
+    ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';
+    document.body.appendChild(ta);ta.select();
+    let ok=false;try{ok=document.execCommand('copy')}catch(_){}
+    ta.remove();
+    toast(ok?'已复制当日 KPI 汇报':'复制失败，请手动选择文字复制',!ok);
+  }
 }
 // 成功返回 null；失败返回错误信息（弹窗据此保持打开）。成功后重新拉数据
 async function postAction(body){
