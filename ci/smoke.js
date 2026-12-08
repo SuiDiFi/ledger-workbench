@@ -1396,6 +1396,123 @@ function checkComposed(name, viewFile, engineFile, body) {
       ok("考勤页：「队伍管理」「撤销删除」「全部改回去」「删除人员（可多选，可按队伍选）」都在；删除的提示不再写「不可撤销」；README 有说明");
     else fail("kq team page", ["tmOpen", "undoDelete", "rvMoveAllBack", "dpTeam", "sideKeysMove"].filter((k) => !pg.includes(k)).join(",") + " readme=" + /队伍管理/.test(rd) + " old=" + /且不可撤销/.test(pg));
     }
+
+    /* ===== 考勤导入「增量合并模式（mode: merge）」+ 令牌读取当月名单（GET /api/import/kaoqin/state）=====
+       月份用 2098-06，和上面互不干扰 */
+    {
+    const MM = "2098-06";
+    const CROP = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const rv1 = (s, note) => ({ suggest: s, note: note || "待看", crop: CROP, box: [10, 10, 50, 50], page: 1 });
+    const stGet = async (m) => (await tokGet("/api/import/kaoqin/state?month=" + m)).json();
+    const mPerson = (st, g, n) => ((st.teams || []).find((t) => t.grp === g) || { people: [] }).people.find((p) => p.name === n);
+
+    // 1. 空月、格式校验、权限
+    const s0 = await stGet(MM), sBad = await tokGet("/api/import/kaoqin/state?month=bad");
+    const sNo = await fetch(BASE + "/api/import/kaoqin/state?month=" + MM, { headers: { Authorization: "Bearer " + scTk.token } });
+    if (s0.ok && s0.month === MM && s0.daysInMonth === 30 && !s0.teams.length && s0.counts.people === 0 && sBad.status === 400 && sNo.status === 403)
+      ok("GET /api/import/kaoqin/state：空月正常返回；月份格式不对 400；没勾选考勤板块的令牌 403");
+    else fail("kq state empty/perm", JSON.stringify({ s0, sBad: sBad.status, sNo: sNo.status }).slice(0, 400));
+
+    // 2. 造底数据：两个队伍，含 1 格已校准(done)、1 格维持(keep)、1 格待校准(pending)、1 个经姓名存疑改过名的人
+    const seed = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kqm-seed", data: { month: MM, teams: [
+      { grp: "ci合甲", people: [
+        { name: "百里奚", bh: "11", banzu: "A", days: { "1": "Y1", "2": "？", "3": "？", "4": "？" },
+          review: { "2": rv1(["Y3", "Y1"]), "3": rv1(["休"]), "4": rv1(["1"]) } },
+        { name: "公孙衍", bh: "12", days: { "1": "Y3" } },
+        { name: "吴翠永梅", bh: "13", banzu: "B", days: { "1": "Y1" }, nameReview: rv1(["吴翠梅"], "字看不清") },
+      ] },
+      { grp: "ci合乙", people: [{ name: "司马错", bh: "21", days: { "1": "休", "2": "Y1" } }] },
+    ] } });
+    await jpost("/api/kaoqin/cell", { m: MM, grp: "ci合甲", name: "百里奚", d: 2, code: "Y3" });        // 校准 → done
+    await jpost("/api/kaoqin/review/keep", { m: MM, grp: "ci合甲", name: "百里奚", d: 3 });            // 维持 → keep
+    await jpost("/api/kaoqin/review/name", { m: MM, grp: "ci合甲", name: "吴翠永梅", action: "pick", toName: "吴翠梅" });
+    const s1 = await stGet(MM), bl = mPerson(s1, "ci合甲", "百里奚");
+    const cliSt = cli(["kaoqin-state", "--month", MM]), cliStJ = cli(["kaoqin-state", "--month", MM, "--json"]);
+    let parsedSt = null; try { parsedSt = JSON.parse(cliStJ.out); } catch (e) {}
+    if (seed.ok && s1.ok && s1.counts.people === 4 && s1.counts.cells === 8 && s1.counts.pendingCells === 1 && s1.counts.pendingNames === 0
+      && bl && bl.rv["2"] === "done" && bl.rv["3"] === "keep" && bl.rv["4"] === "pending" && !JSON.stringify(s1).includes("data:image/")
+      && mPerson(s1, "ci合甲", "吴翠梅") && s1.pending.length === 1 && s1.pending[0].d === 4
+      && cliSt.code === 0 && /4 人 · 8 格/.test(cliSt.out) && /ci合甲/.test(cliSt.out) && cliStJ.code === 0 && parsedSt && parsedSt.counts.people === 4)
+      ok("GET /api/import/kaoqin/state 与 tools/ledger-import.js kaoqin-state：返回全月名单、已录考勤格、存疑状态（done / keep / pending）且不带原图；--json 输出完整结构");
+    else fail("kq state full", JSON.stringify({ seed: seed.ok, c: s1.counts, bl, pend: s1.pending, cli: cliSt.code + " " + cliSt.out.slice(0, 200), js: cliStJ.code + " " + !!parsedSt }).slice(0, 700));
+
+    // 3. 参数校验：非法 mode / force 不在 days / 文件里班组名重复
+    const badMode = await tokPost("/api/import/kaoqin", { dryRun: true, mode: "bad", data: { month: MM, teams: [{ grp: "ci合甲", people: [{ name: "百里奚", days: { "5": "Y1" } }] }] } });
+    const badForce = await tokPost("/api/import/kaoqin", { dryRun: true, mode: "merge", data: { month: MM, teams: [{ grp: "ci合甲", people: [{ name: "百里奚", days: { "5": "Y1" }, force: ["6"] }] }] } });
+    const dupGrp = await tokPost("/api/import/kaoqin", { dryRun: true, mode: "merge", data: { month: MM, teams: [{ grp: "ci合甲", people: [{ name: "百里奚", days: { "5": "Y1" } }] }, { grp: "ci合甲", people: [{ name: "公孙衍", days: { "5": "Y3" } }] }] } });
+    if (badMode.ok === false && /mode 只能写/.test((badMode.errors || []).join("|"))
+      && badForce.ok === false && /force 里的 6 不在 days/.test((badForce.errors || []).join("|"))
+      && dupGrp.ok === false && /出现了不止一次/.test((dupGrp.errors || []).join("|")))
+      ok("增量合并校验：非法 mode、force 指向 days 外、同一班组在文件里重复出现均 400 拦下");
+    else fail("kq merge validation", JSON.stringify({ badMode, badForce, dupGrp }).slice(0, 600));
+
+    // 4. 增量合并预览与写入：不删未传人/队、不清未传日子、人员信息只补空、已有格未写 force 进 skipped、人改过名自动对上、新人带原图正常入库
+    const mPayload = { month: MM, teams: [{ grp: "ci合甲", people: [
+      { name: "百里奚", bh: "99", banzu: "C", gongcheng: "压出", days: { "1": "Y3", "2": "Y1", "5": "Y1", "6": "？" }, review: { "6": rv1(["Y1", "休"]) } },
+      { name: "吴翠永梅", days: { "5": "Y3" }, nameReview: rv1(["吴翠梅"]) },
+      { name: "新来客", bh: "14", banzu: "A", days: { "5": "1", "6": "？" }, review: { "6": rv1(["Y3"]) } },
+    ] }] };
+    const mpv = await tokPost("/api/import/kaoqin", { dryRun: true, mode: "merge", data: mPayload });
+    const mcm = await tokPost("/api/import/kaoqin", { dryRun: false, mode: "merge", batchKey: "ci-kqm-1", expectBase: mpv.base, data: mPayload });
+    const s2 = await stGet(MM), bl2 = mPerson(s2, "ci合甲", "百里奚"), wc2 = mPerson(s2, "ci合甲", "吴翠梅"), xl2 = mPerson(s2, "ci合甲", "新来客");
+    const sk1 = (mpv.skipped || []).find((x) => x.name === "百里奚" && x.d === 1);
+    const sk2 = (mpv.skipped || []).find((x) => x.name === "百里奚" && x.d === 2);
+    if (mpv.ok && mpv.mode === "merge" && mpv.summary.addPeople === 1 && mpv.summary.removePeople === 0 && mpv.summary.removeCells === 0
+      && mpv.summary.addCells === 5 && mpv.summary.updCells === 0 && mpv.summary.skipCells === 2 && mpv.summary.infoUpd === 1 && mpv.summary.review === 2
+      && sk1 && sk1.have === "Y1" && sk1.got === "Y3" && sk1.why === "" && sk2 && sk2.have === "Y3" && sk2.got === "Y1" && sk2.why === "calibrated"
+      && (mpv.warnings || []).some((w) => /已经被改名为「吴翠梅」/.test(w))
+      && mcm.ok && mcm.changed && s2.counts.people === 5 && mPerson(s2, "ci合甲", "公孙衍") && mPerson(s2, "ci合乙", "司马错")
+      && bl2.bh === "11" && bl2.banzu === "A" && bl2.gongcheng === "压出" && bl2.days["1"] === "Y1" && bl2.days["2"] === "Y3" && bl2.days["5"] === "Y1" && bl2.days["6"] === "？" && bl2.rv["6"] === "pending"
+      && wc2 && wc2.days["1"] === "Y1" && wc2.days["5"] === "Y3" && !mPerson(s2, "ci合甲", "吴翠永梅")
+      && xl2 && xl2.days["5"] === "1" && xl2.days["6"] === "？" && xl2.rv["6"] === "pending")
+      ok("增量合并核心规则：不删未传人/队、不清未传日子、人员信息只补空、已有格未写 force 进 skipped（标出人校准过）、本月改过名自动对上、新人与原图正常入库");
+    else fail("kq merge core", JSON.stringify({ mpv: mpv && { ok: mpv.ok, s: mpv.summary, sk: mpv.skipped, w: mpv.warnings }, mcm: mcm && { ok: mcm.ok, err: mcm.error }, c: s2.counts, bl2, wc2, xl2 }).slice(0, 900));
+
+    // 5. force 显式覆盖 + 人校准过/维持过的格即使 force 也 400 拦下 + expectBase 挡住预览后被人改过
+    const fCal = await tokPost("/api/import/kaoqin", { dryRun: true, mode: "merge", data: { month: MM, teams: [{ grp: "ci合甲", people: [{ name: "百里奚", days: { "2": "Y1" }, force: ["2"] }] }] } });
+    const fKeep = await tokPost("/api/import/kaoqin", { dryRun: true, mode: "merge", data: { month: MM, teams: [{ grp: "ci合甲", people: [{ name: "百里奚", days: { "3": "Y1" }, force: ["3"] }] }] } });
+    const fOkData = { month: MM, teams: [{ grp: "ci合甲", people: [{ name: "百里奚", days: { "1": "Y3", "4": "1" }, force: ["1", "4"] }] }] };
+    const fPv = await tokPost("/api/import/kaoqin", { dryRun: true, mode: "merge", data: fOkData });
+    await jpost("/api/kaoqin/cell", { m: MM, grp: "ci合甲", name: "百里奚", d: 1, code: "休" });        // 预览后有人在页面改了 1 号
+    const fStale = await tokPost("/api/import/kaoqin", { dryRun: false, mode: "merge", batchKey: "ci-kqm-stale", expectBase: fPv.base, data: fOkData });
+    const fPv2 = await tokPost("/api/import/kaoqin", { dryRun: true, mode: "merge", data: fOkData });
+    const fCm = await tokPost("/api/import/kaoqin", { dryRun: false, mode: "merge", batchKey: "ci-kqm-force", expectBase: fPv2.base, data: fOkData });
+    const s3 = await stGet(MM), bl3 = mPerson(s3, "ci合甲", "百里奚");
+    if (fCal.ok === false && /校准过的/.test((fCal.errors || []).join("|"))
+      && fKeep.ok === false && /校准过的/.test((fKeep.errors || []).join("|"))
+      && fStale.ok === false && fStale.code === "stale"
+      && fCm.ok && fCm.summary.updCells === 2 && bl3.days["1"] === "Y3" && bl3.days["4"] === "1" && !bl3.rv["4"])
+      ok("增量合并 force：普通格与 AI 待校准格可用 force 覆盖；人校准过 / 维持「？」的格写 force 也 400 拦下；预览后格子在页面被改过时 expectBase 返回 409 stale");
+    else fail("kq merge force", JSON.stringify({ fCal, fKeep, fStale, fCm, bl3 }).slice(0, 700));
+
+    // 6. 按格撤销：同队伍里别人改了其它格不影响撤销；本批写入的某格后来被改过 → 仅那一格计冲突保留，其余照常恢复
+    await jpost("/api/kaoqin/cell", { m: MM, grp: "ci合甲", name: "公孙衍", d: 9, code: "H" });         // 同队伍另一人改了格
+    await jpost("/api/kaoqin/cell", { m: MM, grp: "ci合甲", name: "百里奚", d: 5, code: "休" });        // 本批 mcm 写的 5 号后来被人改过
+    const unM = await tokPost("/api/import/batches/" + mcm.batch.id + "/undo", {});
+    const s4 = await stGet(MM), bl4 = mPerson(s4, "ci合甲", "百里奚");
+    const unF = await tokPost("/api/import/batches/" + fCm.batch.id + "/undo", {});
+    const s5 = await stGet(MM), bl5 = mPerson(s5, "ci合甲", "百里奚");
+    if (unM.ok && unM.undone >= 5 && unM.conflicts === 1
+      && bl4.days["5"] === "休" && !bl4.days["6"] && !bl4.rv["6"] && bl4.gongcheng === null
+      && !mPerson(s4, "ci合甲", "吴翠梅").days["5"] && !mPerson(s4, "ci合甲", "新来客")
+      && mPerson(s4, "ci合甲", "公孙衍").days["9"] === "H"
+      && unF.ok && unF.undone === 2 && !unF.conflicts && bl5.days["1"] === "休" && bl5.days["4"] === "？" && bl5.rv["4"] === "pending")
+      ok("增量合并按格撤销：同队伍里别人改的格不受影响；本批里被页面改过的 1 格保留并计冲突，其余格子 / 补空信息 / 新增人员 / 存疑记录正常撤销；force 覆盖撤销时连原待校准记录一起恢复");
+    else fail("kq merge undo", JSON.stringify({ unM, bl4, wc4: mPerson(s4, "ci合甲", "吴翠梅"), xl4: mPerson(s4, "ci合甲", "新来客"), gs4: mPerson(s4, "ci合甲", "公孙衍"), unF, bl5 }).slice(0, 900));
+
+    // 7. 命令行工具 preview/commit --mode merge + 接口文档检查
+    const mFile = path.join(tmp, "kq-merge.json");
+    fs.writeFileSync(mFile, JSON.stringify({ module: "kaoqin", note: "命令行增量补录", data: { month: MM, teams: [{ grp: "ci合乙", people: [{ name: "司马错", days: { "1": "Y3", "7": "Y1" } }] }] } }), "utf8");
+    const cPv = cli(["preview", mFile, "--mode", "merge"]);
+    const cCm = cli(["commit", mFile, "--mode", "merge", "--yes"]);
+    const s6 = await stGet(MM), sm6 = mPerson(s6, "ci合乙", "司马错");
+    const docMerge = await (await fetch(BASE + "/api-docs.md")).text();
+    if (cPv.code === 0 && /增量合并/.test(cPv.out) && /\[未动\]/.test(cPv.out) && /司马错 1日/.test(cPv.out)
+      && cCm.code === 0 && /已写入/.test(cCm.out) && sm6.days["1"] === "休" && sm6.days["2"] === "Y1" && sm6.days["7"] === "Y1"
+      && /kaoqin-state/.test(docMerge) && /mode.*merge/.test(docMerge) && /skipped/.test(docMerge) && /force/.test(docMerge))
+      ok("tools/ledger-import.js preview/commit --mode merge 与接口文档 7.1（增量合并 / kaoqin-state / skipped / force）均齐备");
+    else fail("kq merge cli/docs", JSON.stringify({ cPv: cPv.code + " " + cPv.out.slice(0, 300), cCm: cCm.code + " " + cCm.out.slice(0, 300), sm6 }).slice(0, 700));
+    }
     }
 
     /* ===== 意见反馈：提交 → 写确认卡 → 提出人确认 → 做 → 上线 → 验收；谁能看到、截图、待办数 =====

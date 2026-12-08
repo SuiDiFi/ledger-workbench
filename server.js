@@ -2143,7 +2143,7 @@ const IMPORT_MODULES = {
   },
   kaoqin: {
     label: "考勤统计", kind: "kaoqin",
-    desc: "整月考勤：文件里出现的班组整组替换（与页面导入 Excel 相同），不在文件里的班组保持原样。队伍名照历史考勤里已有的写法（队伍基本固定；队伍、班组、工程、岗位分开写，不要合成一个名字，队伍名以前没出现过会提醒）。同一班组里同名的人照原表填，系统按「姓名(班组)」区分。识别手写扫描件时拿不准的格子写成「？」并在这个人身上加 review（原图裁片 + 候选值），拿不准的姓名加 nameReview；导入的姓名还会按历史考勤自动校准（规则见接口文档 7.1）。导入后系统顺带核对「每日出勤名单」里的新员工并自动录入（见接口文档 8.2），结果写在返回的 warnings 里。",
+    desc: "整月考勤。默认按班组整组替换（与页面导入 Excel 相同）；请求体写 mode: \"merge\" 为增量合并：只写文件里带来的，不移除人、不清没带的日子，默认只填空格（系统里已有内容的格子列在 skipped 里不动；要覆盖需在人身上写 force: [几号]，但人在考勤页上校准过的格子不覆盖）。整理数据前先用 GET /api/import/kaoqin/state?month=YYYY-MM（命令行 kaoqin-state）读当月名单和考勤格。队伍名照历史考勤里已有的写法（队伍、班组、工程、岗位分开写）。同名的人照原表填，系统按「姓名(班组)」区分。拿不准的格子写「？」并带 review（原图 + 候选值），拿不准的姓名带 nameReview（见接口文档 7.1）。",
     example: { month: "2026-12", teams: [{ grp: "坛丰劳务", people: [
       { name: "徐甫寿", bh: "1", banzu: "A", gongcheng: "压出", gangwei: "内衬供料", days: { "1": "？", "2": "Y1", "3": "休" },
         review: { "1": { suggest: ["Y3", "Y1"], note: "先写 Y1 又划改成 Y3，最后一笔像 3", crop: "data:image/jpeg;base64,…（这一格的裁片，四周多留半格）", box: [96, 96, 144, 144], page: 3 } } },
@@ -2422,8 +2422,8 @@ function impContext(mod, doc) {
 }
 
 /* ---------- 计划：只读当前数据，算出「将要发生什么」，不改任何东西 ---------- */
-function impPlan(mod, data, state, ctx) {
-  if (mod.kind === "kaoqin") return impPlanKaoqin(data, ctx);
+function impPlan(mod, data, state, ctx, opt) {
+  if (mod.kind === "kaoqin") return impPlanKaoqin(data, ctx, opt);
   if (mod.kind === "badge") return impPlanBadge(mod, data, state, ctx || {});
   if (mod.kind === "replace") return impPlanReplace(mod, data, state);
   if (mod.kind === "map") return impPlanMap(mod, data, state);
@@ -3100,19 +3100,25 @@ function kqDayOfKey(dk, month) {
   return Number.isInteger(Number(s)) ? Number(s) : null;
 }
 
-function impPlanKaoqin(data, ctx) {
+function impPlanKaoqin(data, ctx, opt) {
   const errors = [], warnings = [], changes = [];
   const summary = { addPeople: 0, removePeople: 0, infoUpd: 0, addCells: 0, updCells: 0, removeCells: 0, sameCells: 0, review: 0, nameReview: 0, newTeams: 0 };
+  // mode：不写 = 按班组整组替换（原来的做法）；merge = 增量合并（只写带来的，见 impPlanKaoqinMerge）
+  const mode = String((opt && opt.mode) || "").trim();
+  if (mode && mode !== "replace" && mode !== "merge") return { errors: ["mode 只能写 merge（增量合并）或 replace（按班组整组替换，不写就是它）"], warnings, changes, summary };
+  const merge = mode === "merge";
   const month = String((data && data.month) || "").trim();
   if (!/^\d{4}-\d{2}$/.test(month)) return { errors: ["month 必须是 YYYY-MM"], warnings, changes, summary };
   if (!Array.isArray(data.teams) || !data.teams.length) return { errors: ["teams 必须是非空数组"], warnings, changes, summary };
   if (data.review !== undefined) errors.push("识别存疑要写在每个人里面（teams[].people[].review，键是几号），不要放在 data.review 下面；写法见接口文档 7.1");
   const nd = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
   const nctx = Object.assign({}, ctx || {}, { allBases: new Set() });   // 姓名校准用：历史考勤的姓名索引 + 这次导入里所有的名字
-  const teams = [];
+  const teams = [], seenGrp = new Set();
   data.teams.forEach((t, ti) => {
     const grp = String((t && typeof t === "object" && t.grp) || "").trim();
     if (!grp || grp.length > 40) { errors.push("第 " + (ti + 1) + " 个班组：班组名 grp 不能为空且不超过 40 字"); return; }
+    if (seenGrp.has(grp)) { errors.push("班组「" + grp + "」在文件里出现了不止一次，请合并成一条"); return; }
+    seenGrp.add(grp);
     if (!Array.isArray(t.people)) { errors.push(grp + "：people 必须是数组"); return; }
     const people = [];
     t.people.forEach((p, pi) => {
@@ -3130,6 +3136,16 @@ function impPlanKaoqin(data, ctx) {
         if (c.length > 8) { errors.push(pw + "：" + d + " 日的代码过长"); continue; }
         if (c.includes("\uFFFD")) { errors.push(pw + "：" + d + " 日的代码不是有效的文字（乱码），请按原表重新填写"); continue; }
         days[d] = c;
+      }
+      // 增量合并里要改掉系统里已有内容的格子：在人身上写 force: [几号]（必须同时在这一天的 days 里带了新值）
+      let force = null;
+      if (merge && p && p.force !== undefined && p.force !== null) {
+        const list = Array.isArray(p.force) ? p.force : [p.force];
+        for (const fk of list) {
+          const fd = kqDayOfKey(fk, month);
+          if (fd === null || !(String(fd) in days)) errors.push(pw + "：force 里的 " + fk + " 不在 days 里（force 指定要覆盖的格子，要和 days 里的新值一起写）");
+          else (force || (force = new Set())).add(fd);
+        }
       }
       // 识别存疑：格子里的「？」带原图裁片（review）；姓名拿不准（nameReview）。两条的校验是同一份（kqReviewOne）
       const person = { name, bh: String((p && p.bh) || "").trim(), banzu: String((p && p.banzu) || "").trim(), gongcheng: String((p && p.gongcheng) || "").trim(), gangwei: String((p && p.gangwei) || "").trim(), days };
@@ -3154,6 +3170,7 @@ function impPlanKaoqin(data, ctx) {
         else person.nameDoubt = { src: "ai", suggest: one.suggest, note: one.note, crop: one.crop, box: one.box, page: one.page };
       }
       nctx.allBases.add(kqSplitName(name).base);
+      if (force) person.forceSet = force;
       people.push(person);
     });
     teams.push({ grp, people });
@@ -3162,6 +3179,8 @@ function impPlanKaoqin(data, ctx) {
   const nRv = teams.reduce((a, t) => a + t.people.reduce((b, p) => b + Object.keys(p.review || {}).length + (p.nameDoubt ? 1 : 0), 0), 0);
   if (nRv > KQRV_ITEMS_MAX) errors.push("一次最多带 " + KQRV_ITEMS_MAX + " 处识别存疑（本次 " + nRv + " 处），请分批");
   if (errors.length) return { errors, warnings, changes, summary };
+  if (merge) errors.push(...kqMergeRenamed(month, teams, warnings));   // 增量合并：人这个月改过的名字先对上，再做下面的姓名校准
+  if (errors.length) return { errors, warnings, changes, summary };
   // 代码规范化、姓名按历史考勤校准、同名的人区分开，都在这里（以前是直接报「姓名重复」拒掉整份文件；实际名单里 A 班、B 班各有一个同名的人很常见）
   for (const t of teams) {
     warnings.push(...kqPrepareTeam(month, t.grp, t.people, nctx));
@@ -3169,6 +3188,7 @@ function impPlanKaoqin(data, ctx) {
     if (dup.length) errors.push(t.grp + "：同名的人区分之后仍有重名（" + [...new Set(dup)].join("、") + "），请检查名单");
   }
   if (errors.length) return { errors, warnings, changes, summary };
+  if (merge) return impPlanKaoqinMerge(month, teams, nctx, warnings);
   const cur = new Map();
   for (const p of db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY grp, rowid").all(month)) {
     if (!cur.has(p.grp)) cur.set(p.grp, new Map());
@@ -3233,13 +3253,287 @@ function impPlanKaoqin(data, ctx) {
   }
   // 队伍名以前没出现过的提醒（用户 2026-12-08：队伍基本固定、队伍名以历史为准；12 月就被写入 AI 并成了「坛丰钢压出A组」这种一个名字）。
   // 只提醒不拦：真有新队伍时照常写入，预览里看得见
-  const before = ctx && ctx.kqTeams;
-  if (before && before.teams && before.teams.length) {
-    const fresh = teams.map((t) => t.grp).filter((g) => !before.teams.includes(g));
-    summary.newTeams = fresh.length;
-    if (fresh.length) warnings.push(`队伍名在更早的考勤里没出现过：${fresh.join("、")}。${before.month} 的队伍是：${before.teams.slice(0, 12).join("、")}。队伍名请照历史考勤里已有的写法；队伍、班组、工程、岗位分开写，不要把队伍、工程、班组合成一个名字（写法见接口文档 7.1）`);
-  }
+  summary.newTeams = kqNewTeamWarn(warnings, ctx && ctx.kqTeams, teams);
   return { errors, warnings, changes, summary, month, teams };
+}
+
+/* 队伍名以前没出现过的提醒（用户 2026-12-08：队伍基本固定、队伍名以历史为准；12 月就被写入 AI 并成了「坛丰钢压出A组」这种一个名字）。
+   before = kqTeamsBefore(month)（更早的月份里最近的那个有数据的月份和它的队伍名），没有更早的月份时不提醒。只提醒不拦：真有新队伍时照常写入。返回新队伍名的个数 */
+function kqNewTeamWarn(warnings, before, teams) {
+  if (!(before && before.teams && before.teams.length)) return 0;
+  const fresh = teams.map((t) => t.grp).filter((g) => !before.teams.includes(g));
+  if (fresh.length) warnings.push(`队伍名在更早的考勤里没出现过：${fresh.join("、")}。${before.month} 的队伍是：${before.teams.slice(0, 12).join("、")}。队伍名请照历史考勤里已有的写法；队伍、班组、工程、岗位分开写，不要把队伍、工程、班组合成一个名字（写法见接口文档 7.1）`);
+  return fresh.length;
+}
+
+/* 姓名自动校准过的记进校准日志（同一次导入反复预览 / 提交、同一班组重导时不重复记） */
+function kqCalLogAutoName(month, grp, p) {
+  if (!p.nameCal) return;
+  if (db.prepare("SELECT 1 FROM kaoqin_cal_log WHERE month = ? AND kind = 'name' AND grp = ? AND raw = ? AND result = ? AND how = 'auto'").get(month, grp, p.nameCal.raw, p.name)) return;
+  kqCalLog({ month, kind: "name", grp, name: p.name, raw: p.nameCal.raw, suggest: [kqSplitName(p.nameCal.to).base], result: p.name, how: "auto", by: "system" });
+}
+
+/* ============ 考勤月表：增量合并（请求里 mode: "merge"）============
+   整组替换要求每次都带整份名单：写入 AI 只想补几天考勤时，得先在自己那边把整份名单拼齐，漏一个人就被移除、漏一天就被清空
+   （2026-12-08 写入 AI 的反馈：每次补录都要构造完整快照、再用 dryRun 反推系统状态，当天差点因为对齐方向用反误清 4 格）。
+   增量合并只写文件里带来的，没提到的人、没提到的日子一律不动：
+     · 空格才填。系统里已经有内容的格子（包括「？」）默认不动，列在返回的 skipped 里
+     · 要改已有的格子：在这个人身上写 force: [几号]，days 里带上新值。人在考勤页上校准过的格子（对着原图定的、维持「？」的）
+       即使写了 force 也不动，整批不收——人的结论比识别结果可靠
+     · 已有人员的 编号 / 班组 / 工程 / 岗位 以系统里的为准，空着的才补上
+     · 不移除人、不清没带的日子；文件里没有的队伍不动
+     · 撤销按格子恢复（impUndoKaoqinMerge），不是整组回滚：导入之后同一个队伍里别人改过的格子不受影响
+   先读一遍当月名单再整理数据：GET /api/import/kaoqin/state?month=（impKaoqinState），命令行工具 kaoqin-state */
+
+/* 增量合并：这个月人在考勤页上改过的名字（姓名存疑卡上「改成别的名字」或「是已有的某个人」），AI 还按旧写法写进来时对到改过的名字上——
+   不然会多出一行、原来那一行的考勤反而没补上。只对「这个队伍里按旧写法找不到人、按改过的名字找得到」的生效；
+   对上以后 AI 自己标的姓名存疑不再带（人已经定了）。文件里另有一个人正好叫改过的名字时报错（会是两个人并到一个名字上）。返回错误清单 */
+function kqMergeRenamed(month, teams, warnings) {
+  const errors = [];
+  const renamed = new Map();
+  for (const l of db.prepare("SELECT grp, raw, result FROM kaoqin_cal_log WHERE month = ? AND kind = 'name' AND how IN ('suggest', 'manual') AND result <> raw ORDER BY id").all(month)) renamed.set(l.grp + "\u0001" + l.raw, l.result);
+  if (!renamed.size) return errors;
+  for (const t of teams) {
+    const names = new Set(db.prepare("SELECT name FROM kaoqin_people WHERE month = ? AND grp = ?").all(month, t.grp).map((r) => r.name));
+    if (!names.size) continue;
+    for (const p of t.people) {
+      if (names.has(p.name)) continue;
+      const to = renamed.get(t.grp + "\u0001" + p.name);
+      if (!to || !names.has(to)) continue;
+      if (t.people.some((q) => q !== p && q.name === to)) { errors.push(`${t.grp}：「${p.name}」这个月已经被改名为「${to}」，文件里又另有一个「${to}」：这是两个人还是写重了？请核对名单`); continue; }
+      warnings.push(`姓名按人改过的写法对上：${t.grp}「${p.name}」这个月已经被改名为「${to}」，按「${to}」写入`);
+      p.name = to;
+      delete p.nameDoubt;
+    }
+  }
+  return errors;
+}
+
+function impPlanKaoqinMerge(month, teams, ctx, warnings) {
+  const errors = [], changes = [], skipped = [], persons = [];
+  const summary = { mode: "merge", addPeople: 0, removePeople: 0, infoUpd: 0, addCells: 0, updCells: 0, removeCells: 0, sameCells: 0, skipCells: 0, review: 0, nameReview: 0, newTeams: 0 };
+  const cur = new Map();
+  for (const p of db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY grp, rowid").all(month)) {
+    if (!cur.has(p.grp)) cur.set(p.grp, new Map());
+    cur.get(p.grp).set(p.name, { info: p, days: new Map(), rv: new Map() });     // rv：这一格存疑记录的状态（姓名存疑记在 0 上）
+  }
+  for (const r of db.prepare("SELECT grp, name, d, code FROM kaoqin_days WHERE month = ?").all(month)) {
+    const g = cur.get(r.grp);
+    if (g && g.has(r.name)) g.get(r.name).days.set(Number(r.d), r.code);
+  }
+  for (const r of db.prepare("SELECT grp, name, d, kind, state FROM kaoqin_review WHERE month = ?").all(month)) {
+    const g = cur.get(r.grp);
+    if (g && g.has(r.name)) g.get(r.name).rv.set(r.kind === "name" ? 0 : Number(r.d), r.state);
+  }
+  const over = [];        // 这次要改掉的已有内容：预览基线带上它，提交时这些格子还是预览时的值才写得进去
+  const nameDoubtText = (p) => (p.nameDoubt.src === "ai" ? "AI 标记存疑" : "系统发现：和历史考勤里的名字只差一个字");
+  const humanSet = (st) => st === "done" || st === "keep-done" || st === "keep";   // 人在考勤页上对这一格下过结论
+  for (const t of teams) {
+    const g = cur.get(t.grp) || new Map();
+    for (const p of t.people) {
+      const rec = g.get(p.name), label = t.grp + " " + p.name;
+      if (!rec) {
+        const n = Object.keys(p.days).length, nRv = Object.keys(p.review || {}).length;
+        const diff = [{ f: "person", label: "人员", from: "", to: "新增（" + n + " 天）" }];
+        if (nRv) diff.push({ f: "review", label: "识别存疑（？+ 原图）", from: "0 处", to: nRv + " 处" });
+        if (p.nameDoubt) diff.push({ f: "nameReview", label: "姓名存疑", from: "", to: nameDoubtText(p) });
+        if (p.nameCal) diff.push({ f: "name", label: "姓名自动校准", from: p.nameCal.raw, to: p.nameCal.to });
+        summary.addPeople++; summary.addCells += n; summary.review += nRv; if (p.nameDoubt) summary.nameReview++;
+        persons.push({ grp: t.grp, name: p.name, isNew: true, info: kqInfoRow(p), days: p.days, rvKeys: kqReviewRowsOf([p]).map((r) => [Number(r.d), r.kind]) });
+        changes.push({ op: "add", label, diff });
+        continue;
+      }
+      const cells = [], infoFill = {}, rvAdd = [], rvDel = [], diff = [];
+      for (const f of Object.keys(KAOQIN_INFO_LABEL)) {
+        if (String(rec.info[f] == null ? "" : rec.info[f]).trim() || !p[f]) continue;
+        infoFill[f] = { to: p[f], was: rec.info[f] == null ? null : String(rec.info[f]) };
+        summary.infoUpd++;
+        diff.push({ f, label: KAOQIN_INFO_LABEL[f], from: "", to: p[f] });
+      }
+      for (const [dk, c] of Object.entries(p.days)) {
+        const d = Number(dk), old = rec.days.get(d), st = rec.rv.get(d);
+        const r1 = kqNormCode(c) === "？" ? (p.review || {})[dk] : null;       // 解析时只收格子是「？」的 review
+        if (old !== undefined && old === c) {
+          if (!r1 || st !== undefined) { summary.sameCells++; continue; }      // 值一样：不动（带了原图、系统里这一格还没有存疑记录的，把记录补上）
+          rvAdd.push({ d, kind: "cell" });
+          summary.review++;
+          diff.push({ f: "review", label: d + " 日识别存疑（？+ 原图）", from: "", to: "补上原图" });
+          continue;
+        }
+        const upd = old !== undefined;
+        if (upd && !(p.forceSet && p.forceSet.has(d))) {                       // 系统里已有内容、没写 force：不动
+          summary.skipCells++;
+          skipped.push({ grp: t.grp, name: p.name, d, have: old, got: c, why: humanSet(st) ? "calibrated" : "" });
+          continue;
+        }
+        if (upd && humanSet(st)) {
+          errors.push(`${t.grp}/${p.name} ${d}日：这一格是人在考勤页上校准过的（现在是「${old}」），增量合并不改动它；确实要改请在考勤页上改`);
+          continue;
+        }
+        cells.push({ d, before: upd ? old : null, after: c });
+        over.push([t.grp, p.name, d, upd ? old : "", st || ""].join("|"));
+        diff.push({ f: d + "日", label: d + " 日", from: upd ? old : "", to: c });
+        if (upd) summary.updCells++; else summary.addCells++;
+        if (st !== undefined) rvDel.push({ d, kind: "cell" });                 // 只可能是 AI 自己标的待校准记录（人下过结论的上面已经拦下）
+        if (r1) { rvAdd.push({ d, kind: "cell" }); summary.review++; }
+      }
+      const nameRvAdd = Boolean(p.nameDoubt) && !rec.rv.has(0);               // 已有姓名存疑记录的（不管校准过没有）保持原来的
+      if (nameRvAdd) { summary.nameReview++; diff.push({ f: "nameReview", label: "姓名存疑", from: "", to: nameDoubtText(p) }); }
+      if (cells.length || Object.keys(infoFill).length || rvAdd.length || rvDel.length || nameRvAdd) {
+        persons.push({ grp: t.grp, name: p.name, isNew: false, infoFill, cells, rvAdd, rvDel, nameRvAdd });
+        changes.push({ op: "upd", label, diff: impTrimDiff(diff, 12) });
+      }
+    }
+  }
+  summary.newTeams = kqNewTeamWarn(warnings, ctx && ctx.kqTeams, teams);
+  if (summary.skipCells) warnings.unshift(`增量合并：${summary.skipCells} 格系统里已经有内容，没有动（逐格列在 skipped 里）；确实要改的在这个人身上写 force，见接口文档 7.1`);
+  const base = impKaoqinBase(month) + (over.length ? ":" + sha256hex(JSON.stringify(over)).slice(0, 16) : "");
+  return { errors, warnings, changes, summary, month, teams, merge: true, persons, skipped, base };
+}
+
+/* 增量合并的写入（调用方已开启事务）：按计划逐格写，不整组重写。被替换掉的存疑记录先原样存进计划（撤销时写回） */
+function impApplyKaoqinMerge(plan) {
+  const month = plan.month;
+  const by = new Map();
+  for (const t of plan.teams) for (const p of t.people) by.set(t.grp + "\u0001" + p.name, p);
+  const getInfo = db.prepare("SELECT bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?");
+  const setInfo = db.prepare("UPDATE kaoqin_people SET bh = ?, banzu = ?, gongcheng = ?, gangwei = ? WHERE month = ? AND grp = ? AND name = ?");
+  const setCode = db.prepare("INSERT INTO kaoqin_days (month, grp, name, d, code) VALUES (?, ?, ?, ?, ?) ON CONFLICT (month, grp, name, d) DO UPDATE SET code = EXCLUDED.code");
+  const getRv = db.prepare("SELECT month, grp, name, d, kind, src, suggest, note, crop, box, page, state, batch_id, created_at FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ? AND kind = ?");
+  const delRv = db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ? AND kind = ?");
+  let nPeople = 0, nDays = 0;
+  for (const t of plan.persons) {
+    const p = by.get(t.grp + "\u0001" + t.name);
+    if (t.isNew) {
+      const days = Object.entries(t.days).map(([d, c]) => ({ name: t.name, d: Number(d), code: c }));
+      impKaoqinWrite(month, t.grp, [t.info], days, kqReviewRowsOf([p]), null);
+      kqCalLogAutoName(month, t.grp, p);
+      nPeople++; nDays += days.length;
+      continue;
+    }
+    if (Object.keys(t.infoFill).length) {
+      const info = getInfo.get(month, t.grp, t.name), row = {};
+      for (const f of Object.keys(KAOQIN_INFO_LABEL)) row[f] = t.infoFill[f] ? t.infoFill[f].to : info[f];
+      setInfo.run(row.bh, row.banzu, row.gongcheng, row.gangwei, month, t.grp, t.name);
+    }
+    for (const c of t.cells) { setCode.run(month, t.grp, t.name, c.d, c.after); nDays++; }
+    t.rvDelFull = t.rvDel.map((r) => getRv.get(month, t.grp, t.name, r.d, r.kind)).filter(Boolean);
+    for (const r of t.rvDel) delRv.run(month, t.grp, t.name, r.d, r.kind);
+    impKaoqinWrite(month, t.grp, [], [], kqReviewRowsOf([p]).filter((r) => t.rvAdd.some((x) => x.d === Number(r.d) && x.kind === r.kind) || (t.nameRvAdd && r.kind === "name")), null);
+    kqCalLogAutoName(month, t.grp, p);
+    nPeople++;
+  }
+  // 注意：这里是直接走 SQLite，没有 exec() 里那层 now() 改写，时间用参数传
+  db.prepare("INSERT INTO synclog (sync_time, direction, local_count, cloud_count, pushed_add, pushed_update, pulled_to_local) VALUES (?, ?, ?, ?, 1, 0, 0)")
+    .run(Math.floor(Date.now() / 1000), "ai-kaoqin-merge:" + month, nPeople, nDays);
+}
+
+/* 增量合并的批次记上批次号（只记这次新写的存疑记录；撤销时据此判断记录还是不是这批写进去的那一条） */
+function impStampKaoqinMerge(plan, id) {
+  const st = db.prepare("UPDATE kaoqin_review SET batch_id = ? WHERE month = ? AND grp = ? AND name = ? AND d = ? AND kind = ? AND state = 'pending' AND batch_id IS NULL");
+  for (const t of plan.persons) {
+    if (t.isNew) { for (const [d, kind] of t.rvKeys || []) st.run(id, plan.month, t.grp, t.name, Number(d), kind); continue; }
+    for (const r of t.rvAdd || []) st.run(id, plan.month, t.grp, t.name, r.d, r.kind);
+    if (t.nameRvAdd) st.run(id, plan.month, t.grp, t.name, 0, "name");
+  }
+}
+
+/* 撤销增量合并的批次：按格子恢复，不是整组回滚——导入之后同一个队伍里别人改过的格子不受影响。
+   这一格现在仍是这批写入的值才恢复；人已经对它下过结论（存疑记录不再是待校准）的算冲突、不动。
+   新增的人要人、每一格、每一处存疑都还是这批写进去的样子才整行去掉 */
+function impUndoKaoqinMerge(stored) {
+  let undone = 0, conflicts = 0;
+  const month = stored.month;
+  const flat = (v) => String(v == null ? "" : v).trim();
+  const getCode = db.prepare("SELECT code FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ? AND d = ?");
+  const setCode = db.prepare("INSERT INTO kaoqin_days (month, grp, name, d, code) VALUES (?, ?, ?, ?, ?) ON CONFLICT (month, grp, name, d) DO UPDATE SET code = EXCLUDED.code");
+  const delCode = db.prepare("DELETE FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ? AND d = ?");
+  const getRvSt = db.prepare("SELECT state FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ? AND kind = ?");
+  const delRv = db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = ? AND kind = ?");
+  for (const t of stored.persons || []) {
+    if (t.isNew) {
+      const info = db.prepare("SELECT bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").get(month, t.grp, t.name);
+      const days = db.prepare("SELECT d, code FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ?").all(month, t.grp, t.name);
+      const rvs = db.prepare("SELECT d, kind, state FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ?").all(month, t.grp, t.name);
+      const keys = t.rvKeys || [];
+      const same = info && Object.keys(KAOQIN_INFO_LABEL).every((f) => flat(info[f]) === flat(t.info[f]))
+        && days.length === Object.keys(t.days).length && days.every((r) => t.days[String(r.d)] === r.code)
+        && rvs.length === keys.length && rvs.every((r) => r.state === "pending" && keys.some((k) => Number(k[0]) === Number(r.d) && k[1] === r.kind));
+      if (!same) { conflicts++; continue; }
+      impKaoqinClearPerson(month, t.grp, t.name);
+      undone += 1 + days.length;
+      continue;
+    }
+    const rvLeft = (t.rvAdd || []).slice();
+    for (const c of t.cells || []) {
+      const cur = getCode.get(month, t.grp, t.name, c.d);
+      if (!cur || cur.code !== c.after) { conflicts++; continue; }
+      const addI = rvLeft.findIndex((r) => r.kind === "cell" && Number(r.d) === c.d);
+      const oldRow = (t.rvDelFull || []).find((r) => r.kind === "cell" && Number(r.d) === c.d);
+      const rvNow = getRvSt.get(month, t.grp, t.name, c.d, "cell");
+      if (addI >= 0 && (!rvNow || rvNow.state !== "pending")) { conflicts++; continue; }   // 人对这一处下过结论（维持「？」）
+      if (oldRow && rvNow) { conflicts++; continue; }                                      // 这一格后来又有了新的存疑记录
+      if (c.before == null) delCode.run(month, t.grp, t.name, c.d); else setCode.run(month, t.grp, t.name, c.d, c.before);
+      undone++;
+      if (addI >= 0) { delRv.run(month, t.grp, t.name, c.d, "cell"); rvLeft.splice(addI, 1); }
+      if (oldRow) impKaoqinWrite(month, t.grp, [], [], [oldRow], null);
+    }
+    for (const r of rvLeft) {     // 值没变、只补了存疑记录的格子：记录还是这批写进去的待校准就去掉
+      const rvNow = getRvSt.get(month, t.grp, t.name, r.d, r.kind);
+      if (rvNow && rvNow.state === "pending") { delRv.run(month, t.grp, t.name, r.d, r.kind); undone++; }
+      else conflicts++;
+    }
+    if (t.nameRvAdd) {
+      const rvNow = getRvSt.get(month, t.grp, t.name, 0, "name");
+      if (rvNow && rvNow.state === "pending") { delRv.run(month, t.grp, t.name, 0, "name"); undone++; }
+      else conflicts++;
+    }
+    for (const [f, v] of Object.entries(t.infoFill || {})) {
+      const info = db.prepare(`SELECT ${f} AS v FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?`).get(month, t.grp, t.name);
+      if (info && flat(info.v) === flat(v.to)) { db.prepare(`UPDATE kaoqin_people SET ${f} = ? WHERE month = ? AND grp = ? AND name = ?`).run(v.was, month, t.grp, t.name); undone++; }
+      else conflicts++;
+    }
+  }
+  return { undone, conflicts };
+}
+
+/* 去掉这个月的某一个人（人、考勤格、存疑记录） */
+function impKaoqinClearPerson(month, grp, name) {
+  db.prepare("DELETE FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+  db.prepare("DELETE FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+  db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+}
+
+/* 写入 AI 读当月名单用（GET /api/import/kaoqin/state?month=）：名单、每个人的考勤格、存疑记录的状态。
+   teams 的写法和导入文件的 data 一样（grp / name / bh / banzu / gongcheng / gangwei / days），读出来改一改就能当导入文件的 data；
+   不带原图（原图是 AI 自己带进来的）。rv = 这个人哪几格带存疑记录、现在是什么状态（pending 待校准 / done 人校准过 /
+   keep 人维持「？」/ keep-done 维持过之后又被改写），nameRv = 姓名存疑的状态 */
+function impKaoqinState(month) {
+  const people = db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY grp, rowid").all(month);
+  const byKey = new Map(), teams = [], teamIx = new Map();
+  for (const p of people) {
+    const k = p.grp + "\u0001" + p.name;
+    const o = { name: p.name, bh: p.bh, banzu: p.banzu, gongcheng: p.gongcheng, gangwei: p.gangwei, days: {} };
+    byKey.set(k, o);
+    if (!teamIx.has(p.grp)) { teamIx.set(p.grp, teams.length); teams.push({ grp: p.grp, people: [] }); }
+    teams[teamIx.get(p.grp)].people.push(o);
+  }
+  const counts = { people: people.length, cells: 0, pendingCells: 0, pendingNames: 0 };
+  const pending = [];
+  for (const r of db.prepare("SELECT grp, name, d, code FROM kaoqin_days WHERE month = ? ORDER BY grp, name, d").all(month)) {
+    const o = byKey.get(r.grp + "\u0001" + r.name);
+    if (o) o.days[String(r.d)] = r.code;
+    counts.cells++;
+  }
+  for (const r of db.prepare("SELECT grp, name, d, kind, state, suggest FROM kaoqin_review WHERE month = ? ORDER BY grp, name, d").all(month)) {
+    const o = byKey.get(r.grp + "\u0001" + r.name);
+    if (!o) continue;
+    if (r.kind === "name") o.nameRv = r.state; else (o.rv || (o.rv = {}))[String(r.d)] = r.state;
+    if (r.state !== "pending") continue;
+    if (r.kind === "name") counts.pendingNames++; else counts.pendingCells++;
+    pending.push({ grp: r.grp, name: r.name, d: r.kind === "name" ? 0 : Number(r.d), kind: r.kind, suggest: JSON.parse(r.suggest || "[]") });
+  }
+  return { ok: true, month, generatedAt: Date.now(), teams, counts, pending, daysInMonth: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate() };
 }
 
 /* ================= 半制品报废与脱节（badge）=================
@@ -3845,6 +4139,7 @@ function impUpsertLs(key, value, ts) {
 
 function impApply(mod, plan, state) {
   if (mod.kind === "kaoqin") {
+    if (plan.merge) return impApplyKaoqinMerge(plan);
     plan.snap = {};
     let nPeople = 0, nDays = 0;
     for (const t of plan.teams) {
@@ -3853,10 +4148,7 @@ function impApply(mod, plan, state) {
       const days = [];
       for (const p of t.people) for (const [d, c] of Object.entries(p.days)) days.push({ name: p.name, d: Number(d), code: c });
       impKaoqinWrite(plan.month, t.grp, t.people.map(kqInfoRow), days, kqReviewRowsOf(t.people));
-      // 姓名自动校准过的记进校准日志（同一次导入反复预览 / 提交、同一班组重导时不重复记）
-      for (const p of t.people) if (p.nameCal && !db.prepare("SELECT 1 FROM kaoqin_cal_log WHERE month = ? AND kind = 'name' AND grp = ? AND raw = ? AND result = ? AND how = 'auto'").get(plan.month, t.grp, p.nameCal.raw, p.name)) {
-        kqCalLog({ month: plan.month, kind: "name", grp: t.grp, name: p.name, raw: p.nameCal.raw, suggest: [kqSplitName(p.nameCal.to).base], result: p.name, how: "auto", by: "system" });
-      }
+      for (const p of t.people) kqCalLogAutoName(plan.month, t.grp, p);
       nPeople += t.people.length;
       nDays += days.length;
       // 撤销只拿 before 里的存疑记录原样写回；after 只用来比「导入之后又改过没有」，不带裁片（免得批次记录白白存一份图）
@@ -3923,6 +4215,7 @@ function impSaveState(mod, state, plan) {
 function impUndo(mod, stored) {
   let undone = 0, conflicts = 0;
   if (mod.kind === "kaoqin") {
+    if (stored && stored.mode === "merge") return impUndoKaoqinMerge(stored);
     for (const [grp, s] of Object.entries(stored.groups || {})) {
       // 只比人员和考勤格：存疑记录在人校准之后会变（记录删掉、点了「维持」），那不算「导入之后又改过」
       const nowRows = impKaoqinGrpRows(stored.month, grp);
@@ -3980,7 +4273,7 @@ function impUndo(mod, stored) {
 }
 
 function impSummaryText(mod, s) {
-  if (mod.kind === "kaoqin") return `新增 ${s.addPeople} 人 / 移除 ${s.removePeople} 人 / 人员信息 ${s.infoUpd} 处 / 考勤格 +${s.addCells} ~${s.updCells} -${s.removeCells}` + (s.review ? ` / 识别存疑 ${s.review} 处` : "") + (s.nameReview ? ` / 姓名存疑 ${s.nameReview} 人` : "");
+  if (mod.kind === "kaoqin") return (s.mode === "merge" ? "增量合并 · " : "") + `新增 ${s.addPeople} 人 / 移除 ${s.removePeople} 人 / 人员信息 ${s.infoUpd} 处 / 考勤格 +${s.addCells} ~${s.updCells} -${s.removeCells}` + (s.skipCells ? ` / 已有未动 ${s.skipCells} 格` : "") + (s.review ? ` / 识别存疑 ${s.review} 处` : "") + (s.nameReview ? ` / 姓名存疑 ${s.nameReview} 人` : "");
   return `新增 ${s.add || 0} / 修改 ${s.upd || 0}` + (s.same ? ` / 无变化 ${s.same}` : "");
 }
 
@@ -4002,22 +4295,24 @@ function impRun(modKey, body, commit, user, ip, ctx) {
   const nRows = impCountRows(mod, data);
   if (nRows > IMP_MAX_ROWS) throw impErr(400, "一次最多导入 " + IMP_MAX_ROWS + " 行（本次 " + nRows + " 行），请分批", { errors: ["行数超过上限 " + IMP_MAX_ROWS] });
   const state = impLoadState(mod);
-  const plan = impPlan(mod, data, state, ctx);
+  const plan = impPlan(mod, data, state, ctx, { mode: body.mode });
   if (plan.errors.length) throw impErr(400, "数据校验未通过（" + plan.errors.length + " 处），未做任何修改", { errors: plan.errors.slice(0, 100) });
-  const base = mod.kind === "kaoqin" ? impKaoqinBase(plan.month) : String(state.ts);
+  const base = mod.kind === "kaoqin" ? (plan.base || impKaoqinBase(plan.month)) : String(state.ts);
+  const mergeExtra = plan.merge ? { mode: "merge", skipped: (plan.skipped || []).slice(0, 300), skippedTotal: (plan.skipped || []).length } : {};
   if (!commit) {
     const LIMIT = 300;
-    return { ok: true, dryRun: true, module: modKey, moduleLabel: mod.label, base, summary: plan.summary, warnings: plan.warnings,
-      changes: plan.changes.slice(0, LIMIT).map((ch) => impChangeView(mod, ch)), total: plan.changes.length, truncated: plan.changes.length > LIMIT };
+    return Object.assign({ ok: true, dryRun: true, module: modKey, moduleLabel: mod.label, base, summary: plan.summary, warnings: plan.warnings,
+      changes: plan.changes.slice(0, LIMIT).map((ch) => impChangeView(mod, ch)), total: plan.changes.length, truncated: plan.changes.length > LIMIT }, mergeExtra);
   }
   const note = String(body.note || "").trim().slice(0, IMP_MAX_NOTE);
   if (body.expectBase !== undefined && body.expectBase !== null && String(body.expectBase) !== base) {
     throw impErr(409, "预览之后数据发生了变化，请重新预览再提交", { code: "stale" });
   }
-  if (!plan.changes.length) return { ok: true, dryRun: false, module: modKey, moduleLabel: mod.label, changed: false, base, summary: plan.summary, warnings: plan.warnings };
+  if (!plan.changes.length) return Object.assign({ ok: true, dryRun: false, module: modKey, moduleLabel: mod.label, changed: false, base, summary: plan.summary, warnings: plan.warnings }, mergeExtra);
   impApply(mod, plan, state);
   const baseAfter = impSaveState(mod, state, plan);
-  const stored = mod.kind === "kaoqin" ? { month: plan.month, groups: plan.snap, diff: plan.changes }
+  const stored = mod.kind === "kaoqin"
+    ? (plan.merge ? { mode: "merge", month: plan.month, persons: plan.persons, diff: plan.changes } : { month: plan.month, groups: plan.snap, diff: plan.changes })
     : mod.kind === "badge" ? plan.stored : plan.changes;
   const batchKey = String(body.batchKey || "").trim() || null;
   const createdAt = Date.now();
@@ -4026,12 +4321,15 @@ function impRun(modKey, body, commit, user, ip, ctx) {
   const id = Number(info.lastInsertRowid);
   // 这次导入带进来的存疑记录记上批次（只记这次导入的班组：页面导入 Excel 带进来的不属于任何批次）
   if (mod.kind === "kaoqin" && plan.teams.length) {
-    const gs = plan.teams.map((t) => t.grp);
-    db.prepare(`UPDATE kaoqin_review SET batch_id = ? WHERE month = ? AND grp IN (${gs.map(() => "?").join(",")}) AND batch_id IS NULL`).run(id, plan.month, ...gs);
+    if (plan.merge) impStampKaoqinMerge(plan, id);
+    else {
+      const gs = plan.teams.map((t) => t.grp);
+      db.prepare(`UPDATE kaoqin_review SET batch_id = ? WHERE month = ? AND grp IN (${gs.map(() => "?").join(",")}) AND batch_id IS NULL`).run(id, plan.month, ...gs);
+    }
   }
   writeAudit(user, "import_commit", `${mod.label} ${impSummaryText(mod, plan.summary)} · 批次 #${id}${note ? " · " + note : ""}`, ip);
-  return { ok: true, dryRun: false, module: modKey, moduleLabel: mod.label, changed: true, base: baseAfter, summary: plan.summary, warnings: plan.warnings,
-    batch: { id, module: modKey, moduleLabel: mod.label, note, created_at: createdAt, summary: plan.summary } };
+  return Object.assign({ ok: true, dryRun: false, module: modKey, moduleLabel: mod.label, changed: true, base: baseAfter, summary: plan.summary, warnings: plan.warnings,
+    batch: { id, module: modKey, moduleLabel: mod.label, note, created_at: createdAt, summary: plan.summary } }, mergeExtra);
 }
 
 function impSchema() {
@@ -4317,6 +4615,14 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
     if (!/^\d{4}-\d{2}$/.test(month)) return json(res, 400, { ok: false, error: "month 要写成 YYYY-MM" });
     const rows = db.prepare("SELECT kind, grp, name, d, raw, suggest, result, how, at FROM kaoqin_cal_log WHERE month = ? ORDER BY id").all(month);
     return json(res, 200, { ok: true, month, items: rows.map((r) => ({ kind: r.kind, grp: r.grp, name: r.name, d: r.d, raw: r.raw, suggest: JSON.parse(r.suggest || "[]"), result: r.result, how: r.how, at: r.at })) });
+  }
+
+  if (req.method === "GET" && pathname === "/api/import/kaoqin/state") {
+    /* 考勤当月名单和考勤格（只读，不带原图），给写入 AI 补录前对照用——不用再自己拼全量快照靠 dryRun 反推。要有考勤板块的令牌权限 */
+    if (user.token && !user.scopes.includes(IMPORT_GROUP_OF.get("kaoqin"))) return json(res, 403, { ok: false, error: "该导入令牌没有「" + impGroupOf("kaoqin").label + "」的权限" });
+    const month = String(url.searchParams.get("month") || "").trim();
+    if (!/^\d{4}-\d{2}$/.test(month)) return json(res, 400, { ok: false, error: "month 要写成 YYYY-MM" });
+    return json(res, 200, impKaoqinState(month));
   }
 
   if (req.method === "GET" && pathname === "/api/import/batches") {

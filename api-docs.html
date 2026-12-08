@@ -132,11 +132,12 @@ node -e "fetch('https://tz.moncloud.cn/api-docs/ledger-import.js').then(r=>r.tex
 <pre class="ex"><code>node ledger-import.js setup --url https://tz.moncloud.cn --token ldg_xxxxxxxx   # 保存一次即可
 node ledger-import.js guide                                                        # 打印本文档的纯文本版，整理数据前先读
 node ledger-import.js schema [模块]                                                # 字段、业务键、行示例
-node ledger-import.js preview 导入文件.json                                        # 只预览，不写入
+node ledger-import.js preview 导入文件.json [--mode merge]                         # 只预览，不写入
 node ledger-import.js commit  导入文件.json --yes --note "12月3日夜班称重"         # 写入（会先自动预览）
 node ledger-import.js batches [--module 模块] [--limit 20]                         # 最近的导入批次
 node ledger-import.js undo 12 --yes                                                # 撤销批次 #12
-node ledger-import.js cal-log [--month YYYY-MM]                                    # 考勤校准记录：人把存疑的格子 / 姓名改成了什么</code></pre>
+node ledger-import.js cal-log [--month YYYY-MM]                                    # 考勤校准记录：人把存疑的格子 / 姓名改成了什么
+node ledger-import.js kaoqin-state [--month YYYY-MM] [--json]                      # 读取某月考勤名单与考勤格（增量合并前对照用）</code></pre>
 <p>工具会在命令的结尾提醒两件事：还没读过文档、或文档随线上版本更新过时，提示运行 <code>guide</code>；手里的工具文件和线上不是同一份时，提示重新下载。</p>
 <p>导入文件是一个 JSON：<code>{ "module": "模块", "note": "备注", "data": { … } }</code>。<code>data</code> 的写法见第 5～9 节，每个数据集都给了可以直接提交的示例。退出码：<code>0</code> 成功 · <code>1</code> 数据校验或接口出错 · <code>2</code> 用法或配置问题 · <code>3</code> 只预览未写入（缺 <code>--yes</code>）· <code>4</code> 预览后数据有变化，需要重新预览。</p>
 <h3>3.2 直接调用 HTTP 接口</h3>
@@ -169,6 +170,7 @@ Content-Type: application/json
 <tr><td class="nw"><code>note</code></td><td>选填</td><td>备注，最多 200 字，显示在「AI 导入批次」列表里。建议写清数据来源，如「12月3日夜班称重单」</td></tr>
 <tr><td class="nw"><code>expectBase</code></td><td>写入时建议带</td><td>预览结果里的 <code>base</code>。带上它，预览之后数据若被别人改过，写入会被拒绝（409），不会盖掉对方的修改</td></tr>
 <tr><td class="nw"><code>batchKey</code></td><td>选填</td><td>防重复提交的标识，只能用字母、数字和 <code>. _ -</code>，最多 80 位。同一个标识的批次还在时，重复提交直接返回上一次的结果，不会再写一遍</td></tr>
+<tr><td class="nw"><code>mode</code></td><td>选填（仅 <code>kaoqin</code>）</td><td><code>"merge"</code> = 增量合并（日常补录推荐，不删人、不清未传的日子、默认只填空格）；不写或 <code>"replace"</code> = 按班组整组替换。详见 7.1</td></tr>
 </tbody></table></div>
 <h3>4.2 先预览，后写入</h3>
 <ol>
@@ -198,7 +200,7 @@ Content-Type: application/json
 <tr><td class="nw">换算后写到多台机</td><td>业务键是「日期 + 班次」，一行里的每个数按固定规则换算（小时 × 60 = 分钟）后写到对应类别的每一台机和组长、值班长的汇总行</td><td>半制品脱节记录（班组报）</td></tr>
 <tr><td class="nw">整批追加</td><td>不判断有没有，每次提交都新增行；与已有记录完全相同的行会提示「疑似重复」</td><td>称重明细、原料登记表</td></tr>
 <tr><td class="nw">按月份合并</td><td>只改文件里出现的「月份 + 人员」，其余不动</td><td>在岗天数</td></tr>
-<tr><td class="nw">按班组整组替换</td><td>文件里出现的班组，名单和考勤格都以文件为准；不在文件里的班组不动</td><td>考勤统计</td></tr>
+<tr><td class="nw">按班组整组替换 / 增量合并</td><td>默认文件里出现的班组整组替换；加 <code>mode: "merge"</code> 为增量合并（只写带来的、不删人、默认只填空格）</td><td>考勤统计</td></tr>
 <tr><td class="nw">整份替换</td><td>文件就是全部数据，原有内容整体换成这份</td><td>每日出勤名单</td></tr>
 </tbody></table></div>
 <h3>4.5 不要和页面互相覆盖</h3>
@@ -267,11 +269,11 @@ Content-Type: application/json
 <section class="card" id="kaoqin">
 <h2>7 · 考勤统计 · 岗效报表</h2>
 <p>这个板块有两个模块：<code>kaoqin</code> 考勤统计月表、<code>xldays</code> 在岗天数，两份文件分开提交。岗效报表用到的报废 / 脱节记录在「半制品报废与脱节」板块里导入（见第 9 节），和考勤是两个板块，令牌里要分别勾选。</p>
-<h3>7.1 考勤统计 <code>kaoqin</code> · 按班组整组替换</h3>
-<p>一次提交一个月里的若干个班组。它与页面上的「导入 Excel 考勤表」在服务端走的是同一段处理，同一份表从哪里导入，结果都一样：</p>
+<h3>7.1 考勤统计 <code>kaoqin</code> · 按班组整组替换 / 增量合并</h3>
+<p>支持两种模式：默认<b>按班组整组替换</b>（与页面「导入 Excel 考勤表」走同一段处理），请求体写 <code>"mode": "merge"</code> 为<b>增量合并</b>（日常按天 / 按周补录推荐用增量合并，不用每次拼全量快照）：</p>
 <ul>
-  <li><b>文件里出现的班组整组替换</b>：名单和每天的考勤格都以文件为准。文件里没有的人会从该班组移除，某人没写的日子会被清空。</li>
-  <li>不在文件里的班组保持原样，预览会提示哪些班组没动。</li>
+  <li><b>默认（整组替换）</b>：文件里出现的班组，名单和每天的考勤格都以文件为准——文件里没有的人会从该班组移除，某人没写的日子会被清空；不在文件里的班组保持原样。</li>
+  <li><b>增量合并（<code>mode: "merge"</code>）</b>：只写文件里带来的，不移除人、不清没带的日子、默认只填空格；补录前先读当月名单（见下面「增量合并与读取当月名单」）。</li>
   <li><b>队伍名照历史考勤里已有的写法</b>（队伍基本是固定的，只是人数会变；目前是 坛丰劳务 / 锦阳劳务 / 海潮 / 金坛 / 汇联 / 朝阳）。<code>grp</code> 只写队伍名，班组、工程、岗位分别写在每个人的 <code>banzu</code> / <code>gongcheng</code> / <code>gangwei</code> 里，<b>不要把队伍、工程、班组合成一个名字</b>（「坛丰钢压出A组」这种写法和以前的月份对不上，考勤页上每个人都会被标成「队伍变了」）。队伍名在更早月份的考勤里没出现过时，预览和写入的 <code>warnings</code> 里会提醒，并列出上个月的队伍名单。</li>
   <li>月份写成 <code>YYYY-MM</code>；班组名最多 40 字；姓名最多 20 字。</li>
   <li>每个人的 <code>banzu</code> 班组、<code>bh</code> 编号有就照原表带上：同名的两个人靠它们对回库里原来那个人（见下面「同名的人」）。</li>
@@ -302,6 +304,44 @@ Content-Type: application/json
   <li>每次导入的 <code>warnings</code> 都会写明谁被记成了什么名字（「重名 方晨 已区分为 方晨(B)」），后面写在岗天数时要照这个名字（见 7.2）。</li>
 </ul>
 <!-- gen:example:kaoqin --><!-- /gen -->
+<h3>增量合并（<code>mode: "merge"</code>）与读取当月名单（<code>kaoqin-state</code>）</h3>
+<p>平时按天 / 按周追录考勤，或者新月份在职名单已经建好、只想往里填考勤格时，<b>不要再用整组替换</b>：用「先读当月名单 → <code>mode: "merge"</code> 增量合并」两步走，不需要自己拼全量快照，也不会因为漏传某人或某天误删数据。</p>
+<p><b>第一步 · 读当月名单与已录考勤格</b>：<code>GET /api/import/kaoqin/state?month=YYYY-MM</code>（要有本板块的令牌权限；命令行工具用 <code>node ledger-import.js kaoqin-state --month YYYY-MM --json</code>）。返回不带原图，体积小：</p>
+<pre class="ex"><code>{
+  "ok": true, "month": "2026-12", "daysInMonth": 31,
+  "counts": { "people": 274, "cells": 1527, "pendingCells": 0, "pendingNames": 0 },
+  "teams": [
+    { "grp": "坛丰劳务", "people": [
+      { "name": "徐甫寿", "bh": "1", "banzu": "A", "gongcheng": "压出", "gangwei": "内衬供料",
+        "days": { "1": "Y1", "2": "Y1" }, "rv": { "1": "done" } }
+    ] }
+  ],
+  "pending": []
+}</code></pre>
+<p><code>rv</code> 标出这个人哪几格有存疑记录及状态（<code>pending</code> 待校准 / <code>done</code> 人校准过 / <code>keep</code> 维持「？」/ <code>keep-done</code> 维持过又被改写）；<code>nameRv</code> 是姓名存疑的状态。<code>teams</code> 的结构与导入文件相同。</p>
+<p><b>第二步 · 增量合并提交</b>：请求体（或导入文件顶层）写 <code>"mode": "merge"</code>（命令行也可以传 <code>--mode merge</code>），<code>data.teams</code> 里只放本次要补的队伍、人员和日子即可：</p>
+<pre class="ex"><code>{
+  "module": "kaoqin",
+  "mode": "merge",
+  "note": "补录12月9日考勤",
+  "data": {
+    "month": "2026-12",
+    "teams": [
+      { "grp": "坛丰劳务", "people": [
+        { "name": "徐甫寿", "days": { "9": "Y1" } },
+        { "name": "方晨", "bh": "41", "banzu": "B", "days": { "8": "Y3", "9": "休" }, "force": ["8"] }
+      ] }
+    ]
+  }
+}</code></pre>
+<ul>
+  <li><b>不删人、不清未传的日子</b>：文件里没写到的队伍、没写到的人、没写到的日期一律保持原样。</li>
+  <li><b>默认只填空格</b>：系统里该格已经有内容（含 <code>？</code>）且与文件不同时，<b>不会覆盖</b>，原样记在返回的 <code>skipped</code> 清单里（含 <code>grp</code>、<code>name</code>、<code>d</code>、<code>have</code> 系统里的、<code>got</code> 文件里的、<code>why</code> 是否人校准过），预览和 <code>summary.skipCells</code> 里一目了然。</li>
+  <li><b>显式覆盖写 <code>force</code></b>：确实要改掉系统里已有的某一格，在这个人身上加 <code>"force": ["8"]</code>（日期键与 <code>days</code> 相同，且必须在 <code>days</code> 里带了新值）。但<b>人在考勤页上校准过的格子</b>（对着原图定过值或点过「维持「？」」），即使写了 <code>force</code> 也会整批拦下（400）——人工结论只能人在页面上改。</li>
+  <li><b>人员信息只补空</b>：系统里已有人员的 编号 / 班组 / 工程 / 岗位 保留系统里的，原本空着的才用文件里的值补上。系统里没有的新人会新增进该队伍。</li>
+  <li><b>人改过名字自动对上</b>：本月人在考勤页的姓名存疑里把「吴翠永梅」改成「吴翠梅」后，增量合并里仍写「吴翠永梅」会自动对到「吴翠梅」上并在 <code>warnings</code> 里说明，不会多建一行。</li>
+  <li><b>按格撤销</b>：增量合并批次撤销时只恢复这批写进去的格子和新增的人，不会把同队伍里别人改过的格子一起回滚。</li>
+</ul>
 <h3>识别存疑的格子：写成 <code>？</code> 并带上原图（<code>review</code>）</h3>
 <p>考勤表是手写扫描件，拿不准的格子不要猜：把格子写成 <code>？</code>，同时在<b>这个人</b>身上加 <code>review</code>，带上这一格的原图裁片和候选值。系统在考勤页上把这一格标出来，人选中它就立刻看到原图和候选值，点一下即校准。校准之前这一格不计出勤天数，所以别多标——有把握的就直接写代码。</p>
 <pre class="ex"><code>{
@@ -457,6 +497,8 @@ Content-Type: application/json
 <tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/import/batches?module=模块&amp;limit=50</code></td><td>导入批次列表，新的在前。<code>limit</code> 默认 50，最多 300；不传 <code>module</code> 就是全部板块</td></tr>
 <tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/import/batches/&lt;批次号&gt;</code></td><td>某个批次改了什么（逐行差异）</td></tr>
 <tr><td class="nw"><code>POST</code></td><td class="nw"><code>/api/import/batches/&lt;批次号&gt;/undo</code></td><td>撤销该批次，返回 <code>{ ok, undone, conflicts }</code></td></tr>
+<tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/import/kaoqin/state?month=YYYY-MM</code></td><td>读取某月考勤名单、考勤格与待校准（不带原图，增量合并前对照用；需考勤板块权限）</td></tr>
+<tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/import/kaoqin/cal-log?month=YYYY-MM</code></td><td>考勤识别校准日志（人对着原图改了哪些格子 / 姓名 / 队伍；需考勤板块权限）</td></tr>
 <tr><td class="nw"><code>GET</code></td><td class="nw"><code>/api/auth/me</code></td><td>检查令牌：返回令牌名称、可导入的板块（<code>user.scopes</code>）、线上版本</td></tr>
 </tbody></table></div>
 <h3>10.1 预览 / 写入的返回</h3>
@@ -485,7 +527,7 @@ Content-Type: application/json
 <ul>
   <li><code>op</code>：<code>add</code> 新增、<code>upd</code> 修改、<code>remove</code> 移除（考勤统计）、<code>replace</code> 整份替换。<code>coll</code> 是数据集名，考勤统计、在岗天数、每日出勤名单没有这一项。</li>
   <li><code>calc</code> 只有胶料收进（<code>avg</code> 平均差异、<code>zcy</code> 预计总少 kg、<code>money</code> 应补金额）和回丝（<code>money</code> 金额）才有。</li>
-  <li><code>summary</code>：考勤统计是 <code>{ addPeople, removePeople, infoUpd, addCells, updCells, removeCells, sameCells }</code>，其余模块是 <code>{ add, upd, same }</code>。</li>
+  <li><code>summary</code>：考勤统计是 <code>{ addPeople, removePeople, infoUpd, addCells, updCells, removeCells, sameCells }</code>（增量合并模式多出 <code>mode: "merge"</code>、<code>skipCells</code>，返回顶层多出 <code>skipped</code> 清单与 <code>skippedTotal</code>），其余模块是 <code>{ add, upd, same }</code>。</li>
 </ul>
 <p>写入成功：</p>
 <pre class="ex"><code>{

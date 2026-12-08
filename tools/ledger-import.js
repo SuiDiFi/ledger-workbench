@@ -21,11 +21,12 @@
  *   node ledger-import.js guide                                               读接口规则（纯文本版文档）
  *   node ledger-import.js whoami                                              检查令牌、能导入哪些板块
  *   node ledger-import.js schema [模块]                                       字段、业务键、示例
- *   node ledger-import.js preview <文件.json> [--module 模块]                  只预览，不写入
- *   node ledger-import.js commit  <文件.json> --yes [--note 说明]             写入（会先自动预览）
+ *   node ledger-import.js preview <文件.json> [--module 模块] [--mode merge]  只预览，不写入
+ *   node ledger-import.js commit  <文件.json> --yes [--note 说明] [--mode merge]  写入（会先自动预览）
  *   node ledger-import.js batches [--module 模块] [--limit 20]                最近的导入批次
  *   node ledger-import.js undo <批次号> --yes                                 撤销一个批次
  *   node ledger-import.js cal-log [--month YYYY-MM]                           考勤校准记录：人在考勤页上对着原图改了哪些格子 / 姓名
+ *   node ledger-import.js kaoqin-state [--month YYYY-MM] [--json]             读取某月考勤名单、考勤格与待校准（增量合并前对照用）
  *
  * 令牌：管理后台「账号与角色 → AI 导入令牌」生成，可导入的范围按左侧栏的板块勾选。默认保存在 ~/.ledger/import.json
  *       （不要放进仓库）；也可用环境变量 LEDGER_URL / LEDGER_TOKEN 或 --url / --token 临时指定。
@@ -50,11 +51,12 @@ const USAGE = `用法：
   ${SELF} guide                               读接口规则（网页版文档的纯文本版）
   ${SELF} whoami                              检查令牌、能导入哪些板块
   ${SELF} schema [模块]                       字段、业务键、示例
-  ${SELF} preview <文件.json> [--module 模块] 只预览，不写入
-  ${SELF} commit <文件.json> --yes [--note 说明]
+  ${SELF} preview <文件.json> [--module 模块] [--mode merge] 只预览，不写入
+  ${SELF} commit <文件.json> --yes [--note 说明] [--mode merge]
   ${SELF} batches [--module 模块] [--limit 20]
   ${SELF} undo <批次号> --yes
   ${SELF} cal-log [--month YYYY-MM]           考勤校准记录（不带 --month 看本月）
+  ${SELF} kaoqin-state [--month YYYY-MM] [--json]  读取当月考勤名单与考勤格（--json 输出完整 JSON）
 
 接口文档：<服务器地址>/api-docs（网页版）/ <服务器地址>/api-docs.md（纯文本版），都免登录
 其他参数：--url / --token 临时指定服务器和令牌；-h --help 显示本说明。`;
@@ -65,12 +67,13 @@ function fail(msg, code) {
 }
 
 function parseArgs(argv) {
-  const a = { _: [], yes: false };
+  const a = { _: [], yes: false, json: false };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     if (x === "--yes" || x === "-y") a.yes = true;
+    else if (x === "--json") a.json = true;
     else if (x === "-h" || x === "--help") a.help = true;
-    else if (["--url", "--token", "--module", "--limit", "--note", "--month"].includes(x)) {
+    else if (["--url", "--token", "--module", "--limit", "--note", "--month", "--mode"].includes(x)) {
       if (i + 1 >= argv.length) fail("参数 " + x + " 后面缺少值\n\n" + USAGE, 2);
       a[x.slice(2)] = argv[++i];
     } else if (x.startsWith("--")) fail("未知参数 " + x + "\n\n" + USAGE, 2);
@@ -170,7 +173,7 @@ function fmtTime(ms) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-const KIND_TEXT = { keyed: "按业务键新增或修改", append: "整批追加", map: "按「月份 → 班组|姓名」合并", replace: "整份替换", kaoqin: "按班组整组替换", badge: "按日期 + 班次 + 机台合并", blob: "按行合并" };
+const KIND_TEXT = { keyed: "按业务键新增或修改", append: "整批追加", map: "按「月份 → 班组|姓名」合并", replace: "整份替换", kaoqin: "按班组整组替换 / 增量合并（mode: merge）", badge: "按日期 + 班次 + 机台合并", blob: "按行合并" };
 const OP_TEXT = { add: "新增", upd: "修改", remove: "移除" };
 
 function fieldText(s) {
@@ -232,13 +235,14 @@ function loadPayload(args) {
   const mod = args.module || obj.module;
   if (!mod) fail(file + " 里没有 \"module\"，也没有用 --module 指定模块\n\n" + USAGE, 2);
   if (!obj.data || typeof obj.data !== "object") fail(file + " 里缺少 \"data\"（要导入的数据）", 2);
-  return { module: String(mod), note: String(args.note !== undefined ? args.note : (obj.note || "")), data: obj.data, batchKey: obj.batchKey ? String(obj.batchKey) : "" };
+  const mode = args.mode !== undefined ? String(args.mode) : (obj.mode ? String(obj.mode) : "");
+  return { module: String(mod), note: String(args.note !== undefined ? args.note : (obj.note || "")), data: obj.data, batchKey: obj.batchKey ? String(obj.batchKey) : "", mode };
 }
 
 function summaryText(s) {
   if (!s) return "";
   if ("addPeople" in s) {
-    return `新增 ${s.addPeople} 人 · 移除 ${s.removePeople} 人 · 人员信息 ${s.infoUpd} 处 · 考勤格 新增 ${s.addCells} / 修改 ${s.updCells} / 清空 ${s.removeCells}` + (s.sameCells ? ` / 不变 ${s.sameCells}` : "") + (s.newTeams ? ` · 队伍名以前没出现过 ${s.newTeams} 个（见提醒）` : "");
+    return (s.mode === "merge" ? "增量合并 · " : "") + `新增 ${s.addPeople} 人 · 移除 ${s.removePeople} 人 · 人员信息 ${s.infoUpd} 处 · 考勤格 新增 ${s.addCells} / 修改 ${s.updCells} / 清空 ${s.removeCells}` + (s.sameCells ? ` / 不变 ${s.sameCells}` : "") + (s.skipCells ? ` / 已有未动 ${s.skipCells}` : "") + (s.newTeams ? ` · 队伍名以前没出现过 ${s.newTeams} 个（见提醒）` : "");
   }
   return `新增 ${s.add || 0} 条 · 修改 ${s.upd || 0} 条` + (s.same ? ` · 无变化 ${s.same} 条` : "");
 }
@@ -277,6 +281,12 @@ function printPreview(j) {
     }
   }
   if (j.truncated) console.log(`\n…（只列出前 ${j.changes.length} 处，共 ${j.total} 处）`);
+  if (j.skipped && j.skipped.length) {
+    const total = j.skippedTotal || j.skipped.length;
+    console.log(`\n■ 系统里已有内容、没有覆盖（${total} 格${j.mode === "merge" ? "；确实要改的在这个人身上写 force" : ""}）`);
+    for (const s of j.skipped.slice(0, 40)) console.log(`  [未动] ${s.grp} ${s.name} ${s.d}日：系统里是 ${s.have} · 文件写 ${s.got}` + (s.why === "calibrated" ? "（人在考勤页上校准过）" : ""));
+    if (total > 40) console.log(`  …（另 ${total - 40} 格未列出）`);
+  }
   if (j.warnings && j.warnings.length) {
     console.log("\n提醒：");
     for (const w of j.warnings) console.log("  · " + w);
@@ -284,7 +294,9 @@ function printPreview(j) {
 }
 
 async function preview(cfg, payload) {
-  return request(cfg, "POST", "/api/import/" + encodeURIComponent(payload.module), { dryRun: true, note: payload.note, data: payload.data });
+  const body = { dryRun: true, note: payload.note, data: payload.data };
+  if (payload.mode) body.mode = payload.mode;
+  return request(cfg, "POST", "/api/import/" + encodeURIComponent(payload.module), body);
 }
 
 /* ---------- 各命令 ---------- */
@@ -355,8 +367,9 @@ async function cmdPreview(cfg, args) {
   const { status, j } = await preview(cfg, payload);
   if (status !== 200 || !j.ok) { printErrors(cfg, j || {}); return 1; }
   printPreview(j);
+  const modeHint = args.mode ? " --mode " + args.mode : "";
   if (!j.total) console.log("\n没有需要写入的变化（这些数据已经在云端了）。");
-  else console.log(`\n确认无误后写入：${SELF} commit ${args._[0]} --yes`);
+  else console.log(`\n确认无误后写入：${SELF} commit ${args._[0]} --yes${modeHint}`);
   return 0;
 }
 
@@ -367,15 +380,16 @@ async function cmdCommit(cfg, args) {
   printPreview(pv.j);
   if (!pv.j.total) { console.log("\n没有需要写入的变化，未提交。"); return 0; }
   if (!args.yes) {
+    const modeHint = args.mode ? " --mode " + args.mode : "";
     console.log("\n未写入：这是预览结果。把上面的内容给用户确认后，再加 --yes 执行写入：");
-    console.log(`  ${SELF} commit ${args._[0]} --yes`);
+    console.log(`  ${SELF} commit ${args._[0]} --yes${modeHint}`);
     return 3;
   }
   // batchKey 默认取文件内容的指纹：同一份文件重复提交，服务器直接返回上一次的结果，不会重复写入
-  const batchKey = payload.batchKey || "f" + crypto.createHash("sha256").update(canonical({ module: payload.module, data: payload.data })).digest("hex").slice(0, 24);
-  const ct = await request(cfg, "POST", "/api/import/" + encodeURIComponent(payload.module), {
-    dryRun: false, note: payload.note, data: payload.data, batchKey, expectBase: pv.j.base,
-  });
+  const batchKey = payload.batchKey || "f" + crypto.createHash("sha256").update(canonical({ module: payload.module, mode: payload.mode || "", data: payload.data })).digest("hex").slice(0, 24);
+  const body = { dryRun: false, note: payload.note, data: payload.data, batchKey, expectBase: pv.j.base };
+  if (payload.mode) body.mode = payload.mode;
+  const ct = await request(cfg, "POST", "/api/import/" + encodeURIComponent(payload.module), body);
   if (ct.status === 409 && ct.j.code === "stale") {
     console.error("\n没有写入：预览之后云端数据发生了变化（可能有人在页面上改过）。请重新执行 commit，它会重新预览。");
     return 4;
@@ -403,7 +417,7 @@ async function cmdBatches(cfg, args) {
   console.log(pad("批次", 7) + pad("时间", 18) + pad("模块", 12) + pad("结果", 22) + pad("状态", 8) + "说明 / 操作者");
   for (const b of j.batches) {
     const s = b.summary || {};
-    const res = "addPeople" in s ? `+${s.addPeople} 人 +${s.addCells} 格 ~${s.updCells}` : `新增 ${s.add || 0} / 修改 ${s.upd || 0}`;
+    const res = "addPeople" in s ? (s.mode === "merge" ? `增量 +${s.addPeople} 人 +${s.addCells} 格 ~${s.updCells}` : `+${s.addPeople} 人 +${s.addCells} 格 ~${s.updCells}`) : `新增 ${s.add || 0} / 修改 ${s.upd || 0}`;
     console.log(pad("#" + b.id, 7) + pad(fmtTime(b.createdAt), 18) + pad(b.moduleLabel, 12) + pad(res, 24) + pad(b.undoneAt ? "已撤销" : "有效", 8) +
       (b.note || "-") + " / " + (b.by || "-") + (b.undoneBy && /未撤销/.test(b.undoneBy) ? "（" + b.undoneBy + "）" : ""));
   }
@@ -450,6 +464,29 @@ async function cmdCalLog(cfg, args) {
   return 0;
 }
 
+/* 某月的考勤名单、考勤格和待校准（不带原图）：增量合并（mode: merge）补录前先读一遍，按库里的名字写、知道哪些日子已经录了。
+   不带 --json 只打印概要；--json 原样输出接口的 JSON（teams 的写法和导入文件的 data 相同，改一改就能当导入文件用） */
+async function cmdKaoqinState(cfg, args) {
+  const now = new Date();
+  const month = String(args.month || (now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0")));
+  if (!/^\d{4}-\d{2}$/.test(month)) fail("month 要写成 YYYY-MM，如 --month 2026-12\n\n" + USAGE, 2);
+  const { status, j } = await request(cfg, "GET", "/api/import/kaoqin/state?month=" + month);
+  if (status !== 200 || !j.ok) { printErrors(cfg, j || {}); return 1; }
+  if (args.json) { console.log(JSON.stringify(j, null, 2)); return 0; }
+  const c = j.counts || {};
+  console.log(`${month} 的考勤现状：${c.people || 0} 人 · ${c.cells || 0} 格有记录 · 待校准 ${c.pendingCells || 0} 格 + ${c.pendingNames || 0} 个姓名`);
+  if (!j.teams || !j.teams.length) { console.log("这个月还没有考勤名单。"); return 0; }
+  console.log("\n" + pad("队伍", 22) + pad("人数", 8) + "已录格数");
+  for (const t of j.teams) console.log(pad(t.grp, 22) + pad(String((t.people || []).length), 8) + (t.people || []).reduce((a, p) => a + Object.keys(p.days || {}).length, 0));
+  if (j.pending && j.pending.length) {
+    console.log(`\n还等着人校准的（共 ${j.pending.length} 处）：`);
+    for (const p of j.pending.slice(0, 30)) console.log(`  · ${p.grp}/${p.name}${p.kind === "cell" ? " " + p.d + " 日" : "（姓名）"}` + (p.suggest && p.suggest.length ? "　候选：" + p.suggest.join(" / ") : ""));
+    if (j.pending.length > 30) console.log(`  …（另 ${j.pending.length - 30} 处）`);
+  }
+  console.log(`\n完整的名单和逐格数据：${SELF} kaoqin-state --month ${month} --json`);
+  return 0;
+}
+
 /* 读接口规则：打印文档的纯文本版（免登录，不需要令牌），并记下读的是哪个线上版本 */
 async function cmdGuide(url) {
   let r;
@@ -476,8 +513,9 @@ async function cmdGuide(url) {
     : cmd === "batches" ? cmdBatches(cfg, args)
     : cmd === "undo" ? cmdUndo(cfg, args)
     : cmd === "cal-log" ? cmdCalLog(cfg, args)
+    : cmd === "kaoqin-state" ? cmdKaoqinState(cfg, args)
     : fail("未知命令 " + cmd + "\n\n" + USAGE, 2));
-  // 查字段、预览、写入这三步顺手提醒：文档读没读、手里的工具是不是线上那一份
-  if (cmd === "schema" || cmd === "preview" || cmd === "commit" || cmd === "cal-log") await toolNotes(cfg.url);
+  // 查字段、预览、写入这几步顺手提醒：文档读没读、手里的工具是不是线上那一份
+  if (cmd === "schema" || cmd === "preview" || cmd === "commit" || cmd === "cal-log" || cmd === "kaoqin-state") await toolNotes(cfg.url);
   return code;
 })().then((code) => { if (code) process.exit(code); }).catch((e) => fail(e && e.stack ? e.stack : e, 1));
