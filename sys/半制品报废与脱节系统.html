@@ -341,20 +341,23 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
 .s-ok{color:#16a34a;font-weight:600}
 .s-warn{color:#b45309;font-weight:600}
 .s-note{margin:0 0 12px;padding:8px 12px;font-size:12px;line-height:1.8;background:#f5f8ff;border:1px solid #dbe3ee;border-radius:8px;color:#475569}
-.thsub{font-weight:400;font-size:10.5px;color:#8898aa}
-/* 带束帘布下面那行剥胶明细 */
-.tb tr.ssub td{background:#fffaf0!important;border-bottom:1px solid #f3e3c3}
+.thsub{font-weight:400;font-size:11px;color:#8898aa}
+/* 带束帘布下面那行剥胶明细：整行是一个跨满的格子，里面的项放不下就换行，不会把上面的列撑宽 */
+.tb tr.ssub td{background:#fffaf0!important;border-bottom:1px solid #f3e3c3;white-space:normal}
 .ssublb{color:#92400e;font-size:12px;font-weight:600;white-space:nowrap}
-.sfl{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#8a6d1a;white-space:nowrap;cursor:help}
-.sfl input.cell{width:92px;background:#fff;border-color:#f1dcb4}
+.sfls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
+.sfl{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#8a6d1a;white-space:nowrap;cursor:help}
+.sfl input.cell{width:72px;background:#fff;border-color:#f1dcb4}
 .sfl input.cell:focus{border-color:#f0b429;box-shadow:0 0 0 2px rgba(240,180,41,.2)}
-.s-gj{white-space:normal;min-width:230px}
+.s-gj{white-space:normal;min-width:0;font-size:12px}
 .schain{font-size:12px;line-height:1.9;color:#475569}
 .srepline{margin-top:10px;color:#475569;font-size:12.5px}
-/* 宽表：第一列（周期）横向滚动时固定 */
+/* 横向滚动时第一列固定：.s-wide 用于宽表（另外不比内容窄）；.s-stick 只固定第一列，录入表在窄窗口里用 */
 .s-wide{min-width:max-content}
-.s-wide th:first-child,.s-wide td:first-child{position:sticky;left:0;z-index:3;background:#fff;box-shadow:1px 0 0 #e6edf7}
-.s-wide thead tr:first-child th:first-child{z-index:4}
+.s-wide th:first-child,.s-stick th:first-child,
+.s-wide td:first-child,.s-stick td:first-child{position:sticky;left:0;z-index:3;box-shadow:1px 0 0 #e6edf7}
+.s-wide td:first-child,.s-stick td:first-child{background:#fff}
+.s-wide thead tr:first-child th:first-child,.s-stick thead th:first-child{z-index:4}
 @media print{
   body.pscrap .card{display:none!important}
   body.pscrap #sRepCard{display:block!important;border:0;box-shadow:none}
@@ -3030,7 +3033,7 @@ function renderScrap(){
       <button data-act="stab" data-sv="stock" class="${UI.sv==='stock'?'on':''}">处理报废库存</button>
       <button data-act="stab" data-sv="rep" class="${UI.sv==='rep'?'on':''}">汇报模板</button>
     </div>
-    <span class="muted mini">口径：<b>当班产生</b> = 本班次真实消耗，和消耗指标比 ｜ <b>处理报废库存</b> 按物料分列、非当班，不并入当班产生</span>
+    ${UI.sv==='entry' ? '' : '<span class="muted">口径：<b>当班产生</b> = 本班次真实消耗，和消耗指标比 ｜ <b>处理报废库存</b> 按物料分列、非当班，不并入当班产生</span>'}
   </div>`;
   let body='';
   if(UI.sv==='entry') body=sEntryHtml();
@@ -3056,13 +3059,13 @@ const sInp=(f,x,r,ph,lb)=>'<td class="c n"><input class="cell num" data-sf="'+f+
 const sPeelInp=(f,r,lb,tip)=>'<label class="sfl" title="'+tip+'"><span>'+lb+'</span><input class="cell num" data-sf="'+f+'" data-sm="ds" type="number" step="0.1" value="'+(shas(r[f])?sfq(r[f]):'')+'" placeholder="—" aria-label="带束帘布'+lb+'"></label>';
 /* 带束帘布下面的一行：剥胶三项 + 自查结果 */
 function sPeelRow(r){
-  return '<tr class="ssub">'
-    +'<td class="c"><span class="ssublb">↳ 带束 · 剥胶明细</span></td>'
-    +'<td colspan="2" class="n">'+sPeelInp('sj',r,'送剥胶','送去剥胶工序的总量，应 ≈ 待剥胶 + 剥胶报废')+'</td>'
-    +'<td colspan="2" class="n">'+sPeelInp('djb',r,'待剥胶(可回收)','剥胶后可回收再用的胶，未真正消耗')+'</td>'
-    +'<td colspan="2" class="n">'+sPeelInp('bj',r,'剥胶报废(另算)','剥胶后判定报废、无法回收的部分；另算，不计入处理报废库存合计')+'</td>'
-    +'<td colspan="2" class="s-gj" data-sc="gj"></td>'
-    +'</tr>';
+  return '<tr class="ssub"><td colspan="9" style="padding-left:22px"><div class="sfls">'
+    +'<span class="ssublb">↳ 带束 · 剥胶明细</span>'
+    +sPeelInp('sj',r,'送剥胶','送去剥胶工序的总量，应 ≈ 待剥胶 + 剥胶报废')
+    +sPeelInp('djb',r,'待剥胶(可回收)','剥胶后可回收再用的胶，未真正消耗')
+    +sPeelInp('bj',r,'剥胶报废(另算)','剥胶后判定报废、无法回收的部分；另算，不计入处理报废库存合计')
+    +'<span class="s-gj" data-sc="gj"></span>'
+    +'</div></td></tr>';
 }
 function sEntryHtml(){
   const day=sPeek(UI.sed);
@@ -3078,7 +3081,7 @@ function sEntryHtml(){
       +sInp('ns',m.id,r,'填内损表',m.name+'内损表')
       +sInp('zh',m.id,r,'填综合办',m.name+'综合办')
       +'<td class="c n" data-sc="w:'+m.id+'"></td>'
-      +'<td><input class="cell" data-sf="note" data-sm="'+m.id+'" value="'+esc(r.note||'')+'" placeholder="异常原因说明" style="min-width:220px"></td>'
+      +'<td><input class="cell" data-sf="note" data-sm="'+m.id+'" value="'+esc(r.note||'')+'" placeholder="异常原因说明" style="min-width:110px"></td>'
       +'</tr>'
       +(m.id==='ds'?sPeelRow(r):'');
   }).join('');
@@ -3096,17 +3099,17 @@ function sEntryHtml(){
   <div class="card">
     <div class="card-h"><div class="card-t">每日录入 · ${dfmt(UI.sed)}</div>
       <span class="muted mini">改动即自动保存 · 差值带色：红 = 超 / 多，绿 = 省 / 少</span></div>
-    <div class="card-b" style="padding-bottom:0"><div class="s-note">口径：<b>当班产生</b> = 本班次真实消耗 ｜ <b>处理报废库存</b> = 这次处理的历史报废（非当班），每类物料单列 ｜ 带束的 <b>剥胶报废</b> 另算、不计入处理报废库存合计 ｜ 内损表 / 综合办只用于对账</div></div>
-    <div class="tblwrap"><table class="tb" id="sTbl">
+    <div class="card-b" style="padding-bottom:0"><div class="s-note">口径：<b>当班产生</b> = 本班次真实消耗，和消耗指标比 ｜ <b>处理报废库存</b> = 这次处理的历史报废（非当班），每类物料单列 ｜ 带束的 <b>剥胶报废</b> 另算、不计入处理报废库存合计 ｜ 内损表 / 综合办只用于对账（称重差异 = 综合办 − 内损表）</div></div>
+    <div class="tblwrap"><table class="tb s-stick" id="sTbl">
       <thead><tr>
-        <th style="width:110px">物料</th>
-        <th style="width:96px" title="本班次真实消耗，和消耗指标比的就是它">当班产生<br><span class="thsub">kg</span></th>
-        <th style="width:110px" title="这次拉出去处理的历史报废，非当班产生；不并入当班产生">处理报废库存<br><span class="thsub">kg · 非当班</span></th>
-        <th style="width:84px" title="固定口径，在下方设置里改">消耗指标<br><span class="thsub">kg / 天</span></th>
-        <th style="width:88px" title="当班产生 − 消耗指标，正数 = 超指标">超指标<br><span class="thsub">当班产生 − 指标</span></th>
-        <th style="width:90px" title="每日上报给内损表的总量，只用于对账">内损表<br><span class="thsub">kg</span></th>
-        <th style="width:90px" title="综合办地磅实称，只用于对账">综合办<br><span class="thsub">kg</span></th>
-        <th style="width:96px">称重差异<br><span class="thsub">综合办 − 内损表</span></th>
+        <th style="width:100px">物料</th>
+        <th style="width:80px" title="本班次真实消耗，和消耗指标比的就是它">当班产生<br><span class="thsub">kg</span></th>
+        <th style="width:96px" title="这次拉出去处理的历史报废，非当班产生；不并入当班产生">处理报废库存<br><span class="thsub">kg · 非当班</span></th>
+        <th style="width:72px" title="固定口径，在下方设置里改">消耗指标<br><span class="thsub">kg / 天</span></th>
+        <th style="width:88px" title="当班产生 − 消耗指标，正数 = 超指标">超指标<br><span class="thsub">产生 − 指标</span></th>
+        <th style="width:78px" title="每日上报给内损表的总量，只用于对账">内损表<br><span class="thsub">kg</span></th>
+        <th style="width:78px" title="综合办地磅实称，只用于对账">综合办<br><span class="thsub">kg</span></th>
+        <th style="width:96px">称重差异<br><span class="thsub">综合办−内损表</span></th>
         <th>备注（异常原因说明）</th>
       </tr></thead>
       <tbody>${rows}
@@ -3184,20 +3187,20 @@ function sAfter(){
 const T_A='本班次真实消耗，和消耗指标比的就是它', T_CL='这次拉出去处理的历史报废，非当班产生';
 const SCOLS=[
   {g:'胶料',k:'jl.a',t:'当班产生',csv:'胶料当班产生',tip:T_A},
-  {g:'胶料',k:'jl.cl',t:'处理报废库存',csv:'胶料处理报废库存',tip:T_CL},
+  {g:'胶料',k:'jl.cl',t:'处理报废库存',h:'处理报废<br>库存',csv:'胶料处理报废库存',tip:T_CL},
   {g:'纤维帘布',k:'xw.a',t:'当班产生',csv:'纤维帘布当班产生',tip:T_A},
-  {g:'纤维帘布',k:'xw.cl',t:'处理报废库存',csv:'纤维帘布处理报废库存',tip:T_CL},
+  {g:'纤维帘布',k:'xw.cl',t:'处理报废库存',h:'处理报废<br>库存',csv:'纤维帘布处理报废库存',tip:T_CL},
   {g:'带束帘布',k:'ds.a',t:'实际消耗',csv:'带束帘布实际消耗',tip:T_A},
-  {g:'带束帘布',k:'ds.cl',t:'处理报废库存',csv:'带束帘布处理报废库存',tip:T_CL},
+  {g:'带束帘布',k:'ds.cl',t:'处理报废库存',h:'处理报废<br>库存',csv:'带束帘布处理报废库存',tip:T_CL},
   {g:'带束帘布',k:'ds.sj',t:'送剥胶',csv:'带束帘布送剥胶',tip:'送去剥胶工序的总量'},
   {g:'带束帘布',k:'ds.djb',t:'待剥胶',csv:'带束帘布待剥胶',tip:'剥胶后可回收再用，未真正消耗'},
   {g:'带束帘布',k:'ds.bj',t:'剥胶报废',csv:'带束帘布剥胶报废',tip:'剥胶后判定报废；另算，不计入处理报废库存合计'},
   {g:'钢丝圈',k:'gs.a',t:'当班产生',csv:'钢丝圈当班产生',tip:T_A},
-  {g:'钢丝圈',k:'gs.cl',t:'处理报废库存',csv:'钢丝圈处理报废库存',tip:T_CL},
+  {g:'钢丝圈',k:'gs.cl',t:'处理报废库存',h:'处理报废<br>库存',csv:'钢丝圈处理报废库存',tip:T_CL},
   {g:'合计',t:'当班真实消耗',has:'a',get:x=>x.tA,csv:'当班真实消耗合计',tip:'四类物料的当班产生相加'},
   {g:'合计',t:'录入天数',get:x=>x.n,int:true,csv:'录入天数',tip:'这段时间里有数据的天数'},
-  {g:'合计',t:'处理报废库存',has:'cl',get:x=>x.tCl,csv:'处理报废库存合计(全物料)',tip:'四类物料各自的处理报废库存相加；剥胶报废不计入'},
-  {g:'合计',t:'处理+剥胶报废',has:'clbj',get:x=>x.tClBj,csv:'处理报废+剥胶报废',tip:'处理报废库存合计 + 剥胶报废(另算)'},
+  {g:'合计',t:'处理报废库存',h:'处理报废<br>库存',has:'cl',get:x=>x.tCl,csv:'处理报废库存合计(全物料)',tip:'四类物料各自的处理报废库存相加；剥胶报废不计入'},
+  {g:'合计',t:'处理+剥胶报废',h:'处理报废+<br>剥胶报废',has:'clbj',get:x=>x.tClBj,csv:'处理报废+剥胶报废',tip:'处理报废库存合计 + 剥胶报废(另算)'},
   {g:'对账',t:'内损表上报',has:'ns',get:x=>x.tNs,csv:'内损表上报合计',tip:'每日上报给内损表的总量'},
   {g:'对账',t:'综合办实称',has:'zh',get:x=>x.tZh,csv:'综合办实称合计',tip:'综合办地磅实称'},
   {g:'对账',t:'称重差异',has:'w',get:x=>x.w,csv:'称重差异(综合办-内损表)',tip:'综合办 − 内损表'}
@@ -3212,12 +3215,12 @@ const sFilled=(x,c)=>{
 };
 const sColHtml=(x,c)=> sFilled(x,c) ? (c.has==='w'?sDiff(x.w):(c.int?String(sVal(x,c)):sf1(sVal(x,c)))) : '—';
 const sColCsv=(x,c)=> sFilled(x,c) ? (c.has==='w'?x.w:(c.int?sVal(x,c):round2(sVal(x,c)))) : '';
-/* 两行表头：按物料分组（合计 / 对账各成一组），第一列「周期」跨两行 */
+/* 两行表头：按物料分组（合计 / 对账各成一组），第一列「周期」跨两行；名字长的（h）折成两行，免得把列撑宽 */
 function sTwoHead(first){
   const gs=[];
   SCOLS.forEach(c=>{ const g=gs[gs.length-1]; if(g&&g.g===c.g){g.n++;return;} const col=SMODS.find(x=>x.name===c.g); gs.push({g:c.g,n:1,color:col?col.color:''}); });
   return '<thead><tr><th rowspan="2">'+first+'</th>'+gs.map(g=>'<th colspan="'+g.n+'"'+(g.color?' style="color:'+g.color+'"':'')+'>'+g.g+'</th>').join('')+'</tr>'
-    +'<tr>'+SCOLS.map(c=>'<th'+(c.tip?' title="'+c.tip+'"':'')+'>'+c.t+'</th>').join('')+'</tr></thead>';
+    +'<tr>'+SCOLS.map(c=>'<th'+(c.tip?' title="'+c.tip+'"':'')+'>'+(c.h||c.t)+'</th>').join('')+'</tr></thead>';
 }
 function sSumData(){
   const g=UI.sgran;
