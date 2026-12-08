@@ -235,6 +235,23 @@ const LS_DDL = [
     month TEXT, kind TEXT, grp TEXT, name TEXT, d INT,
     raw TEXT, suggest TEXT, result TEXT, how TEXT, by TEXT, at BIGINT
   )`,
+  `CREATE TABLE IF NOT EXISTS kaoqin_leave (
+    month TEXT NOT NULL, grp TEXT NOT NULL, name TEXT NOT NULL,
+    bh TEXT, banzu TEXT, gongcheng TEXT, gangwei TEXT,
+    leave_date TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '离职',
+    note TEXT NOT NULL DEFAULT '', by_user TEXT NOT NULL DEFAULT '', at BIGINT NOT NULL,
+    PRIMARY KEY (month, grp, name)
+  )`,
+  `CREATE TABLE IF NOT EXISTS kaoqin_rollover (
+    month TEXT PRIMARY KEY,
+    from_month TEXT NOT NULL,
+    state TEXT NOT NULL,
+    n_people INTEGER NOT NULL,
+    n_skipped INTEGER NOT NULL,
+    snapshot TEXT NOT NULL,
+    by_user TEXT NOT NULL,
+    at BIGINT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS weigh_records (id TEXT PRIMARY KEY, m TEXT, s TEXT, d TEXT, k TEXT, qty REAL, doc TEXT, party TEXT, sh TEXT, rm TEXT, ts REAL)`,
   `CREATE TABLE IF NOT EXISTS weigh_entries (id TEXT PRIMARY KEY, t TEXT, d TEXT, sh TEXT, m TEXT, v REAL, rm TEXT, ts REAL)`,
   `CREATE TABLE IF NOT EXISTS shoujin_entries (id TEXT PRIMARY KEY, t TEXT, d TEXT, sh TEXT, jin REAL, cz TEXT, sn REAL, skg REAL, mn REAL, mkg REAL, avg REAL, ts REAL)`,
@@ -1045,6 +1062,10 @@ const EDITOR_WRITE_PATHS = new Set([
   "/api/kaoqin/team",
   "/api/kaoqin/people/delete",
   "/api/kaoqin/restore",
+  "/api/kaoqin/leave",
+  "/api/kaoqin/leave/delete",
+  "/api/kaoqin/rollover",
+  "/api/kaoqin/rollover/undo",
   "/api/kpi/quota",
   "/api/kpi/import",
   "/api/kaoqin-warn/import",
@@ -2809,13 +2830,181 @@ function kqPersonMove(month, grp, name, toGrp, toName) {
     db.prepare("DELETE FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
     db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
     db.prepare("DELETE FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+    if (db.prepare("SELECT 1 FROM kaoqin_leave WHERE month = ? AND grp = ? AND name = ?").get(month, toGrp, toName)) {
+      db.prepare("DELETE FROM kaoqin_leave WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+    } else {
+      db.prepare("UPDATE kaoqin_leave SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ?").run(toGrp, toName, month, grp, name);
+    }
     return { merged: true, moved: moved.length, dropped: dropped.length };
   }
   if (same) return { merged: false, moved: 0, dropped: 0 };
   db.prepare("UPDATE kaoqin_people SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ?").run(toGrp, toName, month, grp, name);
   db.prepare("UPDATE kaoqin_days SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ?").run(toGrp, toName, month, grp, name);
   db.prepare("UPDATE kaoqin_review SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ?").run(toGrp, toName, month, grp, name);
+  if (db.prepare("SELECT 1 FROM kaoqin_leave WHERE month = ? AND grp = ? AND name = ?").get(month, toGrp, toName)) {
+    db.prepare("DELETE FROM kaoqin_leave WHERE month = ? AND grp = ? AND name = ?").run(month, grp, name);
+  } else {
+    db.prepare("UPDATE kaoqin_leave SET grp = ?, name = ? WHERE month = ? AND grp = ? AND name = ?").run(toGrp, toName, month, grp, name);
+  }
   return { merged: false, moved: 0, dropped: 0 };
+}
+
+/* ---------- 离职标记、按月离职清单与在职名单跨月顺延（意见 #6-1，2026-12-09） ----------
+   · 哪些状态算「已离职、下月不顺延、进当月离职清单」：离职 / 旷离 / 开除 / 调走（调岗仍顺延、不进离职清单）。
+   · 两个来源合并：
+     1) 表上自动认定：当月考勤格里出现以上 4 种代码之一（取最早那一天作为离职日期）；
+     2) 手动标记：kaoqin_leave（补齐表上没标离职格、或月初离职未出现在表里的人；同人同时有表上记号时手动记录优先，便于补充准确日期和备注）。
+   · 跨月顺延：首次进入还没有名单的新月份时，页面自动调 POST /api/kaoqin/rollover，从紧邻的上一个月（prevMonth）复制在职人员
+     （排除上月离职清单里的人；保留队伍 / 班组 / 工程 / 岗位 / 编号，不带考勤格）。写 kaoqin_rollover 记录，支持撤销；
+     撤销只删仍然没有考勤格的顺延人员（已录考勤的保留），并将状态标为 undone（此后不再自动顺延，可手动点按钮再顺延） */
+const KAOQIN_LEAVE_CODES = new Set(["离职", "旷离", "开除", "调走"]);
+
+function kqPrevMonth(month) {
+  const [y, m] = month.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 2, 1));
+  return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+}
+
+function kqLeavesOf(month) {
+  const manual = new Map();
+  for (const r of db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei, leave_date, reason, note, by_user, at FROM kaoqin_leave WHERE month = ? ORDER BY grp, leave_date, name").all(month)) {
+    manual.set(r.grp + "\u0001" + r.name, {
+      grp: r.grp, name: r.name, bh: r.bh || "", banzu: r.banzu || "", gongcheng: r.gongcheng || "", gangwei: r.gangwei || "",
+      leaveDate: r.leave_date || "", reason: r.reason || "离职", note: r.note || "",
+      source: "manual", fromCell: false, cellDate: "", cellCode: "", by: r.by_user || "", at: r.at || 0,
+    });
+  }
+  const pMap = new Map();
+  for (const p of db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ?").all(month)) {
+    pMap.set(p.grp + "\u0001" + p.name, p);
+  }
+  const byCell = new Map();
+  for (const r of db.prepare("SELECT grp, name, d, code FROM kaoqin_days WHERE month = ? AND code IN ('离职','旷离','开除','调走') ORDER BY d ASC").all(month)) {
+    const k = r.grp + "\u0001" + r.name;
+    if (!byCell.has(k)) byCell.set(k, { d: Number(r.d), code: r.code });
+  }
+  const out = [];
+  for (const [k, m] of manual) {
+    const c = byCell.get(k);
+    if (c) {
+      m.fromCell = true;
+      m.cellDate = month + "-" + String(c.d).padStart(2, "0");
+      m.cellCode = c.code;
+      if (!m.leaveDate) m.leaveDate = m.cellDate;
+    }
+    const p = pMap.get(k);
+    if (p) {
+      if (!m.bh && p.bh) m.bh = p.bh;
+      if (!m.banzu && p.banzu) m.banzu = p.banzu;
+      if (!m.gongcheng && p.gongcheng) m.gongcheng = p.gongcheng;
+      if (!m.gangwei && p.gangwei) m.gangwei = p.gangwei;
+    }
+    out.push(m);
+  }
+  for (const [k, c] of byCell) {
+    if (manual.has(k)) continue;
+    const [grp, name] = k.split("\u0001");
+    const p = pMap.get(k) || {};
+    const dt = month + "-" + String(c.d).padStart(2, "0");
+    out.push({
+      grp, name, bh: p.bh || "", banzu: p.banzu || "", gongcheng: p.gongcheng || "", gangwei: p.gangwei || "",
+      leaveDate: dt, reason: c.code, note: "", source: "cell", fromCell: true, cellDate: dt, cellCode: c.code, by: "", at: 0,
+    });
+  }
+  out.sort((a, b) => a.grp.localeCompare(b.grp, "zh") || (a.leaveDate || "9999").localeCompare(b.leaveDate || "9999") || a.name.localeCompare(b.name, "zh"));
+  return out;
+}
+
+/* 这个月能不能顺延、以及有没有顺延记录（只读，绝不写库） */
+function kqRolloverInfo(month) {
+  const curN = Number((db.prepare("SELECT count(*) AS n FROM kaoqin_people WHERE month = ?").get(month) || {}).n || 0);
+  const rec = db.prepare("SELECT month, from_month, state, n_people, n_skipped, snapshot, by_user, at FROM kaoqin_rollover WHERE month = ?").get(month);
+  let rollover = null;
+  if (rec) {
+    let snap = [];
+    try { snap = JSON.parse(rec.snapshot || "[]"); } catch (e) {}
+    let canUndo = false;
+    if (rec.state === "done" && curN > 0 && snap.length) {
+      const hasP = db.prepare("SELECT 1 FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?");
+      const hasD = db.prepare("SELECT 1 FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ? LIMIT 1");
+      for (const x of snap) if (hasP.get(month, x.grp, x.name) && !hasD.get(month, x.grp, x.name)) { canUndo = true; break; }
+    }
+    rollover = { fromMonth: rec.from_month, state: rec.state, nPeople: rec.n_people, nSkipped: rec.n_skipped, by: rec.by_user, at: rec.at, canUndo };
+  }
+  let canRollover = null;
+  if (curN === 0) {
+    const prev = kqPrevMonth(month);
+    const prevPeople = db.prepare("SELECT grp, name FROM kaoqin_people WHERE month = ?").all(prev);
+    if (prevPeople.length) {
+      const lvKeys = new Set(kqLeavesOf(prev).map((x) => x.grp + "\u0001" + x.name));
+      const leaveCount = prevPeople.filter((p) => lvKeys.has(p.grp + "\u0001" + p.name)).length;
+      const activeCount = prevPeople.length - leaveCount;
+      // 自动顺延只在「全新空白月」触发：没顺延过/撤销过、且最近没有删除备份（避免刚把某月删空就被自动复活）。
+      // 这里只读：过期的备份只过滤掉、不去删（清理由删除 / 撤销那两个接口顺手做），GET 接口不写库
+      let delN = 0;
+      try { delN = (JSON.parse(kqLsGet(kqDelMetaKey(month)) || "{}").list || []).filter((x) => x && x.id && x.at > Date.now() - KQ_DEL_KEEP).length; } catch (e) {}
+      const auto = !rec && delN === 0 && activeCount > 0;
+      if (activeCount > 0) canRollover = { fromMonth: prev, activeCount, leaveCount, auto };
+    }
+  }
+  return { canRollover, rollover };
+}
+
+function kqDoRollover(month, user, ip, isAuto) {
+  const prev = kqPrevMonth(month);
+  const out = impTransaction(() => {
+    const curN = Number((db.prepare("SELECT count(*) AS n FROM kaoqin_people WHERE month = ?").get(month) || {}).n || 0);
+    if (curN > 0) {
+      if (isAuto) return { ok: true, skipped: true, reason: "already_has_people" };
+      throw impErr(409, `${month} 已经有 ${curN} 人名单，不能重复顺延`);
+    }
+    const oldRec = db.prepare("SELECT state FROM kaoqin_rollover WHERE month = ?").get(month);
+    if (isAuto && (oldRec || kqDelList(month).length > 0)) return { ok: true, skipped: true, reason: "already_handled" };
+    const prevPeople = db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY grp, rowid").all(prev);
+    if (!prevPeople.length) {
+      if (isAuto) return { ok: true, skipped: true, reason: "no_prev_month" };
+      throw impErr(400, `上个月（${prev}）没有考勤名单，无法顺延`);
+    }
+    const lvKeys = new Set(kqLeavesOf(prev).map((x) => x.grp + "\u0001" + x.name));
+    const active = prevPeople.filter((p) => !lvKeys.has(p.grp + "\u0001" + p.name));
+    const nSkipped = prevPeople.length - active.length;
+    if (!active.length) {
+      if (isAuto) return { ok: true, skipped: true, reason: "no_active" };
+      throw impErr(400, `上个月（${prev}）的 ${prevPeople.length} 人全部标记为已离职，没有可顺延的在职人员`);
+    }
+    const ins = db.prepare("INSERT INTO kaoqin_people (month, grp, name, bh, banzu, gongcheng, gangwei) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    for (const p of active) ins.run(month, p.grp, p.name, p.bh, p.banzu, p.gongcheng, p.gangwei);
+    const snap = active.map((p) => ({ grp: p.grp, name: p.name }));
+    const now = Date.now();
+    db.prepare("INSERT INTO kaoqin_rollover (month, from_month, state, n_people, n_skipped, snapshot, by_user, at) VALUES (?, ?, 'done', ?, ?, ?, ?, ?) ON CONFLICT (month) DO UPDATE SET from_month=EXCLUDED.from_month, state='done', n_people=EXCLUDED.n_people, n_skipped=EXCLUDED.n_skipped, snapshot=EXCLUDED.snapshot, by_user=EXCLUDED.by_user, at=EXCLUDED.at")
+      .run(month, prev, active.length, nSkipped, JSON.stringify(snap), user.username, now);
+    writeAudit(user, "kaoqin_rollover", `${prev} → ${month} ${isAuto ? "自动" : "手动"}顺延在职人员 ${active.length} 人（跳过离职 ${nSkipped} 人）`, ip);
+    return { ok: true, skipped: false, fromMonth: prev, month, people: active.length, skippedLeave: nSkipped, at: now };
+  });
+  return out;
+}
+
+function kqUndoRollover(month, user, ip) {
+  return impTransaction(() => {
+    const rec = db.prepare("SELECT from_month, state, snapshot FROM kaoqin_rollover WHERE month = ?").get(month);
+    if (!rec || rec.state !== "done") throw impErr(404, `${month} 没有可撤销的顺延记录`);
+    let snap = [];
+    try { snap = JSON.parse(rec.snapshot || "[]"); } catch (e) {}
+    const hasP = db.prepare("SELECT 1 FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?");
+    const hasD = db.prepare("SELECT 1 FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ? LIMIT 1");
+    const hasRv = db.prepare("SELECT 1 FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? LIMIT 1");
+    const delP = db.prepare("DELETE FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?");
+    let removed = 0, kept = 0;
+    for (const x of snap) {
+      if (!hasP.get(month, x.grp, x.name)) continue;
+      if (hasD.get(month, x.grp, x.name) || hasRv.get(month, x.grp, x.name)) { kept++; continue; }
+      delP.run(month, x.grp, x.name);
+      removed++;
+    }
+    db.prepare("UPDATE kaoqin_rollover SET state = 'undone', by_user = ?, at = ? WHERE month = ?").run(user.username, Date.now(), month);
+    writeAudit(user, "kaoqin_rollover_undo", `${month} 撤销顺延（来自 ${rec.from_month}）：移除未录考勤的 ${removed} 人${kept ? `，另有 ${kept} 人已有考勤记录保留未动` : ""}`, ip);
+    return { ok: true, month, fromMonth: rec.from_month, removed, kept };
+  });
 }
 
 /* ---------- 队伍这一级：改名 / 并入 / 删除；删人的云端备份和撤销 ----------
@@ -3533,7 +3722,7 @@ function impKaoqinState(month) {
     if (r.kind === "name") counts.pendingNames++; else counts.pendingCells++;
     pending.push({ grp: r.grp, name: r.name, d: r.kind === "name" ? 0 : Number(r.d), kind: r.kind, suggest: JSON.parse(r.suggest || "[]") });
   }
-  return { ok: true, month, generatedAt: Date.now(), teams, counts, pending, daysInMonth: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate() };
+  return { ok: true, month, generatedAt: Date.now(), teams, counts, pending, leaves: kqLeavesOf(month).map((l) => ({ grp: l.grp, name: l.name, leaveDate: l.leaveDate, reason: l.reason, source: l.source })), daysInMonth: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate() };
 }
 
 /* ================= 半制品报废与脱节（badge）=================
@@ -5807,7 +5996,9 @@ const server = http.createServer(async (req, res) => {
          pending = 等这个月的考勤表导入后自动录入的（这个月还没有考勤数据时页面据此提示） */
       const enr = await exec("SELECT name, state, grp, banzu, gongcheng, gangwei, first_seen, last_seen, n, note FROM kaoqin_enroll WHERE month = " + qs(m));
       const pick = (st) => enr.filter((e) => e.state === st).map((e) => ({ name: e.name, grp: e.grp || "", banzu: e.banzu || "", gongcheng: e.gongcheng || "", gangwei: e.gangwei || "", firstSeen: e.first_seen || "", lastSeen: e.last_seen || "", n: e.n || 0, note: e.note || "" }));
-      json(res, 200, { ok: true, month: m, teams: Object.entries(teams).map(([grp, arr]) => ({ grp, people: arr })), auto: pick("on"), pending: pick("wait") });
+      const leaves = kqLeavesOf(m);
+      const ro = kqRolloverInfo(m);
+      json(res, 200, { ok: true, month: m, teams: Object.entries(teams).map(([grp, arr]) => ({ grp, people: arr })), auto: pick("on"), pending: pick("wait"), leaves, canRollover: ro.canRollover, rollover: ro.rollover });
       return;
     }
 
@@ -5856,6 +6047,7 @@ const server = http.createServer(async (req, res) => {
         await exec(`UPDATE kaoqin_people SET name=${qs(nn)} WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
         await exec(`UPDATE kaoqin_days SET name=${qs(nn)} WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
         await exec(`UPDATE kaoqin_review SET name=${qs(nn)} WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);   // 识别存疑的记录跟着人走
+        await exec(`UPDATE OR REPLACE kaoqin_leave SET name=${qs(nn)} WHERE month=${qs(m)} AND grp=${qs(grp)} AND name=${qs(name)}`);
         /* 这个人要是系统自动录入的新员工：记录跟着改名（各月份的记录是同一个人），原写法进「姓名对照表」（名单里再出现这个写法就知道是他） */
         if ((await exec("SELECT 1 FROM kaoqin_enroll WHERE name = " + qs(kqSplitName(name).base) + " AND state <> 'off'")).length) {
           try { await exec("UPDATE kaoqin_enroll SET name = " + qs(kqSplitName(nn).base) + ", updated_at = " + Date.now() + " WHERE name = " + qs(kqSplitName(name).base)); }
@@ -6036,6 +6228,8 @@ const server = http.createServer(async (req, res) => {
           for (const r of rows) kqPersonMove(m, grp, r.name, to, r.name);
           if (sets.length) db.prepare(`UPDATE kaoqin_people SET ${sets.join(", ")} WHERE month = ? AND grp = ?`).run(...vals, m, to);
           db.prepare("UPDATE kaoqin_cal_log SET grp = ? WHERE month = ? AND grp = ?").run(to, m, grp);   // 这个月记过的校准日志跟着队伍名走
+          // 手动离职标记跟着队伍名走：名单里的人上面 kqPersonMove 已经带过去，这里补名单里没有的人（月初就离职、只标了离职）；那边已有同名的就不动
+          db.prepare("UPDATE kaoqin_leave SET grp = ? WHERE month = ? AND grp = ? AND name NOT IN (SELECT name FROM kaoqin_leave WHERE month = ? AND grp = ?)").run(to, m, grp, m, to);
           try { db.prepare("UPDATE kaoqin_enroll SET grp = ? WHERE month = ? AND grp = ? AND state <> 'off'").run(to, m, grp); } catch (e) {}
         });
         writeAudit(currentUser, "kaoqin_team_rename", `${m} ${grp} → ${to}（${rows.length} 人${hasT ? "，并入已有的队伍" : ""}${sets.length ? "；" + sets.map((s, i) => s.split(" ")[0] + "=" + vals[i]).join(" ") : ""}）`, ip);
@@ -6063,6 +6257,68 @@ const server = http.createServer(async (req, res) => {
       const out = kqPeopleRestore(m, id);
       if (!out) return json(res, 404, { ok: false, error: "这次删除的备份已经不在了（超过 7 天，或者已经撤销过）" });
       writeAudit(currentUser, "kaoqin_restore", `${m} 撤销删除：补回 ${out.people} 人 / ${out.cells} 格${out.review ? " / " + out.review + " 处识别存疑" : ""}`, ip);
+      return json(res, 200, out);
+    }
+
+    if (req.method === "GET" && pathname === "/api/kaoqin/leaves") {
+      const m = String(url.searchParams.get("m") || "");
+      if (!/^\d{4}-\d{2}$/.test(m)) return json(res, 400, { ok: false, error: "bad month" });
+      return json(res, 200, { ok: true, month: m, items: kqLeavesOf(m) });
+    }
+
+    if (req.method === "POST" && pathname === "/api/kaoqin/leave") {
+      /* 手动标记 / 修改离职（下月不顺延、进当月离职清单）。reason 仅限 离职 / 旷离 / 开除 / 调走 */
+      const b = await readBody(req);
+      const m = String(b.m || "").trim(), grp = String(b.grp || "").trim(), name = String(b.name || "").trim();
+      const reason = String(b.reason || "离职").trim(), leaveDate = String(b.leaveDate || "").trim(), note = String(b.note || "").trim().slice(0, 200);
+      if (!/^\d{4}-\d{2}$/.test(m) || !grp || grp.length > 40 || !name || name.length > 20) return json(res, 400, { ok: false, error: "月份、队伍、姓名不能为空" });
+      if (/[\u0000-\u001f\u007f\uFFFD]/.test(grp + name)) return json(res, 400, { ok: false, error: "队伍、姓名里不能有控制字符" });
+      if (!KAOQIN_LEAVE_CODES.has(reason)) return json(res, 400, { ok: false, error: "离职原因只能选：离职 / 旷离 / 开除 / 调走（调岗仍顺延，不进离职清单）" });
+      const dim = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)), 0)).getUTCDate(), lDay = Number(String(leaveDate).slice(8));
+      if (leaveDate && (!/^\d{4}-\d{2}-\d{2}$/.test(leaveDate) || !leaveDate.startsWith(m + "-") || !(lDay >= 1 && lDay <= dim))) return json(res, 400, { ok: false, error: `离职日期必须是 ${m} 月里的一天（YYYY-MM-DD），或留空` });
+      const p = db.prepare("SELECT bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").get(m, grp, name);
+      const bh = String(b.bh !== undefined ? b.bh : (p && p.bh) || "").trim();
+      const banzu = String(b.banzu !== undefined ? b.banzu : (p && p.banzu) || "").trim();
+      const gongcheng = String(b.gongcheng !== undefined ? b.gongcheng : (p && p.gongcheng) || "").trim();
+      const gangwei = String(b.gangwei !== undefined ? b.gangwei : (p && p.gangwei) || "").trim();
+      const now = Date.now();
+      db.prepare("INSERT INTO kaoqin_leave (month, grp, name, bh, banzu, gongcheng, gangwei, leave_date, reason, note, by_user, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (month, grp, name) DO UPDATE SET bh=EXCLUDED.bh, banzu=EXCLUDED.banzu, gongcheng=EXCLUDED.gongcheng, gangwei=EXCLUDED.gangwei, leave_date=EXCLUDED.leave_date, reason=EXCLUDED.reason, note=EXCLUDED.note, by_user=EXCLUDED.by_user, at=EXCLUDED.at")
+        .run(m, grp, name, bh || null, banzu || null, gongcheng || null, gangwei || null, leaveDate, reason, note, currentUser.username, now);
+      writeAudit(currentUser, "kaoqin_leave", `${m} 标记${reason}：${grp}/${name}${leaveDate ? "（" + leaveDate + "）" : ""}${note ? " · " + note : ""}`, ip);
+      return json(res, 200, { ok: true, month: m, items: kqLeavesOf(m) });
+    }
+
+    if (req.method === "POST" && pathname === "/api/kaoqin/leave/delete") {
+      const b = await readBody(req);
+      const m = String(b.m || "").trim(), grp = String(b.grp || "").trim(), name = String(b.name || "").trim();
+      if (!/^\d{4}-\d{2}$/.test(m) || !grp || !name) return json(res, 400, { ok: false, error: "bad request" });
+      const info = db.prepare("DELETE FROM kaoqin_leave WHERE month = ? AND grp = ? AND name = ?").run(m, grp, name);
+      if (!info.changes) return json(res, 404, { ok: false, error: "没有找到这条手动离职标记（如果是考勤表里写的离职记号，请直接在考勤录入页改掉对应格子）" });
+      writeAudit(currentUser, "kaoqin_leave_del", `${m} 撤销离职标记：${grp}/${name}`, ip);
+      return json(res, 200, { ok: true, month: m, items: kqLeavesOf(m) });
+    }
+
+    if (req.method === "POST" && pathname === "/api/kaoqin/rollover") {
+      const b = await readBody(req);
+      const m = String(b.m || "").trim();
+      if (!/^\d{4}-\d{2}$/.test(m)) return json(res, 400, { ok: false, error: "月份格式须为 YYYY-MM" });
+      let out;
+      try { out = kqDoRollover(m, currentUser, ip, b.auto === true); }
+      catch (e) { if (e && e.status) return json(res, e.status, { ok: false, error: e.message }); throw e; }
+      if (!out.skipped) {
+        try { const en = await kqEnrollRun(); kqEnrollAudit(currentUser, ip, en, "跨月顺延在职名单后自动核对"); } catch (e) { console.error("[新员工自动录入失败]", e.message); }
+      }
+      return json(res, 200, out);
+    }
+
+    if (req.method === "POST" && pathname === "/api/kaoqin/rollover/undo") {
+      const b = await readBody(req);
+      const m = String(b.m || "").trim();
+      if (!/^\d{4}-\d{2}$/.test(m)) return json(res, 400, { ok: false, error: "月份格式须为 YYYY-MM" });
+      let out;
+      try { out = kqUndoRollover(m, currentUser, ip); }
+      catch (e) { if (e && e.status) return json(res, e.status, { ok: false, error: e.message }); throw e; }
+      try { const en = await kqEnrollRun(); kqEnrollAudit(currentUser, ip, en, "撤销跨月顺延后自动核对"); } catch (e) { console.error("[新员工自动录入失败]", e.message); }
       return json(res, 200, out);
     }
 

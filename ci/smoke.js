@@ -1513,6 +1513,111 @@ function checkComposed(name, viewFile, engineFile, body) {
       ok("tools/ledger-import.js preview/commit --mode merge 与接口文档 7.1（增量合并 / kaoqin-state / skipped / force）均齐备");
     else fail("kq merge cli/docs", JSON.stringify({ cPv: cPv.code + " " + cPv.out.slice(0, 300), cCm: cCm.code + " " + cCm.out.slice(0, 300), sm6 }).slice(0, 700));
     }
+
+    /* ===== 在职名单跨月顺延 + 标记离职 + 每月离职清单（意见 #6-1）=====
+       上个月 2098-08、新月份 2098-09，和上面的互不干扰 */
+    {
+    const PM = "2098-08", NM = "2098-09";
+    const call = async (p, b, h) => { const r = await fetch(BASE + p, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, h || hdr), body: JSON.stringify(b) }); let j = null; try { j = await r.json(); } catch (e) {} return { s: r.status, j }; };
+    const data = async (m) => (await jget("/api/kaoqin/data?m=" + m));
+    const lvOf = (list, g, n) => (list || []).find((x) => x.grp === g && x.name === n) || null;
+    const names = (d, g) => ((d.teams || []).find((t) => t.grp === g) || { people: [] }).people.map((p) => p.name).join(",");
+    const first = (d, g) => ((d.teams || []).find((t) => t.grp === g) || { people: [{}] }).people[0] || {};
+
+    // 1. 表上写了 离职 / 旷离 / 开除 / 调走 的自动进当月离职清单（取最早一天）；「调岗」不进
+    const seed = await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-ro-seed", data: { month: PM, teams: [
+      { grp: "ci顺甲", people: [
+        { name: "管仲", bh: "1", banzu: "一班", gongcheng: "压出", gangwei: "主手", days: { "1": "Y1", "2": "Y1", "3": "离职", "6": "离职" } },
+        { name: "鲍叔牙", bh: "2", banzu: "一班", days: { "1": "调岗", "2": "Y3" } },
+        { name: "晏婴", bh: "3", banzu: "二班", days: { "1": "旷离" } },
+        { name: "田穰苴", bh: "4", days: { "5": "开除" } },
+        { name: "孙武", bh: "5", days: { "1": "调走" } },
+        { name: "伍子胥", bh: "6", banzu: "三班", days: { "1": "Y1" } },
+      ] },
+      { grp: "ci顺乙", people: [{ name: "范蠡", bh: "7", days: { "1": "Y1" } }, { name: "西施", bh: "8", days: { "2": "Y3" } }] },
+    ] } });
+    const d0 = await data(PM), l0 = await jget("/api/kaoqin/leaves?m=" + PM), st0 = await (await tokGet("/api/import/kaoqin/state?month=" + PM)).json();
+    const gz0 = lvOf(d0.leaves, "ci顺甲", "管仲"), ys0 = lvOf(d0.leaves, "ci顺甲", "晏婴");
+    if (seed.ok && d0.ok && (d0.leaves || []).length === 4 && gz0 && gz0.source === "cell" && gz0.reason === "离职" && gz0.leaveDate === PM + "-03" && gz0.cellDate === PM + "-03" && gz0.banzu === "一班" && gz0.gongcheng === "压出"
+      && ys0 && ys0.reason === "旷离" && lvOf(d0.leaves, "ci顺甲", "田穰苴").reason === "开除" && lvOf(d0.leaves, "ci顺甲", "孙武").reason === "调走"
+      && !lvOf(d0.leaves, "ci顺甲", "鲍叔牙") && d0.canRollover === null && d0.rollover === null && l0.ok && l0.items.length === 4 && st0.leaves.length === 4)
+      ok("离职清单（表上自动认定）：考勤格里写了 离职 / 旷离 / 开除 / 调走 的人进当月清单，离职日期取最早的一天；「调岗」不进；GET /api/kaoqin/data、/api/kaoqin/leaves、令牌 kaoqin-state 都带 leaves；已有名单的月份没有顺延入口");
+    else fail("kq leaves from cells", JSON.stringify({ seed: seed.ok, lv: d0.leaves, cr: d0.canRollover, n: l0.items && l0.items.length, st: st0.leaves && st0.leaves.length }).slice(0, 700));
+
+    // 2. 手动标记：名单里的人（信息自动带出）、名单里没有的人、和表上记号并存时以手动为准；原因 / 日期校验
+    const mk = (b, h) => call("/api/kaoqin/leave", Object.assign({ m: PM }, b), h);
+    const a1 = await mk({ grp: "ci顺甲", name: "伍子胥", reason: "离职", leaveDate: PM + "-20", note: "回老家" });
+    const a2 = await mk({ grp: "ci顺甲", name: "没上表的人", reason: "离职", leaveDate: PM + "-01", banzu: "一班" });
+    const a3 = await mk({ grp: "ci顺甲", name: "管仲", reason: "离职", leaveDate: PM + "-02", note: "2 号最后一天" });
+    const bad1 = await mk({ grp: "ci顺甲", name: "鲍叔牙", reason: "调岗" }), bad2 = await mk({ grp: "ci顺甲", name: "鲍叔牙", reason: "离职", leaveDate: "2098-09-01" }), bad3 = await mk({ grp: "", name: "", reason: "离职" });
+    const bad4 = await mk({ grp: "ci顺甲", name: "鲍叔牙", reason: "离职", leaveDate: PM + "-99" }), bad5 = await mk({ grp: "ci顺甲\u0001x", name: "鲍叔牙", reason: "离职" }), bad6 = await mk({ grp: "ci顺甲", name: "鲍叔牙", reason: "离职", leaveDate: PM + "-32" });
+    const d1 = await data(PM), wx1 = lvOf(d1.leaves, "ci顺甲", "伍子胥"), ns1 = lvOf(d1.leaves, "ci顺甲", "没上表的人"), gz1 = lvOf(d1.leaves, "ci顺甲", "管仲");
+    if (a1.s === 200 && a1.j.ok && a2.s === 200 && a3.s === 200 && bad1.s === 400 && bad2.s === 400 && bad3.s === 400 && bad4.s === 400 && bad5.s === 400 && bad6.s === 400 && !lvOf(d1.leaves, "ci顺甲", "鲍叔牙")
+      && d1.leaves.length === 6 && wx1 && wx1.source === "manual" && wx1.banzu === "三班" && wx1.leaveDate === PM + "-20" && wx1.note === "回老家" && !!wx1.by
+      && ns1 && ns1.source === "manual" && ns1.banzu === "一班"
+      && gz1 && gz1.source === "manual" && gz1.fromCell === true && gz1.cellDate === PM + "-03" && gz1.cellCode === "离职" && gz1.leaveDate === PM + "-02")
+      ok("手动标记离职：名单里的人信息自动带出；名单里没有的人（月初就离职）也能标；和表上记号并存时以手动为准（表上记号留着）；原因只能是 离职 / 旷离 / 开除 / 调走、日期必须是本月里真实存在的一天、队伍姓名不能带控制字符，否则 400");
+    else fail("kq leave manual", JSON.stringify({ a1: a1.s + "/" + (a1.j && a1.j.ok), a2: a2.s, a3: a3.s, bad: [bad1.s, bad2.s, bad3.s, bad4.s, bad5.s, bad6.s], wx1, ns1, gz1, n: d1.leaves && d1.leaves.length }).slice(0, 800));
+
+    // 3. 新月份（还没有名单）：只读接口告诉页面能顺延多少人（跳过离职的），本身不写库——过期的删除备份只过滤、不顺手删
+    const duK = "kaoqin_del_undo_" + NM, duD = duK + "_ciold";
+    await jpost("/api/ls/put", { k: duK, v: JSON.stringify({ list: [{ id: "ciold", at: Date.now() - 8 * 864e5, n: 1, cells: 0, label: "ci 过期的备份" }] }) });
+    await jpost("/api/ls/put", { k: duD, v: "{}" });
+    const d2 = await data(NM), duAfter = await jget("/api/ls/get?keys=" + duK + "," + duD);
+    const duKept = !!(duAfter.data && duAfter.data[duK] && duAfter.data[duD]);
+    if (d2.ok && !(d2.teams || []).length && d2.canRollover && d2.canRollover.fromMonth === PM && d2.canRollover.activeCount === 3 && d2.canRollover.leaveCount === 5 && d2.canRollover.auto === true && d2.rollover === null && duKept)
+      ok("新月份 GET /api/kaoqin/data：返回「可从上个月顺延 N 人、跳过离职 M 人、可自动顺延」，本身不写库（名单仍为空，过期的删除备份也没被顺手清掉）；「调岗」的人算在职、名单外的手动标记不计入上个月人数");
+    else fail("kq rollover info", JSON.stringify({ teams: (d2.teams || []).length, cr: d2.canRollover, ro: d2.rollover, duKept }).slice(0, 400));
+
+    // 4. 权限：只读账号不能标记 / 撤销标记 / 顺延 / 撤销顺延
+    const p1 = await mk({ grp: "ci顺甲", name: "鲍叔牙", reason: "离职" }, vwH), p2 = await call("/api/kaoqin/leave/delete", { m: PM, grp: "ci顺甲", name: "伍子胥" }, vwH);
+    const p3 = await call("/api/kaoqin/rollover", { m: NM, auto: true }, vwH), p4 = await call("/api/kaoqin/rollover/undo", { m: NM }, vwH);
+    if (p1.s === 403 && p2.s === 403 && p3.s === 403 && p4.s === 403 && !lvOf((await data(PM)).leaves, "ci顺甲", "鲍叔牙") && (await data(NM)).canRollover.auto === true)
+      ok("只读账号不能标记离职 / 撤销标记 / 顺延 / 撤销顺延（403，数据没动）");
+    else fail("kq rollover perms", [p1.s, p2.s, p3.s, p4.s].join("/"));
+
+    // 5. 顺延：只带在职人员、保留队伍 / 班组 / 编号、不带考勤格；重复顺延拦下；撤销后名单清空、不再自动顺延
+    const ro1 = await call("/api/kaoqin/rollover", { m: NM, auto: true }, edH);
+    const d3 = await data(NM), bs3 = first(d3, "ci顺甲");
+    const ro2 = await call("/api/kaoqin/rollover", { m: NM }, edH), ro2a = await call("/api/kaoqin/rollover", { m: NM, auto: true }, edH);
+    const un1 = await call("/api/kaoqin/rollover/undo", { m: NM }, edH);
+    const d4 = await data(NM), ro3 = await call("/api/kaoqin/rollover", { m: NM, auto: true }, edH), un2 = await call("/api/kaoqin/rollover/undo", { m: NM }, edH);
+    const d5 = await data(NM);
+    if (ro1.s === 200 && ro1.j.ok && ro1.j.people === 3 && ro1.j.skippedLeave === 5 && ro1.j.fromMonth === PM
+      && d3.teams.length === 2 && names(d3, "ci顺甲") === "鲍叔牙" && names(d3, "ci顺乙") === "范蠡,西施" && bs3.bh === "2" && bs3.banzu === "一班" && Object.keys(bs3.days).length === 0
+      && d3.rollover && d3.rollover.state === "done" && d3.rollover.nPeople === 3 && d3.rollover.nSkipped === 5 && d3.rollover.canUndo === true && d3.canRollover === null
+      && ro2.s === 409 && ro2a.s === 200 && ro2a.j.skipped === true
+      && un1.s === 200 && un1.j.removed === 3 && !(d4.teams || []).length && d4.rollover.state === "undone" && d4.canRollover && d4.canRollover.auto === false && d4.canRollover.activeCount === 3
+      && ro3.s === 200 && ro3.j.skipped === true && !(d5.teams || []).length && un2.s === 404)
+      ok("跨月顺延：只带在职人员（跳过离职 5 人，「调岗」的照常带），队伍 / 班组 / 编号保留、不带考勤格；已有名单再顺延 409；撤销只移除没录考勤的人，撤销后名单清空、不再自动顺延（可手动）、没有可撤销的记录时 404");
+    else fail("kq rollover do/undo", JSON.stringify({ ro1: ro1.s + "/" + JSON.stringify(ro1.j).slice(0, 120), bs3, ro: d3.rollover, ro2: ro2.s, ro2a: ro2a.j, un1: un1.j, d4: { n: (d4.teams || []).length, ro: d4.rollover, cr: d4.canRollover }, ro3: ro3.j, un2: un2.s }).slice(0, 900));
+
+    // 6. 顺延后录了考勤再撤销：已录考勤的人保留；手动顺延可用；顺延来的人改名 / 所在队伍改名，手动离职标记跟着走
+    const ro4 = await call("/api/kaoqin/rollover", { m: NM }, edH);
+    await jpost("/api/kaoqin/cell", { m: NM, grp: "ci顺甲", name: "鲍叔牙", d: 1, code: "Y1" }, edH);
+    const un3 = await call("/api/kaoqin/rollover/undo", { m: NM }, edH);
+    const d6 = await data(NM);
+    const a4 = await call("/api/kaoqin/leave", { m: NM, grp: "ci顺甲", name: "鲍叔牙", reason: "调走", leaveDate: NM + "-02" }, edH);
+    const rn = await jpost("/api/kaoqin/person", { m: NM, grp: "ci顺甲", name: "鲍叔牙", action: "rename", newName: "鲍叔" });
+    const d7 = await data(NM);
+    const tn = await jpost("/api/kaoqin/team", { m: PM, grp: "ci顺甲", action: "rename", to: "ci顺丙" });
+    const d8 = await data(PM);
+    const del1 = await call("/api/kaoqin/leave/delete", { m: PM, grp: "ci顺丙", name: "管仲" }), del2 = await call("/api/kaoqin/leave/delete", { m: PM, grp: "ci顺丙", name: "管仲" });
+    const d9 = await data(PM);
+    if (ro4.s === 200 && un3.s === 200 && un3.j.removed === 2 && un3.j.kept === 1 && names(d6, "ci顺甲") === "鲍叔牙" && d6.rollover.canUndo === false && Object.keys(first(d6, "ci顺甲").days).length === 1
+      && a4.s === 200 && rn.ok && lvOf(d7.leaves, "ci顺甲", "鲍叔") && lvOf(d7.leaves, "ci顺甲", "鲍叔").reason === "调走" && !lvOf(d7.leaves, "ci顺甲", "鲍叔牙")
+      && tn.ok && lvOf(d8.leaves, "ci顺丙", "管仲") && lvOf(d8.leaves, "ci顺丙", "没上表的人") && lvOf(d8.leaves, "ci顺丙", "晏婴") && !lvOf(d8.leaves, "ci顺甲", "管仲")
+      && del1.s === 200 && del1.j.items.length === 6 && lvOf(del1.j.items, "ci顺丙", "管仲").source === "cell" && del2.s === 404 && d9.leaves.length === 6)
+      ok("顺延后录了考勤再撤销：已录考勤的人保留（横条不再提供整体撤销）；手动顺延可用；顺延来的人改名、所在队伍改名（含名单外的手动标记）后离职标记跟着走；撤销手动标记后表上记号的回到「考勤表」来源，再撤销 404");
+    else fail("kq rollover keep / rename", JSON.stringify({ ro4: ro4.s, un3: un3.j, d6n: names(d6, "ci顺甲"), a4: a4.s, rn: rn.ok, tn: tn.ok, l7: d7.leaves, l8: d8.leaves.map((x) => x.grp + "/" + x.name), del1: del1.s, del2: del2.s }).slice(0, 900));
+
+    // 7. 页面与说明
+    const pg2 = fs.readFileSync(path.join(ROOT, "kaoqin.html"), "utf8"), rd2 = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
+    if (/function renderLeave\(/.test(pg2) && /function openLeaveModal\(/.test(pg2) && /function exportLeavesCsv\(/.test(pg2) && /function renderRoBar\(/.test(pg2) && /function undoRollover\(/.test(pg2)
+      && /id="v-leave"/.test(pg2) && /canRollover\.auto && MON <= curMonth\(\) && !AN_RO && !RO_AUTO_TRIED/.test(pg2) && /MON > curMonth\(\)/.test(pg2) && /\/api\/kaoqin\/rollover\/undo/.test(pg2) && /\/api\/kaoqin\/leave\/delete/.test(pg2) && /离职人员/.test(rd2) && /顺延/.test(rd2) && /提前点开下个月不自动/.test(rd2))
+      ok("考勤页：「离职人员」页（清单 / 标记 / 导出 CSV）、顺延横条（撤销）、空白新月份自动顺延（只在这个月到了以后）都在；README 有说明");
+    else fail("kq rollover page", ["renderLeave", "openLeaveModal", "exportLeavesCsv", "renderRoBar", "undoRollover", "v-leave"].filter((k) => !pg2.includes(k)).join(",") + " readme=" + /顺延/.test(rd2) + " guard=" + /MON <= curMonth\(\)/.test(pg2));
+    }
     }
 
     /* ===== 意见反馈：提交 → 写确认卡 → 提出人确认 → 做 → 上线 → 验收；谁能看到、截图、待办数 =====
