@@ -90,6 +90,11 @@
   td.nm,th.nm{text-align:left;font-weight:600}
   .sticky td.nm,.sticky th.nm{position:sticky;left:0;z-index:2;background:#fff}
   .sticky th.nm{z-index:5;background:#f0f4f8}
+  /* 每日对比表：班次列跟着工序列一起固定（工序列沿用上面的 nm 规则）；表尾合计格要压在横向滚动的列上 */
+  .sticky td.fix2,.sticky th.fix2{position:sticky;left:88px;z-index:2;background:#fff}
+  .sticky th.fix2{z-index:5;background:#f0f4f8}
+  .sticky tr:nth-child(even) td.fix2{background:#f7f9fc}
+  .sticky tfoot td.nm,.sticky tfoot td.fix2{z-index:6}
   .over{color:#c0392b;font-weight:600}
   .save{color:#0e7c66;font-weight:600}
   .pending{color:#8a5200;font-weight:600}
@@ -228,6 +233,7 @@
 let M=null;                    // /api/workhour/data 返回的模型（ok=false 表示暂无数据）
 let CUR='kpi';                 // 当前页签
 let DMODE='list';              // 超工时明细页签的两种看法：list 异常清单 / day 每日出勤名单
+let KPIVIEW='range';           // 标准工时核对页签的三种看法：range 区间汇总（默认）/ day 每日对比 / week 每周对比
 let DTYPE='all';               // 异常清单的类型筛选：all / over / person / issue
 let CFILT='all';               // 加班管控的人员筛选：all / pending / remind / rest / limit / handled
 let REC={};                    // 姓名 -> { 日期 -> [出勤记录] }
@@ -394,6 +400,19 @@ function sumKey(x){
   }
   return {p:x.p,s:x.s,dates,days:dates.length,h,quota:hasQ?Number(q):null,hasQ,actual,appr,std,over,save,overDays,overPs,act:actual*h};
 }
+// 差异格（区间汇总的「差异」列与每日 / 每周对比共用）：正数 = 超出（红），负数 = 节余（绿），定员没填 = —
+function diffTd(d){
+  if(d==null)return '<td>—</td>';
+  return d>0?'<td class="over">+'+int(d)+'</td>':'<td class="save">'+int(d)+'</td>';
+}
+// 每日 / 每周对比用：与 sumKey 同一套口径（定员没填时 diff 全为 null，与「待填不计入」一致；
+// 没有出勤记录的天不会出现在 days 里）。返回 {hasQ,h,q,days:{日期:{n,act,diff}}}
+function dayNums(x){
+  const h=hoursOf(x.s),q=M.quotas[qkey(x.p,x.s)],hasQ=q!==undefined&&q!==null&&q!=='';
+  const o={hasQ,h,q:hasQ?Number(q):null,days:{}};
+  for(const d in x.days){const n=x.days[d].recs.length;o.days[d]={n,act:n*h,diff:hasQ?(n-Number(q))*h:null}}
+  return o;
+}
 // 当前这一轮连班里的全部出勤记录（按日期）
 function streakRecs(p){
   const out=[],pd=REC[p.name]||{};
@@ -543,12 +562,15 @@ function renderKpi(){
     rows.push(z);
   }
   rows.sort((b,c)=>keyCmp(qkey(b.p,b.s),qkey(c.p,c.s)));
-  let h='<div class="note"><span>标准工时 = 定员 × 班次时长 × 排班天数</span><span>超工时 = 逐日 max(0, 实际人数 − 定员) × 班次时长</span><span>班次时长：'+shiftHoursText()+'</span><span>'+esc(pv.label)+'</span><span class="lk" data-act="go" data-f="settings">口径设置</span></div>';
+  let h='<div class="seg"><button type="button" class="'+(KPIVIEW==='range'?'on':'')+'" data-act="kview" data-v="range">区间汇总</button><button type="button" class="'+(KPIVIEW==='day'?'on':'')+'" data-act="kview" data-v="day">每日对比</button><button type="button" class="'+(KPIVIEW==='week'?'on':'')+'" data-act="kview" data-v="week">每周对比</button></div>';
+  h+='<div class="note"><span>标准工时 = 定员 × 班次时长 × 排班天数</span><span>差异 = 实际工时 − 标准工时，正数 = 超出</span><span>超工时 = 逐日 max(0, 实际人数 − 定员) × 班次时长</span><span>班次时长：'+shiftHoursText()+'</span><span>'+esc(pv.label)+'</span><span class="lk" data-act="go" data-f="settings">口径设置</span></div>';
   if(!rows.length){pane.innerHTML=h+'<div class="box empty">当前范围内没有出勤记录</div>';return}
+  if(KPIVIEW==='day'){pane.innerHTML=h+kpiDayTable(rows,a,from,to);return}
+  if(KPIVIEW==='week'){pane.innerHTML=h+kpiWeekTable(rows,a,from,to);return}
   h+='<div class="wrap sticky"><table class="exp"><thead><tr><th class="nm">工序</th><th>班次</th>'
     +'<th title="范围内有出勤记录的天数">排班天数</th><th title="标准人数，可直接修改，自动保存">定员</th><th title="定员 × 班次时长 × 排班天数">标准工时</th>'
     +'<th title="范围内每日实际人数之和">实际人次</th><th title="实际人次 ÷ 排班天数">日均</th><th title="岗位为学徒 / 徒弟 / 新员工 / 实习 / 见学 的人次">学徒</th>'
-    +'<th title="实际人次 × 班次时长">实际工时</th><th title="逐日超出定员的人数 × 班次时长，点击查看明细">超工时</th><th title="逐日少于定员的人数 × 班次时长">节余工时</th>'
+    +'<th title="实际人次 × 班次时长">实际工时</th><th title="实际工时 − 标准工时，正数 = 超出">差异</th><th title="逐日超出定员的人数 × 班次时长，点击查看明细">超工时</th><th title="逐日少于定员的人数 × 班次时长">节余工时</th>'
     +'<th title="'+esc(pv.label)+'">上期实际工时</th><th title="实际工时相对上期的变化">环比</th><th title="实际人数大于定员的天数">超定员天数</th><th title="实际工时 ÷ 标准工时">实际 / 标准</th></tr></thead><tbody>';
   const T={std:0,actual:0,appr:0,act:0,over:0,save:0,pAct:0,hasP:false,overDays:0,hasStd:false};
   for(const z of rows){
@@ -560,6 +582,7 @@ function renderKpi(){
       +'<td class="lk" data-act="day" data-d="'+esc(z.dates[z.dates.length-1])+'" data-p="'+esc(z.p)+'" data-s="'+esc(z.s)+'" title="查看当日出勤名单">'+int(z.actual)+'</td>'
       +'<td>'+(z.days?(z.actual/z.days).toFixed(1):'—')+'</td><td>'+z.appr+'</td>'
       +'<td><b>'+int(z.act)+'</b></td>'
+      +diffTd(z.hasQ?z.act-z.std:null)
       +(z.over>0?'<td class="over lk" data-act="key" data-k="'+esc(k)+'" title="查看超工时明细">+'+int(z.over)+'</td>':'<td class="save">0</td>')
       +'<td class="save">'+int(z.save)+'</td>'
       +'<td>'+(prev?int(prev.act):'—')+'</td><td>'+mom+'</td>'
@@ -569,8 +592,65 @@ function renderKpi(){
     if(prev){T.pAct+=prev.act;T.hasP=true}
   }
   h+='</tbody><tfoot><tr><td class="nm">合计</td><td>'+rows.length+' 个</td><td>—</td><td>—</td><td>'+(T.hasStd?int(T.std):'—')+'</td><td>'+int(T.actual)+'</td><td>—</td><td>'+T.appr+'</td><td>'+int(T.act)+'</td>'
+    +diffTd(T.hasStd?T.act-T.std:null)
     +(T.over?'<td class="over">+'+int(T.over)+'</td>':'<td>0</td>')+'<td class="save">'+int(T.save)+'</td><td>'+(T.hasP?int(T.pAct):'—')+'</td><td>'+(T.hasP?pct(T.act-T.pAct,T.pAct):'—')+'</td><td'+(T.overDays?' class="over"':'')+'>'+T.overDays+'</td><td>'+(T.hasStd?(T.act/T.std*100).toFixed(1)+'%':'—')+'</td></tr></tfoot></table></div>';
   pane.innerHTML=h;
+}
+/* 每日对比：行 = 工序 × 班次（顺序同区间汇总），列 = 区间里的每一天（没有出勤记录的格子显示 —）。
+   格子 =（当天实际人数 − 定员）× 班次时长，悬停看人数对账，点击跳到当天的出勤名单 */
+function kpiDayTable(rows,a,from,to){
+  const days=[];for(let d=from;d<=to;d=addDays(d,1))days.push(d);
+  let h='<div class="wrap sticky"><table class="exp"><thead><tr><th class="nm" style="min-width:88px">工序</th><th class="fix2" style="min-width:56px">班次</th><th title="本行在当前区间内每天差异之和（= 区间汇总的「差异」）">区间差异</th>'
+    +days.map(d=>'<th title="'+d+' '+weekday(d)+'">'+md(d)+'<small style="display:block;font-weight:400;color:#5f7183;font-size:11px">'+weekday(d)+'</small></th>').join('')+'</tr></thead><tbody>';
+  const dayT={};let tot=null;
+  for(const z of rows){
+    const dn=dayNums(a[qkey(z.p,z.s)]);
+    h+='<tr><td class="nm">'+esc(z.p)+'</td><td class="fix2">'+esc(z.s)+'</td>'+diffTd(dn.hasQ?z.act-z.std:null);
+    for(const d of days){
+      const c=dn.days[d];
+      if(!c){h+='<td class="muted">—</td>';continue}
+      if(!dn.hasQ){h+='<td class="lk muted" data-act="day" data-d="'+d+'" data-p="'+esc(z.p)+'" data-s="'+esc(z.s)+'" title="'+esc(z.p)+' '+esc(z.s)+'：定员未填 · 实际 '+c.n+' 人 × '+dn.h+'h = '+int(c.act)+' h">—</td>';continue}
+      const t='实际 '+c.n+' 人 × '+dn.h+'h = '+int(c.act)+' h ｜ 标准 '+int(dn.q)+' 人 × '+dn.h+'h = '+int(dn.q*dn.h)+' h ｜ 差异 '+(c.diff>0?'+':'')+int(c.diff)+' h';
+      h+='<td class="lk'+(c.diff>0?' over':(c.diff<0?' save':''))+'" data-act="day" data-d="'+d+'" data-p="'+esc(z.p)+'" data-s="'+esc(z.s)+'" title="'+esc(z.p)+' '+esc(z.s)+'：'+esc(t)+'">'+(c.diff>0?'+':'')+int(c.diff)+'</td>';
+      dayT[d]=(dayT[d]||0)+c.diff;
+    }
+    h+='</tr>';
+    if(dn.hasQ)tot=(tot||0)+(z.act-z.std);
+  }
+  h+='</tbody><tfoot><tr><td class="nm">每日合计</td><td class="fix2">—</td><td>'+(tot==null?'—':int(tot))+'</td>'
+    +days.map(d=>'<td'+(dayT[d]<0?' class="save"':(dayT[d]>0?' class="over"':''))+'>'+(dayT[d]!==undefined?int(dayT[d]):'—')+'</td>').join('')+'</tr></tfoot></table></div>';
+  return h;
+}
+/* 每周对比：行 = 工序 × 班次，列 = 与区间有交集的自然周（周一 ~ 周日）；每周一格，格里 标准 / 实际 / 差异 三行 */
+function kpiWeekTable(rows,a,from,to){
+  const weeks=[];for(let w=monday(from);w<=to;w=addDays(w,7))weeks.push(w);
+  const wkLbl=w=>md(w)+' ~ '+md(addDays(w,6));
+  let h='<div class="wrap"><table class="exp"><thead><tr><th class="nm">工序</th><th>班次</th>'
+    +weeks.map(w=>'<th title="'+w+' ~ '+addDays(w,6)+'（周一 ~ 周日）">'+wkLbl(w)+'</th>').join('')+'</tr></thead><tbody>';
+  const wkT={};
+  for(const z of rows){
+    const dn=dayNums(a[qkey(z.p,z.s)]),per={};
+    for(const d in dn.days){const w=monday(d),c=dn.days[d],p=per[w]||(per[w]={std:0,act:0});p.act+=c.act;if(dn.hasQ)p.std+=dn.q*dn.h}
+    h+='<tr><td class="nm">'+esc(z.p)+'</td><td>'+esc(z.s)+'</td>';
+    for(const w of weeks){
+      const p=per[w];
+      if(!p){h+='<td class="muted">—</td>';continue}
+      if(!dn.hasQ){h+='<td><div class="muted">标准 —</div><div>实际 '+int(p.act)+'</div><div class="muted">差异 —</div></td>';continue}
+      const diff=p.act-p.std,t=wkT[w]||(wkT[w]={std:0,act:0});
+      t.std+=p.std;t.act+=p.act;
+      h+='<td title="'+wkLbl(w)+'：标准 '+int(p.std)+' / 实际 '+int(p.act)+' / 差异 '+(diff>0?'+':'')+int(diff)+'"><div class="muted">标准 '+int(p.std)+'</div><div>实际 '+int(p.act)+'</div><div class="'+(diff>0?'over':(diff<0?'save':'muted'))+'">差异 '+(diff>0?'+':'')+int(diff)+'</div></td>';
+    }
+    h+='</tr>';
+  }
+  h+='</tbody><tfoot><tr><td class="nm">合计</td><td>'+rows.length+' 个</td>';
+  for(const w of weeks){
+    const t=wkT[w];
+    if(!t){h+='<td>—</td>';continue}
+    const diff=t.act-t.std;
+    h+='<td><div class="muted">标准 '+int(t.std)+'</div><div>实际 '+int(t.act)+'</div><div class="'+(diff>0?'over':(diff<0?'save':'muted'))+'">差异 '+(diff>0?'+':'')+int(diff)+'</div></td>';
+  }
+  h+='</tr></tfoot></table></div>';
+  return h;
 }
 
 function overRows(from,to){
@@ -976,6 +1056,7 @@ document.addEventListener('click',e=>{
   else if(act==='key')drillKey(el.dataset.k);
   else if(act==='day')drillDay(el.dataset.d,el.dataset.p,el.dataset.s);
   else if(act==='go')go(el.dataset.v,el.dataset.f);
+  else if(act==='kview'){KPIVIEW=el.dataset.v;renderKpi()}
   else if(act==='exp'){EXPAND[name]=!EXPAND[name];renderDetail()}
   else if(act==='dmode'){DMODE=el.dataset.v;renderDetail()}
   else if(act==='dtype'){DTYPE=el.dataset.v;renderDetail()}
