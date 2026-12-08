@@ -289,19 +289,19 @@ textarea.inp{width:100%;resize:vertical;min-height:150px;font-family:Consolas,mo
 <div class="app">
   <aside class="side">
     <div class="brand">
-      <span class="logo">产</span><b>产量统计系统</b>
+      <span class="logo">产</span><b>半制品产量统计</b>
       <span>压出 · 帘布 · 带束 · 钢丝圈</span>
     </div>
     <nav class="nav" id="nav"></nav>
-    <div class="side-foot">数据实时同步云端</div>
+    <div class="side-foot">只读查看 · 实时同步云端</div>
   </aside>
   <main>
     <div class="top no-print">
-      <h1 id="pageTitle">每日录入</h1>
+      <h1 id="pageTitle">产量日报</h1>
       <span class="crumb" id="pageSub"></span>
       <span class="sp"></span>
       <span class="muted" id="topInfo"></span>
-      <button class="btn sm" data-act="go-entry">＋ 快速录入</button>
+      <a class="btn sm" href="/badge" title="产量数据在「报废脱节 › 今日填报」随报废一起录入">去报废脱节填产量 →</a>
       <button class="btn sm" data-act="backup">备份数据</button>
     </div>
     <div class="wrap" id="view"></div>
@@ -559,7 +559,6 @@ function fixGarbledNames(){
     const v = DB.leads[k];
     if (typeof v === 'string' && /\s/.test(v)) { DB.leads[k] = v.replace(/\s+/g, ''); n++; }
   });
-  if (n) saveDB();
 }
 
 function normalizeDB(){
@@ -848,7 +847,7 @@ function deltaTxt(cur, prev, betterHigh){
    5. 界面状态 / 导航
    ============================================================ */
 const UI = {
-  view:'entry',
+  view:'daily',
   date: todayStr(),
   shift:'白班',
   month: monthOf(todayStr()),
@@ -866,25 +865,22 @@ const UI = {
 };
 
 const NAV = [
-  {g:'日常作业', items:[
-    {v:'entry', t:'每日录入', ic:'✎'},
-    {v:'daily', t:'日报公布', ic:'▤'}
+  {g:'日常报表', items:[
+    {v:'daily',   t:'产量日报', ic:'▤'}
   ]},
   {g:'产能分析', items:[
     {v:'machine', t:'机台产能', ic:'▣'},
     {v:'person',  t:'人员能力', ic:'◉'},
     {v:'matrix',  t:'人机对照', ic:'⊞'}
   ]},
-  {g:'汇总导出', items:[
-    {v:'week',   t:'周汇总', ic:'▥'},
-    {v:'month',  t:'月汇总', ic:'▦'},
-    {v:'leader', t:'组长汇总', ic:'★'},
-    {v:'detail', t:'明细查询', ic:'≡'}
-  ]},
-  {g:'', items:[
-    {v:'settings', t:'档案与设置', ic:'◈'}
+  {g:'汇总明细', items:[
+    {v:'week',    t:'产量周汇总', ic:'▥'},
+    {v:'month',   t:'产量月汇总', ic:'▦'},
+    {v:'leader',  t:'组长产量汇总', ic:'★'},
+    {v:'detail',  t:'产量明细', ic:'≡'}
   ]}
 ];
+const ALLOWED_VIEWS = new Set(['daily','machine','person','matrix','week','month','leader','detail']);
 const VIEW_TITLE = {};
 NAV.forEach(g=>g.items.forEach(i=>VIEW_TITLE[i.v]=i.t));
 
@@ -900,12 +896,13 @@ let _lastView = null;
 function render(){
   const sy = window.scrollY || 0;
   const sameView = (_lastView === UI.view);
+  if(!ALLOWED_VIEWS.has(UI.view)) UI.view = 'daily';
   renderNav();
   $('#pageTitle').textContent = VIEW_TITLE[UI.view] || '';
   const total = DB.recs.length;
-  $('#pageSub').textContent = total ? ('共 '+nf(total)+' 条产量流水') : '还没有数据，先到「每日录入」录一条';
+  $('#pageSub').textContent = total ? ('共 '+nf(total)+' 条产量流水') : '还没有数据，请到「报废脱节 › 今日填报」录入产量';
   const host = $('#view');
-  const fn = VIEWS[UI.view] || viewEntry;
+  const fn = VIEWS[UI.view] || viewDaily;
   host.innerHTML = fn();
   PREFILL = '';
   if(FOCUS){ const el = document.getElementById(FOCUS); if(el){ el.focus(); if(el.select) el.select(); } FOCUS = null; }
@@ -1345,7 +1342,7 @@ function viewDaily(){
       </div>
       <div class="empty"><b>${md(d)} ${wd(d)} 没有产量记录</b>
         <div class="muted" style="margin-top:6px">可能是还没到这天，或这天还没录入。可点右上角「‹ 前一天」看别的日期。</div>
-        <div style="margin-top:12px"><button class="btn pri" data-act="nav" data-v="entry">去录入 →</button></div>
+        <div style="margin-top:12px"><a class="btn pri" href="/badge">去报废脱节填产量 →</a></div>
       </div></div>`;
   }
 
@@ -2419,12 +2416,11 @@ function viewDetail(){
 
   <div class="card">
     <div class="card-h"><div class="card-t">产量流水</div><span class="sp"></span>
-      <span class="muted">改数字回车即保存，清空则删除</span></div>
+      <span class="muted">只读查看 · 要改产量请到 <a href="/badge">报废脱节 › 今日填报</a></span></div>
     <div class="t-scroll"><table>
       <thead><tr><th style="width:96px">日期</th><th class="c" style="width:58px">班次</th>
         <th>机台</th><th class="c" style="width:66px">工序</th><th>姓名</th>
-        <th class="r" style="width:120px">产量</th><th style="width:60px">单位</th><th>备注</th>
-        <th style="width:44px"></th></tr></thead>
+        <th class="r" style="width:120px">产量</th><th style="width:60px">单位</th><th>备注</th></tr></thead>
       <tbody>${show.map(r=>{
         const m = machOf(r.m);
         return `<tr>
@@ -2432,12 +2428,11 @@ function viewDetail(){
           <td class="c"><span class="chip ${r.sh==='夜班'?'':'on'}">${r.sh}</span></td>
           <td class="nm">${esc(m.name)}</td><td class="c">${grpTag(m.grp)}</td>
           <td>${esc(r.p)}</td>
-          <td class="r"><input class="q" style="width:92px" type="number" value="${r.q}" data-edit="${r.id}"></td>
+          <td class="r n"><b>${nf(r.q)}</b></td>
           <td class="dim">${esc(m.unit)}</td>
           <td class="muted">${esc(r.note||'')}</td>
-          <td><button class="btn sm gho" data-act="del" data-id="${r.id}">✕</button></td>
         </tr>`;
-      }).join('') || `<tr><td colspan="9"><div class="empty"><b>没有符合条件的记录</b></div></td></tr>`}
+      }).join('') || `<tr><td colspan="8"><div class="empty"><b>没有符合条件的记录</b></div></td></tr>`}
       </tbody>
     </table></div>
     <div class="card-b" style="display:flex;align-items:center;gap:8px">
@@ -2797,7 +2792,7 @@ function doPaste(){
    19. 动作与事件
    ============================================================ */
 const VIEWS = {
-  entry: viewEntry,
+  entry: viewDaily,
   daily: viewDaily,
   machine: viewMachine,
   person: viewPerson,
@@ -2806,7 +2801,7 @@ const VIEWS = {
   month: viewMonth,
   leader: viewLeader,
   detail: viewDetail,
-  settings: viewSettings
+  settings: viewDaily
 };
 
 let PREFILL = '';
@@ -2935,42 +2930,12 @@ function handleAct(act, el, ev){
   const ds = (el && el.dataset) || {};
   switch(act){
     case 'nav':
-      UI.view = ds.v; UI.dpage = 1; render(); break;
+      UI.view = ALLOWED_VIEWS.has(ds.v) ? ds.v : 'daily'; UI.dpage = 1; render(); break;
     case 'set-date':
       if(ds.d){ UI.date = ds.d; UI.extra = {}; const mb = monthBounds(monthOf(ds.d)); UI.month = monthOf(ds.d); render(); }
       break;
     case 'set-shift':
       UI.shift = ds.sh === '夜班' ? '夜班' : '白班'; UI.extra = {}; render(); break;
-    case 'copy-shift': copyShiftPeople(); break;
-    case 'clear-shift': {
-      const list = DB.recs.filter(r=>r.d===UI.date && r.sh===UI.shift);
-      if(!list.length) return toast('本班还没有记录');
-      if(!confirm('清空 '+UI.date+' '+UI.shift+' 的 '+list.length+' 条记录？\n（另一班不受影响）')) break;
-      DB.recs = DB.recs.filter(r=>!(r.d===UI.date && r.sh===UI.shift));
-      UI.extra = {}; saveDB(); render(); toast('已清空本班');
-      break;
-    }
-    case 'row-add': {
-      UI.extra = UI.extra || {};
-      UI.extra[ds.mid] = (UI.extra[ds.mid]||0) + 1;
-      render();
-      const ns = document.querySelectorAll('.mt-row[data-mid="'+ds.mid+'"] .mt-n');
-      if(ns.length) ns[ns.length-1].focus();
-      break;
-    }
-    case 'row-del': {
-      const mid = ds.mid, idx = +ds.i;
-      const arr = DB.recs.filter(r=>r.d===UI.date && r.sh===UI.shift && r.m===mid);
-      const rec = arr[idx];
-      if(!rec){
-        if(UI.extra && UI.extra[mid]) UI.extra[mid] = Math.max(0, UI.extra[mid]-1);
-        render(); break;
-      }
-      if(!confirm('删掉这一条？\n'+machName(mid)+' · '+UI.shift+' · '+(rec.p||'（没填姓名）')+' · '+nf(rec.q))) break;
-      DB.recs = DB.recs.filter(r=>r!==rec);
-      saveDB(); render(); toast('已删除');
-      break;
-    }
     case 'range':
       UI.range = ds.r;
       if(UI.range === 'custom' && (!UI.from || !UI.to)){
@@ -2987,15 +2952,18 @@ function handleAct(act, el, ev){
       UI.mOpen[ds.id] = !UI.mOpen[ds.id]; render(); break;
     case 'p-open':
       UI.pOpen[ds.n] = !UI.pOpen[ds.n]; render(); break;
-    case 'add': doAdd(); break;
-    case 'del': {
-      const rec = DB.recs.find(r=>r.id===ds.id);
-      if(!rec) break;
-      if(!confirm('删除这条记录？\n'+rec.d+' '+rec.sh+' · '+machName(rec.m)+' · '+rec.p+' · '+nf(rec.q))) break;
-      DB.recs = DB.recs.filter(r=>r.id!==ds.id);
-      saveDB(); render(); toast('已删除');
+    case 'add':
+    case 'del':
+    case 'row-del':
+    case 'clear-shift':
+    case 'clear-recs':
+    case 'demo':
+    case 'restore':
+    case 'add-person':
+    case 'paste':
+    case 'paste-do':
+      toast('产量统计为只读查看，要改产量请到「报废脱节 › 今日填报」');
       break;
-    }
     case 'quick':
       UI.mach = ds.m; PREFILL = ds.p; FOCUS = 'eQty'; render(); break;
     case 'use-mach': {
@@ -3021,29 +2989,18 @@ function handleAct(act, el, ev){
     case 'copy-bc': copyText(broadcastText(UI.date)); break;
     case 'print': window.print(); break;
     case 'backup': backupJSON(); break;
-    case 'restore': restoreJSON(); break;
-    case 'demo': genDemo(); break;
-    case 'add-person': addPerson(); break;
-    case 'clear-recs': {
-      if(!DB.recs.length) return toast('本来就没有数据');
-      if(!confirm('确定清空全部 '+DB.recs.length+' 条产量流水？\n机台和人员档案会保留。')) return;
-      if(!confirm('再确认一次：清空后无法撤销，建议先点「备份为 JSON」。')) return;
-      DB.recs = []; saveDB(); render(); toast('已清空流水');
-      break;
-    }
     case 'dshift':
       UI.detail.sh = ds.s || ''; UI.dpage = 1; render(); break;
     case 'dprev':
       if(UI.dpage > 1){ UI.dpage--; render(); } break;
     case 'dnext':
       UI.dpage++; render(); break;
-    case 'paste': openPasteModal(); break;
-    case 'paste-do': doPaste(); break;
     case 'modal-close': closeModal(); break;
     case 'mask-close':
       if(ev && ev.target === el) closeModal(); break;
     case 'go-entry':
-      UI.view = 'entry'; render(); break;
+      if(window.self !== window.top){ try{ window.parent.postMessage({type:'ledger:navigate', url:'/badge'}, location.origin); break; }catch(e){} }
+      location.href = '/badge'; break;
     default:
       break;
   }
@@ -3100,51 +3057,9 @@ document.addEventListener('change', function(ev){
   if(t.id === 'fMach'){ UI.detail.mach = t.value; UI.dpage = 1; render(); return; }
   if(t.id === 'fPerson'){ UI.detail.person = t.value; UI.dpage = 1; render(); return; }
 
-  if(t.dataset && t.dataset.edit){
-    const rec = DB.recs.find(r=>r.id===t.dataset.edit);
-    if(!rec) return;
-    const raw = String(t.value).trim();
-    if(raw === ''){
-      if(confirm('清空即删除这条记录，确定？')){
-        DB.recs = DB.recs.filter(r=>r.id!==rec.id); saveDB(); render(); toast('已删除');
-      }else{ render(); }
-      return;
-    }
-    const v = Number(raw);
-    if(!isFinite(v) || v === 0){ toast('要填数字'); render(); return; }
-    rec.q = v; saveDB(); render(); toast('已改为 '+nf(v));
-    return;
-  }
-
-  if(t.dataset && t.dataset.mname){
-    const m = DB.machines.find(x=>x.id===t.dataset.mname);
-    if(m && t.value.trim()){ m.name = t.value.trim(); saveDB(); toast('机台名称已改'); }
-    return;
-  }
-  if(t.dataset && t.dataset.mplan){
-    const m = DB.machines.find(x=>x.id===t.dataset.mplan);
-    if(m){ m.plan = Math.max(0, Number(t.value)||0); saveDB(); toast(m.name+' 单班目标 '+nf(m.plan)); }
-    return;
-  }
-  if(t.dataset && t.dataset.pname){
-    const p = DB.people.find(x=>x.id===t.dataset.pname);
-    const v = t.value.trim();
-    if(!p || !v || v === p.name) return;
-    if(DB.people.some(x=>x.name===v)){ toast('已有同名人员'); t.value = p.name; return; }
-    const old = p.name;
-    p.name = v;
-    DB.recs.forEach(r=>{ if(r.p===old) r.p = v; });
-    saveDB(); render(); toast('已改名为 '+v+'（历史流水同步）');
-    return;
-  }
-  if(t.dataset && t.dataset.ppost){
-    const p = DB.people.find(x=>x.id===t.dataset.ppost);
-    if(p){ p.post = t.value.trim(); saveDB(); }
-    return;
-  }
-  if(t.dataset && t.dataset.pon){
-    const p = DB.people.find(x=>x.id===t.dataset.pon);
-    if(p){ p.on = !!t.checked; saveDB(); render(); }
+  if(t.dataset && (t.dataset.edit || t.dataset.mname || t.dataset.mplan || t.dataset.pname || t.dataset.ppost || t.dataset.pon)){
+    toast('产量统计为只读查看，要改产量请到「报废脱节 › 今日填报」');
+    render();
     return;
   }
 });
@@ -3198,21 +3113,17 @@ document.addEventListener('keydown', function(ev){
    20. 启动
    ============================================================ */
 (function init(){
-  /* 内嵌模式：?embed=1&view=machine —— 供报废系统 iframe 调用，只显示报表 */
+  /* 独立板块 /prod 与旧内嵌模式 ?embed=1 共用同一套报表（只读查看，不主动改写 prod_stat_v1） */
   try{
     var _q=new URLSearchParams(location.search);
-    if(_q.get('embed')==='1'){
-      document.documentElement.classList.add('embed-mode');
-      var _v=_q.get('view');
-      if(_v){ UI.view=_v; }
-      /* 内嵌时屏蔽录入页（产量只在报废表录），误传 entry 也跳到日报 */
-      if(UI.view==='entry') UI.view='daily';
-    }
-  }catch(e){}
+    if(_q.get('embed')==='1') document.documentElement.classList.add('embed-mode');
+    var _v=_q.get('view');
+    if(_v && ALLOWED_VIEWS.has(_v)) UI.view=_v;
+    else UI.view='daily';
+  }catch(e){ UI.view='daily'; }
   loadDB();
   normalizeDB();
-  if(PREFILL === ''){ /* noop */ }
-  saveDB();
+  /* 仅在内存中归一化，不在启动时写回 localStorage，避免干扰报废脱节对 prod_stat_v1 的云端同步 */
   renderNav();
   render();
   if(LOAD_ERROR) setTimeout(()=>toast(LOAD_ERROR), 700);
@@ -3274,39 +3185,37 @@ window.PG_SYNC_CFG = {
 
   var st = {};        /* 各键已知云端 ts */
   var lastSeen = {};  /* 各键上次已知本地内容 */
-  var dirty = {};     /* 各键本地是否有未成功推送的修改 */
-  var dirtyAt = {};   /* 各键本地变脏时刻（毫秒）—— 用于与云端 ts 仲裁，谁新谁赢 */
+  var dirty = {};     /* 保留结构以复用角标逻辑，但本页只读，不主动置脏或推云端 */
+  var dirtyAt = {};
   var offline = false;/* 服务端是否不可达 */
-  var busy = false, userActed = false;
+  var busy = false;
 
   try { st = JSON.parse(LS.getItem(STK) || '{}') || {}; } catch (e) { st = {}; }
   try { dirty = JSON.parse(LS.getItem('pgsync_v1_dirty') || '{}') || {}; } catch (e) { dirty = {}; }
   try { dirtyAt = JSON.parse(LS.getItem('pgsync_v1_dirtyat') || '{}') || {}; } catch (e) { dirtyAt = {}; }
-  var rescue = {};   /* 启动整理产生的待回写项：仅本实例内存可见，不写入共享 dirty，避免其他页面/标签误判并把旧副本回推云端 */
+  /* 只读合并写回共用记账：先读最新值、仅更新本页 KEYS 对应的字段，绝不覆盖报废页等其他页面的状态/脏标记 */
   function saveSt() {
     try {
-      var d = dirty, at = dirtyAt, any = false, rk;
-      for (rk in rescue) if (rescue[rk]) any = true;
-      if (any) {
-        d = {}; at = {};
-        for (rk in dirty) if (dirty[rk] && !rescue[rk]) d[rk] = true;
-        for (rk in dirtyAt) if (!rescue[rk]) at[rk] = dirtyAt[rk];
+      var curSt = {}, curD = {}, curAt = {};
+      try { curSt = JSON.parse(LS.getItem(STK) || '{}') || {}; } catch (e) {}
+      try { curD = JSON.parse(LS.getItem('pgsync_v1_dirty') || '{}') || {}; } catch (e) {}
+      try { curAt = JSON.parse(LS.getItem('pgsync_v1_dirtyat') || '{}') || {}; } catch (e) {}
+      for (var i = 0; i < KEYS.length; i++) {
+        var k = KEYS[i];
+        if (st[k] != null) curSt[k] = st[k];
+        if (dirty[k] === false) { delete curD[k]; delete curAt[k]; }
       }
-      LS.setItem(STK, JSON.stringify(st));
-      LS.setItem('pgsync_v1_dirty', JSON.stringify(d));
-      LS.setItem('pgsync_v1_dirtyat', JSON.stringify(at));
+      LS.setItem(STK, JSON.stringify(curSt));
+      LS.setItem('pgsync_v1_dirty', JSON.stringify(curD));
+      LS.setItem('pgsync_v1_dirtyat', JSON.stringify(curAt));
     } catch (e) {}
   }
-
-  ['pointerdown', 'keydown'].forEach(function (ev) {
-    window.addEventListener(ev, function () { userActed = true; }, { passive: true });
-  });
 
   function now() { return Date.now(); }
   function fmtErr(e) { return (e && (e.message || e.msg)) || String(e); }
 
   function hasLocalPending() {
-    return Object.keys(dirty).some(function (k) { return dirty[k]; });
+    return KEYS.some(function (k) { return !!dirty[k]; });
   }
   var reloadTimer = null;
   function safeReload(msg) {
@@ -3404,98 +3313,50 @@ window.PG_SYNC_CFG = {
   }
   function bootApply(j) {
     offline = false;
-    var changed = false, rescued = 0;
+    var changed = false;
+    /* 重新读一次共用脏标记：如果报废页刚刚改了 prod_stat_v1 还没推完且比云端新，不要用云端旧副本盖掉它 */
+    try { dirty = JSON.parse(LS.getItem('pgsync_v1_dirty') || '{}') || {}; } catch (e) {}
+    try { dirtyAt = JSON.parse(LS.getItem('pgsync_v1_dirtyat') || '{}') || {}; } catch (e) {}
     for (var i = 0; i < KEYS.length; i++) {
       var k = KEYS[i];
       var d = j.data && j.data[k];
       var local = LS.getItem(k);
-      /* 本地有未推送修改：与云端按时间仲裁，谁新谁赢（防止旧缓存覆盖新数据） */
       if (dirty[k] && local != null) {
         var cloudTs = (d && d.ts) || 0;
         var localAt = dirtyAt[k] || 0;
-        /* 云端比本地这次修改更新 → 以云端为准，丢弃本地旧脏数据 */
         if (d && d.v != null && cloudTs > localAt) {
           LS.setItem(k, d.v);
           lastSeen[k] = d.v;
           st[k] = cloudTs;
-          dirty[k] = false; delete dirtyAt[k]; delete rescue[k];
+          dirty[k] = false; delete dirtyAt[k];
           changed = true;
-          continue;
+        } else {
+          lastSeen[k] = local;
         }
-        /* 本地确实更新 → 抢救本地推云端 */
-        lastSeen[k] = local;
-        rescued++;
-        schedulePush(k);
         continue;
       }
       if (d && d.v != null) {
-        var bfKey = 'pgs_bootfix_' + (C.label || '') + '_' + k;
-        var fixedBefore = false;
         if (local !== d.v) {
-          try { fixedBefore = sessionStorage.getItem(bfKey) === String(d.ts || 0); } catch (e2) {}
-          if (fixedBefore) {
-            /* 上次启动已用云端版本覆盖、且云端此后未变，本机仍不同：这是应用启动时的正常整理
-               （如一次性数据迁移），以本机为准并回写云端，不再反复覆盖刷新 */
-            lastSeen[k] = local;
-            dirty[k] = true; dirtyAt[k] = now(); rescue[k] = true;
-            schedulePush(k); rescued++;
-          } else {
-            LS.setItem(k, d.v); changed = true;
-            try { sessionStorage.setItem(bfKey, String(d.ts || 0)); } catch (e2) {}
-          }
-        } else {
-          try { sessionStorage.removeItem(bfKey); } catch (e2) {}
+          LS.setItem(k, d.v);
+          changed = true;
         }
         if ((d.ts || 0) > (st[k] || 0)) st[k] = d.ts;
-        if (!fixedBefore) lastSeen[k] = d.v;
+        lastSeen[k] = d.v;
       } else {
-        /* 云端还没有该键 → 本机数据作为初始数据 */
-        if (local != null) { lastSeen[k] = local; schedulePush(k); dirty[k] = true; }
-        else lastSeen[k] = null;
+        lastSeen[k] = local;
       }
     }
     saveSt();
-    if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', '#fff1e6', '#c2410c'); return; }
     if (changed) { setBadge('已载入云端数据，刷新中…', '#fff1e6', '#c2410c'); safeReload(false); }
     else setBadge(C.label + ' · 云端已同步', '#e9f7ef', '#0f7a4a');
   }
 
-  /* —— 推送一个键 —— */
-  function push(k) {
-    var data = LS.getItem(k);
-    if (data == null) return Promise.resolve();
-    return xhr('POST', '/api/ls/put', { k: k, v: data }, false).then(function (r) {
-      if ((r.ts || 0) > (st[k] || 0)) st[k] = r.ts;
-      lastSeen[k] = data;
-      dirty[k] = false; delete rescue[k];   /* 上传成功，清除本地脏标记 */
-      delete dirtyAt[k];
-      offline = false;
-      saveSt();
-      if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), '#e9f7ef', '#0f7a4a');
-    }).catch(function (e) {
-      dirty[k] = true;           /* 上传失败：标记为本地未推送，禁止被云端覆盖 */
-      offline = true;
-      saveSt();
-      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面（8秒后重试）', '#fbeaea', '#a33');
-      setTimeout(function () { push(k); }, 8000);
-    });
-  }
-
-  var pushT = {}, pending = {};
-  function schedulePush(k) {
-    pending[k] = 1;
-    clearTimeout(pushT[k]);
-    pushT[k] = setTimeout(function () { pushT[k] = null; push(k); }, 2000);
-  }
-
-  /* —— 轮询（30 秒 / 聚焦） —— */
+  /* —— 轮询（30 秒 / 聚焦；本页只读，只拉不推） —— */
   function pullPoll() {
     if (busy || !booted) return;
     busy = true;
-    /* 本地有未推送数据：仍重试推送；但拉取改由下方逐键仲裁，避免旧缓存盖掉云端新数据 */
-    if (hasLocalPending()) {
-      Object.keys(dirty).forEach(function (k) { if (dirty[k]) schedulePush(k); });
-    }
+    try { dirty = JSON.parse(LS.getItem('pgsync_v1_dirty') || '{}') || {}; } catch (e) {}
+    try { dirtyAt = JSON.parse(LS.getItem('pgsync_v1_dirtyat') || '{}') || {}; } catch (e) {}
     xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false).then(function (j) {
       offline = false;
       var need = false;
@@ -3503,11 +3364,10 @@ window.PG_SYNC_CFG = {
         var k = KEYS[i];
         var d = j.data && j.data[k];
         var cloudTs = (d && d.ts) || 0;
-        /* 本地脏数据且云端比本地修改更新 → 云端赢，丢弃本地旧缓存 */
         if (dirty[k] && LS.getItem(k) != null && d && d.v != null && cloudTs > (dirtyAt[k] || 0)) {
           LS.setItem(k, d.v);
           lastSeen[k] = d.v; st[k] = cloudTs;
-          dirty[k] = false; delete dirtyAt[k]; delete rescue[k]; need = true;
+          dirty[k] = false; delete dirtyAt[k]; need = true;
           continue;
         }
         if (d && d.v != null && cloudTs > (st[k] || 0) && !dirty[k]) {
@@ -3522,28 +3382,11 @@ window.PG_SYNC_CFG = {
     }).catch(function () {
       offline = true;
       busy = false;
-      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+      setBadge('⚠ 服务器未响应·数据仅存本机', '#fbeaea', '#a33');
     });
   }
   setInterval(pullPoll, 30000);
   window.addEventListener('focus', function () { if (!document.hidden) pullPoll(); });
-
-  /* —— 本地变化检测（应用照常写 localStorage，这里轮询差异） —— */
-  setInterval(function () {
-    if (!userActed || !booted) return;
-    for (var i = 0; i < KEYS.length; i++) {
-      var k = KEYS[i], v = LS.getItem(k);
-      if (v == null) continue;
-      if (lastSeen[k] === undefined || lastSeen[k] === null) { lastSeen[k] = v; continue; }
-      if (v !== lastSeen[k]) {
-        lastSeen[k] = v;
-        dirty[k] = true;   /* 本地变化立即置脏 */
-        dirtyAt[k] = now(); /* 记录本地修改时刻，供与云端仲裁 */
-        saveSt();
-        schedulePush(k);
-      }
-    }
-  }, 2000);
 
   bootPull();
 })();

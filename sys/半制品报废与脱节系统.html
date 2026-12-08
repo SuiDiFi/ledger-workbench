@@ -405,15 +405,6 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
       <button data-v="person"><span class="ic">☺</span><span class="tx">个人查询</span></button>
       <button data-v="scrap"><span class="ic">▦</span><span class="tx">报废数据</span></button>
       <button data-v="dqrep"><span class="ic">◔</span><span class="tx">脱节汇报</span></button>
-      <div class="g">产 量 统 计</div>
-      <button data-v="q_daily"><span class="ic">▤</span><span class="tx">产量日报</span></button>
-      <button data-v="q_machine"><span class="ic">▣</span><span class="tx">机台产能</span></button>
-      <button data-v="q_person"><span class="ic">◉</span><span class="tx">人员能力</span></button>
-      <button data-v="q_matrix"><span class="ic">⊞</span><span class="tx">人机对照</span></button>
-      <button data-v="q_week"><span class="ic">▥</span><span class="tx">产量周汇总</span></button>
-      <button data-v="q_month"><span class="ic">▦</span><span class="tx">产量月汇总</span></button>
-      <button data-v="q_leader"><span class="ic">★</span><span class="tx">组长产量汇总</span></button>
-      <button data-v="q_detail"><span class="ic">≡</span><span class="tx">产量明细</span></button>
       <div class="g">系 统</div>
       <button data-v="params"><span class="ic">⚙</span><span class="tx">参数设置</span></button>
       <button data-v="data"><span class="ic">▣</span><span class="tx">数据管理</span></button>
@@ -1302,24 +1293,23 @@ function rangeCalc(dates){
 }
 
 /* ---------- 渲染框架 ---------- */
-const TITLES={entry:['今日填报',''],bulletin:['每日公布','发给全公司看的当日明细'],month:['月度汇总',''],person:['个人查询',''],scrap:['报废数据','胶料 · 纤维帘布 · 带束帘布 · 钢丝圈 · 当班产生与处理报废库存分项'],dqrep:['脱节汇报','每道工序脱节时间 · 日/周/月汇总与趋势 · 口径＝每日公布'],params:['参数设置',''],data:['数据管理',''],
-q_daily:['产量日报','产量统计 · 每日公布'],q_machine:['机台产能','产量统计 · 机台产能'],q_person:['人员能力','产量统计 · 人员能力'],q_matrix:['人机对照','产量统计 · 人机对照'],q_week:['产量周汇总','产量统计 · 周汇总'],q_month:['产量月汇总','产量统计 · 月汇总'],q_leader:['组长产量汇总','产量统计 · 组长汇总'],q_detail:['产量明细','产量统计 · 明细查询']};
-/* 产量报表：iframe 内嵌产量系统报表视图（录入仍在报废表，这里只读查看） */
+const TITLES={entry:['今日填报',''],bulletin:['每日公布','发给全公司看的当日明细'],month:['月度汇总',''],person:['个人查询',''],scrap:['报废数据','胶料 · 纤维帘布 · 带束帘布 · 钢丝圈 · 当班产生与处理报废库存分项'],dqrep:['脱节汇报','每道工序脱节时间 · 日/周/月汇总与趋势 · 口径＝每日公布'],params:['参数设置',''],data:['数据管理','']};
+/* 旧地址兼容：产量统计已独立成 /prod 板块，原 ?v=q_* 链接自动跳到新板块对应报表 */
 const QVIEW_MAP={q_daily:'daily',q_machine:'machine',q_person:'person',q_matrix:'matrix',
   q_week:'week',q_month:'month',q_leader:'leader',q_detail:'detail'};
-function renderProdEmbed(v){
+function redirectProdView(v){
   const pv=QVIEW_MAP[v]||'daily';
-  const src='/prodembed?embed=1&view='+pv+'&_='+Date.now();
-  const host=$('#view');
-  host.innerHTML='<div class="prod-embed"><iframe src="'+src+'" frameborder="0" scrolling="auto" '
-    +'style="width:100%;height:calc(100vh - 120px);min-height:560px;border:0;background:#fff"></iframe></div>';
-  /* 提示条 */
-  const tip=document.createElement('div');
-  tip.className='prod-embed-tip';
-  tip.innerHTML='产量数据来自「今日填报」的产量列；要改产量请回 <a href="javascript:void(0)" onclick="go(\'entry\')">今日填报</a> 填写。';
-  host.insertBefore(tip, host.firstChild);
+  const target='/prod?view='+pv;
+  try{
+    if(window.self!==window.top && window.parent.document.documentElement.hasAttribute('data-ledger-shell')){
+      window.parent.postMessage({type:'ledger:navigate', url:target}, location.origin);
+      return;
+    }
+  }catch(e){}
+  location.replace(target);
 }
 function go(v){
+  if(v && QVIEW_MAP[v]){ redirectProdView(v); return; }
   UI.v=v;
   if(v==='bulletin'){
     const has=DB.tpl.some((t,i)=>hasData(UI.bd,i));
@@ -1342,7 +1332,7 @@ function render(){
   else if(UI.v==='dqrep') renderDq();
   else if(UI.v==='params') renderParams();
   else if(UI.v==='data') renderData();
-  else if(UI.v && UI.v.indexOf('q_')===0) renderProdEmbed(UI.v);
+  else if(UI.v && QVIEW_MAP[UI.v]) redirectProdView(UI.v);
 }
 function kpiBox(list){
   return '<div class="kpis">'+list.map((k,i)=>

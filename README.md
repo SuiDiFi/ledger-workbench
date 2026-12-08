@@ -71,12 +71,13 @@
 | 2 | 返回胶汇总 | 回丝与返回胶汇总 | `huisi-fhj` | `/huisi-fhj` | `huisi-fhj.html` |
 | 3 | 物料收发存 | 物料收发存系统 | `wms` | `/wms`、新版 `/wms-v2` | `sys/物料收发存系统.html`、`wms-v2.html` |
 | 4 | 隔离膜台账 | 隔离膜台账看板 | `glm` | `/glm` | `sys/隔离膜台账看板.html` |
-| 5 | 报废脱节 | 半制品报废与脱节 | `badge` | `/badge` | `sys/半制品报废与脱节系统.html`（内嵌 `sys/产量统计系统.html`） |
+| 5 | 报废脱节 | 半制品报废与脱节 | `badge` | `/badge` | `sys/半制品报废与脱节系统.html` |
 | 6 | 回丝率看板 | 回丝率分析看板 | `huisi` | `/huisi` | `sys/回丝率分析看板.html` |
 | 7 | 工时核对 | 工时核对 · 加班管控 | `kaoqin-warn-kpi` | `/kaoqin-warn-kpi` | `workhour.html` |
 | – | 考勤统计 | 考勤统计 · 岗效报表 | `kaoqin-gangxiao` | `/kaoqin-gangxiao` | `combo.html`（`kaoqin.html` + `sys/半制品岗效报表.html`） |
 | – | 综合录入 | 综合录入看板 | `panel` | `/panel` | `index.html` |
 | – | 意见反馈 | 意见反馈 | `feedback` | `/feedback` | `feedback.html` |
+| – | 产量统计 | 半制品产量统计 | `prod` | `/prod` | `sys/产量统计系统.html` |
 | – | 系统管理 | 系统管理与在线更新 | `admin` | `/admin`、新版 `/admin-v2` | `admin.html`、`admin-v2.html` |
 
 - **简称**：4–5 个字，首字互不相同——说一个字就能定位；带序号的也可以说「5 号板块」。两个工作台的左侧栏、标签页、首页卡片显示简称，鼠标停上去是全称，浏览器标签页上写全称。页面上搜索时打简称、全称或习惯叫法（报废 / 岗效报表 / 后台…）都能搜到。

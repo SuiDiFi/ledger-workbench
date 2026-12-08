@@ -19,6 +19,7 @@
   // nav = 导航容器选择器（默认 #nav）；items = 导航按钮；label = 按钮内文字的选择器（缺省取按钮文字）；hide = 在操控台内要隐藏的元素。
   const SUBNAV_PAGES = {
     "/badge": { items: "#nav button[data-v]", label: ".tx", hide: "aside.side" },
+    "/prod": { items: "#nav button[data-v]", label: null, hide: "aside.side" },
     "/kaoqin-gangxiao": { items: "#nav button[data-v]", label: null, hide: "#comboBar" },
     "/kaoqin-warn-kpi": { items: "#nav button[data-v]", label: null, hide: "#tabsBar" },
     "/admin": { nav: "#adminNav", items: "#adminNav button[data-v]", label: ".nl", hide: "#adminNav" }
@@ -77,11 +78,11 @@
   }
   function scheduleSubnav() { if (!subnavRaf) subnavRaf = requestAnimationFrame(reportSubnav); }
 
-  // /prodembed（产量统计系统）已不在侧栏，但路由保留：报废系统内嵌它出产量报表
+  // /prod 为独立「产量统计」板块；/prodembed 保留用于兼容旧链接与 ?embed=1 内嵌
   const KNOWN_ROUTES = new Set([
-    "/", "/panel", "/weigh", "/wms", "/prodembed", "/badge", "/gangxiao",
+    "/", "/panel", "/weigh", "/wms", "/prod", "/prodembed", "/badge", "/gangxiao",
     "/huisi", "/glm", "/kaoqin", "/kaoqin-warn", "/kpi", "/huisi-fhj", "/admin",
-    "/kaoqin-gangxiao", "/kaoqin-warn-kpi"
+    "/kaoqin-gangxiao", "/kaoqin-warn-kpi", "/feedback"
   ]);
 
   function showNotice(msg, isErr) {

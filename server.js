@@ -940,6 +940,7 @@ const PAGE = {
   // 新版外观的收发存页面（样板）：第三项是「引擎文件」。返回时把它的全部脚本与样式原样拼进 wms-v2.html，
   // 见下方 composeV2Page —— 计算、存储、导入导出、云同步只有原页面里的一份。
   "/wms-v2": ["wms-v2.html", "text/html; charset=utf-8", "sys/物料收发存系统.html"],
+  "/prod": ["sys/产量统计系统.html", "text/html; charset=utf-8"],
   "/prodembed": ["sys/产量统计系统.html", "text/html; charset=utf-8"],
   "/badge": ["sys/半制品报废与脱节系统.html", "text/html; charset=utf-8"],
   "/gangxiao": ["sys/半制品岗效报表.html", "text/html; charset=utf-8"],
@@ -5777,9 +5778,18 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 已下线的页面：压出产量工作台（各工序产量汇总改由报废系统内的产量统计承接）。旧书签 / 旧链接改开报废系统
+    // 已下线的页面：压出产量工作台 → 独立的「产量统计」板块（/prod）
     if (req.method === "GET" && (pathname === "/yywb" || pathname === "/yywb/")) {
-      res.writeHead(302, { Location: "/badge" });
+      res.writeHead(302, { Location: "/prod" });
+      res.end();
+      return;
+    }
+
+    // /prodembed 独立打开时跳到新板块 /prod（保留 view 参数）；带 ?embed=1 时继续按内嵌模式直出，兼容旧地址
+    if (req.method === "GET" && pathname === "/prodembed" && url.searchParams.get("embed") !== "1") {
+      const v = String(url.searchParams.get("view") || "").trim();
+      const target = /^[a-z0-9_-]{1,24}$/i.test(v) ? ("/prod?view=" + encodeURIComponent(v)) : "/prod";
+      res.writeHead(302, { Location: target });
       res.end();
       return;
     }
