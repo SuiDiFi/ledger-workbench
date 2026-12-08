@@ -69,6 +69,9 @@ table.entry td input[type=number]{-moz-appearance:textfield}
 .mbtn.active{background:#155cc7;color:#fff;border-color:#155cc7}
 .modebar label{font-size:13px;color:#3a4656;font-weight:600}
 .modebar select{padding:6px 10px;border:1px solid #c9d4e2;border-radius:7px;font-size:14px;font-weight:700;color:#155cc7}
+.modebar input[type=date]{padding:6px 10px;border:1px solid #c9d4e2;border-radius:7px;font-size:14px;font-weight:700;color:#155cc7;background:#fff;font-family:inherit}
+.modebar .mini{background:#f1f5fa;border:1px solid #d0d8e2;border-radius:6px;padding:6px 10px;font-size:13px;color:#25406a;cursor:pointer}
+.modebar .mini:hover{background:#e4ebf5;border-color:#b9c6d8}
 .modebar .hint{font-size:12.5px;color:#8a94a6}
 table.entry.day{min-width:0;width:100%}
 table.entry.day td{padding:7px 8px}
@@ -235,7 +238,9 @@ button.danger:hover{background:#fdf1f1}
       <button class="mbtn active" id="mBtnDay" onclick="setEntryMode('day')">按天录入（推荐）</button>
       <button class="mbtn" id="mBtnMonth" onclick="setEntryMode('month')">整月表格</button>
       <label id="daySelWrap">日期：
-        <select id="daySel" onchange="switchEntryDay(this.value)"></select>
+        <input type="date" id="daySel" onchange="onEntryDateChange(this.value)">
+        <button class="mini" onclick="entryDayShift(-1)" title="前一天">◀</button>
+        <button class="mini" onclick="entryDayShift(1)" title="后一天">▶</button>
       </label>
       <span class="hint" id="dayHint"></span>
     </div>
@@ -431,6 +436,10 @@ function backfillUsage(days,prms){
 
 /* ===== 按天录入视图 ===== */
 var entryMode='day',entryDay=null;
+/* 日期选择器辅助：日号(1..31) ↔ 'YYYY-MM-DD'（与称重页等 <input type=date> 同一填写方式；看板与录入两个脚本块共用，须在第一个块定义） */
+function monthDays(m){var p=m.split('-');return new Date(+p[0],+p[1],0).getDate()}
+function dayToDate(d){return DATA.month+'-'+String(d).padStart(2,'0')}
+function dateToDay(s){if(!s)return null;var p=s.split('-');return (p.length===3&&DATA.month===p[0]+'-'+p[1])?Number(p[2]):null}
 function latestEntryDay(){
   var m=0;
   for(var d=1;d<=31;d++)if(DATA.days[d]&&Object.keys(DATA.days[d]).length)m=d;
@@ -452,10 +461,14 @@ function buildDayTable(d){
   });
   s+='</tbody></table>';
   document.getElementById('dayBox').innerHTML=s;
-  document.getElementById('daySel').value=String(d);
+  var ds=document.getElementById('daySel');
+  ds.min=DATA.month+'-01';ds.max=DATA.month+'-'+monthDays(DATA.month);ds.value=dayToDate(d);
   document.getElementById('dayHint').textContent=DATA.month.replace('-','/')+'/'+d+' · 每个规格只填「领进」「库存」，其余自动算';
 }
 function switchEntryDay(v){v=+v||1;try{saveData(true)}catch(e){}buildDayTable(v);fillEntry();recalcAll()}
+/* 数据录入的日期选择（与报废·脱节页同款：<input type=date> + ◀▶ 前后一天） */
+function onEntryDateChange(s){var d=dateToDay(s);if(d==null){document.getElementById('daySel').value=dayToDate(entryDay);return}switchEntryDay(d)}
+function entryDayShift(n){var d=entryDay+n,md=monthDays(DATA.month);if(d<1)d=1;if(d>md)d=md;if(d!==entryDay)switchEntryDay(d)}
 function setEntryMode(m){
   entryMode=m;
   document.getElementById('dayBox').style.display=(m==='day'?'':'none');
@@ -838,10 +851,6 @@ function viewRange(){
   return {from:f,to:l,auto:true};
 }
 function saveView(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
-/* 日期选择器辅助：日号(1..31) ↔ 'YYYY-MM-DD'（与称重页等 <input type=date> 同一填写方式） */
-function monthDays(m){var p=m.split('-');return new Date(+p[0],+p[1],0).getDate()}
-function dayToDate(d){return DATA.month+'-'+String(d).padStart(2,'0')}
-function dateToDay(s){if(!s)return null;var p=s.split('-');return (p.length===3&&DATA.month===p[0]+'-'+p[1])?Number(p[2]):null}
 function buildViewBar(){
   var f=document.getElementById('viewDay');
   if(!f)return;
@@ -1151,7 +1160,6 @@ function loadDemo(){
 /* ================= 启动 ================= */
 buildEntryTable();
 buildParamTable();
-(function(){var s=document.getElementById('daySel'),h='';for(var d=1;d<=31;d++)h+='<option value="'+d+'">'+d+'日</option>';s.innerHTML=h})();
 loadEntry();
 if(new URLSearchParams(location.search).get('tab')==='entry')switchTab('entry');
 if(new URLSearchParams(location.search).get('tab')==='report')switchTab('report');
