@@ -251,7 +251,7 @@ button.danger:hover{background:#fdf1f1}
       <button class="danger" onclick="clearEntry()">清空本表</button>
       <span id="autoSaveTip" style="font-size:12.5px;color:#8a94a6"></span>
     </div>
-    <div class="entrytip"><b>填写说明（按天录入 · 用量自动算）：</b>选好日期，每个规格只填「领进(卷)」「库存(卷)」两个数——库存是<b>当天早上盘点</b>的结存卷数（期初）。<b>「用量」不用填</b>：系统自动按「当日库存＋当日领进−次日早上盘出的库存」推算，<b>次日盘完库存后，前一天的用量自动回填</b>，不存在手填和盘点两个口径，看板、日报、勾稽天然一致。金额＝卷数×单价、公斤＝卷数×重量（单价/重量在「规格参数」表填一次）。要回改历史数据点「整月表格」切换；输入后 1.5 秒自动保存并刷新看板。</div>
+    <div class="entrytip"><b>填写说明（按天录入 · 用量自动算）：</b>选好日期，每个规格只填「领进(卷)」「库存(卷)」两个数——库存是<b>当天早上盘点</b>的结存卷数（期初）。<b>「用量」不用填</b>：系统自动按「当日库存＋当日领进−次日早上盘出的库存」推算，<b>次日盘完库存后，前一天的用量自动回填</b>，不存在手填和盘点两个口径，看板、日报、勾稽天然一致。金额＝卷数×重量×单价、公斤＝卷数×重量（单价按元/公斤、重量按公斤/卷，在「规格参数」表填一次）。要回改历史数据点「整月表格」切换；输入后 1.5 秒自动保存并刷新看板。</div>
   </div>
 </div>
 <div id="entryStatus"></div>
@@ -406,25 +406,26 @@ function backfillUsage(days,prms){
       var old=(DATA.days[d]||{})[sp.id]||{};
       var nxt=days[d+1]&&days[d+1][sp.id];
       var pr=P[sp.id]||{},price=(pr&&pr.price>0)?pr.price:null,wt=(pr&&pr.wt>0)?pr.wt:null;
+      var unit=(price!=null&&wt!=null)?Math.round(price*wt*100)/100:null;  /* 元/公斤×公斤/卷=元/卷 */
       if(c.kc!=null&&nxt&&nxt.kc!=null){
         /* 领进留空＝当天没领进，按 0 推算；只要求当日库存+次日库存都在 */
         var rjv=(c.rj!=null)?c.rj:0;
         var rv=Math.round((c.kc+rjv-nxt.kc)*100)/100;
         if(rv>=0){
           c.ry=rv;
-          if(price!=null){c.yong=Math.round(c.ry*price*100)/100;c.kcMoney=Math.round(c.kc*price*100)/100;}
-          if(price!=null&&c.rj!=null)c.jin=Math.round(c.rj*price*100)/100;
+          if(unit!=null){c.yong=Math.round(c.ry*unit*100)/100;c.kcMoney=Math.round(c.kc*unit*100)/100;}
+          if(unit!=null&&c.rj!=null)c.jin=Math.round(c.rj*unit*100)/100;
           c.ryPend=false;
         }else{
           /* 算出负数＝领进漏填或次日晨盘没盘完，不落负值，按待核处理 */
           if(c.ry==null&&old.ry!=null)c.ry=old.ry;
-          if(c.ry!=null&&price!=null)c.yong=Math.round(c.ry*price*100)/100;
+          if(c.ry!=null&&unit!=null)c.yong=Math.round(c.ry*unit*100)/100;
           else if(c.ry==null&&c.yong==null&&old.yong!=null)c.yong=old.yong;
           c.ryPend=true;
         }
       }else{
         if(c.ry==null&&old.ry!=null)c.ry=old.ry;
-        if(c.ry!=null&&price!=null)c.yong=Math.round(c.ry*price*100)/100;
+        if(c.ry!=null&&unit!=null)c.yong=Math.round(c.ry*unit*100)/100;
         else if(c.ry==null&&c.yong==null&&old.yong!=null)c.yong=old.yong;
         if(c.kc!=null||c.rj!=null)c.ryPend=true;  /* 当天已有数据但用量还没法确定 */
 
@@ -544,11 +545,12 @@ function deriveVals(sp,rj,ry,kc,kgIn,jinIn,yongIn,kcIn,pr){
   if(ry!=null)o.ry=ry;
   if(kc!=null)o.kc=kc;
   var price=(pr&&pr.price>0)?pr.price:null, wt=(pr&&pr.wt>0)?pr.wt:null;
-  if(rj!=null&&price!=null)o.jin=Math.round(rj*price*100)/100;
+  var unit=(price!=null&&wt!=null)?Math.round(price*wt*100)/100:null;  /* 单价为元/公斤 → 每卷金额 = 重量×单价 */
+  if(rj!=null&&unit!=null)o.jin=Math.round(rj*unit*100)/100;
   else if(jinIn!=null)o.jin=jinIn;
-  if(ry!=null&&price!=null)o.yong=Math.round(ry*price*100)/100;
+  if(ry!=null&&unit!=null)o.yong=Math.round(ry*unit*100)/100;
   else if(yongIn!=null)o.yong=yongIn;
-  if(kc!=null&&price!=null)o.kcMoney=Math.round(kc*price*100)/100;
+  if(kc!=null&&unit!=null)o.kcMoney=Math.round(kc*unit*100)/100;
   else if(kcIn!=null)o.kcMoney=kcIn;
   if(sp.grp==='sec'&&rj!=null&&wt!=null)o.kg=Math.round(rj*wt*100)/100;
   return o;
@@ -618,21 +620,21 @@ function fillParamInputs(){
     if(we)we.value=(pr.wt==null?'':pr.wt);
   });
 }
-function onParamInput(){onInputAuto()}
+function onParamInput(){recalcAll();onInputAuto()}  /* 改单价/重量立即重算金额（recalcAll 同时刷新整月合计与当日明细） */
 function updateParamBadges(){
   SPECS.forEach(function(sp){
     var pr=(DATA.params||{})[sp.id]||{};
     var b=document.getElementById('pb_'+sp.id);
-    if(b)b.style.display=((pr.price==null||!(pr.price>0))?'inline':'none');
+    if(b)b.style.display=((pr.price==null||!(pr.price>0)||pr.wt==null||!(pr.wt>0))?'inline':'none');
   });
 }
 function buildParamTable(){
-  var s='<table class="params"><thead><tr><th>规格（固定参数，填一次即可）</th><th>单价(元/卷)</th><th>重量(公斤/卷)</th><th>本月累计卷数</th></tr></thead><tbody>';
+  var s='<table class="params"><thead><tr><th>规格（固定参数，填一次即可）</th><th>单价（元/公斤）</th><th>重量(公斤/卷)</th><th>本月累计卷数</th></tr></thead><tbody>';
   SPECS.forEach(function(sp){
     var pr=(DATA.params||{})[sp.id]||{};
-    var miss=(pr.price==null||!(pr.price>0));
-    s+='<tr class="'+(sp.grp==='new'?'grp-new':'grp-sec')+'"><td><i class="pdot" style="background:'+sp.color+'"></i>'+sp.name+' <b id="pb_'+sp.id+'" style="color:#c2410c;font-size:11px;display:'+(miss?'inline':'none')+'">未填单价</b></td>'
-      +'<td><input type="number" min="0" step="any" id="p_'+sp.id+'_price" oninput="onParamInput()" placeholder="元/卷"></td>'
+    var miss=(pr.price==null||!(pr.price>0)||pr.wt==null||!(pr.wt>0));
+    s+='<tr class="'+(sp.grp==='new'?'grp-new':'grp-sec')+'"><td><i class="pdot" style="background:'+sp.color+'"></i>'+sp.name+' <b id="pb_'+sp.id+'" style="color:#c2410c;font-size:11px;display:'+(miss?'inline':'none')+'">未填单价/重量</b></td>'
+      +'<td><input type="number" min="0" step="any" id="p_'+sp.id+'_price" oninput="onParamInput()" placeholder="元/公斤"></td>'
       +'<td><input type="number" min="0" step="any" id="p_'+sp.id+'_wt" oninput="onParamInput()" placeholder="公斤/卷"></td>'
       +'<td id="pr_sum_'+sp.id+'">—</td></tr>';
   });
@@ -661,8 +663,8 @@ function usageBalance(sp,d){
   if(kcNext==null)return {ok:false,reason:'待次日盘点',cur:cur,kcV:kcV,rjV:rjV,kcNext:kcNext,manualVol:mVol,manualMoney:mMoney};
   var vol=Math.round((kcV+rjV-kcNext)*100)/100;
   if(vol<0)return {ok:false,reason:'推算为负·领进漏填或次日未盘完',cur:cur,kcV:kcV,rjV:rjV,kcNext:kcNext,manualVol:mVol,manualMoney:mMoney};
-  var pr=(DATA.params||{})[sp.id]||{}, price=pr.price>0?pr.price:null;
-  var money=(price!=null)?Math.round(vol*price*100)/100:null;
+  var pr=(DATA.params||{})[sp.id]||{}, price=pr.price>0?pr.price:null, wt=pr.wt>0?pr.wt:null;
+  var money=(price!=null&&wt!=null)?Math.round(vol*price*wt*100)/100:null;
   return {ok:true,vol:vol,money:money,kcV:kcV,rjV:rjV,kcNext:kcNext,
           manualVol:mVol,manualMoney:mMoney,cur:cur};
 }
@@ -1154,7 +1156,7 @@ function loadDemo(){
     {d:5,r:{s800g:{ry:54},s800r:{rj:55,ry:33},s800b:{ry:20},s1050e:{ry:21}}}
   ];
   seed.forEach(function(x){DATA.days[x.d]=x.r});
-  DATA.params={s800g:{price:325,wt:18},s800r:{price:338,wt:18},s800y:{price:312,wt:17.5},s800b:{price:345,wt:18.5},s600r:{price:236,wt:11},s1000r:{price:402,wt:25},s1050r:{price:425,wt:26.5},s960r:{price:388,wt:23},s1000e:{price:128,wt:8},s1050e:{price:136,wt:9.6},s960e:{price:118,wt:8.4}};
+  DATA.params={s800g:{price:18.06,wt:18},s800r:{price:18.78,wt:18},s800y:{price:17.83,wt:17.5},s800b:{price:18.65,wt:18.5},s600r:{price:21.45,wt:11},s1000r:{price:16.08,wt:25},s1050r:{price:16.04,wt:26.5},s960r:{price:16.87,wt:23},s1000e:{price:16,wt:8},s1050e:{price:14.17,wt:9.6},s960e:{price:14.05,wt:8.4}};
 }
 
 /* ================= 启动 ================= */
