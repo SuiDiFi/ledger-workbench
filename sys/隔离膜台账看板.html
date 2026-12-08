@@ -117,6 +117,7 @@ button.danger:hover{background:#fdf1f1}
 .entrytip{font-size:12px;color:#8a94a6;margin:8px 0 0}
 .viewbar{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #d5dce6;border-radius:8px;padding:8px 14px;margin:0 0 14px;font-size:13px;color:#3a4656;flex-wrap:wrap}
 .viewbar select{border:1px solid #d0d8e2;border-radius:6px;padding:4px 8px;font-size:13px;color:#25406a;background:#fff}
+.viewbar input[type=date]{border:1px solid #d0d8e2;border-radius:6px;padding:4px 8px;font-size:13px;color:#25406a;background:#fff;font-family:inherit}
 .viewbar .mini{background:#f1f5fa;border:1px solid #d0d8e2;border-radius:6px;padding:5px 12px;font-size:12.5px;color:#25406a;cursor:pointer}
 .viewbar .mini:hover{background:#e4ebf5;border-color:#b9c6d8}
 </style>
@@ -138,9 +139,9 @@ button.danger:hover{background:#fdf1f1}
   <div class="tabpane" id="tabReport">
     <div class="viewbar" style="flex-wrap:wrap;gap:8px">
       <b>汇报范围</b>
-      <select id="rptFrom" onchange="setRptView()"></select>
+      <input type="date" id="rptFrom" onchange="setRptView()">
       <span style="color:#8a94a6">~</span>
-      <select id="rptTo" onchange="setRptView()"></select>
+      <input type="date" id="rptTo" onchange="setRptView()">
       <button class="mini" onclick="setRptViewAuto()">只看有数据</button>
       <button class="mini" onclick="setRptViewAll()">整月 1~31</button>
       <span id="rptRangeInfo" style="font-size:12px;color:#8a94a6"></span>
@@ -178,12 +179,8 @@ button.danger:hover{background:#fdf1f1}
   <!-- ============ 看板 ============ -->
   <div class="tabpane active" id="tabDash">
     <div class="viewbar">
-      <b>查看范围</b>
-      <select id="viewFrom" onchange="setView()"></select>
-      <span style="color:#8a94a6">~</span>
-      <select id="viewTo" onchange="setView()"></select>
-      <button class="mini" onclick="setViewAuto()">只看有数据</button>
-      <button class="mini" onclick="setViewAll()">整月 1~31</button>
+      <b>日期</b>
+      <input type="date" id="viewDay" onchange="setView()">
       <span id="viewInfo" style="font-size:12px;color:#8a94a6"></span>
     </div>
     <div class="kpis">
@@ -658,10 +655,10 @@ function usageBalance(sp,d){
 }
 function renderBalance(){
   var el=document.getElementById('balTable');if(!el)return;
-  var R=viewRange(), mNum=DATA.month.split('-')[1];
+  var D=viewDay(), mNum=DATA.month.split('-')[1];
   var h='<table class="rpt"><thead><tr><th>日期</th><th>规格</th><th>当日库存(卷)</th><th>当日领进(卷)</th><th>次日库存(卷)</th><th>推算用量(卷)</th><th>手填用量(卷)</th><th>差额(卷)</th><th>推算用量(元)</th></tr></thead><tbody>';
   var any=false, sumCalc=0,sumManual=0;
-  for(var d=R.from;d<=R.to;d++){
+  for(var d=D;d<=D;d++){
     if(!DATA.days[d])continue;
     SPECS.forEach(function(sp){
       var b=usageBalance(sp,d);
@@ -686,7 +683,7 @@ function renderBalance(){
     h+='<tfoot><tr><td colspan="5">合计（可推算的规格）</td><td>'+fmtY(sumCalc)+' 卷</td><td>'+fmtY(sumManual)+' 卷</td><td>'+fmtY(Math.round((sumCalc-sumManual)*100)/100)+' 卷</td><td>—</td></tr></tfoot>';
   }
   h+='</table>';
-  el.innerHTML=any?h:'<div style="padding:22px;text-align:center;color:#98a2b3">该范围内没有可勾稽的数据 —— 在「数据录入」页填写库存/领进后保存即可</div>';
+  el.innerHTML=any?h:'<div style="padding:22px;text-align:center;color:#98a2b3">'+mNum+'月'+D+'日 没有可勾稽的数据 —— 在「数据录入」页填写库存/领进后保存即可</div>';
 }
 function monthTotals(f,t){
   if(f==null){var R=viewRange();f=R.from;t=R.to}
@@ -824,37 +821,48 @@ function drawStacked(elId,labels,vals,opts){
 }
 
 /* ================= 看板渲染 ================= */
-function viewRange(){
+/* 看板按「天」查看：勾稽表只看所选日；指标/趋势图固定整月有数据的天，不随日期变 */
+function viewDay(){
   var v=DATA.view||{};
+  var d=Number(v.day)||0;
+  if(d>=1&&d<=31)return d;
+  /* 默认 = 最新有数据的天 */
+  var last=0;for(var i=1;i<=31;i++)if(DATA.days[i])last=i;
+  return last||1;
+}
+function viewRange(){
+  /* 趋势图用的月内数据范围：第1个有数据的天 ~ 最后一个有数据的天（无数据则整月） */
   var f=null,l=null;
   for(var d=1;d<=31;d++){if(DATA.days[d]){if(f==null)f=d;l=d}}
   if(f==null){f=1;l=31}
-  var from=v.from||f,to=v.to||l;
-  if(to<from)to=from;
-  from=Math.max(1,Math.min(31,from));to=Math.max(1,Math.min(31,to));
-  return {from:from,to:to,auto:!v.from&&!v.to};
+  return {from:f,to:l,auto:true};
 }
 function saveView(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}}
+/* 日期选择器辅助：日号(1..31) ↔ 'YYYY-MM-DD'（与称重页等 <input type=date> 同一填写方式） */
+function monthDays(m){var p=m.split('-');return new Date(+p[0],+p[1],0).getDate()}
+function dayToDate(d){return DATA.month+'-'+String(d).padStart(2,'0')}
+function dateToDay(s){if(!s)return null;var p=s.split('-');return (p.length===3&&DATA.month===p[0]+'-'+p[1])?Number(p[2]):null}
 function buildViewBar(){
-  var f=document.getElementById('viewFrom'),t=document.getElementById('viewTo');
-  if(f&&f.options.length===0){for(var d=1;d<=31;d++){f.add(new Option(d+'日',d));t.add(new Option(d+'日',d))}}
+  var f=document.getElementById('viewDay');
+  if(!f)return;
+  var md=monthDays(DATA.month);
+  f.min=DATA.month+'-01';f.max=DATA.month+'-'+md;
 }
 function syncViewBar(){
   buildViewBar();
-  var R=viewRange();
-  var fe=document.getElementById('viewFrom'),te=document.getElementById('viewTo');
-  if(fe){fe.value=R.from;te.value=R.to}
+  var D=viewDay();
+  var fe=document.getElementById('viewDay');
+  if(fe)fe.value=dayToDate(D);
   var info=document.getElementById('viewInfo');
-  if(info)info.textContent=R.from+'日 ~ '+R.to+'日'+(R.auto?'（自动·有数据的天）':'');
+  if(info)info.textContent='当前查看 '+DATA.month.split('-')[1]+'月'+D+'日'+(D===viewRange().to?'（最新有数据的天）':'');
 }
 function setView(){
-  var f=Number(document.getElementById('viewFrom').value),t=Number(document.getElementById('viewTo').value);
-  if(t<f)t=f;
-  DATA.view={from:f,to:t};
+  var fe=document.getElementById('viewDay');
+  var d=dateToDay(fe&&fe.value);
+  if(d==null){syncViewBar();return}
+  DATA.view={day:d};
   saveView();syncViewBar();renderDash();
 }
-function setViewAuto(){DATA.view={};saveView();syncViewBar();renderDash()}
-function setViewAll(){DATA.view={from:1,to:31};saveView();syncViewBar();renderDash()}
 function renderDash(){
   var R=viewRange();
   renderBalance();
@@ -881,10 +889,10 @@ function renderDash(){
     var t=dayTot(d);jin.push(t.jin);yong.push(t.yong);kucun.push(t.kc);
     if(t.any){last=d}
   }
-  var lt=dayTot(last);
-  document.getElementById('dayLatest').innerHTML=last>0
-    ?('最新数据日 <b>'+DATA.month.split('-')[1]+'/'+last+'</b> —— 当日领进 <b>'+fmtY(lt.jin)+'</b> 元 · 当日用量 <b>'+fmtY(lt.yong)+'</b> 元 · 当日库存 <b>'+fmtY(lt.kc)+'</b> 元')
-    :'暂无数据 —— 到「数据录入」页填写后保存即可';
+  var D=viewDay(),dt=dayTot(D);
+  document.getElementById('dayLatest').innerHTML=DATA.days[D]
+    ?('所选日期 <b>'+DATA.month.split('-')[1]+'/'+D+'</b> —— 当日领进 <b>'+fmtY(dt.jin)+'</b> 元 · 当日用量 <b>'+fmtY(dt.yong)+'</b> 元 · 当日库存 <b>'+fmtY(dt.kc)+'</b> 元')
+    :'所选日期 <b>'+DATA.month.split('-')[1]+'/'+D+'</b> 暂无数据 —— 到「数据录入」页填写后保存即可';
   drawGrouped('dayChart',labels,[
     {name:'当日领进金额',color:'#2f80ed',values:jin},
     {name:'当日用量金额',color:'#e6792a',values:yong},
@@ -987,14 +995,17 @@ function rptViewRange(){
 function buildRptViewBar(){
   var f=document.getElementById('rptFrom'),t=document.getElementById('rptTo');
   if(!f||!t)return;
-  if(f.options.length===0){for(var d=1;d<=31;d++){f.add(new Option(d+'日',d));t.add(new Option(d+'日',d))}}
+  var md=monthDays(DATA.month);
+  f.min=t.min=DATA.month+'-01';f.max=t.max=DATA.month+'-'+md;
   var R=rptViewRange();
-  f.value=R.from;t.value=R.to;
+  f.value=dayToDate(R.from);t.value=dayToDate(R.to);
   var info=document.getElementById('rptRangeInfo');
   if(info)info.textContent=R.from+'日 ~ '+R.to+'日'+(R.auto?'（自动·有数据的天）':'');
 }
 function setRptView(){
-  var f=Number(document.getElementById('rptFrom').value),t=Number(document.getElementById('rptTo').value);
+  var fe=document.getElementById('rptFrom'),te=document.getElementById('rptTo');
+  var f=dateToDay(fe&&fe.value),t=dateToDay(te&&te.value);
+  if(f==null||t==null){buildRptViewBar();return}
   if(t<f)t=f;
   DATA.rptView={from:f,to:t};
   saveView();renderReport();
