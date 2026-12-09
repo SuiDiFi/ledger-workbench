@@ -1144,6 +1144,41 @@ function checkComposed(name, viewFile, engineFile, body) {
     else fail("badge name warn & candidates", JSON.stringify({ hasYing: wh4.records && wh4.records.some((r) => r.n === "应刭"), c104, warnCount: rp4.plan && rp4.plan.warnCount, nc1: { ok: nc1.ok, gc: nc1.gc, hasDayKq: nc1.hasDayKq, top: (nc1.candidates || []).slice(0, 5) }, nc2: { ok: nc2.ok, gc: nc2.gc, hasDayKq: nc2.hasDayKq, mode: nc2.mode, n: (nc2.candidates || []).length }, vw: ncVw.status, bad: ncBad.status }).slice(0, 900));
     }
 
+    // 意见 #7 追加：管理岗在岗名单由用户在页面上录 —— 名单库（pool）+ 按天名单（people）。只改传来的项；
+    // 几个人写在一起 / 不是数组 / 岗位不对 / 日期不合法都拦下；只读账号 403；记审计
+    {
+      const M7 = "2098-11-20", M7b = "2098-11-21";
+      const set = (b) => jpost("/api/workhour/mgmt", b);
+      const mg = async () => (await jget("/api/workhour/data")).mgmt;
+      const s1 = await set({ date: M7, people: { "担当": ["张担当", "李担当", "张担当"], "值班长": ["王值班"] }, pool: { "担当": ["张担当", "李担当", "赵担当"], "值班长": ["王值班"] } });
+      const g1 = await mg();
+      const s2 = await set({ date: M7b, people: { "值班长": [] } });     // 只传值班长：这天担当不录，仍是「未录」
+      const g2 = await mg();
+      const s3 = await set({ pool: { "担当": ["张担当"] } });            // 名单库整份替换；没传的岗位不动
+      const g3 = await mg();
+      const s4 = await set({ date: M7, actual: { "担当": 5 } });        // 早先手填的实到照旧能存；录了名单的以名单为准（页面取数）
+      const g4 = await mg();
+      const stored = JSON.parse((await lsVal("workhour_mgmt_v1")) || "{}");
+      const bads7 = [
+        [{ date: "2026-13-45", people: { "担当": ["甲"] } }, "日期不合法"], [{ date: M7, people: { "组长": ["甲"] } }, "岗位不对"], [{ date: M7, people: { "担当": "张三" } }, "不是数组"],
+        [{ date: M7, people: { "担当": ["张三、李四"] } }, "几个人写在一起"], [{ date: M7, people: { "担当": [""] } }, "空姓名"], [{ date: M7, people: { "担当": [123] } }, "不是文字"],
+        [{ date: M7, people: { "担当": ["甲".repeat(21)] } }, "超过 20 个字"], [{ pool: { "值班长": ["乙、丙"] } }, "名单库几个人写在一起"], [{ pool: { "担当": "甲" } }, "名单库不是数组"],
+      ];
+      const res7 = []; for (const [b, name] of bads7) { const r = await set(b); if (r.ok !== false || !r.error) res7.push(name + " → " + JSON.stringify(r).slice(0, 60)); }
+      const st7 = await fetch(BASE + "/api/workhour/mgmt", { method: "POST", headers: hdr, body: JSON.stringify({ date: M7, people: { "担当": ["张三、李四"] } }) });
+      const vw7 = await fetch(BASE + "/api/workhour/mgmt", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: JSON.stringify({ date: M7, people: { "担当": ["甲"] } }) });
+      const g5 = await mg();
+      const audit7 = await jget("/api/admin/audit?limit=400");
+      if (s1.ok && g1.people[M7] && g1.people[M7]["担当"].join() === "张担当,李担当" && g1.people[M7]["值班长"].join() === "王值班" && g1.pool["担当"].join() === "张担当,李担当,赵担当"
+        && g2.people[M7b] && Array.isArray(g2.people[M7b]["值班长"]) && g2.people[M7b]["值班长"].length === 0 && !("担当" in g2.people[M7b]) && g2.people[M7]["担当"].length === 2
+        && g3.pool["担当"].join() === "张担当" && g3.pool["值班长"].join() === "王值班" && g3.people[M7]["担当"].length === 2
+        && g4.actual[M7] && g4.actual[M7]["担当"] === 5 && g4.people[M7]["担当"].length === 2 && stored.pool && stored.people && stored.actual
+        && !res7.length && st7.status === 400 && vw7.status === 403 && g5.people[M7]["担当"].length === 2
+        && audit7.logs.some((l) => l.action === "workhour_mgmt" && /在岗/.test(l.detail || "")))
+        ok("意见 #7 追加（管理岗名单由用户录入）：POST /api/workhour/mgmt 存名单库 pool + 按天名单 people（去重、只改传来的岗位、名单库整份替换），早先手填的 actual 兼容保留；9 种不合法写法 400；只读账号 403；记审计");
+      else fail("workhour mgmt names", JSON.stringify({ s1, p1: g1.people && g1.people[M7], pool1: g1.pool && g1.pool["担当"], b: g2.people && g2.people[M7b], pool3: g3.pool && g3.pool["担当"], act4: g4.actual && g4.actual[M7], res7, st: st7.status, vw: vw7.status, keys: Object.keys(g1) }).slice(0, 900));
+    }
+
     /* ===== 考勤识别存疑：拿不准的格子写成「？」并带原图裁片（review）、拿不准的姓名（nameReview）→ 页面读出来校准；
        导入的姓名按历史考勤自动校准；格子一改就算校准过并记日志（写入 AI 可读）；维持「？」；姓名存疑指定是谁（并入 / 改名 / 没错）；
        队伍班组变了的确认；撤销批次时存疑记录一起恢复。月份用 2099-08 ~ 2099-10 ===== */
