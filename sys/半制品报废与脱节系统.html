@@ -477,8 +477,9 @@ function seedDB(){
 }
 function normalize(){
   if(!DB.v) DB.v=1;
-  /* 2026-12 经济责任制：报废 奖3/减1.5 元每公斤，脱节奖2/减1不变；封顶从「日封顶」改为「每人每月封顶」（报废/脱节各自：奖300、减发200=风险金扣完为止） */
-  if(!DB.params) DB.params={ sLow:3,sHigh:1.5,sCapLow:300,sCapHigh:200,dLow:2,dHigh:1,dCapLow:300,dCapHigh:200,aux:0.6,risk:200 };
+  /* 2026-12 经济责任制：报废 奖3/减1.5 元每公斤（单笔不封顶，月封顶 奖300/减200=风险金扣完为止）；
+     脱节 奖2/减1 元每分钟，日封顶 奖60/减30，月封顶 奖1800/减400 */
+  if(!DB.params) DB.params={ sLow:3,sHigh:1.5,sCapLow:300,sCapHigh:200,dLow:2,dHigh:1,dCapLow:1800,dCapHigh:400,dCapLowDay:60,dCapHighDay:30,aux:0.6,risk:200 };
   const P=DB.params;
   ['sLow','sHigh','sCapLow','sCapHigh','dLow','dHigh','dCapLow','dCapHigh','aux','risk'].forEach(k=>{ if(P[k]==null) P[k]=0; });
   /* 旧口径自动迁移：参数仍完全是「奖2/减1、日封顶60/30」的旧默认值时，自动切到新口径（用户改过的不动，去参数设置手工调整） */
@@ -487,6 +488,10 @@ function normalize(){
     Object.assign(P,{ sLow:3, sHigh:1.5, sCapLow:300, sCapHigh:200, dCapLow:300, dCapHigh:200 });
     if(!P.risk) P.risk=200;
   }
+  /* 脱节口径细化（2026-12）：上一版给脱节也统一了月封顶 300/200，现改为 奖1800/减400，并恢复脱节的日封顶 奖60/减30（报废无日封顶、月封顶 300/200 不变） */
+  if(P.dCapLow===300&&P.dCapHigh===200){ P.dCapLow=1800; P.dCapHigh=400; }
+  if(!P.dCapLowDay) P.dCapLowDay=60;
+  if(!P.dCapHighDay) P.dCapHighDay=30;
   if(!P.risk) P.risk=200;
   if(!DB.people) DB.people=[];
   if(!DB.reasons) DB.reasons=[];
@@ -938,17 +943,18 @@ function moveShift(date, from, to, keep, qtyOnly){
 }
 
 /* ---------- 奖惩计算 ---------- */
-/* 单笔不再封顶（2026-12 经济责任制）：封顶改为「每人每月」在月度按人汇总时执行（capPersonMonth） */
+/* 报废单笔不再封顶（2026-12 经济责任制）：报废封顶只在「每人每月」汇总时执行（capPersonMonth，月封顶 奖300/减200）；脱节另有日封顶（见 calcDisc） */
 function calcScrap(si, sq, P){
   if(si==null || sq==null) return null;
   if(sq < si) return round2((si-sq)*P.sLow);
   if(sq > si) return round2(-(sq-si)*P.sHigh);
   return 0;
 }
+/* 报废单笔不封顶；脱节单日单格有日封顶（2026-12 经济责任制：奖≤dCapLowDay、减发≤dCapHighDay），月度另有按人月封顶（capPersonMonth） */
 function calcDisc(di, dq, P){
   if(di==null || dq==null) return null;
-  if(dq < di) return round2((di-dq)*P.dLow);
-  if(dq > di) return round2(-(dq-di)*P.dHigh);
+  if(dq < di) return round2(Math.min((di-dq)*P.dLow, P.dCapLowDay||0));
+  if(dq > di) return round2(-Math.min((dq-di)*P.dHigh, P.dCapHighDay||0));
   return 0;
 }
 /* 经济责任制月封顶：正数（奖励）不超过 capLow，负数（减发）不超过 capHigh——减发从风险金（risk 元/人/月）里扣，扣完为止 */
@@ -2120,7 +2126,7 @@ function renderBulletin(){
   </div>
   <div class="bb-rule">
     <b>报废</b>：低于指标 奖 ${nf(P.sLow)} 元/公斤；超指标 减发 ${nf(P.sHigh)} 元/公斤。单笔不封顶，月度按人汇总后封顶：奖 ≤ ${nf(P.sCapLow)} 元/月、减发 ≤ ${nf(P.sCapHigh)} 元/月（风险金 ${nf(P.risk)} 元/人/月内扣）。<br>
-    <b>脱节</b>：低于指标 奖 ${nf(P.dLow)} 元/分钟；超指标 减发 ${nf(P.dHigh)} 元/分钟；封顶同上（各自计算）；辅助工按主手 ×${nf(P.aux)}。
+    <b>脱节</b>：低于指标 奖 ${nf(P.dLow)} 元/分钟（日封顶 奖 ${nf(P.dCapLowDay)}）；超指标 减发 ${nf(P.dHigh)} 元/分钟（日封顶 减发 ${nf(P.dCapHighDay)}）；月度按人封顶：奖 ≤ ${nf(P.dCapLow)} / 减发 ≤ ${nf(P.dCapHigh)}；辅助工按主手 ×${nf(P.aux)}。
   </div>`;
 
   const body=`
@@ -2318,14 +2324,14 @@ function bbRuleTable(P){
   const rows=[
     ['报废 · 低于指标奖励', nf(P.sLow)+' 元/公斤', '奖励＝（指标−实际）×单价，单笔不封顶；月度按人汇总后 奖≤'+nf(P.sCapLow)+' 元'],
     ['报废 · 超指标减发', nf(P.sHigh)+' 元/公斤', '减发＝（实际−指标）×单价，从风险金（'+nf(P.risk)+' 元/人/月）内扣，月度减发≤'+nf(P.sCapHigh)+' 元'],
-    ['脱节 · 低于指标奖励（主手）', nf(P.dLow)+' 元/分钟', '奖励＝（指标−实际）×单价，单笔不封顶；月度按人汇总后 奖≤'+nf(P.dCapLow)+' 元'],
-    ['脱节 · 超指标减发（主手）', nf(P.dHigh)+' 元/分钟', '减发＝（实际−指标）×单价，月度按人汇总后 减发≤'+nf(P.dCapHigh)+' 元'],
+    ['脱节 · 低于指标奖励（主手）', nf(P.dLow)+' 元/分钟', '奖励＝（指标−实际）×单价，日封顶 '+nf(P.dCapLowDay)+' 元；月度按人汇总后 奖≤'+nf(P.dCapLow)+' 元'],
+    ['脱节 · 超指标减发（主手）', nf(P.dHigh)+' 元/分钟', '减发＝（实际−指标）×单价，日封顶 '+nf(P.dCapHighDay)+' 元；月度按人汇总后 减发≤'+nf(P.dCapHigh)+' 元'],
     ['辅助岗位系数', nf(P.aux), '辅助工奖惩＝主手奖惩×系数（脱节、报废各算）']
   ];
   return `<table class="tb"><thead><tr><th style="width:210px">项目</th><th style="width:110px">当前标准</th><th>计算方法</th></tr></thead><tbody>
     ${rows.map(r=>`<tr><td>${r[0]}</td><td class="c"><b>${r[1]}</b></td><td class="mini">${r[2]}</td></tr>`).join('')}
     <tr><td>示例：报废指标 4kg，实际 2kg</td><td class="c">${money(calcScrap(4,2,P))} 元</td><td class="mini">（4−2）×${nf(P.sLow)}＝${nf(2*P.sLow)}，单笔不封顶，月度按人汇总后封顶</td></tr>
-    <tr><td>示例：脱节指标 30 分，实际 40 分</td><td class="c">${money(calcDisc(30,40,P))} 元</td><td class="mini">（40−30）×${nf(P.dHigh)}＝${nf(10*P.dHigh)}，月度按人汇总后封顶</td></tr>
+    <tr><td>示例：脱节指标 30 分，实际 40 分</td><td class="c">${money(calcDisc(30,40,P))} 元</td><td class="mini">（40−30）×${nf(P.dHigh)}＝${nf(10*P.dHigh)}，日封顶 ${nf(P.dCapHighDay)}；月度按人汇总后再封顶</td></tr>
   </tbody></table>`;
 }
 
@@ -2618,12 +2624,15 @@ function renderParams(){
       ${f('p_risk','风险金',P.risk,1,'元 / 人 / 月')}
       <div class="note info mini">例：指标 4kg、实际 2kg → 奖（4−2）×${nf(P.sLow)}＝${nf(2*P.sLow)} 元；单笔不封顶，月度按人汇总后封顶（奖≤${nf(P.sCapLow)}、减发≤${nf(P.sCapHigh)}）</div>
     </div></div>
-    <div class="card"><div class="card-h"><div class="card-t">脱节标准</div><span class="muted mini">辅助岗位按主手 ×${nf(P.aux)}</span></div><div class="card-b">
+    <div class="card"><div class="card-h"><div class="card-t">脱节标准</div><span class="muted mini">辅助岗位按主手 ×${nf(P.aux)} · 日封顶 + 月封顶双层</span></div><div class="card-b">
       ${f('p_dLow','低于指标 奖励单价',P.dLow,0.1,'元 / 分钟')}
       ${f('p_dHigh','超指标 减发单价',P.dHigh,0.1,'元 / 分钟')}
+      ${f('p_dCapLowDay','奖励 日封顶',P.dCapLowDay,1,'元 / 人 / 天')}
+      ${f('p_dCapHighDay','减发 日封顶',P.dCapHighDay,1,'元 / 人 / 天')}
       ${f('p_dCapLow','奖励 月封顶',P.dCapLow,1,'元 / 人 / 月')}
-      ${f('p_dCapHigh','减发 月封顶（风险金内扣）',P.dCapHigh,1,'元 / 人 / 月')}
+      ${f('p_dCapHigh','减发 月封顶',P.dCapHigh,1,'元 / 人 / 月')}
       ${f('p_aux','辅助岗位系数',P.aux,0.05,'主手 × 系数')}
+      <div class="note info mini">例：脱节指标 30 分、实际 40 分 → 减发（40−30）×${nf(P.dHigh)}＝${nf(10*P.dHigh)} 元（未超日封顶 ${nf(P.dCapHighDay)}）；月度按人汇总后再封顶（奖≤${nf(P.dCapLow)}、减发≤${nf(P.dCapHigh)}）</div>
     </div></div>
   </div>
   <div class="card">
@@ -2775,7 +2784,7 @@ function bbText(mode){
     const tie=pm.filter(p=>p.t===0).length;
     if(tie) L.push(`（另有 ${tie} 人当期持平）`);
     L.push('');
-    L.push(`【规则】报废 奖${nf(P.sLow)}/减${nf(P.sHigh)} 元每公斤，脱节 奖${nf(P.dLow)}/减${nf(P.dHigh)} 元每分钟；月封顶 奖${nf(P.sCapLow)}/减${nf(P.sCapHigh)}（报废、脱节各自，风险金${nf(P.risk)}元/人/月内扣）；辅助工×${nf(P.aux)}`);
+    L.push(`【规则】报废 奖${nf(P.sLow)}/减${nf(P.sHigh)} 元每公斤（单笔不封顶，月封顶 奖${nf(P.sCapLow)}/减${nf(P.sCapHigh)}，风险金${nf(P.risk)}元/人/月内扣），脱节 奖${nf(P.dLow)}/减${nf(P.dHigh)} 元每分钟（日封顶 奖${nf(P.dCapLowDay)}/减${nf(P.dCapHighDay)}，月封顶 奖${nf(P.dCapLow)}/减${nf(P.dCapHigh)}）；辅助工×${nf(P.aux)}`);
     L.push(`【查看明细】系统「每日公布」或车间公示栏`);
     L.push(`如有异议，请于公布当日向班组长提出核对。`);
   } else {
@@ -2813,7 +2822,7 @@ function bbText(mode){
       L.push('');
     });
     L.push(`【当日合计】报废 ${nf(dc.tot.sq,1)}/${nf(dc.tot.si,0)}kg　脱节 ${nf(dc.tot.dq,1)}/${nf(dc.tot.di,0)}分　奖惩 ${money(dc.tot.all)} 元`);
-    L.push(`【规则】报废 奖${nf(P.sLow)}/减${nf(P.sHigh)} 元每公斤，脱节 奖${nf(P.dLow)}/减${nf(P.dHigh)} 元每分钟；月封顶 奖${nf(P.sCapLow)}/减${nf(P.sCapHigh)}（报废、脱节各自，风险金${nf(P.risk)}元/人/月内扣）；辅助工×${nf(P.aux)}`);
+    L.push(`【规则】报废 奖${nf(P.sLow)}/减${nf(P.sHigh)} 元每公斤（单笔不封顶，月封顶 奖${nf(P.sCapLow)}/减${nf(P.sCapHigh)}，风险金${nf(P.risk)}元/人/月内扣），脱节 奖${nf(P.dLow)}/减${nf(P.dHigh)} 元每分钟（日封顶 奖${nf(P.dCapLowDay)}/减${nf(P.dCapHighDay)}，月封顶 奖${nf(P.dCapLow)}/减${nf(P.dCapHigh)}）；辅助工×${nf(P.aux)}`);
   }
   return L.join('\n');
 }
@@ -4397,6 +4406,7 @@ document.addEventListener('click', e=>{
     P.sCapLow=Number($('#p_sCapLow').value)||0; P.sCapHigh=Number($('#p_sCapHigh').value)||0;
     P.dLow=Number($('#p_dLow').value)||0; P.dHigh=Number($('#p_dHigh').value)||0;
     P.dCapLow=Number($('#p_dCapLow').value)||0; P.dCapHigh=Number($('#p_dCapHigh').value)||0;
+    P.dCapLowDay=Number($('#p_dCapLowDay').value)||0; P.dCapHighDay=Number($('#p_dCapHighDay').value)||0;
     P.aux=Number($('#p_aux').value)||0;
     P.risk=Number($('#p_risk').value)||0;
     P.picks={压出:$('#pk_压出').value.trim(),带束:$('#pk_带束').value.trim(),帘布:$('#pk_帘布').value.trim(),钢丝圈:$('#pk_钢丝圈').value.trim()};
