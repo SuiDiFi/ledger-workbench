@@ -3292,12 +3292,12 @@ function sEntryHtml(){
     const r=day[m.id];
     return '<tr data-sm="'+m.id+'">'
       +'<td class="c"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+m.color+';margin-right:6px;vertical-align:1px"></i><b>'+m.name+'</b></td>'
+      +'<td class="c"><span class="ro" title="指标为固定口径，在下方设置里改">'+sf1(snum(SDB.targets[m.id]))+'</span></td>'
       +sInp('a',m.id,r,'填当班',m.name+'当班产生')
       /* 带束帘布的处理报废库存 = 剥胶报废：格子里写明，免得再去下面那行找 */
       +(m.id==='ds'
         ?'<td class="c n" title="带束帘布的处理报废库存就是剥胶报废（下面那行只填送剥胶）"><input class="cell num" data-sf="cl" data-sm="ds" type="number" step="0.1" value="'+(shas(r.cl)?sfq(r.cl):'')+'" placeholder="剥胶报废" aria-label="带束帘布处理报废库存（剥胶报废）"><div class="muted mini">= 剥胶报废</div></td>'
         :sInp('cl',m.id,r,'填处理库存',m.name+'处理报废库存'))
-      +'<td class="c"><span class="ro" title="指标为固定口径，在下方设置里改">'+sf1(snum(SDB.targets[m.id]))+'</span></td>'
       +'<td class="c n" data-sc="df:'+m.id+'"></td>'
       +sInp('ns',m.id,r,'填内损表',m.name+'内损表')
       +sInp('zh',m.id,r,'填综合办',m.name+'综合办')
@@ -3324,9 +3324,9 @@ function sEntryHtml(){
     <div class="tblwrap"><table class="tb s-stick" id="sTbl">
       <thead><tr>
         <th style="width:100px">物料</th>
+        <th style="width:72px" title="固定口径，在下方设置里改">消耗指标<br><span class="thsub">kg / 天</span></th>
         <th style="width:80px" title="本班次真实消耗，和消耗指标比的就是它">当班产生<br><span class="thsub">kg</span></th>
         <th style="width:96px" title="这次拉出去处理的历史报废，非当班产生；不并入当班产生。带束帘布的这一格 = 剥胶报废">处理报废库存<br><span class="thsub">kg · 非当班</span></th>
-        <th style="width:72px" title="固定口径，在下方设置里改">消耗指标<br><span class="thsub">kg / 天</span></th>
         <th style="width:88px" title="当班产生 − 消耗指标，正数 = 超指标">超指标<br><span class="thsub">产生 − 指标</span></th>
         <th style="width:78px" title="每日上报给内损表的总量，只用于对账">内损表<br><span class="thsub">kg</span></th>
         <th style="width:78px" title="综合办地磅实称，只用于对账">综合办<br><span class="thsub">kg</span></th>
@@ -3336,9 +3336,9 @@ function sEntryHtml(){
       <tbody>${rows}
         <tr class="sum">
           <td class="c">合计</td>
+          <td class="c n" data-sc="tTgt"></td>
           <td class="c n" data-sc="tA"></td>
           <td class="c n" data-sc="tCl"></td>
-          <td class="c n" data-sc="tTgt"></td>
           <td class="c n" data-sc="tDf"></td>
           <td class="c n" data-sc="tNs"></td>
           <td class="c n" data-sc="tZh"></td>
