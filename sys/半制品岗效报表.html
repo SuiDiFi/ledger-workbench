@@ -151,7 +151,8 @@ td.miss{color:#b45309;background:#fff8e8}
 </main>
 <script>
 /* ==== 奖惩计算（与报废·脱节系统「个人查询」同口径，自动带出；dates 可传日期子集用于周视图）
-   2026-12 经济责任制：单笔不封顶，封顶在「每人每月」汇总时执行（报废/脱节各自：奖≤sCapLow/dCapLow、减发≤sCapHigh/dCapHigh）==== */
+   2026-12 经济责任制：报废单笔不封顶、脱节单日封顶（奖60/减30），封顶在「每人每月」汇总时再执行
+   （报废：奖≤sCapLow300/减发≤sCapHigh200；脱节：奖≤dCapLow1800/减发≤dCapHigh400）==== */
 window.RewardCalc=function(DB,dates){
 const rxPad2=n=>String(n).padStart(2,'0');
 function rxPeekRec(date,tid){return DB.recs[date+'|'+tid]||null;}
@@ -172,8 +173,9 @@ function rxCalcScrap(si, sq, P){
 
 function rxCalcDisc(di, dq, P){
   if(di==null || dq==null) return null;
-  if(dq < di) return rxRound((di-dq)*P.dLow);
-  if(dq > di) return rxRound(-(dq-di)*P.dHigh);
+  /* 脱节单日单格有日封顶（2026-12 经济责任制：奖≤dCapLowDay、减发≤dCapHighDay），与报废·脱节系统 calcDisc 同口径 */
+  if(dq < di) return rxRound(Math.min((di-dq)*P.dLow, P.dCapLowDay||0));
+  if(dq > di) return rxRound(-Math.min((dq-di)*P.dHigh, P.dCapHighDay||0));
   return 0;
 }
 
