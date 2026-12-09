@@ -185,6 +185,8 @@ select.inp{padding-right:26px;cursor:pointer}
 .tb input.num{-moz-appearance:textfield;appearance:textfield}
 .tb input.cell::placeholder{color:#c3cddb;font-size:11.5px}
 /* 指标列：固定值（只读），浅灰底，一眼看出不能改 */
+/* 解锁改指标时（🔒 解锁后）：报废指标格淡黄底，提示当前处于解锁编辑状态 */
+.ind-open{background:#fffbeb!important;border-color:#f0b429}
 .tb span.ro{
   display:inline-block;min-width:36px;padding:2px 5px;border-radius:5px;
   background:#f1f5f9;color:#475569;font-weight:700;font-variant-numeric:tabular-nums
@@ -439,7 +441,7 @@ const FIX1104 = {"2026-11-03|0":{"o":"顾洪能","s":2,"d":91.8,"a1":"王杰","a
 const TID = {SH:0,PJ:1,PT:2,GP:3,MID:4,RT:5,SI:6,DI:7};
 
 let DB = null;
-let UI = {v:'entry', ed:'', esh:'早', bd:'', bsh:'all', mt:'person', pq:'', showAll:false, pdate:''};
+let UI = {v:'entry', ed:'', esh:'早', bd:'', bsh:'all', mt:'person', pq:'', showAll:false, pdate:'', indUnlock:false};
 /* 录入页列显示开关（记住上次的选择）：奖惩/行计、副手2-3、状态 */
 try{ UI.ecols = Object.assign({bonus:false, helper:false, state:false}, JSON.parse(localStorage.getItem('badge_ecols')||'{}')); }
 catch(e){ UI.ecols = {bonus:false, helper:false, state:false}; }
@@ -790,12 +792,16 @@ function migrateTpl(){
   const newTpl = JSON.parse(JSON.stringify(SNAPSHOT.tpl));
   const oldByKey = {};
   oldTpl.forEach(t=>{ const k=tplKey(t); if(!(k in oldByKey)) oldByKey[k]=t; });
-  /* 结构用新版；指标一律用新版固定值；默认原因、组别沿用本机已改的值 */
+  /* 结构用新版；指标：解锁改过（__indCustom）的沿用本机已改的值，否则用新版固定值；默认原因、组别沿用本机已改的值 */
   newTpl.forEach(t=>{
     const o = oldByKey[tplKey(t)];
     if(!o) return;
     if(o.r!=null) t.r=o.r;
     if(o.gp) t.gp=o.gp;
+    if(DB.__indCustom){
+      if(o.si!=null) t.si=o.si;
+      if(o.di!=null) t.di=o.di;
+    }
   });
   const idxOf = {};
   newTpl.forEach((t,i)=>{ const k=tplKey(t); if(!(k in idxOf)) idxOf[k]=i; });
@@ -844,9 +850,10 @@ function migrateTpl(){
   flushSave();
   return true;
 }
-/* 指标是固定值：每次打开都以文件内置台账为准，把浏览器里存的历史指标对齐回去。
-   这样即使以前误改过（或旧版本存过别的值），也不会让指标跑偏。返回是否改过。 */
+/* 指标默认锁定，以文件内置台账为准；但在「今日填报」点 🔒 解锁改过（DB.__indCustom）就沿用改过的值，不再对齐回去。
+   这样 2-3 个月调一次指标时，解锁改完锁上，以后每次打开都用新指标。返回是否改过。 */
 function lockIndicators(){
+  if(DB.__indCustom) return false;
   if(!DB || !DB.tpl || !SNAPSHOT || !SNAPSHOT.tpl) return false;
   if(DB.tpl.length !== SNAPSHOT.tpl.length) return false;
   let n = 0;
@@ -1414,8 +1421,11 @@ function renderEntry(){
     <div class="card-h">
       <div class="card-t">${sh==='早'?'早班':'夜班'}填报 · ${dmdd(UI.ed)}</div>
       <span class="tag">${sh}班</span>
+      <button class="btn sm ${UI.indUnlock?'blu':''}" data-act="indLock" title="${UI.indUnlock?'指标当前已解锁：报废指标格可以直接改，改完点这里锁上':'报废指标是固定值（2-3 个月调一次）。点这里解锁，报废指标格变成可修改；改完再点一次锁上。锁上以后每次打开都以改过的指标为准'}">${UI.indUnlock?'🔓 改完点此锁上':'🔒 解锁改指标'}</button>
       <div class="sp"></div>
-      <span class="muted mini">回车＝下一行同一列 · Shift+回车＝上一行 · <b>↑↓ 上下换行 · ←→ 左右换格</b>（到行头行尾自动接上一行/下一行） · Excel 复制一列，点第一格 <b>Ctrl+V</b> 整列填入 · <b style="color:#64748b">灰底指标为固定值，不可修改</b>${dHourOn()?' · <b style="color:#1d4ed8">实际脱节手填按小时（0.65＝39 分）</b>':''}</span>
+      <span class="muted mini">回车＝下一行同一列 · Shift+回车＝上一行 · <b>↑↓ 上下换行 · ←→ 左右换格</b>（到行头行尾自动接上一行/下一行） · Excel 复制一列，点第一格 <b>Ctrl+V</b> 整列填入 · ${UI.indUnlock
+        ? '<b style="color:#b45309">🔓 指标已解锁：改「报废指标」格，奖惩与达标/超标自动重算；改完点「🔒 改完点此锁上」</b>'
+        : '<b style="color:#64748b">灰底指标为固定值，不可修改（调指标点 🔒 解锁）</b>'}${dHourOn()?' · <b style="color:#1d4ed8">实际脱节手填按小时（0.65＝39 分）</b>':''}</span>
     </div>
     <div class="tblwrap"><table class="tb${UI.ecols.bonus?' hide-bonus':''}${UI.ecols.helper?' hide-helper':''}${UI.ecols.state?' hide-state':''}" id="eTbl">
       <thead><tr>
@@ -1509,7 +1519,9 @@ function entryBody(rows,dc,sh){
       <td class="r n" data-k="q">${isEditor
         ? `<input class="cell num" type="number" step="1" data-i="${i}" data-f="q" value="${num(r.q)==null?'':num(r.q)}" placeholder="产量" style="min-width:96px">`
         : (row.q==null?'—':nf(row.q,0))}</td>
-      <td class="r n"><span class="ro" title="报废指标（kg）：固定值，不可修改">${si==null?'—':nf(si)}</span></td>
+      <td class="r n">${(UI.indUnlock&&isEditor)
+        ? `<input class="cell num ind-open" type="number" step="0.1" data-i="${i}" data-f="si" value="${t.si==null?'':t.si}" title="报废指标（kg）：已解锁，可直接改；离开格子后奖惩与达标/超标按新指标自动重算">`
+        : `<span class="ro" title="报废指标（kg）：固定值。2-3 个月调一次指标：点表头上方的 🔒 解锁后修改，改完再点锁上">${si==null?'—':nf(si)}</span>`}</td>
       <td class="r n">${isEditor
         ? `<input class="cell num" type="number" step="0.1" data-i="${i}" data-f="s" value="${num(r.s)==null?'':num(r.s)}" placeholder="${sq==null?'':nf(sq,2)}">`
         : `<span class="ro" title="本组机台自动汇总，不可手填">${sq==null?'—':nf(sq,2)}</span>`}</td>
@@ -2040,8 +2052,18 @@ function onEntryInput(el, bulk){
   const i=+el.dataset.i, f=el.dataset.f;
   /* 实际脱节按小时录：等离开格子（回车/上下左右/点别处）再换算，避免把 0.65 先当分钟存进数据 */
   if(f==='d' && dHourOn() && el.tagName==='INPUT') return;
-  /* 指标（报废/脱节）是固定值，已改为只读，不再接受修改 */
+  /* 报废指标默认锁定（见 f==='si' 分支）：解锁态才接受修改，脱节指标仍固定 */
   const r=recOf(UI.ed,i);
+  /* 报废指标（解锁态）：改的是模板指标（2-3 个月调一次），改完全部日期按新指标重算；脱节指标不在此改 */
+  if(f==='si'){
+    const tt=DB.tpl[i];
+    if(!tt || tt.rt!=='机台' || !UI.indUnlock) return;
+    const v=el.value.trim();
+    tt.si = v==='' ? null : Number(v);
+    DB.__indCustom=true;
+    save(); if(!bulk) paintEntry();
+    return;
+  }
   if(f==='r'){
     /* 原因等于模板默认值时不落记录，避免把空日期算成"已填" */
     const def=(DB.tpl[i]&&DB.tpl[i].r)||'';
@@ -4255,6 +4277,15 @@ document.addEventListener('click', e=>{
     UI.ecols[c]=!UI.ecols[c];
     try{ localStorage.setItem('badge_ecols',JSON.stringify(UI.ecols)); }catch(e){}
     renderEntry();
+  }
+  else if(act==='indLock'){
+    /* 报废指标锁：解锁后「报废指标」格可改（模板指标，2-3 个月调一次）；改完锁上，下次打开仍以改过的指标为准。
+       解锁状态只记在本页（不落库），每次打开默认锁定，忘了锁也自动锁回去。 */
+    UI.indUnlock=!UI.indUnlock;
+    renderEntry();
+    toast(UI.indUnlock
+      ? '报废指标已解锁：直接改「报废指标」格，奖惩与达标/超标自动重算；改完点「🔒 改完点此锁上」'
+      : '报废指标已锁上：恢复固定值展示，改过的指标已保存，以后打开都用新指标');
   }
   else if(act==='dHour'){
     /* 只记在本机：打开后实际脱节手填按小时，×60 后按分钟存；关掉仍按分钟 */
