@@ -1086,20 +1086,50 @@ const EDITOR_WRITE_PATHS = new Set([
 const WORKHOUR_DEFAULTS = { shiftHours: { "白班": 12, "夜班": 12 }, remindDay: 5, restDay: 6, placeholders: ["停机"] };
 
 /* ---------- 每日出勤名单的「管理岗」（意见 #7，2026-12） ----------
-   担当 / 值班长两种岗位的定员与每日实到，存 workhour_mgmt_v1（ls_store）。
+   担当 / 值班长两种岗位，存 workhour_mgmt_v1（ls_store）：
+     quotas  { 担当: 定员, 值班长: 定员 }
+     people  { 日期: { 担当: [姓名…], 值班长: [姓名…] } }   某天在岗的管理岗名单（用户 2026-12-09：群里不报管理岗，名单由他本人在页面上录）
+     pool    { 担当: [姓名…], 值班长: [姓名…] }            名单库：录过的名字留在这里，页面上点选
+     actual  { 日期: { 担当: 人数 } }                      早先按天手填的实到人数（兼容保留，页面已不再这样录）
    只给「每日出勤名单」的管理岗卡片和当日 KPI 汇报框用，不参与标准工时 / 超工时 / 加班管控的任何计算。
-   名单里出现这两种岗位时优先按名单数（kqCalOne 清洗后的记录），名单没有才读当天手工填的实到（actual）。 */
+   某天某岗位的实到取数顺序（页面 mgmtInfo）：录了名单按名单人数 → 群名单里当天有这个岗位的记录按记录数 → 早先手填的实到。 */
 const WH_MGMT_ROLES = ["担当", "值班长"];
-const WH_MGMT_DEFAULT = { quotas: { "担当": 2, "值班长": 1 }, actual: {} };
+const WH_MGMT_DEFAULT = { quotas: { "担当": 2, "值班长": 1 }, actual: {}, pool: { "担当": [], "值班长": [] }, people: {} };
+/* 一份姓名清单（写接口和读取共用）：数组里每个都是 1~20 个字的姓名（去掉空白、去重）。
+   「张三、李四」这种几个人写在一起的不算一个姓名，页面上拆开以后才提交。合法返回姓名数组，不合法返回 null；max = 最多几个人 */
+function whMgmtNames(list, max) {
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  for (let x of list) {
+    if (typeof x !== "string") return null;
+    x = x.replace(/\s+/g, "");
+    if (!x || x.length > 20 || /[\u0000-\u001f\u007f、,，;；/|]/.test(x)) return null;
+    if (!out.includes(x)) out.push(x);
+  }
+  if (out.length > max) return null;
+  return out;
+}
 /* 读出存储的 mgmt 并兜底：读不到 / 存坏了 / 字段缺了，都回到默认值（页面拿到的结构永远完整） */
 function whMgmtOf(raw) {
-  const out = { quotas: Object.assign({}, WH_MGMT_DEFAULT.quotas), actual: {} };
+  const out = { quotas: Object.assign({}, WH_MGMT_DEFAULT.quotas), actual: {}, pool: {}, people: {} };
+  for (const r of WH_MGMT_ROLES) out.pool[r] = [];
   if (raw && typeof raw === "object") {
     for (const r of WH_MGMT_ROLES) {
       const v = Number(raw.quotas && raw.quotas[r]);
       if (Number.isFinite(v) && v >= 0 && v <= 50) out.quotas[r] = v;
     }
     if (raw.actual && typeof raw.actual === "object") out.actual = raw.actual;
+    if (raw.pool && typeof raw.pool === "object" && !Array.isArray(raw.pool)) {
+      for (const r of WH_MGMT_ROLES) { const a = whMgmtNames(raw.pool[r], 100); if (a) out.pool[r] = a; }
+    }
+    if (raw.people && typeof raw.people === "object" && !Array.isArray(raw.people)) {
+      for (const [dt, day] of Object.entries(raw.people)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || !day || typeof day !== "object" || Array.isArray(day)) continue;
+        const o = {};
+        for (const r of WH_MGMT_ROLES) { if (Array.isArray(day[r])) { const a = whMgmtNames(day[r], 50); if (a) o[r] = a; } }
+        if (Object.keys(o).length) out.people[dt] = o;
+      }
+    }
   }
   return out;
 }
@@ -6864,14 +6894,18 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    /* 每日出勤名单「管理岗」的定员 / 实到（意见 #7）。只服务管理岗卡片和当日 KPI 汇报框，
-       不参与标准工时 / 超工时 / 加班管控的计算。请求体 { quotas?: {...}, date?: "YYYY-MM-DD", actual?: {...} }，
-       quotas 只认 担当 / 值班长（值 0~50 整数），actual 按 date 存（值 null 或 0~50 整数，null = 清除当天手填）。
+    /* 每日出勤名单「管理岗」的定员 / 在岗名单（意见 #7）。只服务管理岗卡片和当日 KPI 汇报框，
+       不参与标准工时 / 超工时 / 加班管控的计算。请求体里带哪一项改哪一项：
+         quotas  { 担当: 定员, 值班长: 定员 }               只认这两个岗位（值 0~50 整数）
+         people  { 担当: [姓名…], 值班长: [姓名…] } + date  某天在岗的名单；只改传来的岗位，空数组 = 这天录过、一个都没有
+         pool    { 担当: [姓名…], 值班长: [姓名…] }         名单库，整份替换（每个岗位最多 100 人）
+         actual  { 担当: 人数, 值班长: 人数 } + date        早先手填的实到（兼容保留；null = 清除当天手填）
        要录入权限（与 /api/workhour/settings 同一道门，只读账号在 EDITOR_WRITE_PATHS 那里被拦） */
     if (req.method === "POST" && pathname === "/api/workhour/mgmt") {
       const b = await readBody(req);
       const numOrNaN = (v) => (v === null || v === undefined || (typeof v === "string" && !v.trim()) ? NaN : Number(v));
       const badNum = (k, label) => json(res, 400, { ok: false, error: `「${k}」的${label}需为 0 ~ 50 的整数` });
+      const badDate = () => json(res, 400, { ok: false, error: "日期格式应为合法的 YYYY-MM-DD" });
       const next = whMgmtOf(await lsJson("workhour_mgmt_v1", null));
       const what = [];
       if (b.quotas !== undefined && b.quotas !== null) {
@@ -6884,9 +6918,33 @@ const server = http.createServer(async (req, res) => {
         }
         what.push(`定员 担当 ${next.quotas["担当"]} 人 / 值班长 ${next.quotas["值班长"]} 人`);
       }
+      if (b.pool !== undefined) {
+        if (!b.pool || typeof b.pool !== "object" || Array.isArray(b.pool)) return json(res, 400, { ok: false, error: "pool 应为 { 担当: [姓名…], 值班长: [姓名…] }" });
+        for (const [k, v] of Object.entries(b.pool)) {
+          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长，不认「" + k + "」" });
+          const names = whMgmtNames(v, 100);
+          if (!names) return json(res, 400, { ok: false, error: "「" + k + "」的名单库应是姓名数组（每个 1~20 个字，最多 100 人；几个人要分开写，不要写成「张三、李四」）" });
+          next.pool[k] = names;
+        }
+        what.push(`名单库 担当 ${next.pool["担当"].length} 人 / 值班长 ${next.pool["值班长"].length} 人`);
+      }
+      if (b.people !== undefined) {
+        const dt = String(b.date || "");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || isNaN(Date.parse(dt + "T00:00:00"))) return badDate();
+        if (!b.people || typeof b.people !== "object" || Array.isArray(b.people)) return json(res, 400, { ok: false, error: "people 应为 { 担当: [姓名…], 值班长: [姓名…] }" });
+        const day = Object.assign({}, next.people[dt] || {});
+        for (const [k, v] of Object.entries(b.people)) {
+          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长，不认「" + k + "」" });
+          const names = whMgmtNames(v, 50);
+          if (!names) return json(res, 400, { ok: false, error: "「" + k + "」这一天的名单应是姓名数组（每个 1~20 个字，最多 50 人；几个人要分开写，不要写成「张三、李四」）" });
+          day[k] = names;
+          what.push(dt + " 「" + k + "」在岗：" + (names.length ? names.join("、") : "无"));
+        }
+        next.people[dt] = day;
+      }
       if (b.actual !== undefined && b.actual !== null) {
         const dt = String(b.date || "");
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || isNaN(Date.parse(dt + "T00:00:00"))) return json(res, 400, { ok: false, error: "日期格式应为合法的 YYYY-MM-DD" });
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || isNaN(Date.parse(dt + "T00:00:00"))) return badDate();
         if (!b.actual || typeof b.actual !== "object" || Array.isArray(b.actual)) return json(res, 400, { ok: false, error: "actual 应为 { 担当: 实到人数, 值班长: 实到人数 }" });
         const day = Object.assign({}, next.actual[dt] || {});
         for (const [k, v] of Object.entries(b.actual)) {
