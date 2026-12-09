@@ -1103,9 +1103,10 @@ function mgDialog(focusRole){
     for(const n of d.sel[role])if(!d.pool[role].includes(n))d.pool[role].push(n);
   }
   MG_DLG=d;
-  showDialog('管理岗名单 · '+date+' '+weekday(date),'<div id="mgDlg"></div>','点一下名字 = 这一天在岗，再点取消；名字右边的 × = 从名单库删掉。确定后只保存这一天的名单。','保存',async()=>{
+  showDialog('管理岗名单 · '+date+' '+weekday(date),'<div id="mgDlg"></div>','在输入框里打名字后按回车（或直接点保存）就加进名单；点一下名字 = 这一天在岗，再点取消；名字右边的 × = 从名单库删掉。确定后只保存这一天的名单。','保存',async()=>{
     const w=MG_DLG;
     if(!w)return null;
+    mgDlgHarvest();   // 输入框里打了字但没按回车的，点保存时一并收进名单（管理员常直接点保存）
     const people={},pool={};
     for(const [role] of MG_ROLES){
       const sel=w.sel[role],had=mgNames(w.date,role);
@@ -1156,6 +1157,22 @@ function mgDlgPoolDel(el){
   d.pool[role]=d.pool[role].filter(x=>x!==el.dataset.mgN);
   d.sel[role]=d.sel[role].filter(x=>x!==el.dataset.mgN);
   mgDlgRender();
+}
+// 点「保存」时把两个输入框里打了字、但没按回车生成标签的内容也收进名单。
+// 管理员实际操作时打完字往往直接点保存，不会先按回车；不收就会被当成「名单库 0 人」存进去，看起来像录不进去。
+function mgDlgHarvest(){
+  const d=MG_DLG;if(!d)return;
+  for(const [role] of MG_ROLES){
+    const inp=$('mgInp_'+role);
+    if(!inp||!inp.value)continue;
+    const names=mgSplitNames(inp.value);
+    for(const n of names){
+      if(n.length>20){toast('「'+n+'」超过 20 个字，不像一个姓名',true);continue}
+      if(!d.pool[role].includes(n))d.pool[role].push(n);
+      if(!d.sel[role].includes(n))d.sel[role].push(n);
+    }
+    inp.value='';
+  }
 }
 function mgDlgAdd(inp){
   const d=MG_DLG;if(!d)return;
