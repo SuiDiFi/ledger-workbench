@@ -2,6 +2,7 @@
 // 轨里放得下的时候两个都没有。顺带把导航轨区域截几张图。
 // 用法：node rail-more-check.js <browser.exe> <base> <user> <pass> <outDir>
 const { spawn } = require("child_process");
+const { closeBrowser } = require("./close-browser");
 const fs = require("fs"), path = require("path"), os = require("os");
 const [exe, base, user, password, outDir] = process.argv.slice(2);
 // 这些检查会登录、点按钮、打开业务页面（报废页一打开就会写数据），只许对本地测试服务跑
@@ -31,7 +32,7 @@ const check = (name, ok, extra) => { console.log((ok ? "ok   " : "FAIL ") + name
   const evaluate = async (expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId); if (r.exceptionDetails) throw new Error("page error: " + (r.exceptionDetails.exception && r.exceptionDetails.exception.description || r.exceptionDetails.text)); return r.result.value; };
   const viewport = async (w, h) => { await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }, sessionId); await sleep(700); };
   const shot = async (name, clip) => { const r = await send("Page.captureScreenshot", Object.assign({ format: "png" }, clip ? { clip: Object.assign({ scale: 2 }, clip) } : {}), sessionId); fs.writeFileSync(path.join(outDir, name + ".png"), Buffer.from(r.data, "base64")); };
-  await sleep(500);
+  for (let i = 0; i < 50 && (await evaluate(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 等标签页真到了登录页（停在空白页时相对地址解析不了）
   const loginStatus = await evaluate(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(user)}, password: ${JSON.stringify(password)} }) }).then((r) => r.status)`);
   if (loginStatus !== 200) throw new Error("login status " + loginStatus);
   await send("Page.navigate", { url: base + "/console-v2" }, sessionId); await sleep(5000);
@@ -104,4 +105,4 @@ const check = (name, ok, extra) => { console.log((ok ? "ok   " : "FAIL ") + name
   console.log(`RAIL_MORE ${pass} passed, ${fail} failed`);
   if (fail) process.exitCode = 1;
 })().catch((e) => { console.error("FAIL", e && e.stack || e); process.exitCode = 1; }
-).finally(() => { try { ws && ws.close(); } catch (e) {} try { child.kill(); } catch (e) {} setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800); });
+).finally(() => { try { ws && ws.close(); } catch (e) {} closeBrowser(port, child).finally(() => setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800)); });   // 先按进程号把浏览器连子进程结束掉（child.kill() 关不掉，见 close-browser.js），再删临时目录

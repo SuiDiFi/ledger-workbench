@@ -2,6 +2,7 @@
 // 退出码：0 = 都没报错；3 = 有页面报错（只列出来，不算检查失败）；1 = 脚本自己出错（比如登录失败）。
 // 用法：node page-errors.js <browser.exe> <base> <user> <pass> <path> [<path> …]
 const { spawn } = require("child_process");
+const { closeBrowser } = require("./close-browser");
 const fs = require("fs"), path = require("path"), os = require("os");
 const [exe, base, user, pass, ...paths] = process.argv.slice(2);
 // 这些检查会登录、点按钮、打开业务页面（报废页一打开就会写数据），只许对本地测试服务跑
@@ -30,7 +31,7 @@ let ws;
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   await send("Page.enable", {}, sessionId); await send("Runtime.enable", {}, sessionId);
   const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId)).result.value;
-  await sleep(500);
+  for (let i = 0; i < 50 && (await evaluate(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 等标签页真到了登录页（停在空白页时相对地址解析不了）
   const loginStatus = await evaluate(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(user)}, password: ${JSON.stringify(pass)} }) }).then((r) => r.status)`);
   if (loginStatus !== 200) { console.error("管理员登录失败（状态码 " + loginStatus + "）：检查账号和密码，以及这个地址是不是本地测试服务"); process.exitCode = 1; return; }
   let bad = 0;   // 有脚本报错的页面数；这个模式只负责列出来，所以不算失败，但退出码用 3 告诉 run.js「有报错」
@@ -43,4 +44,4 @@ let ws;
   console.log("PAGERRO " + bad + " / " + paths.length + " 个页面有脚本报错");
   if (bad) process.exitCode = 3;
 })().catch((e) => { console.error("FAIL", e && e.stack || e); process.exitCode = 1; }
-).finally(() => { try { ws && ws.close(); } catch (e) {} try { child.kill(); } catch (e) {} setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800); });
+).finally(() => { try { ws && ws.close(); } catch (e) {} closeBrowser(port, child).finally(() => setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800)); });   // 先按进程号把浏览器连子进程结束掉（child.kill() 关不掉，见 close-browser.js），再删临时目录

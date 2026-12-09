@@ -47,11 +47,11 @@ node ci/browser/run.js shots --keep # 跑完保留临时目录（截图、体检
 
 ## 加新检查
 
-各脚本是自己独立的一份（无头浏览器 + 调试协议的样板代码在文件开头），往对应的脚本里加一条 `check("说明", 条件, 附带的值)` 就行。写新的检查时注意两件事：
+各脚本是自己独立的一份（无头浏览器 + 调试协议的样板代码在文件开头；收尾关浏览器共用 `close-browser.js`），往对应的脚本里加一条 `check("说明", 条件, 附带的值)` 就行。写新的检查时注意下面几件事：
 
 - 页面的按钮要用真实鼠标点一次来验证「用户手动能不能到达」，只测程序化的调用（`openModule(...)`、发消息）会漏掉导航被藏起来这类问题。
 - 嵌入的页面第一次打开时可能因为拉云端数据自动重载一次，等它稳定（脚本里都是 `sleep` 几秒）再读状态。
 - 「元素在不在」不等于「人看得清」：新画的条子、标签要顺手量一下字和底色的对比度（`feedback-file-check.js` 里的 `CONTRAST` 可以照抄）。文件条第一版的底色用错了变量（深色浮层底配深色字），30 项存在性检查全过，是看截图才发现的；这个量法做过反向验证——换回错的底色，它报 1.28。
 - 「点按钮弹出文件选框」可以真点：开着 `Page.setInterceptFileChooserDialog`，真实鼠标点下去会收到 `Page.fileChooserOpened`（带选框的 `backendNodeId`），用 `DOM.setFileInputFiles` 往这个选框里放文件，再用 `DOM.describeNode` 看它的 `id` 是不是想要的那一个（页面选完会把选框清空，所以别去看它里面还剩几个文件）。
-- 开标签页后别固定等 0.5 秒就登录：机器忙的时候页面还停在空白页，相对地址解析不了（`Failed to parse URL from /api/auth/login`）。轮询 `location.pathname` 到了再登（`feedback-file-check.js` 的 `settled`）。
-- **收尾关浏览器要照 `feedback-file-check.js` 的 `killBrowser`**：`spawn` 拿到的是 Edge 的启动器，它把真正的浏览器拉起来以后自己就退出了，所以 `child.kill()` 关不掉任何东西——每跑一次就留一个带十几个子进程的无头浏览器在后台（2026-12-09 这台机器上积了 133 个）。要从调试协议问浏览器自己的进程号（`SystemInfo.getProcessInfo`），再连子进程一起结束。**其余几套脚本还是老写法，待改**；清残留用 `_备份_意见反馈传文档表格_20261209\工具脚本\kill-orphans.ps1`（先 `-DryRun` 看一遍）。
+- 开标签页后别固定等 0.5 秒就登录：机器忙的时候页面还停在空白页，相对地址解析不了（`Failed to parse URL from /api/auth/login`）。用脚本自己那条页面连接轮询 `location.pathname`，到了再登（各脚本登录前那一行 `for`；`feedback-file-check.js` 封成了 `settled`）。别拿调试端口的页面列表（`/json/list`）当「到了」：实测它在标签页真正到达前几十毫秒就先显示目标地址了。
+- **收尾关浏览器用共用的 `close-browser.js` 的 `closeBrowser(port, child)`**，各套脚本收尾都调它：`spawn` 拿到的是 Edge 的启动器，它把真正的浏览器拉起来以后自己就退出了，所以 `child.kill()` 关不掉任何东西——2026-12-09 之前每跑一次就留一个带十几个子进程的无头浏览器在后台（那天这台机器上积了 133 个）。它另开一条到调试端口的连接，问 `SystemInfo.getProcessInfo` 要浏览器自己的进程号，再连子进程一起结束。新写检查照着用，别再写 `child.kill()`。要是又发现积了残留（别的机器、别的浏览器版本），用 `_备份_浏览器检查关浏览器_20261209\工具脚本\kill-orphans.ps1` 清（先 `-DryRun` 看一遍）。
