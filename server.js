@@ -1154,7 +1154,7 @@ function whMgmtOf(raw) {
    另有几台不在用户那张表里、但系统里一直在用的：B300 薄通（出勤名单里写 B303 的那台）、C105 零度、
    A1（用户表里叫 C601；出勤名单里写 C601 时归到报废页的 A1） */
 const KQ_MACHINES = {
-  "压出": [["B201", "胎面"], ["B202", "胎面"], ["B203", "胎面"], ["B301", "胎侧"], ["B302", "胎侧"], ["B401", "内衬"], ["B402", "内衬"], ["B403", "内衬"], ["B303", "垫胶"], ["B300", "薄通"]],
+  "压出": [["B201", "胎面"], ["B202", "胎面"], ["B203", "胎面"], ["B301", "胎侧"], ["B302", "胎侧"], ["B401", "内衬"], ["B402", "内衬"], ["B403", "内衬（403）"], ["B303", "垫胶（303）"], ["B300", "薄通"]],
   "带束": [["C101", ""], ["C102", ""], ["C103", ""], ["C104", ""], ["C105", "零度"]],
   "帘布": [["C201", ""], ["C202", ""], ["C203", ""], ["C204", ""], ["C205", ""], ["C401", ""], ["C402", ""], ["C501", ""], ["C502", ""], ["A1", "C601"]],
   "钢丝圈": [["D101", "裸钢圈101"], ["D102", "裸钢圈102"], ["D103", "裸钢圈103"], ["D210", "立贴210"], ["D211", "立贴211"], ["D212", "立贴212"],
@@ -2113,9 +2113,10 @@ async function loadWorkhourSource() {
   const cand = [];
   const raw = await lsJson("kpi_raw_v1", null);
   if (raw && Array.isArray(raw.days) && raw.days.length) {
-    cand.push({ days: raw.days, meta: null, generated: raw.generated || null, source: "kpi_raw" });
+    const kr = await exec("SELECT updated_at FROM ls_store WHERE key = 'kpi_raw_v1'");
+    cand.push({ days: raw.days, meta: null, generated: raw.generated || null, source: "kpi_raw", storedAt: kr.length ? kr[0].updated_at : 0 });
   }
-  const kr = await exec("SELECT value FROM ls_store WHERE key = 'kaoqinwarn_data_v1'");
+  const kr = await exec("SELECT value, updated_at FROM ls_store WHERE key = 'kaoqinwarn_data_v1'");
   if (kr.length && kr[0].value) {
     try {
       const val = kr[0].value;
@@ -2135,7 +2136,7 @@ async function loadWorkhourSource() {
           g.entries.push({ name: String(name), role: String(role || ""), machine: String(machine || "") });
         }
         if (groups.size) {
-          const one = { days: [...groups.values()], meta: warn, generated: warn.generated || null, source: "kaoqinwarn" };
+          const one = { days: [...groups.values()], meta: warn, generated: warn.generated || null, source: "kaoqinwarn", storedAt: kr[0].updated_at || 0 };
           await kqCalSource(one);   /* 姓名按考勤名单校准（规则见 kqCalOne）；存着的原文不动 */
           cand.push(one);
         }
@@ -6861,7 +6862,7 @@ const server = http.createServer(async (req, res) => {
         if (!src) return json(res, 200, { ok: false, error: "暂无考勤原始数据（可在管理后台或接口导入）" });
         const model = buildWorkhourModel(src, settings, quotas || {}, actions || {});
         json(res, 200, Object.assign({
-          ok: true, source: src.source, generated: src.generated,
+          ok: true, source: src.source, generated: src.generated, storedAt: src.storedAt || 0,
           window: { from: model.dates[0] || "", to: model.dates[model.dates.length - 1] || "", days: model.dates.length },
           settings, quotas: quotas || {}, mgmt: whMgmtOf(mgmtRaw), machines: KQ_MACHINES, multiOk: [...KQ_MID_MULTI_OK],
         }, model));

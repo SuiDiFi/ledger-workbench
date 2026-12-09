@@ -281,6 +281,7 @@ function diffDays(a,b){return Math.round((new Date(b+'T00:00:00')-new Date(a+'T0
 function monday(ds){const d=new Date(ds+'T00:00:00');d.setDate(d.getDate()-(d.getDay()+6)%7);return ymd(d)}
 function weekday(ds){return WEEK[(new Date(ds+'T00:00:00').getDay()+6)%7]}
 function md(ds){return ds?ds.slice(5).replace('-','/'):'—'}
+function fmtTsLocal(ts){const d=new Date(Number(ts)||0);return isNaN(d.getTime())?'':ymd(d)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 function int(n){return Math.round(n).toLocaleString('zh-CN')}
 function pct(delta,base){return base?(delta>=0?'+':'')+Math.round(delta/base*100)+'%':'—'}
 function hoursOf(s){const h=M.settings.shiftHours[s];return typeof h==='number'&&h>0?h:12}
@@ -504,7 +505,9 @@ function renderHeader(){
   $('rangeMeta').textContent='';
   if(!M.ok){gen.textContent=M.error||'数据不可用';hint.innerHTML='';hint.hidden=true;return}
   const w=M.window,S=M.settings,{from,to}=rangeOf();
-  gen.textContent='数据截至 '+w.to+' · 窗口 '+md(w.from)+' ~ '+md(w.to)+'（'+w.days+' 天）'+(M.generated?' · 导入于 '+String(M.generated).replace('T',' ').slice(0,16):'');
+  const imported=M.generated?' · 导入于 '+String(M.generated).replace('T',' ').slice(0,16):'';
+  const stored=M.storedAt?' · 系统读入于 '+fmtTsLocal(M.storedAt):'';
+  gen.textContent='数据截至 '+w.to+' · 窗口 '+md(w.from)+' ~ '+md(w.to)+'（'+w.days+' 天）'+imported+stored;
   $('rangeMeta').textContent='当前范围 '+md(from)+' ~ '+md(to)+'（'+(diffDays(from,to)+1)+' 天）';
   const msgs=[];
   const lag=diffDays(w.to,ymd(new Date()));
@@ -962,7 +965,7 @@ function dayView(){
   const nPeople=rows.reduce((s,r)=>s+r.entries.length,0);
   const ent=rows.flatMap(r=>r.entries);
   const nFix=ent.filter(e=>e.nst==='fix'||e.nst==='alias').length,nSus=ent.filter(e=>e.nst==='suspect').length,nNew=ent.filter(e=>e.nst==='new'||e.auto).length;
-  h+='<div class="sec">出勤人员岗位明细<span class="meta">'+blocks.length+' 个工序班次 · '+blocks.reduce((s,b)=>s+b.machines.length,0)+' 个机台 · '+nPeople+' 人 · 机台按机台名称对照表排，行内岗位顺序：主手 → 供料 → 卷曲 → 其余（名单原顺序）</span></div>';
+  h+='<div class="sec">出勤人员岗位明细<span class="meta">'+blocks.length+' 个工序班次 · '+blocks.reduce((s,b)=>s+b.machines.length,0)+' 个机台 · '+nPeople+' 人 · 机台按机台名称对照表排，行内岗位顺序：主手 → 供料 → 卷曲 → 其余（名单原顺序）；末尾附管理岗（不计工时）</span></div>';
   if(nFix||nSus||nNew)h+='<div class="note" style="margin:0 0 8px;padding:6px 10px;font-size:12px;line-height:1.7;background:#F5F8FF;border:1px solid #dbe3ee;border-radius:8px">这一天名单里的姓名已按<b>考勤统计的名单</b>校准：'
     +'<span class="nmfix">虚线下划线</span> '+nFix+' 处（鼠标停上去看名单原写法）'
     +(nSus?'；<span class="nmsus">⚠ 黄色</span> '+nSus+' 处考勤名单里对不上，要在「超工时明细 › 数据待核实」里指定':'')
@@ -1001,6 +1004,17 @@ function dayView(){
         else t+='<td></td><td></td>';
       }
       t+='<td></td></tr>';
+    }
+  }
+  // 意见 #7 追加：管理岗（担当 / 值班长）并进同一张岗位明细表，放在工序行之后、全厂不计工时
+  if(MG_ROLES.some(([role])=>{const i=mgmtInfo(date,role);return i&&i.v>0})){
+    for(const [role] of MG_ROLES){
+      const info=mgmtInfo(date,role);
+      if(!info||!info.v)continue;
+      const names=info.names&&info.names.length?info.names:['—'];
+      let cells='';
+      for(let i=0;i<maxCols;i++)cells+=(names[i]?'<td>'+esc(role)+'</td><td class="nm">'+esc(names[i])+'</td>':'<td></td><td></td>');
+      t+='<tr style="background:#eef4ff"><td>管理岗<span style="color:#9aa4b2;font-size:11px;margin-left:5px">全厂 · 不计工时</span></td><td>—</td>'+cells+'<td>'+(info.src==='names'?'名单录入':(info.src==='roster'?'群名单':'手填'))+'</td></tr>';
     }
   }
   return h+'<div class="wrap"><table>'+t+'</tbody></table></div>';
