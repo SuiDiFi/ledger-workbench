@@ -68,7 +68,7 @@ body.fb::before {
 .fb :where(button:disabled) { cursor: not-allowed; opacity: .5; }
 /* 遮罩、侧滑面板、图片查看都自带 display，hidden 属性要显式压过它才藏得住 */
 .fb [hidden], .fb-mask[hidden], .fb-sheet[hidden], .fb-lightbox[hidden] { display: none !important; }
-.fb :where(.fb-btn, .fb-icobtn, .fb-textbtn, .fb-item, .fb-seg > button, .fb-thumb-x):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fb :where(.fb-btn, .fb-icobtn, .fb-textbtn, .fb-item, .fb-seg > button, .fb-thumb-x, .fb-file, .fb-file-x):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .fb svg { width: 16px; height: 16px; flex: none; }
 .fb-tnum { font-variant-numeric: tabular-nums; }
 /* 独立打开时，页头有「返回工作台」按钮；桥接脚本在左边缘加的那条书签这里不要 */
@@ -295,7 +295,7 @@ html.fb-in-shell .fb-back { display: none; }
 .fb-comp-bar { display: flex; align-items: center; gap: 6px; padding: 2px 6px 6px 6px; }
 .fb-comp-hint { flex: 1; min-width: 0; font-size: 12px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 待发送的截图 */
-.fb-thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.fb-thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fb-thumbs:empty { display: none; }
 .fb-comp .fb-thumbs { padding: 0 2px; margin-bottom: 8px; }
 .fb-thumb { position: relative; width: 60px; height: 60px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line-strong); background: var(--groove-bg); }
@@ -305,6 +305,27 @@ html.fb-in-shell .fb-back { display: none; }
   width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; color: var(--plate-ink); background: var(--plate-bg);
 }
 .fb-thumb-x svg { width: 11px; height: 11px; }
+/* 参考文件（Excel、CSV、Word、PDF）：待发送的是一个带类型标签的小条，详情里的是点一下就下载的链接；都不在浏览器里打开 */
+.fb-file {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 4px 6px 4px 5px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink); font-size: 12.5px; line-height: 1.4; text-decoration: none;   /* 底色用输入框那种浅底：--plate-bg 是深色浮层，浅色外观下会和深色字叠在一起看不清 */
+}
+a.fb-file { cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
+.fb-file-badge { flex: none; min-width: 40px; padding: 3px 6px; border-radius: 6px; font-size: 12px; line-height: 1.3; font-weight: 700; letter-spacing: .02em; text-align: center; }
+.fb-file-badge.is-xls { background: var(--lime-soft); color: var(--leaf-text); }
+.fb-file-badge.is-doc { background: var(--blue-soft); color: var(--blue-text); }
+.fb-file-badge.is-pdf { background: var(--red-soft); color: var(--red-text); }
+.fb-file-badge.is-csv { background: var(--pill-bg); color: var(--ink-soft); }
+.fb-file-name { min-width: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-file-size { flex: none; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }   /* 比 --ink-faint 深一档：深色外观下小条比卡片亮一点，faint 那档只有 4.4 */
+.fb-file-x {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
+  color: var(--ink-soft); background: var(--hover-bg);
+}
+.fb-file-x:hover { color: var(--ink); background: var(--press-bg); }
+.fb-file-x svg { width: 11px; height: 11px; }
+.fb-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
 /* ---------- 5. 侧滑面板（提意见 / 确认卡 / 各种说明）、图片查看、提示 ---------- */
 .fb-mask { position: fixed; inset: 0; z-index: 60; background: var(--overlay); opacity: 0; transition: opacity .2s ease; }
@@ -327,6 +348,7 @@ html.fb-in-shell .fb-back { display: none; }
 .fb-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .fb-cols .fb-field { margin-bottom: 0; }
 .fb-hint { display: block; margin-top: 6px; font-size: 12px; line-height: 1.6; color: var(--ink-faint); }
+.fb-edit-atts { margin-top: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--hover-bg); }   /* 「修改内容」的面板里：说明这里加不了截图和文件 */
 .fb-p { margin: 0 0 12px; color: var(--ink-muted); line-height: 1.7; }
 .fb-drop {
   display: flex; align-items: center; gap: 10px; padding: 14px; border-radius: var(--r-md);
@@ -433,6 +455,7 @@ html.fb-in-shell .fb-back { display: none; }
 </div>
 <div class="fb-toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="filePick" accept="image/*" multiple hidden>
+<input type="file" id="docPick" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv" multiple hidden>
 <script src="/assets/v2-appearance.js"></script>
 <script>
 (function () {
@@ -440,8 +463,8 @@ html.fb-in-shell .fb-back { display: none; }
 
   /* ===== 意见反馈页面 =====
      数据都在服务端（/api/feedback/*，规则见 server.js「意见反馈」一节），这里只做三件事：
-       1. 列表 + 详情：一条意见 = 原话 / 截图 + 需求确认卡 + 讨论（留言和系统动作按时间排）；
-       2. 收：提意见（只有「一句话」必填，截图可以直接粘贴）、留言；
+       1. 列表 + 详情：一条意见 = 原话 / 截图和参考文件 + 需求确认卡 + 讨论（留言和系统动作按时间排）；
+       2. 收：提意见（只有「一句话」必填，截图和参考文件——Excel、CSV、Word、PDF——可以直接粘贴或拖进来）、留言（也能带）；
        3. 流转：提出人确认 / 验收，管理员写确认卡、改状态。按钮按服务端返回的 moves 画，页面不自己定规则。
      用户填的文字一律按纯文本显示（esc），不解析里面的标签。 */
 
@@ -464,6 +487,7 @@ html.fb-in-shell .fb-back { display: none; }
     send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
     clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
+    doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
     inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
     cat: '<path d="M4 10V4l5 3.2a7.6 7.6 0 0 1 6 0L20 4v6a7 7 0 0 1-5 6.7V19H9v-2.3A7 7 0 0 1 4 10z"/><path d="M9 12v1"/><path d="M15 12v1"/>',
     alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
@@ -474,6 +498,8 @@ html.fb-in-shell .fb-back { display: none; }
   const coarse = window.matchMedia("(pointer: coarse)");
   const DRAFT_KEY = "ledger.feedback.draft.v1";   // 没提交的草稿只存在本机（文字；截图不存）
   const MAX_ATT = 6;
+  let MAX_DOC = 3, DOC_MB = 8;   // 参考文件（Excel、CSV、Word、PDF）一次最多几个、每个最大几 MB：打开页面时从服务端拿（拿不到就用这两个数）
+  const DOC_LABEL = { xlsx: "XLSX", xls: "XLS", csv: "CSV", docx: "DOCX", doc: "DOC", pdf: "PDF" };   // 能传的参考文件类型 = 这张表的键；文件卡片上的类型标签
   const S = { me: null, meta: null, users: [], items: [], pool: [], counts: {}, tab: "open", kind: "", module: "", q: "", cur: null };
   const isAdmin = () => Boolean(S.me && S.me.role === "admin");
 
@@ -487,6 +513,26 @@ html.fb-in-shell .fb-back { display: none; }
     if (!r.ok || !d || d.ok === false) throw new Error((d && d.error) || "请求没有成功（" + r.status + "），请刷新页面再试");
     return d;
   }
+  // 带参考文件的提交走 XMLHttpRequest：fetch 拿不到「传到百分之几了」，文件动辄几 MB，没有进度像卡死了。出错时的说法和 api 一样
+  function postJson(path, obj, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xr = new XMLHttpRequest();
+      xr.open("POST", path);
+      xr.setRequestHeader("Content-Type", "application/json");
+      if (onProgress && xr.upload) xr.upload.addEventListener("progress", (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); });
+      xr.addEventListener("load", () => {
+        let d = null;
+        try { d = JSON.parse(xr.responseText); } catch (e) {}
+        if (xr.status < 200 || xr.status >= 300 || !d || d.ok === false) reject(new Error((d && d.error) || "请求没有成功（" + xr.status + "），请刷新页面再试"));
+        else resolve(d);
+      });
+      xr.addEventListener("error", () => reject(new Error("网络断了，没有发出去，请重试")));
+      xr.addEventListener("abort", () => reject(new Error("已取消")));
+      xr.send(JSON.stringify(obj));
+    });
+  }
+  const hasDoc = (list) => (list || []).some((a) => a.doc);
+  const sendAtts = (path, body, onProgress) => (hasDoc(body.atts) ? postJson(path, body, onProgress) : api(path, body));   // 只有截图时照旧用 fetch
   let toastT = 0;
   function toast(msg, isErr) {
     const t = el("toast");
@@ -567,7 +613,10 @@ html.fb-in-shell .fb-back { display: none; }
     box.innerHTML = S.items.map((it) => {
       const meta = [statusTag(it), "期望 " + esc(it.hopeLabel)];
       if (it.nNotes) meta.push(it.nNotes + " 条讨论");
-      if (it.nAtts) meta.push(it.nAtts + " 张截图");
+      if (it.nAtts) {   // 截图和参考文件分开数：只有一种时只写那一种
+        const nDoc = it.nAtts - it.nImgs;
+        meta.push((it.nImgs ? it.nImgs + " 张截图" : "") + (it.nImgs && nDoc ? " · " : "") + (nDoc ? nDoc + " 个参考文件" : ""));
+      }
       if (isAdmin() && it.forName) meta.push(esc(it.forName) + " 提出");
       return '<button type="button" class="fb-item' + (S.cur && S.cur.id === it.id ? " on" : "") + '" data-id="' + it.id + '" title="' + esc(it.title) + '">' +
         '<span class="fb-item-top"><span class="fb-tag is-' + esc(it.kind) + '">' + esc(it.kindLabel) + '</span><span class="fb-item-mod">' + esc(it.moduleLabel) + '</span><span class="fb-item-time">' + esc(fmtDT(it.createdAt)) + "</span></span>" +
@@ -660,14 +709,16 @@ html.fb-in-shell .fb-back { display: none; }
       esc(d.moduleLabel), "期望 " + esc(d.hopeLabel),
     ];
     if (d.ver) meta.push("当时版本 " + esc(d.ver));
-    const imgs = (noteId) => {
-      const list = d.atts.filter((a) => (noteId === null ? !a.noteId : a.noteId === noteId));
-      return list.length ? '<span class="fb-imgs">' + list.map((a) => '<img src="/api/feedback/atts/' + a.id + '" data-full="/api/feedback/atts/' + a.id + '?p=full" alt="' + esc(a.name) + '" loading="lazy" title="点击看原图">').join("") + "</span>" : "";
+    // 这条意见（或某条留言）带的附件：截图排成一行、点开看原图；参考文件是一个个点一下就下载的链接
+    const files = (noteId) => {
+      const list = d.atts.filter((a) => (noteId === null ? !a.noteId : a.noteId === noteId)), pics = list.filter((a) => !isDoc(a)), docs = list.filter(isDoc);
+      return (pics.length ? '<span class="fb-imgs">' + pics.map((a) => '<img src="/api/feedback/atts/' + a.id + '" data-full="/api/feedback/atts/' + a.id + '?p=full" alt="' + esc(a.name) + '" loading="lazy" title="点击看原图">').join("") + "</span>" : "") +
+        (docs.length ? '<span class="fb-files">' + docs.map((a) => fileChip(a, null, ' href="/api/feedback/atts/' + a.id + '?p=full" download title="点击下载"')).join("") + "</span>" : "");
     };
     const evs = d.notes.map((n) => n.kind === "sys"
       ? '<div class="fb-ev is-sys"><span class="fb-ev-ava"><i class="fb-ev-dot"></i></span><div class="fb-ev-main"><div class="fb-ev-body">' + esc(n.by) + " " + esc(n.body) + '</div><span class="fb-ev-time" title="' + esc(fmtFull(n.at)) + '">' + esc(fmtDT(n.at)) + "</span></div></div>"
       : '<div class="fb-ev is-msg' + (n.byMe ? " is-me" : "") + '"><span class="fb-ev-ava" aria-hidden="true">' + esc(initial(n.by)) + '</span><div class="fb-ev-main"><div class="fb-ev-head"><b>' + esc(n.by) + '</b><span title="' + esc(fmtFull(n.at)) + '">' + esc(fmtDT(n.at)) + "</span></div>" +
-        (n.body ? '<div class="fb-ev-body">' + esc(n.body) + "</div>" : "") + imgs(n.id) + "</div></div>").join("");
+        (n.body ? '<div class="fb-ev-body">' + esc(n.body) + "</div>" : "") + files(n.id) + "</div></div>").join("");
     const hint = owner ? ownerHint(d) : (st === "live" ? "已经上线" + (d.liveVer ? " " + d.liveVer : "") + (d.liveNote ? "：" + d.liveNote : "") + "，等提出人验收。" :
       st === "wait" ? (d.spec ? "等提出人确认需求。" : "还没写需求确认卡。") : st === "agreed" ? "已确认，可以做。" : st === "doing" ? "正在做。" : "");
     box.innerHTML = '<div class="fb-d">' +
@@ -680,14 +731,15 @@ html.fb-in-shell .fb-back { display: none; }
         (acts.length ? '<div class="fb-d-actions">' + acts.join("") + "</div>" : "") +
       "</div>" +
       '<div class="fb-d-body"><div class="fb-d-content">' +
-        (d.body ? '<div class="fb-d-quote">' + esc(d.body) + "</div>" : "") + imgs(null) +
+        (d.body ? '<div class="fb-d-quote">' + esc(d.body) + "</div>" : "") + files(null) +
         (d.spec ? '<section class="fb-spec"><div class="fb-spec-title">' + ico("check") + '需求确认卡<span>管理员理解的需求</span></div><div class="fb-spec-body">' + esc(d.spec) + "</div></section>" : "") +
         '<div class="fb-sec">讨论与记录</div><div class="fb-evs">' + evs + "</div>" +
       "</div></div>" +   // 上面是滚动区（原话 / 截图 / 确认卡 / 讨论）；下面是固定在详情底部的输入框
       '<div class="fb-comp"><div class="fb-thumbs"></div>' +
         '<div class="fb-comp-box" data-drop><textarea id="compText" rows="1" maxlength="2000" aria-label="写留言" placeholder="补充说明、追问都写在这里"></textarea>' +
           '<div class="fb-comp-bar"><button type="button" class="fb-icobtn" id="compClip" title="添加截图" aria-label="添加截图">' + ico("clip") + "</button>" +
-            '<span class="fb-comp-hint">' + (coarse.matches ? "截图可以直接粘贴到这里" : "Enter 发送，Shift + Enter 换行；截图可以直接粘贴") + "</span>" +
+            '<button type="button" class="fb-icobtn" id="compDoc" title="添加参考文件（Excel、CSV、Word、PDF）" aria-label="添加参考文件">' + ico("doc") + "</button>" +
+            '<span class="fb-comp-hint">' + (coarse.matches ? "截图、文件可以直接粘贴到这里" : "Enter 发送，Shift + Enter 换行；截图、文件可以直接粘贴") + "</span>" +
             '<button type="button" class="fb-btn is-primary is-sm" id="compSend">' + ico("send") + "发送</button></div>" +
         "</div></div></div>";
     bindComposer();
@@ -705,6 +757,7 @@ html.fb-in-shell .fb-back { display: none; }
     zone.addEventListener("paste", onPaste);
     bindDrop(zone, null, false);
     $("#compClip").addEventListener("click", () => el("filePick").click());
+    $("#compDoc").addEventListener("click", () => el("docPick").click());
     $("#compSend").addEventListener("click", sendNote);
     renderPending();
   }
@@ -713,19 +766,20 @@ html.fb-in-shell .fb-back { display: none; }
     const d = S.cur;
     if (!d) return;
     const ta = $("#compText");
-    const body = (ta.value || "").trim(), atts = compPending.map((a) => ({ name: a.name, mime: a.mime, thumb: a.thumb, data: a.data }));
-    if (!body && !atts.length) { toast("写点什么或者贴张图再发送", true); return; }
-    const btn = $("#compSend");
+    const body = (ta.value || "").trim(), atts = compPending.map((a) => ({ name: a.name, mime: a.mime, thumb: a.thumb, data: a.data, doc: a.doc }));   // doc 标记只是给页面自己判断要不要显示上传进度，服务端不看
+    if (!body && !atts.length) { toast("写点什么、贴张图或者带个文件再发送", true); return; }
+    const btn = $("#compSend"), hint = $(".fb-comp-hint"), oldHint = hint ? hint.textContent : "", doc = hasDoc(atts);   // 带了参考文件：在提示的位置显示传到百分之几了
     if (btn) btn.disabled = true;
+    if (hint && doc) hint.textContent = "正在上传…";
     try {
-      const r = await api("/api/feedback/" + d.id + "/notes", { body, atts });
+      const r = await sendAtts("/api/feedback/" + d.id + "/notes", { body, atts }, doc ? (p) => { if (hint) hint.textContent = "正在上传 " + Math.round(p * 100) + "%"; } : null);
       ta.value = "";   // 先把输入框清掉再重画：重画时会照着输入框里现有的字接着留
       compPending = []; keepText = "";
       setDetail(r, { bottom: true });
       await loadList(true);
       notifyShell();
     } catch (e) { toast(e.message || "没有发出去，请重试", true); }
-    finally { if (btn) btn.disabled = false; }
+    finally { if (btn) btn.disabled = false; if (hint) hint.textContent = oldHint; }
   }
 
   /* ---------- 状态流转 ---------- */
@@ -858,9 +912,14 @@ html.fb-in-shell .fb-back { display: none; }
         "</div></div>" +
         '<div class="fb-field"><label class="fb-label" for="fbTitle">一句话说明</label><input class="fb-input fb-input-full" id="fbTitle" data-autofocus maxlength="120" autocomplete="off"></div>' +
         '<div class="fb-field"><label class="fb-label" for="fbBody">补充说明（可不填）</label><textarea class="fb-textarea" id="fbBody" maxlength="5000"></textarea></div>' +
+        // 截图、参考文件只有新提的时候能带（「修改内容」只改文字，服务端那张接口不收附件）：所以修改时不画投放区，省得选了又被悄悄丢掉；要补的在留言里带
+        (d ? '<div class="fb-field"><span class="fb-hint fb-edit-atts">要补截图或参考文件：保存以后在下面的讨论里留言，留言里可以带。</span></div>' :
         '<div class="fb-field"><span class="fb-label">截图（可不填，最多 ' + MAX_ATT + " 张）</span>" +
           '<div class="fb-drop" data-drop tabindex="0" role="button" aria-label="添加截图">' + ico("clip") + "<span>点这里选图，或者直接 <b>Ctrl + V</b> 粘贴截图、把图拖进来</span></div>" +
           '<div class="fb-thumbs" data-thumbs></div></div>' +
+        '<div class="fb-field"><span class="fb-label">参考文件（文档、表格，可不填，最多 ' + MAX_DOC + " 个，每个不超过 " + DOC_MB + " MB）</span>" +
+          '<div class="fb-drop" data-dropdoc tabindex="0" role="button" aria-label="添加参考文件">' + ico("doc") + "<span>点这里选文件，或者把文件拖进来：<b>Excel、CSV、Word、PDF</b></span></div>" +
+          '<div class="fb-thumbs" data-docthumbs></div></div>') +
         (isAdmin() && !d && users.length ? '<div class="fb-field"><label class="fb-label" for="fbFor">替谁提交</label><span class="fb-selwrap"><select class="fb-select fb-input-full" id="fbFor"><option value="">我自己提的</option>' +
           users.map((u) => opt(u.username, u.display_name)).join("") + '</select></span><span class="fb-hint">领导口头说的可以替他记下来，之后由他确认、验收。</span></div>' : "") +
         (d ? "" : '<div class="fb-sim" id="fbSim" hidden></div>'),
@@ -885,10 +944,11 @@ html.fb-in-shell .fb-back { display: none; }
         });
         title.addEventListener("input", refresh); ta.addEventListener("input", refresh);
         $("#fbModule", sh).addEventListener("change", refresh); $("#fbHope", sh).addEventListener("change", refresh);
-        bindDrop($("[data-drop]", sh), sh, true);
+        if ($("[data-drop]", sh)) bindDrop($("[data-drop]", sh), sh, "filePick");
+        if ($("[data-dropdoc]", sh)) bindDrop($("[data-dropdoc]", sh), sh, "docPick");
         refresh();
       },
-      async onSave(sh) {
+      async onSave(sh, btn) {
         const title = $("#fbTitle", sh).value.trim();
         if (!title) { toast("请先用一句话说明", true); $("#fbTitle", sh).focus(); return false; }
         const form = { kind: v.kind, title, body: $("#fbBody", sh).value, module: $("#fbModule", sh).value, hope: $("#fbHope", sh).value };
@@ -898,10 +958,11 @@ html.fb-in-shell .fb-back { display: none; }
           toast("已修改");
           return;
         }
-        const r = await api("/api/feedback", Object.assign(form, {
+        const atts = sheetPending.map((a) => ({ name: a.name, mime: a.mime, thumb: a.thumb, data: a.data, doc: a.doc }));
+        const r = await sendAtts("/api/feedback", Object.assign(form, {
           forUser: $("#fbFor", sh) ? $("#fbFor", sh).value : "",
-          atts: sheetPending.map((a) => ({ name: a.name, mime: a.mime, thumb: a.thumb, data: a.data })),
-        }));
+          atts,
+        }), hasDoc(atts) && btn ? (p) => { btn.textContent = "正在上传 " + Math.round(p * 100) + "%"; } : null);   // 带了参考文件：按钮上显示传到百分之几了
         sheetPending = [];
         try { localStorage.removeItem(DRAFT_KEY); } catch (e) {}
         S.tab = "open";
@@ -924,39 +985,79 @@ html.fb-in-shell .fb-back { display: none; }
       '<button type="button" class="fb-textbtn" data-open="' + h.it.id + '">查看</button></div>').join("") : "";
   }
 
-  /* ---------- 截图：粘贴 / 拖入 / 选图 → 在浏览器里压成 WebP（另带一张缩略图） → 随表单提交 ---------- */
+  /* ---------- 附件：截图（粘贴 / 拖入 / 选图 → 在浏览器里压成 WebP，另带一张缩略图）和参考文件（Excel、CSV、Word、PDF，原样传） → 随表单提交 ---------- */
   let sheetPending = [];
   const pending = () => (sheetCfg ? sheetPending : compPending);
+  const extOf = (name) => { const m = /\.([a-z0-9]+)$/i.exec(String(name || "").trim()); return m ? m[1].toLowerCase() : ""; };
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);   // 查类型表只认自己的键（不然 "constructor" 这种扩展名会撞上原型上的东西）
+  const isDoc = (a) => a.doc === true || (Boolean(a.mime) && !/^image\//.test(a.mime));   // 待发送的看 doc 标记；服务端返回的看类型
+  const isImageFile = (f) => /^image\//.test(f.type || "") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || "");
+  const isDocFile = (f) => !isImageFile(f) && own(DOC_LABEL, extOf(f.name));
+  const fmtSize = (n) => (n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB");
+  const DOC_BADGE = { xlsx: "xls", xls: "xls", csv: "csv", docx: "doc", doc: "doc", pdf: "pdf" };   // 类型标签配色按大类：Excel 绿、Word 蓝、PDF 红、CSV 中性
+  const docBadge = (a) => "is-" + (own(DOC_BADGE, extOf(a.name)) ? DOC_BADGE[extOf(a.name)] : "csv");
+  // 参考文件的小条：类型标签 + 文件名 + 大小。i 是它在待发送列表里的序号（给了就带「去掉」）；attr 是外面那层 a 标签的属性（给了就渲染成下载链接）
+  const fileChip = (a, i, attr) => "<" + (attr ? "a" : "span") + ' class="fb-file"' + (attr || "") + ">" +
+    '<span class="fb-file-badge ' + docBadge(a) + '">' + esc(own(DOC_LABEL, extOf(a.name)) ? DOC_LABEL[extOf(a.name)] : "文件") + "</span>" +
+    '<span class="fb-file-name" title="' + esc(a.name) + '">' + esc(a.name) + '</span><span class="fb-file-size">' + fmtSize(a.size) + "</span>" +
+    (i == null ? "" : '<button type="button" class="fb-file-x" data-i="' + i + '" aria-label="去掉这个文件">' + ico("close") + "</button>") + "</" + (attr ? "a" : "span") + ">";
   function renderPending() {
-    const box = sheetCfg ? $("[data-thumbs]", el("sheet")) : $(".fb-comp .fb-thumbs");
-    if (!box) return;
-    box.innerHTML = pending().map((a, i) => '<span class="fb-thumb"><img src="' + a.thumb + '" alt="' + esc(a.name) + '"><button type="button" class="fb-thumb-x" data-i="' + i + '" aria-label="去掉这张图">' + ico("close") + "</button></span>").join("");
+    // 提意见的面板里截图、参考文件各画在各的投放区下面；留言框里两者画在同一行
+    const box = sheetCfg ? el("sheet") : null;
+    const imgBox = sheetCfg ? $("[data-thumbs]", box) : $(".fb-comp .fb-thumbs"), docBox = sheetCfg ? $("[data-docthumbs]", box) : imgBox;
+    if (!imgBox) return;
+    const idx = (pred) => pending().map((a, i) => [a, i]).filter((p) => pred(p[0]));
+    const pics = idx((a) => !isDoc(a)).map(([a, i]) => '<span class="fb-thumb"><img src="' + a.thumb + '" alt="' + esc(a.name) + '"><button type="button" class="fb-thumb-x" data-i="' + i + '" aria-label="去掉这张图">' + ico("close") + "</button></span>").join("");
+    const docs = idx(isDoc).map(([a, i]) => fileChip(a, i)).join("");
+    if (imgBox === docBox) imgBox.innerHTML = pics + docs;
+    else { imgBox.innerHTML = pics; docBox.innerHTML = docs; }
   }
-  function bindDrop(zone, scope, pickOnClick) {
-    if (pickOnClick) {
-      zone.addEventListener("click", () => el("filePick").click());
-      zone.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el("filePick").click(); } });
+  function bindDrop(zone, scope, picker) {
+    if (picker) {
+      zone.addEventListener("click", () => el(picker).click());
+      zone.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el(picker).click(); } });
     }
     ["dragenter", "dragover"].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.add("over"); }));
     ["dragleave", "drop"].forEach((t) => zone.addEventListener(t, (e) => { e.preventDefault(); zone.classList.remove("over"); }));
-    zone.addEventListener("drop", (e) => addImages(e.dataTransfer && e.dataTransfer.files));
+    zone.addEventListener("drop", (e) => addFiles(e.dataTransfer && e.dataTransfer.files));   // 拖进来的按类型各归各的：截图、参考文件都认
     if (scope) scope.addEventListener("paste", onPaste);
   }
   function onPaste(e) {
     const items = e.clipboardData && e.clipboardData.items;
     if (!items) return;
     const files = [];
-    for (let i = 0; i < items.length; i++) if (items[i].kind === "file" && /^image\//.test(items[i].type)) files.push(items[i].getAsFile());
-    if (files.length) { e.preventDefault(); addImages(files); }
+    for (let i = 0; i < items.length; i++) if (items[i].kind === "file") files.push(items[i].getAsFile());   // 粘贴进来的文件（截图、在资源管理器里复制的文件）按类型各归各的
+    const got = files.filter(Boolean);
+    if (got.length) { e.preventDefault(); addFiles(got); }
+  }
+  // 一批文件按类型分开：图片走压缩，参考文件原样读；都不认识的提示一句
+  function addFiles(list) {
+    const all = Array.prototype.slice.call(list || []);
+    const pics = all.filter(isImageFile), docs = all.filter(isDocFile);
+    if (!pics.length && !docs.length) { if (all.length) toast("只能贴图片（截图、照片），或者传 Excel、CSV、Word、PDF 文件", true); return; }
+    if (pics.length) addImages(pics);
+    if (docs.length) addDocs(docs);
+  }
+  function addDocs(files) {
+    const cur = pending(), room = MAX_DOC - cur.filter(isDoc).length;
+    if (files.length > room) toast("一次最多带 " + MAX_DOC + " 个参考文件，多出来的没有加", true);
+    files.slice(0, Math.max(0, room)).forEach((f) => {
+      if (f.size > DOC_MB * 1048576) { toast("「" + f.name + "」超过 " + DOC_MB + " MB，请压缩或拆分后再传", true); return; }
+      toDataUrl(f).then((data) => {
+        if (pending() !== cur || cur.filter(isDoc).length >= MAX_DOC) return;
+        cur.push({ doc: true, name: f.name, mime: f.type || "", size: f.size, data });   // 类型以服务端按扩展名认的为准，这里只是原样带上浏览器的说法
+        renderPending();
+      }).catch(() => toast("「" + f.name + "」读不出来，换一个试试", true));
+    });
   }
   function addImages(list) {
     const all = Array.prototype.slice.call(list || []);
-    const files = all.filter((f) => /^image\//.test(f.type) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || ""));
-    if (!files.length) { if (all.length) toast("只能贴图片（截图、照片）", true); return; }
-    const cur = pending(), room = MAX_ATT - cur.length;
+    const files = all.filter(isImageFile);
+    if (!files.length) return;
+    const cur = pending(), room = MAX_ATT - cur.filter((a) => !isDoc(a)).length;
     if (files.length > room) toast("一次最多带 " + MAX_ATT + " 张截图，多出来的没有加", true);
     files.slice(0, Math.max(0, room)).forEach((f) => {
-      compressImage(f).then((img) => { if (pending() !== cur || cur.length >= MAX_ATT) return; cur.push(img); renderPending(); })
+      compressImage(f).then((img) => { if (pending() !== cur || cur.filter((a) => !isDoc(a)).length >= MAX_ATT) return; cur.push(img); renderPending(); })
         .catch((e2) => toast((e2 && e2.message) || "这张图处理不了，换一张试试", true));
     });
   }
@@ -1087,7 +1188,7 @@ html.fb-in-shell .fb-back { display: none; }
       if (b) openById(Number(b.dataset.id));
     });
     el("detail").addEventListener("click", async (e) => {
-      const x = e.target.closest(".fb-thumb-x");
+      const x = e.target.closest(".fb-thumb-x, .fb-file-x");
       if (x) { pending().splice(Number(x.dataset.i), 1); renderPending(); return; }
       const b = e.target.closest("[data-act]");
       if (b && !b.disabled) { try { await onAct(b.dataset.act); } catch (err) { toast((err && err.message) || "操作没有成功，请重试", true); } return; }
@@ -1096,7 +1197,7 @@ html.fb-in-shell .fb-back { display: none; }
     });
     el("mask").addEventListener("click", closeSheet);
     el("sheet").addEventListener("click", (e) => {
-      const x = e.target.closest(".fb-thumb-x");
+      const x = e.target.closest(".fb-thumb-x, .fb-file-x");
       if (x) { sheetPending.splice(Number(x.dataset.i), 1); renderPending(); return; }
       const o = e.target.closest("[data-open]");
       if (o) { closeSheet(); openById(Number(o.dataset.open)); return; }
@@ -1105,7 +1206,7 @@ html.fb-in-shell .fb-back { display: none; }
     });
     el("sheet").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runSave(); } });
     el("lightbox").addEventListener("click", closeLightbox);
-    el("filePick").addEventListener("change", (e) => { addImages(e.target.files); e.target.value = ""; });
+    ["filePick", "docPick"].forEach((id) => el(id).addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; }));   // 两个选框只是筛的类型不同，选进来的文件都按类型各归各的
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       if (!el("lightbox").hidden) closeLightbox();
@@ -1119,6 +1220,7 @@ html.fb-in-shell .fb-back { display: none; }
     try {
       const me = await api("/api/auth/me"), meta = await api("/api/feedback/meta");
       S.me = me.user; S.meta = meta;
+      MAX_DOC = meta.docMax || MAX_DOC; DOC_MB = Math.round((meta.docSize || DOC_MB * 1048576) / 1048576);
       if (isAdmin()) { try { const u = await api("/api/admin/users"); S.users = (u.users || []).filter((x) => x.enabled); } catch (e) { S.users = []; } }
     } catch (e) {
       el("list").innerHTML = '<div class="fb-empty">' + ico("alert") + "<p>" + esc(e.message || "读取失败") + '</p><button type="button" class="fb-btn" id="retry">重试</button></div>';

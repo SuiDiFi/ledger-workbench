@@ -5243,7 +5243,8 @@ async function handleImportApi(req, res, url, pathname, user, ip) {
    · 登录就能提交、留言；默认只有提出人和管理员看得到某一条（领导的有些想法未必适合全员看）。
    · 确认、验收只有提出人；改状态、写确认卡、删除、替别人提交只有管理员。只读账号也能提交：
      EDITOR_WRITE_PATHS 是白名单，这些接口不在里面。导入令牌进不来（登录校验那里只放 /api/import/*）。
-   · 文字一律当纯文本存，页面按纯文本显示；截图只收 JPEG / PNG / WebP（按文件头核对），缩略图与原图分开存，列表只取缩略图。 */
+   · 文字一律当纯文本存，页面按纯文本显示；截图只收 JPEG / PNG / WebP（按文件头核对），缩略图与原图分开存，列表只取缩略图；
+     另外能带参考文件（Excel、CSV、Word、PDF：看扩展名认类型，再核对内容，原样存），下发时一律当附件下载。 */
 const FB_KINDS = { idea: "新想法", improve: "改进", bug: "问题" };
 const FB_HOPES = { today: "今天要", week: "这周", later: "不急" };
 const FB_STATUS = { wait: "待确认", agreed: "已确认", doing: "开发中", live: "待验收", done: "已完成", hold: "暂缓", drop: "不做" };
@@ -5264,7 +5265,19 @@ const FB_ATT = {   // 截图在浏览器里压好再传来；这里按压缩后�
   max: 6, thumbMax: 80 * 1024, dataMax: 450 * 1024,
   types: { "image/jpeg": [[0, 0xff], [1, 0xd8], [2, 0xff]], "image/png": [[0, 0x89], [1, 0x50], [2, 0x4e], [3, 0x47]],
     "image/webp": [[0, 0x52], [1, 0x49], [2, 0x46], [3, 0x46], [8, 0x57], [9, 0x45], [10, 0x42], [11, 0x50]] },
+  // 参考文件（做系统时要照着做的表格、文档）：原样存、不压缩。按扩展名认类型，再按文件头核对内容和扩展名对得上（见 fbDocOk）。
+  // 要收别的类型：在 docs 里加一行，并在 fbDocOk 里写清怎么核对
+  docMax: 3, docSize: 8 * 1024 * 1024, docName: 80,
+  docs: {
+    xlsx: { label: "Excel", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+    xls: { label: "Excel", mime: "application/vnd.ms-excel" },
+    csv: { label: "CSV", mime: "text/csv" },
+    docx: { label: "Word", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+    doc: { label: "Word", mime: "application/msword" },
+    pdf: { label: "PDF", mime: "application/pdf" },
+  },
 };
+const FB_BODY_MAX = 40e6;   // 提交意见 / 留言的请求体上限：附件都转成 base64 放在同一个请求里，6 张截图 + 3 个 8 MB 的文件约 37 MB
 const FB_ORDER_SQL = "CASE f.status " + Object.entries(FB_RANK).map(([k, v]) => "WHEN '" + k + "' THEN " + v).join(" ") + " END, f.id DESC";
 
 function fbErr(status, message) { const e = new Error(message); e.status = status; return e; }
@@ -5294,19 +5307,21 @@ function fbNote(fid, kind, body, user, at) {
   db.prepare("INSERT INTO feedback_notes (fid, kind, body, by_user, by_name, at) VALUES (?, ?, ?, ?, ?, ?)")
     .run(fid, kind, fbText(body, FB_LIM.note + 300), user.username, user.display_name, at);
 }
-function fbView(f, user, nNotes, nAtts) {
+function fbView(f, user, nNotes, nAtts, nImgs) {
   return {
     id: f.id, kind: f.kind, kindLabel: FB_KINDS[f.kind] || f.kind, module: f.module, moduleLabel: FB_MODULE_LABEL[f.module] || f.module,
     title: f.title, body: f.body, hope: f.hope, hopeLabel: FB_HOPES[f.hope] || f.hope,
     status: f.status, statusLabel: FB_STATUS[f.status] || f.status, ver: f.ver, spec: f.spec, liveVer: f.live_ver, liveNote: f.live_note,
     byName: f.by_name, forName: f.for_name, ownerName: f.for_name || f.by_name,
     mine: fbIsOwner(f, user), byMe: f.by_user === user.username, createdAt: f.created_at, updatedAt: f.updated_at,
-    nNotes: nNotes, nAtts: nAtts,
+    nNotes: nNotes, nAtts: nAtts, nImgs: nImgs,   // nImgs：附件里截图有几个，其余是参考文件
   };
 }
+const FB_NATTS_SQL = "(SELECT COUNT(*) FROM feedback_atts a WHERE a.fid = f.id) AS n_atts, (SELECT COUNT(*) FROM feedback_atts a WHERE a.fid = f.id AND a.mime LIKE 'image/%') AS n_imgs";
 function fbDetail(f, user) {
   const n = db.prepare("SELECT kind, COUNT(*) AS c FROM feedback_notes WHERE fid = ? GROUP BY kind").all(f.id).reduce((a, r) => (a[r.kind] = r.c, a), { msg: 0, sys: 0 });
-  const view = fbView(f, user, n.msg, db.prepare("SELECT COUNT(*) AS c FROM feedback_atts WHERE fid = ?").get(f.id).c);
+  const na = db.prepare("SELECT " + FB_NATTS_SQL + " FROM feedback f WHERE f.id = ?").get(f.id);
+  const view = fbView(f, user, n.msg, na.n_atts, na.n_imgs);
   const notes = db.prepare("SELECT id, kind, body, by_user, by_name, at FROM feedback_notes WHERE fid = ? ORDER BY id").all(f.id)
     .map((r) => ({ id: r.id, kind: r.kind, body: r.body, by: r.by_name, byMe: r.by_user === user.username, at: r.at }));
   const atts = db.prepare("SELECT id, note_id, name, mime, size FROM feedback_atts WHERE fid = ? ORDER BY id").all(f.id)
@@ -5318,14 +5333,62 @@ function fbDetail(f, user) {
     canDelete: user.role === "admin" || (fbIsOwner(f, user) && f.status === "wait" && n.msg === 0),
   });
 }
-// 截图：data URL 或纯 base64。只认 JPEG / PNG / WebP，按文件头核对；缩略图没带时先用原图顶着
+const fbExtOf = (name) => { const m = /\.([a-z0-9]+)$/i.exec(String(name || "").trim()); return m ? m[1].toLowerCase() : ""; };
+const fbOwn = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);   // 查类型表只认自己的键（不然 "constructor" 这种扩展名会撞上原型上的东西）
+const fbHasSig = (buf, sig) => sig.every(([i, v]) => buf[i] === v);
+const FB_DOC_SIG = {
+  zip: [[0, 0x50], [1, 0x4b], [2, 0x03], [3, 0x04]],                                       // docx / xlsx：zip 包
+  ole: [[0, 0xd0], [1, 0xcf], [2, 0x11], [3, 0xe0], [4, 0xa1], [5, 0xb1], [6, 0x1a], [7, 0xe1]],   // doc / xls：老式的 OLE 复合文档
+  pdf: [[0, 0x25], [1, 0x50], [2, 0x44], [3, 0x46]],                                       // %PDF
+};
+// 参考文件的内容和扩展名对不对得上：
+// · docx / xlsx 都是 zip 包，包里必须有 Word 的正文 / Excel 的工作簿；带宏的（xlsm、docm 改了名）不算
+// · doc / xls 的目录里记着流的名字（UTF-16）：Word 文档有 WordDocument，Excel 工作簿有 Workbook 或 Book
+// · pdf 开头是 %PDF；csv 是文本，开头不能有二进制的 0 字节
+function fbDocOk(buf, ext) {
+  if (ext === "pdf") return fbHasSig(buf, FB_DOC_SIG.pdf);
+  if (ext === "docx" || ext === "xlsx") {
+    if (!fbHasSig(buf, FB_DOC_SIG.zip) || buf.includes("vbaProject.bin")) return false;
+    return buf.includes(ext === "docx" ? "word/document.xml" : "xl/workbook.xml");
+  }
+  if (ext === "doc" || ext === "xls") {
+    if (!fbHasSig(buf, FB_DOC_SIG.ole)) return false;
+    return ext === "doc" ? buf.includes(Buffer.from("WordDocument", "utf16le"))
+      : buf.includes(Buffer.from("Workbook", "utf16le")) || buf.includes(Buffer.from("Book", "utf16le"));
+  }
+  if (ext === "csv") return !buf.subarray(0, 4096).includes(0);
+  return false;
+}
+// 参考文件的文件名：去掉路径和控制字符，超长时截前面、留扩展名（下载时用它）
+function fbDocName(raw, ext) {
+  let n = String(raw == null ? "" : raw).split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f"<>|?*:]/g, "").trim();
+  if (!n) n = "参考文件";
+  if (!fbExtOf(n)) n += "." + ext;
+  const chars = Array.from(n);
+  if (chars.length > FB_ATT.docName) n = chars.slice(0, FB_ATT.docName - ext.length - 1).join("").trimEnd() + "." + ext;
+  return n;
+}
+function fbDocIn(raw, ext, data, where) {
+  const name = fbDocName(raw.name, ext), d = FB_ATT.docs[ext];   // 调到这里之前已经确认过 ext 在表里
+  const b64 = String(data || "").replace(/^data:[^,]*,/i, "");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) throw fbErr(400, where + "：「" + name + "」的内容不是 base64");
+  const buf = Buffer.from(b64, "base64");
+  if (!buf.length) throw fbErr(400, where + "：「" + name + "」是空的");
+  if (buf.length > FB_ATT.docSize) throw fbErr(413, where + "：「" + name + "」超过 " + Math.round(FB_ATT.docSize / 1024 / 1024) + " MB，请压缩或拆分后再传");
+  if (!fbDocOk(buf, ext)) throw fbErr(400, where + "：「" + name + "」的内容不是 " + d.label + " 文件（扩展名和内容对不上，或者加了密码），请用相应的软件另存一份再传");
+  return { name, mime: d.mime, size: buf.length, thumb: Buffer.alloc(0), data: buf };   // 没有缩略图：页面上画类型标签，取原图就是下载
+}
+// 附件：截图（data URL 或纯 base64。只认 JPEG / PNG / WebP，按文件头核对；缩略图没带时先用原图顶着）
+// 和参考文件（看扩展名认类型，内容核对见 fbDocOk）
 function fbAttIn(raw, where) {
   if (!raw || typeof raw !== "object") throw fbErr(400, where + "：格式不对");
   const data = String(raw.data || ""), thumb = String(raw.thumb || "");
+  const ext = fbExtOf(raw.name);
+  if (fbOwn(FB_ATT.docs, ext)) return fbDocIn(raw, ext, data, where);
   const head = /^data:([\w.+-]+\/[\w.+-]+);base64,/i.exec(data);
   const mime = fbText(raw.mime || (head ? head[1] : ""), 40).toLowerCase();
-  const sig = FB_ATT.types[mime];
-  if (!sig) throw fbErr(400, where + "：截图只支持 JPEG / PNG / WebP");
+  const sig = fbOwn(FB_ATT.types, mime);
+  if (!sig) throw fbErr(400, where + "：附件只支持截图（JPEG / PNG / WebP）和参考文件（Excel、CSV、Word、PDF）");
   const dec = (s, what) => {
     const b64 = String(s || "").replace(/^data:[^,]*,/i, "");
     if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) throw fbErr(400, where + "：" + what + "不是 base64");
@@ -5340,9 +5403,12 @@ function fbAttIn(raw, where) {
 }
 function fbAttsIn(list) {
   if (list == null) return [];
-  if (!Array.isArray(list)) throw fbErr(400, "截图的格式不对");
-  if (list.length > FB_ATT.max) throw fbErr(400, "一次最多带 " + FB_ATT.max + " 张截图");
-  return list.map((a, i) => fbAttIn(a, "第 " + (i + 1) + " 张截图"));
+  if (!Array.isArray(list)) throw fbErr(400, "附件的格式不对");
+  const out = list.map((a, i) => fbAttIn(a, "第 " + (i + 1) + " 个附件"));
+  const nImg = out.filter((a) => /^image\//.test(a.mime)).length, nDoc = out.length - nImg;
+  if (nImg > FB_ATT.max) throw fbErr(400, "一次最多带 " + FB_ATT.max + " 张截图");
+  if (nDoc > FB_ATT.docMax) throw fbErr(400, "一次最多带 " + FB_ATT.docMax + " 个参考文件");
+  return out;
 }
 function fbAttSave(fid, noteId, list, user, at) {
   if (!list.length) return;
@@ -5393,9 +5459,9 @@ function fbList(sp, user) {
     where.push("(f.title LIKE ? ESCAPE '\\' OR f.body LIKE ? ESCAPE '\\')");
     args.push(like, like);
   }
-  const rows = db.prepare("SELECT f.*, (SELECT COUNT(*) FROM feedback_notes n WHERE n.fid = f.id AND n.kind = 'msg') AS n_notes, " +
-    "(SELECT COUNT(*) FROM feedback_atts a WHERE a.fid = f.id) AS n_atts FROM feedback f WHERE " + where.join(" AND ") + " ORDER BY " + FB_ORDER_SQL + " LIMIT 300").all(...args);
-  return { ok: true, counts, items: rows.map((f) => fbView(f, user, f.n_notes, f.n_atts)) };
+  const rows = db.prepare("SELECT f.*, (SELECT COUNT(*) FROM feedback_notes n WHERE n.fid = f.id AND n.kind = 'msg') AS n_notes, " + FB_NATTS_SQL +
+    " FROM feedback f WHERE " + where.join(" AND ") + " ORDER BY " + FB_ORDER_SQL + " LIMIT 300").all(...args);
+  return { ok: true, counts, items: rows.map((f) => fbView(f, user, f.n_notes, f.n_atts, f.n_imgs)) };
 }
 
 function fbCreate(b, user) {
@@ -5448,20 +5514,29 @@ async function handleFeedbackApi(req, res, url, pathname, user, ip) {
     if (req.method === "GET" && pathname === "/api/feedback/meta") {
       const pairs = (o) => Object.entries(o).map(([key, label]) => ({ key, label }));
       return json(res, 200, { ok: true, kinds: pairs(FB_KINDS), hopes: pairs(FB_HOPES), statuses: pairs(FB_STATUS), open: FB_OPEN,
-        modules: FB_MODULES.map(([key, label]) => ({ key, label })), limits: FB_LIM, attMax: FB_ATT.max, version: versionInfo() });
+        modules: FB_MODULES.map(([key, label]) => ({ key, label })), limits: FB_LIM, attMax: FB_ATT.max,
+        docMax: FB_ATT.docMax, docSize: FB_ATT.docSize, docTypes: Object.entries(FB_ATT.docs).map(([ext, d]) => ({ ext, label: d.label })),
+        version: versionInfo() });
     }
     if (req.method === "GET" && pathname === "/api/feedback/count") return json(res, 200, fbCount(user));
     if (req.method === "GET" && pathname === "/api/feedback") return json(res, 200, fbList(url.searchParams, user));
-    if (req.method === "POST" && pathname === "/api/feedback") return json(res, 200, fbCreate(await readBody(req, 12e6), user));
+    if (req.method === "POST" && pathname === "/api/feedback") return json(res, 200, fbCreate(await readBody(req, FB_BODY_MAX), user));
 
     let m = /^\/api\/feedback\/atts\/(\d+)$/.exec(pathname);
     if (m) {
       if (req.method !== "GET") return refuse(404, "接口不存在");
-      const a = db.prepare("SELECT a.mime, a.thumb, a.data, f.deleted_at, f.by_user, f.for_user FROM feedback_atts a JOIN feedback f ON f.id = a.fid WHERE a.id = ?").get(Number(m[1]));
-      if (!a || a.deleted_at) return refuse(404, "这张截图不存在");
+      const a = db.prepare("SELECT a.id, a.name, a.mime, a.thumb, a.data, f.deleted_at, f.by_user, f.for_user FROM feedback_atts a JOIN feedback f ON f.id = a.fid WHERE a.id = ?").get(Number(m[1]));
+      if (!a || a.deleted_at) return refuse(404, "这个附件不存在");
       if (user.role !== "admin" && a.by_user !== user.username && a.for_user !== user.username) return refuse(403, "这条意见只有提出人和管理员能看");
-      const buf = Buffer.from(url.searchParams.get("p") === "full" ? a.data : a.thumb);   // 不带 p = 缩略图（列表、对话流里用）
-      res.writeHead(200, { "Content-Type": a.mime, "Content-Length": buf.length, "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff" });
+      const doc = !/^image\//.test(a.mime);
+      const buf = Buffer.from(doc || url.searchParams.get("p") === "full" ? a.data : a.thumb);   // 不带 p = 缩略图（列表、对话流里用）；参考文件没有缩略图，取到的就是文件本身
+      const head = { "Content-Type": a.mime, "Content-Length": buf.length, "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff" };
+      if (doc) {
+        // 参考文件一律当「附件」下发：浏览器只下载、不打开（上传的文档里可能带脚本）。文件名可能有中文，按 RFC 5987 的写法编码，另给一个纯英文的兜底名
+        const fn = encodeURIComponent(a.name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+        head["Content-Disposition"] = 'attachment; filename="feedback-att-' + a.id + "." + (fbExtOf(a.name) || "bin") + '"; filename*=UTF-8' + "''" + fn;
+      }
+      res.writeHead(200, head);
       res.end(buf);
       return;
     }
@@ -5481,7 +5556,7 @@ async function handleFeedbackApi(req, res, url, pathname, user, ip) {
       return json(res, 200, { ok: true, id: f.id });
     }
     if (req.method !== "POST") return refuse(404, "接口不存在");
-    const b = await readBody(req, 12e6), now = Date.now();
+    const b = await readBody(req, FB_BODY_MAX), now = Date.now();
 
     // 留言（可以带截图）。谁能看到这条意见，谁就能留言
     if (act === "notes") {
@@ -5534,6 +5609,7 @@ async function handleFeedbackApi(req, res, url, pathname, user, ip) {
     return refuse(404, "接口不存在");
   } catch (e) {
     if (e && e.status) return refuse(e.status, e.message);
+    if (/^body too large$/.test(String((e && e.message) || e))) return refuse(413, "一次带的附件太多了，少带几个再提交");
     if (/body too large|JSON|Unexpected/.test(String((e && e.message) || e))) return refuse(400, "提交的内容不对（太大或格式有误）");
     throw e;
   }
