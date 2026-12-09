@@ -2928,10 +2928,14 @@ function xlsxZip(files){
 }
 const xEsc = s => String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function xCol(n){ let s=''; for(let x=n; x>0; x=Math.floor((x-1)/26)) s = String.fromCharCode(65+(x-1)%26)+s; return s; }
-/* 一张表：rows = 二维数组，格子里放 数字 / 文字 / {v 值, f 公式, s 样式号}；merges 合并范围；freeze {x,y} 冻结；widths 列宽 */
+/* 一张表：rows = 二维数组，格子里放 数字 / 文字 / {v 值, f 公式, s 样式号}；merges 合并范围；freeze {x,y} 冻结；widths 列宽；
+   heights = 每行行高（下标 0 = 第 1 行，有值才写 ht + customHeight）；tab = 页签颜色（如 FF4472C4，写成 sheetPr 里的 tabColor）；
+   colorScale = {range} 三色阶（白 → 浅蓝 → 蓝，写在 mergeCells 之后）。
+   worksheet 子元素的先后顺序是固定的：sheetPr → sheetViews → cols → sheetData → autoFilter → mergeCells → conditionalFormatting，顺序错了 Excel / WPS 会说文件坏了 */
 function xSheet(sh){
   const fz = sh.freeze || {};
   let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">';
+  if(sh.tab) x += '<sheetPr><tabColor rgb="'+sh.tab+'"/></sheetPr>';
   x += '<sheetViews><sheetView workbookViewId="0">'
     + (fz.x || fz.y ? '<pane'+(fz.x ? ' xSplit="'+fz.x+'"' : '')+(fz.y ? ' ySplit="'+fz.y+'"' : '')
         + ' topLeftCell="'+xCol((fz.x||0)+1)+((fz.y||0)+1)+'" activePane="'+(fz.x && fz.y ? 'bottomRight' : (fz.y ? 'bottomLeft' : 'topRight'))+'" state="frozen"/>'
@@ -2940,7 +2944,8 @@ function xSheet(sh){
   if(sh.widths && sh.widths.length) x += '<cols>' + sh.widths.map((w,i)=> w ? '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>' : '').join('') + '</cols>';
   x += '<sheetData>';
   sh.rows.forEach((row, ri) => {
-    x += '<row r="'+(ri+1)+'">';
+    const ht = sh.heights ? sh.heights[ri] : 0;
+    x += '<row r="'+(ri+1)+'"'+(ht ? ' ht="'+ht+'" customHeight="1"' : '')+'>';
     row.forEach((cell, ci) => {
       if(cell===undefined || cell===null || cell==='') return;
       const o = (cell && typeof cell==='object') ? cell : {v:cell}, ref = xCol(ci+1)+(ri+1), s = o.s ? ' s="'+o.s+'"' : '';
@@ -2954,28 +2959,55 @@ function xSheet(sh){
   x += '</sheetData>';
   if(sh.autofilter) x += '<autoFilter ref="'+sh.autofilter+'"/>';
   if(sh.merges && sh.merges.length) x += '<mergeCells count="'+sh.merges.length+'">' + sh.merges.map(r=>'<mergeCell ref="'+r+'"/>').join('') + '</mergeCells>';
+  if(sh.colorScale && sh.colorScale.range) x += '<conditionalFormatting sqref="'+sh.colorScale.range+'"><cfRule type="colorScale" priority="1"><colorScale><cfvo type="min"/><cfvo type="percentile" val="60"/><cfvo type="max"/><color rgb="FFFFFFFF"/><color rgb="FFD9E2F3"/><color rgb="FF4472C4"/></colorScale></cfRule></conditionalFormatting>';
   return x + '</worksheet>';
 }
-/* 样式号：0 默认 ｜ 1 标题（14 号加粗）｜ 2 表头（加粗、浅蓝底、居中）｜ 3 岗位块标题（加粗、浅绿底）｜ 4 带边框 ｜ 5 带边框加粗 ｜ 6 带边框、两位小数 */
+/* 整本样式表（照《11月半制品各工序产量.xlsx》逐项对过）：微软雅黑、蓝色主题、细边框 BFBFBF、
+   千分位 #,##0（内置格式 3）、一位小数 #,##0.0（自定义格式 164）。cellXfs 一共 15 个，样式号见下面的 EVAL_XS。 */
 const XLSX_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
   + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-  + '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.00"/></numFmts>'
-  + '<fonts count="3"><font><sz val="11"/><name val="DengXian"/></font><font><b/><sz val="11"/><name val="DengXian"/></font><font><b/><sz val="14"/><name val="DengXian"/></font></fonts>'
-  + '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
-  + '<fill><patternFill patternType="solid"><fgColor rgb="FFEAF1FB"/><bgColor indexed="64"/></patternFill></fill>'
-  + '<fill><patternFill patternType="solid"><fgColor rgb="FFE7F4EA"/><bgColor indexed="64"/></patternFill></fill></fills>'
-  + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
-  + '<border><left style="thin"><color rgb="FFBFCCDF"/></left><right style="thin"><color rgb="FFBFCCDF"/></right><top style="thin"><color rgb="FFBFCCDF"/></top><bottom style="thin"><color rgb="FFBFCCDF"/></bottom><diagonal/></border></borders>'
+  + '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.0"/></numFmts>'
+  + '<fonts count="5">'
+  + '<font><sz val="10"/><color rgb="FF1A1A1A"/><name val="微软雅黑"/><charset val="134"/></font>'
+  + '<font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="微软雅黑"/><charset val="134"/></font>'
+  + '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="微软雅黑"/><charset val="134"/></font>'
+  + '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="微软雅黑"/><charset val="134"/></font>'
+  + '<font><b/><sz val="10"/><color rgb="FF1A1A1A"/><name val="微软雅黑"/><charset val="134"/></font>'
+  + '</fonts>'
+  + '<fills count="7">'
+  + '<fill><patternFill patternType="none"/></fill>'
+  + '<fill><patternFill patternType="gray125"/></fill>'
+  + '<fill><patternFill patternType="solid"><fgColor rgb="FF2F5597"/><bgColor indexed="64"/></patternFill></fill>'
+  + '<fill><patternFill patternType="solid"><fgColor rgb="FFD9E2F3"/><bgColor indexed="64"/></patternFill></fill>'
+  + '<fill><patternFill patternType="solid"><fgColor rgb="FF4472C4"/><bgColor indexed="64"/></patternFill></fill>'
+  + '<fill><patternFill patternType="solid"><fgColor rgb="FF548235"/><bgColor indexed="64"/></patternFill></fill>'
+  + '<fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill>'
+  + '</fills>'
+  + '<borders count="2">'
+  + '<border><left/><right/><top/><bottom/><diagonal/></border>'
+  + '<border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border>'
+  + '</borders>'
   + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-  + '<cellXfs count="7">'
+  + '<cellXfs count="15">'
   + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-  + '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
-  + '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
-  + '<xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'
-  + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>'
-  + '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>'
-  + '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
+  + '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+  + '<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>'
+  + '<xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+  + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+  + '<xf numFmtId="3" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+  + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+  + '<xf numFmtId="1" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+  + '<xf numFmtId="0" fontId="3" fillId="5" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+  + '<xf numFmtId="3" fontId="4" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+  + '<xf numFmtId="1" fontId="0" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+  + '<xf numFmtId="0" fontId="0" fillId="6" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
+  + '<xf numFmtId="3" fontId="0" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+  + '<xf numFmtId="164" fontId="0" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+  + '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
   + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+/* 样式号（= 上面 cellXfs 里第 n 个 xf，0 是默认）：1 标题条 ｜ 2 说明条 ｜ 3 表头 ｜ 4 文字格 ｜ 5 数字格(#,##0) ｜
+   6 空日格（带框线）｜ 7 整数格(0) ｜ 8 岗位基准绿条 ｜ 9 基准条右侧岗位日均 ｜ 10/11/12/13 = 7/4/5/14 的斑马纹版（浅灰底）｜ 14 日均(#,##0.0) */
+const EVAL_XS = {title:1, note:2, head:3, text:4, num:5, blank:6, int:7, bar:8, barAvg:9, zInt:10, zText:11, zNum:12, zAvg:13, avg:14};
 /* sheets = [{name, xml}] → 整个 .xlsx 的字节 */
 function xWorkbook(sheets){
   const enc = new TextEncoder(), CT = 'http://schemas.openxmlformats.org/package/2006/content-types', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -3006,48 +3038,62 @@ function dlBlob(name, data, mime){
   }catch(e){ toast('导出失败：'+e.message); }
 }
 /* 导出 Excel：和样板同名的 5 个页签。矩阵那页的在机天数 / 合计产量是 COUNT / SUM 公式，
-   排名页的合计 / 天数用 SUMIFS 从矩阵那页取、日均 = 合计 ÷ 天数；公式里同时带算好的值，不重算的预览也能看到数 */
+   排名页的合计 / 天数用 SUMIFS 从矩阵那页取、日均 = 合计 ÷ 天数；公式里同时带算好的值，不重算的预览也能看到数。
+   样子照《11月半制品各工序产量.xlsx》：样式表见 XLSX_STYLES，样式号见 EVAL_XS。 */
 function exportEvalXLSX(){
   const E = evalModel(evalMonth()), m = E.month, mon = +m.slice(5,7), nD = E.mb.days;
-  const S1 = '各工序每日产量明细', cTot = xCol(3+nD+2), cDays = xCol(3+nD+1), lastCol = cTot;
-  const rows1 = [
-    [{v: mon+'月各人员每日产量矩阵（按工序 / 岗位分组排列，空白＝当日未在机）', s:1}],
-    [{v: '每人一行；空白 = 当天没在机。岗位：在「人员能力」里登记了岗位的人记在他的岗位下，没登记的按所在机台的类别。导出时间 '+new Date().toLocaleString('zh-CN')+'。'}]
+  const S1 = '各工序每日产量明细', cTot = xCol(3+nD+2), cDays = xCol(3+nD+1), lastCol = cTot, nCol = 3+nD+2;
+  /* 明细页：标题条（行高 30）+ 说明条（24）+ 表头（31.2）+ 每人一行（15） */
+  const hts1 = [30, 24, 31.2];
+  const title1 = [{v: mon+'月各人员每日产量矩阵（按工序 / 岗位分组排列，空白＝当日未在机）', s:EVAL_XS.title}];
+  const note1 = [{v: '颜色越深代表当日产量越高；第 3 行可以按工序、岗位、姓名筛选。每人一行，空白＝当日未在机；白班、夜班合并成一天。导出时间 '+new Date().toLocaleString('zh-CN')+'。', s:EVAL_XS.note}];
+  for(let c=1;c<nCol;c++){ title1.push({v:null, s:EVAL_XS.title}); note1.push({v:null, s:EVAL_XS.note}); }   // 合并范围里每一格都写上同样的样式，免得有的软件合并区域画不出底色
+  const rows1 = [title1, note1,
+    ['工序','岗位','姓名'].concat(Array.from({length:nD},(_,i)=> mon+'月'+(i+1)+'日'), ['在机天数','合计产量']).map(h=>({v:h, s:EVAL_XS.head}))
   ];
-  rows1.push(['工序','岗位','姓名'].concat(Array.from({length:nD},(_,i)=> mon+'月'+(i+1)+'日'), ['在机天数','合计产量']).map(h=>({v:h, s:2})));
   E.procs.forEach(p=> p.blocks.forEach(b=> b.rows.forEach(a=>{
     const r = rows1.length + 1, d0 = 'D'+r, d1 = xCol(3+nD)+r;
-    rows1.push([{v:p.label, s:4}, {v:b.post, s:4}, {v:a.name, s:5}]
-      .concat(a.days.map(v=> v ? {v, s:4} : {v:null, s:4}))
-      .concat([{v:a.dayCount, f:'COUNT('+d0+':'+d1+')', s:4}, {v:a.total, f:'SUM('+d0+':'+d1+')', s:4}]));
+    rows1.push([{v:p.label, s:EVAL_XS.text}, {v:b.post, s:EVAL_XS.text}, {v:a.name, s:EVAL_XS.text}]
+      .concat(a.days.map(v=> v ? {v, s:EVAL_XS.num} : {v:null, s:EVAL_XS.blank}))   // 没数的日格子也要写一个带框线的空格子
+      .concat([{v:a.dayCount, f:'COUNT('+d0+':'+d1+')', s:EVAL_XS.int}, {v:a.total, f:'SUM('+d0+':'+d1+')', s:EVAL_XS.num}]));
+    hts1.push(15);
   })));
   const last = rows1.length;
-  const sheets = [{name:S1, xml:xSheet({rows:rows1, merges:['A1:'+lastCol+'1','A2:'+lastCol+'2'], freeze:{x:3,y:3}, autofilter: last>3 ? 'A3:'+lastCol+last : '',
-    widths:[9,11,9].concat(new Array(nD).fill(7), [8, 11])})}
-  ];
-  // 分工序排名页：页签名和样板一致（压出产量 / 帘布产量 / 带束 / 钢丝圈产量）；样板里那四个工序即使这个月没数据也留着页
+  const sheets = [{name:S1, xml:xSheet({rows:rows1, heights:hts1,
+    merges:['A1:'+lastCol+'1','A2:'+lastCol+'2'], freeze:{x:3,y:3}, autofilter: last>3 ? 'A3:'+lastCol+last : '',
+    widths:[13,14,12].concat(new Array(nD).fill(8.5), [11, 13]),
+    colorScale: last>3 ? {range:'D4:'+xCol(3+nD)+last} : null})}];
+  // 分工序排名页：页签名和样板一致（压出产量 / 帘布产量 / 带束 / 钢丝圈产量）；样板里那四个工序即使这个月没数据也留着页。
+  // 每个岗位一块、块与块之间不空行：绿条（岗位基准）→ 表头 → 人（按日均产量降序，序号偶数的行铺浅灰斑马纹）
   EVAL_SHEETS.map(([g,t])=> t).concat(E.procs.filter(p=>!EVAL_SHEETS.some(([g])=>g===p.grp)).map(p=>p.label)).forEach(label=>{
-    const p = E.procs.find(x=> x.label===label), rows = [[{v: label+' · 各岗位（机台）排名', s:1}],
-      [{v: '同一岗位的人放在一起评比，按日均产量从高到低；合计产量 / 在机天数从「各工序每日产量明细」按工序、岗位、姓名取。' + (p ? '' : '这个月没有数据。')}]];
-    const merges = ['A1:E1','A2:E2'];
+    const p = E.procs.find(x=> x.label===label);
+    const rows = [[{v: label+' · 各岗位（机台）', s:EVAL_XS.title}, {v:null, s:EVAL_XS.title}, {v:null, s:EVAL_XS.title}, {v:null, s:EVAL_XS.title}, {v:null, s:EVAL_XS.title}],
+      [{v: '同一岗位人员放在一起评比：块首绿色行为该岗位基准（总产量 / 在机总天数 / 岗位日均 / 人数），下方为该岗位人员，按日均产量降序。' + (p ? '' : '这个月没有数据。'), s:EVAL_XS.note},
+       {v:null, s:EVAL_XS.note}, {v:null, s:EVAL_XS.note}, {v:null, s:EVAL_XS.note}, {v:null, s:EVAL_XS.note}]];
+    const hts = [30, 30], merges = ['A1:E1','A2:E2'];
     if(p && last > 3){
       const rng = k => S1+'!$'+k+'$4:$'+k+'$'+last;
       p.blocks.forEach(b=>{
-        // 每个岗位一块：先一行块标题（岗位 / 人数 / 岗位合计 / 岗位日均），再表头，再人，块后空一行
-        rows.push([{v:'岗位：'+b.post+'　｜ '+b.rows.length+' 人 ｜ 岗位合计 '+nf(b.total)+' ｜ 在机 '+b.days+' 天'+(b.days ? ' ｜ 岗位日均 '+nf(b.total/b.days) : ''), s:3}]);
-        merges.push('A'+rows.length+':E'+rows.length);
-        rows.push(['序号','姓名','合计产量','在机天数','日均产量'].map(h=>({v:h, s:2})));
+        // 每个岗位一块：先绿条（岗位基准，A:D 合并，E = 岗位日均），再表头，再人
+        const crit = rng('A')+',"'+p.label+'",'+rng('B')+',"'+b.post+'"';
+        rows.push([{v:'岗位（机台）：'+b.post+'　｜ 总产量 '+nf(b.total)+' ｜ 在机 '+b.days+' 天　｜ 人数 '+b.rows.length, s:EVAL_XS.bar},
+          {v:null, s:EVAL_XS.bar}, {v:null, s:EVAL_XS.bar}, {v:null, s:EVAL_XS.bar},
+          {v: b.days ? b.total/b.days : 0, f:'IF(SUMIFS('+rng(cDays)+','+crit+')=0,0,SUMIFS('+rng(cTot)+','+crit+')/SUMIFS('+rng(cDays)+','+crit+'))', s:EVAL_XS.barAvg}]);
+        merges.push('A'+rows.length+':D'+rows.length);
+        hts.push(24);
+        rows.push(['序号','姓名','合计产量','在机天数','日均产量'].map(h=>({v:h, s:EVAL_XS.head})));
+        hts.push(15.6);
         b.rows.slice().sort((x,y)=> y.avg-x.avg || (x.name<y.name?-1:1)).forEach((a,i)=>{
-          const r = rows.length + 1;
-          rows.push([{v:i+1, s:4}, {v:a.name, s:5},
-            {v:a.total, f:'SUMIFS('+rng(cTot)+','+rng('A')+',"'+p.label+'",'+rng('B')+',"'+b.post+'",'+rng('C')+',$B'+r+')', s:4},
-            {v:a.dayCount, f:'SUMIFS('+rng(cDays)+','+rng('A')+',"'+p.label+'",'+rng('B')+',"'+b.post+'",'+rng('C')+',$B'+r+')', s:4},
-            {v: a.avg, f:'IF(OR(D'+r+'="",D'+r+'=0),"",C'+r+'/D'+r+')', s:6}]);   // 日均带全精度（和公式算出来的一样，显示成两位小数靠格式）
+          const r = rows.length + 1, z = i % 2 === 1;   // 序号 2、4、6 …的人这一行铺浅灰斑马纹
+          rows.push([{v:i+1, s: z?EVAL_XS.zInt:EVAL_XS.int}, {v:a.name, s: z?EVAL_XS.zText:EVAL_XS.text},
+            {v:a.total, f:'SUMIFS('+rng(cTot)+','+rng('A')+',"'+p.label+'",'+rng('B')+',"'+b.post+'",'+rng('C')+',$B'+r+')', s: z?EVAL_XS.zNum:EVAL_XS.num},
+            {v:a.dayCount, f:'SUMIFS('+rng(cDays)+','+rng('A')+',"'+p.label+'",'+rng('B')+',"'+b.post+'",'+rng('C')+',$B'+r+')', s: z?EVAL_XS.zInt:EVAL_XS.int},
+            {v: a.avg, f:'IF(OR(D'+r+'="",D'+r+'=0),"",C'+r+'/D'+r+')', s: z?EVAL_XS.zAvg:EVAL_XS.avg}]);   // 日均带全精度（和公式算出来的一样，显示成一位小数靠格式）
+          hts.push(15);
         });
-        rows.push([]);
       });
     }
-    sheets.push({name:label, xml:xSheet({rows, merges, widths:[6, 12, 13, 11, 12]})});
+    sheets.push({name:label, xml:xSheet({rows, heights:hts, merges, freeze:{x:0,y:2}, tab:'FF4472C4', widths:[7, 13, 15, 12, 14]})});
   });
   dlBlob('半制品各工序产量_'+m+'.xlsx', xWorkbook(sheets));
 }
