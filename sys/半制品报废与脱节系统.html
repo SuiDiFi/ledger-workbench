@@ -1142,9 +1142,8 @@ function dayCalc(date){
       if(v!=null){ sq+=v; sAny=true; }
       const qv=num(rr&&rr.q); if(qv!=null) qSum+=qv;
     });
-    /* 组长行若手填了报废实际值则优先（台账里组长行是 SUM，但新增行可能没进范围） */
-    const rs0=num((peekRec(date,i)||{}).s);
-    if(rs0!=null){ sq=rs0; sAny=true; }
+    /* 2026-12-09 A方案：汇总行的"实际"统一按机台加总，手填值不再覆盖——
+       否则会出现"用全组指标(如220kg)去减组长手填的小数(如3kg)"算出巨额虚假奖励。手填汇总值功能取消。 */
     const pk=picksOf(t);
     let dq=0,dAny=false;
     if(pk===null){
@@ -1171,9 +1170,7 @@ function dayCalc(date){
     }
     /* pk=[] 表示该组不考核脱节（如钢丝圈），dq 保持 0 */
     const r=peekRec(date,i)||{};
-    /* 组长行若手填了脱节实际值（如钢丝圈 0.14*60），以手填为准 */
-    const ro=num(r.d);
-    if(ro!=null){ dq=ro; dAny=true; }
+    /* 2026-12-09 A方案：脱节实际统一按抽查机台汇总，手填值不再覆盖（同报废口径） */
     const c={
       sa: sAny?calcScrap(si,round2(sq),P):null,
       da: dAny?calcDisc(t.di,round2(dq),P):null,
@@ -1206,9 +1203,7 @@ function dayCalc(date){
       }
     }
     const r=peekRec(date,i)||{};
-    /* 值班长行手填了脱节实际值则以手填为准（报废仍按全部机台汇总，保证日合计真实） */
-    const ro=num(r.d);
-    if(ro!=null){ dq=ro; dAny=true; }
+    /* 2026-12-09 A方案：值班长脱节实际统一按各组长行汇总，手填值不再覆盖（报废本来就是汇总，保持口径一致） */
     const c={
       sa: sAny?calcScrap(si,round2(sq),P):null,
       da: dAny?calcDisc(t.di,round2(dq),P):null,
@@ -1509,15 +1504,15 @@ function entryBody(rows,dc,sh){
         ? `<input class="cell num" type="number" step="1" data-i="${i}" data-f="q" value="${num(r.q)==null?'':num(r.q)}" placeholder="产量" style="min-width:96px">`
         : (row.q==null?'—':nf(row.q,0))}</td>
       <td class="r n"><span class="ro" title="报废指标（kg）：固定值，不可修改">${si==null?'—':nf(si)}</span></td>
-      <td class="r n">${(isEditor||isLeader||isChief)
-        ? `<input class="cell num" type="number" step="0.1" data-i="${i}" data-f="s" value="${num(r.s)==null?'':num(r.s)}" placeholder="${sq==null?'':nf(sq,2)}" ${isEditor?'':'title="留空＝按本组机台自动汇总"'} style="${isEditor?'':'width:56px;color:#1e40af'}">`
-        : (sq==null?'—':nf(sq,2))}</td>
+      <td class="r n">${isEditor
+        ? `<input class="cell num" type="number" step="0.1" data-i="${i}" data-f="s" value="${num(r.s)==null?'':num(r.s)}" placeholder="${sq==null?'':nf(sq,2)}">`
+        : `<span class="ro" title="本组机台自动汇总，不可手填">${sq==null?'—':nf(sq,2)}</span>`}</td>
       <td>${isEditor ? reasonSel(t, r, i) : ''}</td>
       <td class="r n" data-k="sa">${mny(c.sa)}</td>
       <td class="r n"><span class="ro" title="脱节指标（分）：固定值，不可修改">${t.di==null?'—':nf(t.di)}</span></td>
-      <td class="r n">${(isEditor||isLeader||isChief)
-        ? `<input class="cell num" type="number" step="0.1" data-i="${i}" data-f="d" value="${manualD==null?'':manualD}" placeholder="${dq==null?'':nf(dq,2)}" ${isEditor?'':'title="留空＝按抽查机台自动汇总"'} style="${isEditor?'':'width:56px;color:#1e40af'}">`
-        : (dq==null?'—':nf(dq,2))}</td>
+      <td class="r n">${isEditor
+        ? `<input class="cell num" type="number" step="0.1" data-i="${i}" data-f="d" value="${manualD==null?'':manualD}" placeholder="${dq==null?'':nf(dq,2)}">`
+        : `<span class="ro" title="按抽查机台自动汇总，不可手填">${dq==null?'—':nf(dq,2)}</span>`}</td>
       <td class="r n" data-k="da">${mny(c.da)}</td>
       <td>${isEditor?nameInput(i,'a1',r.a1,''):''}</td>
       <td>${isEditor?nameInput(i,'a2',r.a2,''):''}</td>
