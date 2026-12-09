@@ -1,6 +1,7 @@
 // 真浏览器（无头 Edge + 临时配置目录）里复核「演示模式外壳作底 + 单页切换」的新工作台。只打本地测试服务。
 // 用法：node shell-func-check.js <browser.exe> <base> <adminUser> <adminPass> <editorUser> <editorPass>
 const { spawn } = require("child_process");
+const { closeBrowser } = require("./close-browser");
 const fs = require("fs"), path = require("path"), os = require("os");
 const [exe, base, user, pass, edUser, edPass] = process.argv.slice(2);
 // 这些检查会登录、点按钮、打开业务页面（报废页一打开就会写数据），只许对本地测试服务跑
@@ -65,7 +66,7 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   send = (method, params = {}, sessionId) => new Promise((res, rej) => { const i = ++seq; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
   const login = (T, u, p) => T.ev(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(u)}, password: ${JSON.stringify(p)} }) }).then((r) => r.status)`);
   const A = await attach(base + "/login");
-  await sleep(500);
+  for (let i = 0; i < 50 && (await A.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 等标签页真到了登录页（停在空白页时相对地址解析不了）
   await A.viewport(1440, 900);
   check("准备：登录管理员", (await login(A, user, pass)) === 200);
   await A.go(base + "/console-v2", 5500);
@@ -232,4 +233,4 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   check("全程没有多余的弹窗（alert）", dialogs.length === 1, dialogs);
   console.log("SHELL_FUNC " + nPass + " passed, " + nFail + " failed");
 })().catch((e) => { console.error("FAIL", e && e.stack || e); process.exitCode = 1; }
-).finally(() => { try { ws && ws.close(); } catch (e) {} try { child.kill(); } catch (e) {} setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800); });
+).finally(() => { try { ws && ws.close(); } catch (e) {} closeBrowser(port, child).finally(() => setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800)); });   // 先按进程号把浏览器连子进程结束掉（child.kill() 关不掉，见 close-browser.js），再删临时目录

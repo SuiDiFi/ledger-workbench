@@ -2,6 +2,7 @@
 // 用法：node shell-shots.js <browser.exe> <base> <user> <pass> <outDir> <light|dark> [editor-pass] [editor-user]
 //   最后两个参数可选：给了录入员密码就用录入员账号另拍一组（左侧栏只有工作台和业务板块）；录入员账号不写 = testeditor
 const { spawn } = require("child_process");
+const { closeBrowser } = require("./close-browser");
 const fs = require("fs"), path = require("path"), os = require("os");
 const [exe, base, user, pass, outDir, theme = "light", editorPass, editorUser = "testeditor"] = process.argv.slice(2);
 // 这些检查会登录、点按钮、打开业务页面（报废页一打开就会写数据），只许对本地测试服务跑
@@ -46,7 +47,7 @@ let ws;
   const shot = async (name) => { await sleep(250); const r = await send("Page.captureScreenshot", { format: "png" }, sessionId); fs.writeFileSync(path.join(outDir, name + ".png"), Buffer.from(r.data, "base64")); out.shots.push(name); return name; };
   const viewport = async (w, h) => { await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }, sessionId); await sleep(700); };
   const go = async (u, wait) => { await send("Page.navigate", { url: u }, sessionId); await sleep(wait); };
-  await sleep(500);
+  for (let i = 0; i < 50 && (await evaluate(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 等标签页真到了登录页（停在空白页时相对地址解析不了）
   await viewport(1440, 900);
   // PGSync 页面（收发存、称重、报废……）新设备第一次打开会自动刷新一次，先让它们在这台「新设备」上都开一遍
   out.login = await evaluate(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(user)}, password: ${JSON.stringify(pass)} }) }).then((r) => r.status)`);
@@ -112,4 +113,4 @@ let ws;
   }
   console.log(JSON.stringify(out, null, 1));
 })().catch((e) => { console.error("FAIL", e && e.stack || e); process.exitCode = 1; }
-).finally(() => { try { ws && ws.close(); } catch (e) {} try { child.kill(); } catch (e) {} setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800); });
+).finally(() => { try { ws && ws.close(); } catch (e) {} closeBrowser(port, child).finally(() => setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800)); });   // 先按进程号把浏览器连子进程结束掉（child.kill() 关不掉，见 close-browser.js），再删临时目录

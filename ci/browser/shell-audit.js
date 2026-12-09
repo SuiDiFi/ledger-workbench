@@ -3,6 +3,7 @@
 // 明细 JSON 写在标准输出；人看的汇总写在标准错误。查出问题时退出码 1。
 // 用法：node shell-audit.js <browser.exe> <base> <user> <pass> <outDir> <light|dark>
 const { spawn } = require("child_process");
+const { closeBrowser } = require("./close-browser");
 const fs = require("fs"), path = require("path"), os = require("os");
 const [exe, base, user, pass, outDir, theme = "light"] = process.argv.slice(2);
 // 这些检查会登录、点按钮、打开业务页面（报废页一打开就会写数据），只许对本地测试服务跑
@@ -31,7 +32,7 @@ let ws;
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `(function(){function add(){if(!document.documentElement||document.getElementById("__noanim"))return;var s=document.createElement("style");s.id="__noanim";s.textContent="*,*::before,*::after{transition:none!important;animation:none!important}";(document.head||document.documentElement).appendChild(s);}if(document.documentElement)add();new MutationObserver(add).observe(document,{childList:true,subtree:true});})()` }, sessionId);
   const evaluate = async (expression) => { const r = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId); if (r.exceptionDetails) throw new Error("page error: " + (r.exceptionDetails.exception && r.exceptionDetails.exception.description || r.exceptionDetails.text)); return r.result.value; };
   const viewport = async (w, h) => { await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }, sessionId); await sleep(600); };
-  await sleep(500);
+  for (let i = 0; i < 50 && (await evaluate(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 等标签页真到了登录页（停在空白页时相对地址解析不了）
   const loginStatus = await evaluate(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(user)}, password: ${JSON.stringify(pass)} }) }).then((r) => r.status)`);
   if (loginStatus !== 200) throw new Error("管理员登录失败（状态码 " + loginStatus + "）：检查账号和密码，以及这个地址是不是本地测试服务");
   await send("Page.navigate", { url: base + "/console-v2" }, sessionId); await sleep(5500);
@@ -96,4 +97,4 @@ let ws;
   console.error(bad ? "AUDIT " + theme + " " + bad + " / " + pages + " 个页面有问题（明细见 JSON）" : "AUDIT " + theme + " 没发现问题（" + pages + " 个页面）");
   if (bad) process.exitCode = 1;
 })().catch((e) => { console.error("FAIL", e && e.stack || e); process.exitCode = 1; }
-).finally(() => { try { ws && ws.close(); } catch (e) {} try { child.kill(); } catch (e) {} setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800); });
+).finally(() => { try { ws && ws.close(); } catch (e) {} closeBrowser(port, child).finally(() => setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800)); });   // 先按进程号把浏览器连子进程结束掉（child.kill() 关不掉，见 close-browser.js），再删临时目录

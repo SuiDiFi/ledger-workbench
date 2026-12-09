@@ -5,6 +5,7 @@
 // 「自己按时冒出来」要按真实时间等；其余的检查把猫的动画冻住（LedgerFeedbackPet.debug.freeze），用 debug.step 一毫秒一毫秒推，所以每次结果都一样。
 // 跑完会把灌进去的意见都删掉，留给后面的检查一个干净的库（不然录入员账号一打开工作台猫就冒出来）。
 const { spawn } = require("child_process");
+const { closeBrowser } = require("./close-browser");
 const fs = require("fs"), path = require("path"), os = require("os");
 const [exe, base, adminUser, adminPass, editorUser, editorPass, outDir] = process.argv.slice(2);
 // 这些检查会登录、点按钮、打开业务页面（报废页一打开就会写数据），只许对本地测试服务跑
@@ -153,7 +154,7 @@ async function pop(A, where) {
 
     /* ================= 新版工作台 /console-v2（录入员 = 提意见的人） ================= */
     let A = await attach(base + "/login");
-    await sleep(500);
+    for (let i = 0; i < 50 && (await A.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 等标签页真到了登录页（停在空白页时相对地址解析不了）
     await A.viewport(1440, 900);
     check("新版：录入员登录", (await loginIn(A, editorUser, editorPass)) === 200);
     const t0 = Date.now();
@@ -418,7 +419,7 @@ async function pop(A, where) {
 
     /* ================= 当前版工作台 / ================= */
     const B = await attach(base + "/login");
-    await sleep(500);
+    for (let i = 0; i < 50 && (await B.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 同上：等标签页真到了登录页
     await B.viewport(1440, 900);
     check("当前版：录入员登录", (await loginIn(B, editorUser, editorPass)) === 200);
     const t1 = Date.now();
@@ -476,7 +477,7 @@ async function pop(A, where) {
 
     /* ================= 管理员：自己名下没有等处理的意见 ================= */
     const C = await attach(base + "/login");
-    await sleep(500);
+    for (let i = 0; i < 50 && (await C.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 同上：等标签页真到了登录页
     await C.viewport(1440, 900);
     check("管理员登录", (await loginIn(C, adminUser, adminPass)) === 200);
     await C.go(base + "/console-v2", 5500);
@@ -488,7 +489,8 @@ async function pop(A, where) {
   }
   check("全程没有多余的弹窗", dialogs.length === 0, dialogs);
   console.log(`\n提醒宠物检查：${nPass} 项通过，${nFail} 项没通过`);
-  child.kill();
+  await closeBrowser(port, child);   // 按进程号把浏览器连子进程结束掉（child.kill() 关不掉，见 close-browser.js）
+  await sleep(800);   // 等浏览器放开配置目录里的文件
   try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {}
   process.exit(nFail ? 1 : 0);
-})().catch((e) => { console.error("FAIL", (e && e.stack) || e); try { child.kill(); } catch (x) {} process.exit(1); });
+})().catch(async (e) => { console.error("FAIL", (e && e.stack) || e); try { await closeBrowser(port, child); } catch (x) {} process.exit(1); });

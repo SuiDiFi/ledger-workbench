@@ -3,7 +3,8 @@
 // 太大的、类型不对的、内容和扩展名对不上的各自被挡；带文件的提交走能看到上传进度的那条路；在新版工作台里也能下载。只打本地测试服务。
 // 用法：node feedback-file-check.js <browser.exe> <base> <管理员账号> <管理员密码> <录入员账号> <录入员密码> [截图输出目录]
 // 服务要用 FEEDBACK_THROTTLE_MS=0 启动（ci/browser/run.js 就是这么起的），不然连着提交会被节流挡住。跑完会把测试意见删掉。
-const { spawn, spawnSync } = require("child_process");
+const { spawn } = require("child_process");
+const { closeBrowser } = require("./close-browser");
 const fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");
 const [exe, base, adminUser, adminPass, editorUser, editorPass, outDir] = process.argv.slice(2);
 // 这些检查会登录、点按钮、提交意见，只许对本地测试服务跑
@@ -66,19 +67,6 @@ const src = (name) => path.join(fileDir, name);
     if (d.method === "Page.fileChooserOpened") chooser.push({ sessionId: d.sessionId, backendNodeId: d.params.backendNodeId });
   };
   send = (method, params = {}, sessionId) => new Promise((res, rej) => { const i = ++seq; pending.set(i, { res, rej, method }); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
-  // 收尾关浏览器。spawn 拿到的是 Edge 的启动器：它把真正的浏览器拉起来以后自己就退出了，所以 child.kill() 关不掉任何东西
-  // （这台机器上每跑一次就留下一个带十几个子进程的无头浏览器）。从调试协议里问到浏览器自己的进程号，连子进程一起结束
-  const killBrowser = async () => {
-    let pid = 0;
-    try {
-      const info = await Promise.race([send("SystemInfo.getProcessInfo"), sleep(2000).then(() => null)]);
-      const b = info && (info.processInfo || []).find((p) => p.type === "browser");
-      if (b) pid = Number(b.id);
-    } catch (e) {}
-    if (!pid) { try { child.kill(); } catch (e) {} return; }
-    if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
-    else { try { process.kill(pid, "SIGKILL"); } catch (e) {} }
-  };
   // 等页面真的到了这个地址再登录（刚开的标签页有一会儿还停在空白页上，那时相对地址解析不了；机器忙的时候固定等 0.5 秒不够）
   const settled = async (A, want) => { for (let i = 0; i < 40; i++) { if ((await A.ev(`location.pathname`).catch(() => "")) === want) return true; await sleep(250); } return false; };
   const loginIn = (A, u, p) => A.ev(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(u)}, password: ${JSON.stringify(p)} }) }).then((r) => r.status)`);
@@ -339,11 +327,11 @@ const src = (name) => path.join(fileDir, name);
       const l = await api("GET", "/api/feedback");
       for (const it of (l.data && l.data.items) || []) await api("DELETE", "/api/feedback/" + it.id);
     } catch (e) {}
-    if (ws && ws.readyState === 1) await killBrowser(); else { try { child.kill(); } catch (e) {} }
+    await closeBrowser(port, child);   // 按进程号把浏览器连子进程结束掉（child.kill() 关不掉，见 close-browser.js）
     await sleep(600);   // 等浏览器把手里的文件放开，再删临时目录
     for (const d of [profile, fileDir, dlDir]) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) {} }
   }
   check("全程没有多余的弹窗", dialogs.length === 0, dialogs);
   console.log("意见反馈附件检查：" + nPass + " 项通过，" + nFail + " 项没通过");
   process.exit(nFail ? 1 : 0);
-})().catch((e) => { console.error("FAIL", (e && e.stack) || e); try { child.kill(); } catch (x) {} process.exit(1); });
+})().catch(async (e) => { console.error("FAIL", (e && e.stack) || e); try { await closeBrowser(port, child); } catch (x) {} process.exit(1); });
