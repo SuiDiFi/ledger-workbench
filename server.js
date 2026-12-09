@@ -2203,7 +2203,9 @@ function buildWorkhourModel(src, settings, quotas, actions) {
   const wkFrom = last ? whAddDays(last, -((new Date(last + "T00:00:00Z").getUTCDay() + 6) % 7)) : "";
   const hoursOf = (s) => {
     const h = settings.shiftHours ? settings.shiftHours[s] : null;
-    return typeof h === "number" && h > 0 ? h : 12;
+    if (typeof h === "number" && h > 0) return h;
+    const m = /(\d+)\s*h$/i.exec(String(s));   // 班次名自带时长（如 白班8h）就用名字里的（与参考表格一致），与 workhour.html 的 hoursOf 同一条规则
+    return m ? Number(m[1]) : 12;
   };
   const byName = new Map();
   const autoNames = new Set(src.cal ? [...src.cal.idx.enrolledOn].map((k) => k.slice(k.indexOf("\u0001") + 1)) : []);   // 系统自动录入考勤统计的新员工

@@ -90,11 +90,12 @@
   td.nm,th.nm{text-align:left;font-weight:600}
   .sticky td.nm,.sticky th.nm{position:sticky;left:0;z-index:2;background:#fff}
   .sticky th.nm{z-index:5;background:#f0f4f8}
-  /* 每日对比表：班次列跟着工序列一起固定（工序列沿用上面的 nm 规则）；表尾合计格要压在横向滚动的列上 */
-  .sticky td.fix2,.sticky th.fix2{position:sticky;left:88px;z-index:2;background:#fff}
-  .sticky th.fix2{z-index:5;background:#f0f4f8}
-  .sticky tr:nth-child(even) td.fix2{background:#f7f9fc}
-  .sticky tfoot td.nm,.sticky tfoot td.fix2{z-index:6}
+  /* 参考表格（意见 #5）每日 / 每周对比里的三种特殊行：黄底超工时说明、蓝底日 / 周汇总（加粗）、绿底说明；
+     说明格文字长，要能换行（其余格保持 nowrap）。!important 用来压住上面的隔行底色 */
+  tr.rnote-yel td{background:#FFF2CC!important;color:#7a5a00}
+  tr.rsum td{background:#DDEBF7!important;font-weight:600}
+  tr.rnote-green td{background:#E2EFDA!important;color:#256428}
+  td.notetd{text-align:left;white-space:normal;line-height:1.55;font-weight:400;font-size:12.5px;min-width:420px}
   .over{color:#c0392b;font-weight:600}
   .save{color:#0e7c66;font-weight:600}
   .pending{color:#8a5200;font-weight:600}
@@ -283,8 +284,16 @@ function weekday(ds){return WEEK[(new Date(ds+'T00:00:00').getDay()+6)%7]}
 function md(ds){return ds?ds.slice(5).replace('-','/'):'—'}
 function fmtTsLocal(ts){const d=new Date(Number(ts)||0);return isNaN(d.getTime())?'':ymd(d)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 function int(n){return Math.round(n).toLocaleString('zh-CN')}
+function nn(n){return String(Math.round(n))}   // 说明文字里的数字不带千分位（与参考表格的文字一致）
 function pct(delta,base){return base?(delta>=0?'+':'')+Math.round(delta/base*100)+'%':'—'}
-function hoursOf(s){const h=M.settings.shiftHours[s];return typeof h==='number'&&h>0?h:12}
+function pct1(delta,base){return base>0?(delta>=0?'+':'')+(delta/base*100).toFixed(1)+'%':'—'}   // 一位小数（与参考表格的环比一致）
+// 班次时长：口径设置优先；没配的班次若名字自带时长（如 白班8h）就用名字里的（与参考表格一致），再兜底 12h
+function hoursOf(s){
+  const h=M.settings.shiftHours[s];
+  if(typeof h==='number'&&h>0)return h;
+  const m=/(\d+)\s*h$/i.exec(String(s));
+  return m?Number(m[1]):12;
+}
 function pRank(p){const i=PROCS.indexOf(p);return i<0?99:i}
 function sRank(s){const i=SHIFTS.indexOf(s);return i<0?99:i}
 function keyCmp(a,b){const x=a.split('|'),y=b.split('|');return pRank(x[0])-pRank(y[0])||sRank(x[1])-sRank(y[1])||x[1].localeCompare(y[1],'zh')||x[0].localeCompare(y[0],'zh')}
@@ -399,39 +408,182 @@ function aggRange(from,to){
     if(F.proc&&r.p!==F.proc)continue;
     if(F.shift&&r.s!==F.shift)continue;
     const k=qkey(r.p,r.s);
-    const x=o[k]||(o[k]={p:r.p,s:r.s,days:{}});
+    const x=o[k]||(o[k]={p:r.p,s:r.s,days:{},rangeDays:diffDays(from,to)+1});
     const dd=x.days[r.d]||(x.days[r.d]={recs:[],appr:0});
     dd.recs.push(r);
     if(APPR.includes(r.r))dd.appr++;
   }
   return o;
 }
-// 标准工时 = 定员 × 班次时长 × 排班天数；超工时 / 节余工时逐日算 max(0, 实际人数 − 定员) 再求和
+// 标准工时 = 定员 × 班次时长 × 排班天数；超时 / 节余工时逐日算 max(0, 实际人次 − 定员) × 班次时长 再求和。
+// 定员没填按 0 算（参考文档口径：「黄色为未确认，默认 0」）——没填的班次有出勤就全部记成超时，定员格仍标黄提醒去填
 function sumKey(x){
-  const dates=Object.keys(x.days).sort(),h=hoursOf(x.s),q=M.quotas[qkey(x.p,x.s)];
-  const hasQ=q!==undefined&&q!==null&&q!=='';
+  const dates=Object.keys(x.days).sort(),k=qkey(x.p,x.s),h=hoursOf(x.s),q=quotaNum(k),hasQ=quotaHas(k);
   let actual=0,appr=0,std=0,over=0,save=0,overDays=0,overPs=0;
   for(const d of dates){
     const n=x.days[d].recs.length;
     actual+=n;appr+=x.days[d].appr;
-    if(!hasQ)continue;
     std+=q*h;
     if(n>q){over+=(n-q)*h;overDays++;overPs+=n-q}else save+=(q-n)*h;
   }
+  // 参考表格口径：区间里没出勤的天也按整天定员记节余（配了定员的班次），超时 / 节余按整个区间累计
+  if(hasQ&&x.rangeDays>dates.length)save+=(x.rangeDays-dates.length)*q*h;
   return {p:x.p,s:x.s,dates,days:dates.length,h,quota:hasQ?Number(q):null,hasQ,actual,appr,std,over,save,overDays,overPs,act:actual*h};
 }
-// 差异格（区间汇总的「差异」列与每日 / 每周对比共用）：正数 = 超出（红），负数 = 节余（绿），定员没填 = —
+// 定员：没填 = 0（quotaHas 用来决定要不要标黄「待填」，quotaNum 用来算数）
+function quotaNum(k){const q=M.quotas[k];return (q===undefined||q===null||q==='')?0:(Number(q)||0)}
+function quotaHas(k){const q=M.quotas[k];return !(q===undefined||q===null||q==='')}
+// 差异格（区间汇总的「差异」列与每日 / 每周对比共用）：正数 = 超出（红），负数 = 节余（绿）
 function diffTd(d){
   if(d==null)return '<td>—</td>';
   return d>0?'<td class="over">+'+int(d)+'</td>':'<td class="save">'+int(d)+'</td>';
 }
-// 每日 / 每周对比用：与 sumKey 同一套口径（定员没填时 diff 全为 null，与「待填不计入」一致；
-// 没有出勤记录的天不会出现在 days 里）。返回 {hasQ,h,q,days:{日期:{n,act,diff}}}
-function dayNums(x){
-  const h=hoursOf(x.s),q=M.quotas[qkey(x.p,x.s)],hasQ=q!==undefined&&q!==null&&q!=='';
-  const o={hasQ,h,q:hasQ?Number(q):null,days:{}};
-  for(const d in x.days){const n=x.days[d].recs.length;o.days[d]={n,act:n*h,diff:hasQ?(n-Number(q))*h:null}}
+// 环比格：一位小数（与参考表格一致）；没有基期或基期为 0 显示空白（参考文档：无上期数据显示空白）
+function momTd(cur,base){
+  if(!(base>0))return '<td></td>';
+  const v=(cur-base)/base,cls=v>0?' class="over"':(v<0?' class="save"':'');
+  return '<td'+cls+'>'+(v>=0?'+':'')+(v*100).toFixed(1)+'%</td>';
+}
+
+/* ---------- 标准工时核对三视图的参考表格模型（意见 #5 的参考文档） ----------
+   每日对比 = 逐日清单：按日期升序，每天内先白班、再夜班（其他班次在后），每天末尾固定三条 ——
+   超工时说明（黄底，写了哪个班次哪道工序超了几人几小时、人数最多的前两个岗位）→
+   日汇总（蓝底加粗，班次列显示「全部」，各列求和）→ 日汇总说明（绿底，全天超时/节余/净超与超员最集中的前三个岗位）。
+   每周对比 = 按自然周（周一~周日）同样三条。说明行只是文字，不参与求和与环比。
+   排班口径：配了定员的工序班次每天都列（没有出勤也算一天标准工时，和参考表格一致）；
+   区间里出过勤但没配定员的班次只列出勤那天。超时 = max(0, 实际人次 − 定员) × 班次时长，节余反向。 */
+
+// 区间里每天 · 每个工序班次的出勤计数（roles 给说明行统计岗位人数用）；受工序 / 班次筛选影响
+function dayCells(from,to){
+  const o={};
+  for(const r of M.records){
+    if(r.d<from||r.d>to)continue;
+    if(F.proc&&r.p!==F.proc)continue;
+    if(F.shift&&r.s!==F.shift)continue;
+    const dd=o[r.d]||(o[r.d]={}),k=qkey(r.p,r.s);
+    const c=dd[k]||(dd[k]={n:0,appr:0,roles:{}});
+    c.n++;
+    if(APPR.includes(r.r))c.appr++;
+    const role=r.r||'未填岗位';
+    c.roles[role]=(c.roles[role]||0)+1;
+  }
   return o;
+}
+// 工序班次的排列：班次在前（白班 → 夜班 → 其他），班次内按工序固定顺序（每日对比用，与参考表格一致）
+function comboCmp(a,b){
+  const i=a.indexOf('|'),j=b.indexOf('|'),pa=a.slice(0,i),sa=a.slice(i+1),pb=b.slice(0,j),sb=b.slice(j+1);
+  return sRank(sa)-sRank(sb)||pRank(pa)-pRank(pb)||pa.localeCompare(pb,'zh')||sa.localeCompare(sb,'zh');
+}
+// 工序为主的排列（区间汇总 / 每周对比用，与参考表格的参数配置顺序一致：工序内 白班→夜班→其他，同序的按工序名）
+function procCmp(a,b){
+  const i=a.indexOf('|'),j=b.indexOf('|'),pa=a.slice(0,i),sa=a.slice(i+1),pb=b.slice(0,j),sb=b.slice(j+1);
+  return pRank(pa)-pRank(pb)||pa.localeCompare(pb,'zh')||sRank(sa)-sRank(sb)||sa.localeCompare(sb,'zh');
+}
+// 参考表格里要列的工序班次（固定清单，与区间长短无关）：填了正定员的 + 数据窗口里出过勤的；
+// 定员是 0 又没人出勤的班次不列（参考文档 17 个配置只列 16 个，就是这条规则）
+function refCombos(){
+  const set=new Set();
+  for(const k of Object.keys(M.quotas)){
+    const i=k.indexOf('|'),p=k.slice(0,i),s=k.slice(i+1);
+    if(!(Number(M.quotas[k])>0))continue;
+    if(F.proc&&p!==F.proc)continue;
+    if(F.shift&&s!==F.shift)continue;
+    if(F.q&&!p.includes(F.q))continue;
+    set.add(k);
+  }
+  for(const r of M.records){
+    if(F.proc&&r.p!==F.proc)continue;
+    if(F.shift&&r.s!==F.shift)continue;
+    if(F.q&&!r.p.includes(F.q))continue;
+    set.add(qkey(r.p,r.s));
+  }
+  return set;
+}
+// 逐日矩阵：combos（排序后的工序班次）/ dates / cell[班次][日期] / dayTot[日期]（日汇总行与说明行用）
+function refMatrix(from,to){
+  const cells=dayCells(from,to),set=refCombos();
+  const dates=[];for(let d=from;d<=to;d=addDays(d,1))dates.push(d);
+  const cell={};
+  for(const k of set){
+    cell[k]={};
+    const i=k.indexOf('|'),h=hoursOf(k.slice(i+1)),q=quotaNum(k),hasQ=quotaHas(k);
+    for(const d of dates){
+      const c=(cells[d]||{})[k],n=c?c.n:0;
+      const z={k,d,h,q,hasQ,n,appr:c?c.appr:0,roles:c?c.roles:null,act:n*h,std:q*h};
+      z.diff=z.act-z.std;
+      z.over=Math.max(0,n-q)*h;
+      z.save=Math.max(0,q-n)*h;
+      cell[k][d]=z;
+    }
+  }
+  // 只看异常：区间里有超时的班次，或定员没填的（配了定员又没出勤是正常节余，不列）
+  if(F.onlyAbn)for(const k of Object.keys(cell)){
+    let over=0;for(const d of dates)over+=cell[k][d].over;
+    if(!(over>0)&&quotaHas(k))delete cell[k];
+  }
+  const combos=Object.keys(cell).sort(comboCmp),dayTot={};
+  for(const k of combos)for(const d of dates){
+    const z=cell[k][d],t=dayTot[d]||(dayTot[d]={n:0,appr:0,act:0,std:0,over:0,save:0,roles:{},quota:0});
+    t.n+=z.n;t.appr+=z.appr;t.act+=z.act;t.std+=z.std;t.over+=z.over;t.save+=z.save;t.quota+=z.q;
+    if(z.roles)for(const r in z.roles)t.roles[r]=(t.roles[r]||0)+z.roles[r];
+  }
+  return {combos,dates,cell,dayTot};
+}
+// 环比的基期：每个工序班次区间外往前多取几天的每日实际工时（actByDay(from-8,to) 这样调）
+function actByDay(from,to){
+  const o={};
+  for(const r of M.records){
+    if(r.d<from||r.d>to)continue;
+    if(F.proc&&r.p!==F.proc)continue;
+    if(F.shift&&r.s!==F.shift)continue;
+    const k=qkey(r.p,r.s);
+    (o[k]=o[k]||{})[r.d]=(o[k][r.d]||0)+hoursOf(r.s);
+  }
+  return o;
+}
+// 岗位人数前 N 名（说明行用）：人多的在前，同人数的按记录里出现的先后（与参考表格生成器一致）
+function topRoles(roles,m){
+  return Object.entries(roles||{}).sort((a,b)=>b[1]-a[1]).slice(0,m).map(x=>x[0]+'('+x[1]+'人)').join('、');
+}
+// 超工时说明（每日对比，每天一条）：白班：压出超2人(24h，胎面卷取(8人)、内衬供料(4人)）；…。当日超时合计X h、节余Y h。
+// 每个班次最多列 5 项（超时多的在前、同超时按工序顺序，与参考表格一致）；末尾合计是全部班次的数，不只这几项
+function dayOverText(d,items,tot){
+  const sk=(s)=>s==='白班'?0:(s==='夜班'?1:2);
+  const list=items.slice().sort((a,b)=>{
+    const ia=a.k.indexOf('|'),ib=b.k.indexOf('|');
+    return sk(a.k.slice(ia+1))-sk(b.k.slice(ib+1))||b.over-a.over||pRank(a.k.slice(0,ia))-pRank(b.k.slice(0,ib))||a.k.localeCompare(b.k,'zh');
+  });
+  const nBy={};
+  const segs=[];let cur='',buf=[];
+  for(const z of list){
+    const i=z.k.indexOf('|'),s=z.k.slice(i+1);
+    if((nBy[s]=(nBy[s]||0)+1)>5)continue;   // 每个班次最多 5 项
+    if(s!==cur){if(buf.length)segs.push(cur+'：'+buf.join('；'));cur=s;buf=[]}
+    buf.push(z.k.slice(0,i)+'超'+nn(z.n-z.q)+'人('+nn(z.over)+'h，'+(topRoles(z.roles,2)||'无出勤')+'）');
+  }
+  if(buf.length)segs.push(cur+'：'+buf.join('；'));
+  return '超工时说明（'+md(d)+'）：'+(segs.join('；')||'无超工时工序')+'。当日超时合计'+nn(tot.over)+'h、节余'+nn(tot.save)+'h。';
+}
+// 日汇总说明（绿底）：全天超时X h、节余Y h，净超Z h；超员集中岗位：前三个。原因栏留给人工核实
+function daySumText(tot){
+  const net=tot.over-tot.save;
+  return '日汇总说明：全天超时'+nn(tot.over)+'h、节余'+nn(tot.save)+'h，'+(net>=0?'净超':'净节')+nn(Math.abs(net))+'h；超员集中岗位：'+(topRoles(tot.roles,3)||'无出勤')+'。原因待核实填写。';
+}
+// 超工时说明（每周对比，每周一条）：夜班钢丝压延超408h（供料(9人)、主手(9人)）；…。本周超时合计X h、节余Y h。
+function weekOverText(w,items,tot){
+  // 超时多的在前（同超时按工序顺序），最多列 8 项（与参考表格一致）；末尾合计是全部的数
+  const seg=items.slice().sort((a,b)=>{
+    const ia=a.k.indexOf('|'),ib=b.k.indexOf('|');
+    return b.over-a.over||pRank(a.k.slice(0,ia))-pRank(b.k.slice(0,ib))||a.k.localeCompare(b.k,'zh');
+  }).slice(0,8).map(z=>{
+    const i=z.k.indexOf('|');
+    return z.k.slice(i+1)+z.k.slice(0,i)+'超'+nn(z.over)+'h（'+(topRoles(z.roles,2)||'无出勤')+'）';
+  }).join('；');
+  return '超工时说明（'+w+'）：'+(seg||'无超工时工序')+'。本周超时合计'+nn(tot.over)+'h、节余'+nn(tot.save)+'h。';
+}
+function weekSumText(tot){
+  const net=tot.over-tot.save;
+  return '周汇总说明：本周超时'+nn(tot.over)+'h、节余'+nn(tot.save)+'h，'+(net>=0?'净超':'净节')+nn(Math.abs(net))+'h；超员集中岗位：'+(topRoles(tot.roles,3)||'无出勤')+'。原因待核实填写。';
 }
 // 当前这一轮连班里的全部出勤记录（按日期）
 function streakRecs(p){
@@ -574,105 +726,177 @@ function renderCards(){
 function renderKpi(){
   const pane=$('pane-kpi');
   if(!M.ok){pane.innerHTML=errBox();return}
-  const {from,to}=rangeOf(),a=aggRange(from,to),pv=prevRange(from,to),pa=pv.has?aggRange(pv.pfrom,pv.pto):{};
+  const {from,to}=rangeOf(),pv=prevRange(from,to);
+  let h='<div class="seg"><button type="button" class="'+(KPIVIEW==='range'?'on':'')+'" data-act="kview" data-v="range">区间汇总</button><button type="button" class="'+(KPIVIEW==='day'?'on':'')+'" data-act="kview" data-v="day">每日对比</button><button type="button" class="'+(KPIVIEW==='week'?'on':'')+'" data-act="kview" data-v="week">每周对比</button></div>';
+  /* 每日 / 每周对比：参考表格的逐日 / 逐周清单（表头口径行见 kpiNote） */
+  if(KPIVIEW==='day'){pane.innerHTML=h+kpiNote('day')+kpiDayTable(from,to);return}
+  if(KPIVIEW==='week'){pane.innerHTML=h+kpiNote('week')+kpiWeekTable(from,to);return}
+  /* 区间汇总：表头照参考表格 —— 标题行（本期 / 上期）、出勤摘要、口径行。
+     行清单和每日 / 每周对比用同一个固定清单（refCombos），区间里没数据的班次也列（参考表格就是这样，好补定员） */
+  const a=aggRange(from,to),pa=pv.has?aggRange(pv.pfrom,pv.pto):{};
+  const rlen=diffDays(from,to)+1;
   const rows=[];
-  for(const k in a){
-    const x=a[k],z=sumKey(x);
-    if(F.q&&!x.p.includes(F.q))continue;
+  for(const k of refCombos()){
+    const i=k.indexOf('|');
+    const x=a[k]||(a[k]={p:k.slice(0,i),s:k.slice(i+1),days:{},rangeDays:rlen});
+    x.rangeDays=x.rangeDays||rlen;
+    const z=sumKey(x);
     if(F.onlyAbn&&!(z.over>0||!z.hasQ))continue;
     z.prev=pa[k]?sumKey(pa[k]):null;
     rows.push(z);
   }
-  rows.sort((b,c)=>keyCmp(qkey(b.p,b.s),qkey(c.p,c.s)));
-  let h='<div class="seg"><button type="button" class="'+(KPIVIEW==='range'?'on':'')+'" data-act="kview" data-v="range">区间汇总</button><button type="button" class="'+(KPIVIEW==='day'?'on':'')+'" data-act="kview" data-v="day">每日对比</button><button type="button" class="'+(KPIVIEW==='week'?'on':'')+'" data-act="kview" data-v="week">每周对比</button></div>';
-  h+='<div class="note"><span>标准工时 = 定员 × 班次时长 × 排班天数</span><span>差异 = 实际工时 − 标准工时，正数 = 超出</span><span>超工时 = 逐日 max(0, 实际人数 − 定员) × 班次时长</span><span>班次时长：'+shiftHoursText()+'</span><span>'+esc(pv.label)+'</span><span class="lk" data-act="go" data-f="settings">口径设置</span></div>';
+  rows.sort((b,c)=>procCmp(qkey(b.p,b.s),qkey(c.p,c.s)));
+  const qset=new Set(rows.map(z=>qkey(z.p,z.s)));
+  const persons=new Set();
+  let totN=0,totAct=0;
+  for(const k in a){
+    if(!qset.has(k))continue;
+    const x=a[k];
+    for(const d in x.days)for(const r of x.days[d].recs)persons.add(r.n);
+  }
+  for(const z of rows){totN+=z.actual;totAct+=z.act}
+  h+='<div class="sec">半制品工时区间汇总 ｜ 本期 '+md(from)+' ~ '+md(to)+' ｜ '+(pv.has?esc(pv.label):'上期无数据')+'</div>';
+  h+='<div class="note"><span>出勤人数 <b>'+int(persons.size)+'</b> 人</span><span>出勤人次 <b>'+int(totN)+'</b></span><span>实际工时 <b>'+int(totAct)+'</b> h</span></div>';
+  h+='<div class="note"><span>口径：标准工时 = 定员 × 班次时长 × 排班天数</span><span>差异 = 实际 − 标准，正数 = 超出</span><span>超时 = 逐日 max(0, 实际人次 − 定员) × 班次时长</span><span>定员没填按 0 算</span><span>红 = 增加 / 超出，绿 = 减少 / 节余</span><span>班次时长：'+shiftHoursText()+'</span><span class="lk" data-act="go" data-f="settings">口径设置</span></div>';
   if(!rows.length){pane.innerHTML=h+'<div class="box empty">当前范围内没有出勤记录</div>';return}
-  if(KPIVIEW==='day'){pane.innerHTML=h+kpiDayTable(rows,a,from,to);return}
-  if(KPIVIEW==='week'){pane.innerHTML=h+kpiWeekTable(rows,a,from,to);return}
   h+='<div class="wrap sticky"><table class="exp"><thead><tr><th class="nm">工序</th><th>班次</th>'
-    +'<th title="范围内有出勤记录的天数">排班天数</th><th title="标准人数，可直接修改，自动保存">定员</th><th title="定员 × 班次时长 × 排班天数">标准工时</th>'
+    +'<th title="范围内有出勤记录的天数">排班天数</th><th title="标准人数，可直接修改，自动保存；没填按 0 算">定员</th><th title="定员 × 班次时长 × 排班天数">标准工时</th>'
     +'<th title="范围内每日实际人数之和">实际人次</th><th title="实际人次 ÷ 排班天数">日均</th><th title="岗位为学徒 / 徒弟 / 新员工 / 实习 / 见学 的人次">学徒</th>'
-    +'<th title="实际人次 × 班次时长">实际工时</th><th title="实际工时 − 标准工时，正数 = 超出">差异</th><th title="逐日超出定员的人数 × 班次时长，点击查看明细">超工时</th><th title="逐日少于定员的人数 × 班次时长">节余工时</th>'
-    +'<th title="'+esc(pv.label)+'">上期实际工时</th><th title="实际工时相对上期的变化">环比</th><th title="实际人数大于定员的天数">超定员天数</th><th title="实际工时 ÷ 标准工时">实际 / 标准</th></tr></thead><tbody>';
-  const T={std:0,actual:0,appr:0,act:0,over:0,save:0,pAct:0,hasP:false,overDays:0,hasStd:false};
+    +'<th title="实际人次 × 班次时长">实际工时</th><th title="实际工时 − 标准工时，正数 = 超出">差异</th><th title="逐日超出定员的人数 × 班次时长">超时工时</th><th title="逐日少于定员的人数 × 班次时长">节余工时</th>'
+    +'<th title="'+esc(pv.label)+'">上期实际工时</th><th title="实际工时相对上期的变化">环比</th><th title="实际人数大于定员的天数">超定员天数</th><th title="实际工时 ÷ 标准工时">达成率</th></tr></thead><tbody>';
+  const T={std:0,actual:0,appr:0,act:0,over:0,save:0,pAct:0,hasP:false,overDays:0};
   for(const z of rows){
     const k=qkey(z.p,z.s),prev=z.prev;
-    const mom=prev&&prev.act?pct(z.act-prev.act,prev.act):'—';
+    const mom=prev&&prev.act?'<td'+(z.act>prev.act?' class="over"':(z.act<prev.act?' class="save"':''))+'>'+pct1(z.act-prev.act,prev.act)+'</td>':'<td>—</td>';
     h+='<tr><td class="nm">'+esc(z.p)+'</td><td>'+esc(z.s)+'</td><td>'+z.days+'</td>'
       +'<td'+(z.hasQ?'':' class="qp"')+'><input class="quota" type="number" min="0" placeholder="待填" value="'+(z.hasQ?z.quota:'')+'" data-k="'+esc(k)+'" aria-label="'+esc(z.p+z.s)+'定员"></td>'
-      +'<td'+(z.hasQ?'':' class="pending"')+'>'+(z.hasQ?int(z.std):'待填')+'</td>'
-      +'<td class="lk" data-act="day" data-d="'+esc(z.dates[z.dates.length-1])+'" data-p="'+esc(z.p)+'" data-s="'+esc(z.s)+'" title="查看当日出勤名单">'+int(z.actual)+'</td>'
+      +'<td title="'+(z.hasQ?'':'定员没填，按 0 算')+'">'+int(z.std)+'</td>'
+      +(z.days?'<td class="lk" data-act="day" data-d="'+esc(z.dates[z.dates.length-1])+'" data-p="'+esc(z.p)+'" data-s="'+esc(z.s)+'" title="查看当日出勤名单">'+int(z.actual)+'</td>'
+        :'<td>'+int(z.actual)+'</td>')
       +'<td>'+(z.days?(z.actual/z.days).toFixed(1):'—')+'</td><td>'+z.appr+'</td>'
       +'<td><b>'+int(z.act)+'</b></td>'
-      +diffTd(z.hasQ?z.act-z.std:null)
-      +(z.over>0?'<td class="over lk" data-act="key" data-k="'+esc(k)+'" title="查看超工时明细">+'+int(z.over)+'</td>':'<td class="save">0</td>')
+      +diffTd(z.act-z.std)
+      +(z.over>0?(z.hasQ
+          ?'<td class="over lk" data-act="key" data-k="'+esc(k)+'" title="查看超工时明细">+'+int(z.over)+'</td>'
+          :'<td class="over" title="定员没填按 0 算；超工时明细只统计填了定员的班次">+'+int(z.over)+'</td>')
+        :'<td>0</td>')
       +'<td class="save">'+int(z.save)+'</td>'
-      +'<td>'+(prev?int(prev.act):'—')+'</td><td>'+mom+'</td>'
-      +'<td'+(z.overDays?' class="over"':'')+'>'+z.overDays+'</td><td>'+(z.hasQ&&z.std?(z.act/z.std*100).toFixed(1)+'%':'—')+'</td></tr>';
-    if(z.hasQ){T.std+=z.std;T.hasStd=true}
-    T.actual+=z.actual;T.appr+=z.appr;T.act+=z.act;T.over+=z.over;T.save+=z.save;T.overDays+=z.overDays;
+      +'<td>'+(prev?int(prev.act):'—')+'</td>'+mom
+      +'<td'+(z.overDays?' class="over"':'')+'>'+z.overDays+'</td><td>'+(z.std>0?(z.act/z.std*100).toFixed(1)+'%':'—')+'</td></tr>';
+    T.std+=z.std;T.actual+=z.actual;T.appr+=z.appr;T.act+=z.act;T.over+=z.over;T.save+=z.save;T.overDays+=z.overDays;
     if(prev){T.pAct+=prev.act;T.hasP=true}
   }
-  h+='</tbody><tfoot><tr><td class="nm">合计</td><td>'+rows.length+' 个</td><td>—</td><td>—</td><td>'+(T.hasStd?int(T.std):'—')+'</td><td>'+int(T.actual)+'</td><td>—</td><td>'+T.appr+'</td><td>'+int(T.act)+'</td>'
-    +diffTd(T.hasStd?T.act-T.std:null)
-    +(T.over?'<td class="over">+'+int(T.over)+'</td>':'<td>0</td>')+'<td class="save">'+int(T.save)+'</td><td>'+(T.hasP?int(T.pAct):'—')+'</td><td>'+(T.hasP?pct(T.act-T.pAct,T.pAct):'—')+'</td><td'+(T.overDays?' class="over"':'')+'>'+T.overDays+'</td><td>'+(T.hasStd?(T.act/T.std*100).toFixed(1)+'%':'—')+'</td></tr></tfoot></table></div>';
+  h+='</tbody><tfoot><tr><td class="nm">合计</td><td>'+rows.length+' 个</td><td>—</td><td>—</td><td>'+int(T.std)+'</td><td>'+int(T.actual)+'</td><td>—</td><td>'+T.appr+'</td><td>'+int(T.act)+'</td>'
+    +diffTd(T.act-T.std)
+    +(T.over?'<td class="over">+'+int(T.over)+'</td>':'<td>0</td>')+'<td class="save">'+int(T.save)+'</td><td>'+(T.hasP?int(T.pAct):'—')+'</td><td>'+(T.hasP?pct1(T.act-T.pAct,T.pAct):'—')+'</td><td'+(T.overDays?' class="over"':'')+'>'+T.overDays+'</td><td>'+(T.std>0?(T.act/T.std*100).toFixed(1)+'%':'—')+'</td></tr></tfoot></table></div>';
   pane.innerHTML=h;
 }
-/* 每日对比：行 = 工序 × 班次（顺序同区间汇总），列 = 区间里的每一天（没有出勤记录的格子显示 —）。
-   格子 =（当天实际人数 − 定员）× 班次时长，悬停看人数对账，点击跳到当天的出勤名单 */
-function kpiDayTable(rows,a,from,to){
-  const days=[];for(let d=from;d<=to;d=addDays(d,1))days.push(d);
-  let h='<div class="wrap sticky"><table class="exp"><thead><tr><th class="nm" style="min-width:88px">工序</th><th class="fix2" style="min-width:56px">班次</th><th title="本行在当前区间内每天差异之和（= 区间汇总的「差异」）">区间差异</th>'
-    +days.map(d=>'<th title="'+d+' '+weekday(d)+'">'+md(d)+'<small style="display:block;font-weight:400;color:#5f7183;font-size:11px">'+weekday(d)+'</small></th>').join('')+'</tr></thead><tbody>';
-  const dayT={};let tot=null;
-  for(const z of rows){
-    const dn=dayNums(a[qkey(z.p,z.s)]);
-    h+='<tr><td class="nm">'+esc(z.p)+'</td><td class="fix2">'+esc(z.s)+'</td>'+diffTd(dn.hasQ?z.act-z.std:null);
-    for(const d of days){
-      const c=dn.days[d];
-      if(!c){h+='<td class="muted">—</td>';continue}
-      if(!dn.hasQ){h+='<td class="lk muted" data-act="day" data-d="'+d+'" data-p="'+esc(z.p)+'" data-s="'+esc(z.s)+'" title="'+esc(z.p)+' '+esc(z.s)+'：定员未填 · 实际 '+c.n+' 人 × '+dn.h+'h = '+int(c.act)+' h">—</td>';continue}
-      const t='实际 '+c.n+' 人 × '+dn.h+'h = '+int(c.act)+' h ｜ 标准 '+int(dn.q)+' 人 × '+dn.h+'h = '+int(dn.q*dn.h)+' h ｜ 差异 '+(c.diff>0?'+':'')+int(c.diff)+' h';
-      h+='<td class="lk'+(c.diff>0?' over':(c.diff<0?' save':''))+'" data-act="day" data-d="'+d+'" data-p="'+esc(z.p)+'" data-s="'+esc(z.s)+'" title="'+esc(z.p)+' '+esc(z.s)+'：'+esc(t)+'">'+(c.diff>0?'+':'')+int(c.diff)+'</td>';
-      dayT[d]=(dayT[d]||0)+c.diff;
-    }
-    h+='</tr>';
-    if(dn.hasQ)tot=(tot||0)+(z.act-z.std);
-  }
-  h+='</tbody><tfoot><tr><td class="nm">每日合计</td><td class="fix2">—</td><td>'+(tot==null?'—':int(tot))+'</td>'
-    +days.map(d=>'<td'+(dayT[d]<0?' class="save"':(dayT[d]>0?' class="over"':''))+'>'+(dayT[d]!==undefined?int(dayT[d]):'—')+'</td>').join('')+'</tr></tfoot></table></div>';
-  return h;
+/* 每日 / 每周对比的口径行（对应参考表格「使用说明」里的几条） */
+function kpiNote(v){
+  const common='<span>红 = 超出 / 增加，绿 = 节余 / 减少</span><span>定员没填按 0 算</span><span>班次时长：'+shiftHoursText()+'</span><span class="lk" data-act="go" data-f="settings">口径设置</span>';
+  if(v==='day')return '<div class="note"><span>按日期升序，每天内先白班、再夜班（其他班次在后）</span><span>每天末尾：超工时说明（黄）→ 日汇总 → 日汇总说明（绿），说明行不参与求和与环比，超工时说明每个班次最多列 5 项、合计是全部</span><span>环比 = 实际工时较前一日 / 较上周同日，无数据显示空白</span>'+common+'</div>';
+  return '<div class="note"><span>按自然周（周一 ~ 周日）分组</span><span>每周末尾：超工时说明（黄）→ 周汇总 → 周汇总说明（绿），说明行不参与求和与环比，超工时说明最多列 8 项、合计是全部</span><span>标准工时按该周天数累计，没出勤的天也算</span><span>环比 = 实际工时较上一周，无数据显示空白</span>'+common+'</div>';
 }
-/* 每周对比：行 = 工序 × 班次，列 = 与区间有交集的自然周（周一 ~ 周日）；每周一格，格里 标准 / 实际 / 差异 三行 */
-function kpiWeekTable(rows,a,from,to){
-  const weeks=[];for(let w=monday(from);w<=to;w=addDays(w,7))weeks.push(w);
-  const wkLbl=w=>md(w)+' ~ '+md(addDays(w,6));
-  let h='<div class="wrap"><table class="exp"><thead><tr><th class="nm">工序</th><th>班次</th>'
-    +weeks.map(w=>'<th title="'+w+' ~ '+addDays(w,6)+'（周一 ~ 周日）">'+wkLbl(w)+'</th>').join('')+'</tr></thead><tbody>';
-  const wkT={};
-  for(const z of rows){
-    const dn=dayNums(a[qkey(z.p,z.s)]),per={};
-    for(const d in dn.days){const w=monday(d),c=dn.days[d],p=per[w]||(per[w]={std:0,act:0});p.act+=c.act;if(dn.hasQ)p.std+=dn.q*dn.h}
-    h+='<tr><td class="nm">'+esc(z.p)+'</td><td>'+esc(z.s)+'</td>';
-    for(const w of weeks){
-      const p=per[w];
-      if(!p){h+='<td class="muted">—</td>';continue}
-      if(!dn.hasQ){h+='<td><div class="muted">标准 —</div><div>实际 '+int(p.act)+'</div><div class="muted">差异 —</div></td>';continue}
-      const diff=p.act-p.std,t=wkT[w]||(wkT[w]={std:0,act:0});
-      t.std+=p.std;t.act+=p.act;
-      h+='<td title="'+wkLbl(w)+'：标准 '+int(p.std)+' / 实际 '+int(p.act)+' / 差异 '+(diff>0?'+':'')+int(diff)+'"><div class="muted">标准 '+int(p.std)+'</div><div>实际 '+int(p.act)+'</div><div class="'+(diff>0?'over':(diff<0?'save':'muted'))+'">差异 '+(diff>0?'+':'')+int(diff)+'</div></td>';
+/* 每日对比（参考表格格式）：按日期升序，每天内先白班、再夜班（其他班次在后），每天末尾
+   超工时说明（黄底）/ 日汇总（蓝底，班次列 = 全部）/ 日汇总说明（绿底）。
+   环比 = 实际工时较前一日 / 较上周同日（基期从区间外往前多取 8 天，无数据显示空白）；
+   出勤人次格点开当天该工序班次的出勤名单。 */
+function kpiDayTable(from,to){
+  const m=refMatrix(from,to);
+  if(!m.combos.length)return '<div class="box empty">当前范围内没有出勤记录</div>';
+  const env=actByDay(addDays(from,-8),to),totEnv={};
+  for(const k of m.combos)for(const d in env[k])totEnv[d]=(totEnv[d]||0)+env[k][d];
+  let h='<div class="wrap sticky"><table class="exp"><thead><tr><th class="nm" style="min-width:64px">日期</th><th>工序</th><th style="min-width:56px">班次</th>'
+    +'<th title="定员 × 1 天（没填按 0）">定员人次</th><th title="当天该工序班次的实际出勤人次">出勤人次</th><th>实际工时</th><th>标准工时</th>'
+    +'<th title="实际工时 − 标准工时，正数 = 超出">差异</th><th title="max(0, 实际人次 − 定员) × 班次时长">超时工时</th><th title="max(0, 定员 − 实际人次) × 班次时长">节余工时</th>'
+    +'<th title="实际工时较前一日的变化（无数据显示空白）">环比(较前日)</th><th title="实际工时较上周同日的变化（无数据显示空白）">较上周同日</th></tr></thead><tbody>';
+  for(const d of m.dates){
+    for(const k of m.combos){
+      const z=m.cell[k][d],i=z.k.indexOf('|'),p=z.k.slice(0,i),s=z.k.slice(i+1);
+      h+='<tr><td class="nm" title="'+d+' '+weekday(d)+'">'+md(d)+'</td><td>'+esc(p)+'</td><td>'+esc(s)+'</td>'
+        +'<td'+(z.hasQ?'':' class="qp" title="定员没填，按 0 算"')+'>'+z.q+'</td>'
+        +'<td class="lk" data-act="day" data-d="'+d+'" data-p="'+esc(p)+'" data-s="'+esc(s)+'" title="查看当天这道工序班次的出勤名单">'+int(z.n)+'</td>'
+        +'<td>'+int(z.act)+'</td><td'+(z.hasQ?'':' class="muted"')+'>'+int(z.std)+'</td>'
+        +diffTd(z.diff)
+        +(z.over>0?'<td class="over">'+int(z.over)+'</td>':'<td>0</td>')
+        +(z.save>0?'<td class="save">'+int(z.save)+'</td>':'<td>0</td>')
+        +momTd(z.act,(env[z.k]||{})[addDays(d,-1)]||0)
+        +momTd(z.act,(env[z.k]||{})[addDays(d,-7)]||0)+'</tr>';
     }
-    h+='</tr>';
+    const t=m.dayTot[d];
+    const overs=m.combos.map(k=>m.cell[k][d]).filter(z=>z.over>0);
+    h+='<tr class="rnote-yel"><td class="nm">'+md(d)+'</td><td>超工时说明</td><td colspan="10" class="notetd">'+esc(dayOverText(d,overs,t))+'</td></tr>';
+    h+='<tr class="rsum"><td class="nm">'+md(d)+'</td><td>日汇总</td><td>全部</td><td>'+int(t.quota)+'</td><td>'+int(t.n)+'</td><td>'+int(t.act)+'</td><td>'+int(t.std)+'</td>'
+      +diffTd(t.act-t.std)
+      +(t.over>0?'<td class="over">'+int(t.over)+'</td>':'<td>0</td>')
+      +(t.save>0?'<td class="save">'+int(t.save)+'</td>':'<td>0</td>')
+      +momTd(t.act,totEnv[addDays(d,-1)]||0)
+      +momTd(t.act,totEnv[addDays(d,-7)]||0)+'</tr>';
+    h+='<tr class="rnote-green"><td class="nm">'+md(d)+'</td><td>日汇总说明</td><td colspan="10" class="notetd">'+esc(daySumText(t))+'</td></tr>';
   }
-  h+='</tbody><tfoot><tr><td class="nm">合计</td><td>'+rows.length+' 个</td>';
+  return h+'</tbody></table></div>';
+}
+/* 每周对比（参考表格格式）：按自然周（周一 ~ 周日）分组，工序班次顺序与每日对比一致，每周末尾
+   超工时说明（黄底）/ 周汇总（蓝底，班次列 = 全部）/ 周汇总说明（绿底）。
+   标准工时按该周天数累计（配了定员的班次没出勤的天也算一天，与参考表格一致）；
+   环比 = 实际工时较上一周（同一工序班次，无数据显示空白）；周汇总行不算环比（参考表格留空）。 */
+function kpiWeekTable(from,to){
+  const base=refMatrix(from,to);
+  if(!base.combos.length)return '<div class="box empty">当前范围内没有出勤记录</div>';
+  /* 每周对比的行顺序与参考表格一致：按工序为主（工序内 白班→夜班→其他），和每日对比的「班次为主」不同 */
+  const combos=[...base.combos].sort((a,b)=>procCmp(a,b));
+  const weeks=[];for(let w=monday(from);w<=to;w=addDays(w,7))weeks.push(w);
+  const wkLbl=w=>md(w)+'-'+md(addDays(w,6));
+  const env=actByDay(addDays(monday(from),-7),to);
+  const wkAct=(k,w)=>{let s=0;for(let d=addDays(w,-7);d<w;d=addDays(d,1))s+=(env[k]||{})[d]||0;return s};
+  const wk={},wkTot={};
+  for(const k of combos){
+    wk[k]={};
+    for(const w of weeks){
+      const z={k,q:quotaNum(k),hasQ:quotaHas(k),n:0,appr:0,act:0,std:0,over:0,save:0,roles:{}};
+      for(const d of base.dates)if(monday(d)===w){
+        const c=base.cell[k][d];
+        z.n+=c.n;z.appr+=c.appr;z.act+=c.act;z.std+=c.std;z.over+=c.over;z.save+=c.save;
+        if(c.roles)for(const r in c.roles)z.roles[r]=(z.roles[r]||0)+c.roles[r];
+      }
+      z.diff=z.act-z.std;
+      wk[k][w]=z;
+    }
+  }
   for(const w of weeks){
-    const t=wkT[w];
-    if(!t){h+='<td>—</td>';continue}
-    const diff=t.act-t.std;
-    h+='<td><div class="muted">标准 '+int(t.std)+'</div><div>实际 '+int(t.act)+'</div><div class="'+(diff>0?'over':(diff<0?'save':'muted'))+'">差异 '+(diff>0?'+':'')+int(diff)+'</div></td>';
+    const t={q:0,n:0,appr:0,act:0,std:0,over:0,save:0,roles:{}};
+    for(const k of combos){
+      const z=wk[k][w];
+      t.q+=z.q;t.n+=z.n;t.appr+=z.appr;t.act+=z.act;t.std+=z.std;t.over+=z.over;t.save+=z.save;
+      for(const r in z.roles)t.roles[r]=(t.roles[r]||0)+z.roles[r];
+    }
+    wkTot[w]=t;
   }
-  h+='</tr></tfoot></table></div>';
-  return h;
+  let h='<div class="wrap"><table class="exp"><thead><tr><th class="nm" style="min-width:88px">周次</th><th>周起始</th><th>周结束</th><th>工序</th><th style="min-width:56px">班次</th>'
+    +'<th title="该周实际出勤人次">出勤人次</th><th>实际工时</th><th title="定员 × 班次时长 × 该周天数（没填按 0）">标准工时</th>'
+    +'<th title="实际工时 − 标准工时，正数 = 超出">差异</th><th title="实际工时较上一周（同一工序班次）的变化">环比(较上周)</th>'
+    +'<th title="逐日超出定员的人数 × 班次时长，按周累计">超时工时</th><th title="逐日少于定员的人数 × 班次时长，按周累计">节余工时</th></tr></thead><tbody>';
+  for(const w of weeks){
+    const lbl=wkLbl(w);
+    for(const k of combos){
+      const z=wk[k][w],i=k.indexOf('|'),p=k.slice(0,i),s=k.slice(i+1);
+      h+='<tr><td class="nm" title="'+w+' ~ '+addDays(w,6)+'">'+lbl+'</td><td>'+md(w)+'</td><td>'+md(addDays(w,6))+'</td><td>'+esc(p)+'</td><td>'+esc(s)+'</td>'
+        +'<td>'+int(z.n)+'</td><td>'+int(z.act)+'</td><td'+(z.hasQ?'':' class="qp" title="定员没填，按 0 算"')+'>'+int(z.std)+'</td>'
+        +diffTd(z.diff)
+        +momTd(z.act,wkAct(k,w))
+        +(z.over>0?'<td class="over">'+int(z.over)+'</td>':'<td>0</td>')
+        +(z.save>0?'<td class="save">'+int(z.save)+'</td>':'<td>0</td>')+'</tr>';
+    }
+    const t=wkTot[w];
+    const overs=combos.map(k=>wk[k][w]).filter(z=>z.over>0);
+    const _overs=overs.length;h+='<tr class="rnote-yel"><td class="nm">'+lbl+'</td><td colspan="2">超工时说明</td><td colspan="9" class="notetd">'+esc(weekOverText(lbl,overs,t))+'</td></tr>';
+    h+='<tr class="rsum"><td class="nm">'+lbl+'</td><td>'+md(w)+'</td><td>'+md(addDays(w,6))+'</td><td>周汇总</td><td>全部</td><td>'+int(t.n)+'</td><td>'+int(t.act)+'</td><td>'+int(t.std)+'</td>'
+      +diffTd(t.act-t.std)+'<td></td>'
+      +(t.over>0?'<td class="over">'+int(t.over)+'</td>':'<td>0</td>')
+      +(t.save>0?'<td class="save">'+int(t.save)+'</td>':'<td>0</td>')+'</tr>';
+    h+='<tr class="rnote-green"><td class="nm">'+lbl+'</td><td colspan="2">周汇总说明</td><td colspan="9" class="notetd">'+esc(weekSumText(t))+'</td></tr>';
+  }
+  return h+'</tbody></table></div>';
 }
 
 function overRows(from,to){
@@ -1323,9 +1547,11 @@ function exportCurrent(){
   }
   const csv=out.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
   const {from,to}=rangeOf();
+  /* 标准工时核对页签里有三个视图，文件名带上视图名，免得三次导出互相覆盖 */
+  const vn=CUR==='kpi'?VIEW_NAME.kpi+'_'+({range:'区间汇总',day:'每日对比',week:'每周对比'}[KPIVIEW]||''):VIEW_NAME[CUR];
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));
-  a.download='工时核对_'+VIEW_NAME[CUR]+'_'+from+'_'+to+'.csv';
+  a.download='工时核对_'+vn+'_'+from+'_'+to+'.csv';
   document.body.appendChild(a);a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
   toast('已导出当前页签的表格');
