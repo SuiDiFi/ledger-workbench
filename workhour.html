@@ -1017,7 +1017,7 @@ function issueText2(i){
     return s;
   }
   if(i.t==='munknown')return '「'+esc(i.m)+'」不在机台名称对照表里（'+esc(i.p)+' '+i.c+' 行，如 '+esc(i.n)+'），请核对群里的原话';
-  if(i.t==='mconflict')return i.list.map(x=>esc(x.m)+' 有 '+x.ns.length+' 个主手：'+esc(x.ns.join('、'))+(x.sib.length?'；挨着的 '+esc(x.sib.join('、'))+' 这一班没有主手，可能是机台号写错了':'')).join('。');
+  if(i.t==='mconflict')return i.list.map(x=>esc(x.m)+' 有 '+x.ns.length+' 个主手：'+esc(x.ns.join('、'))+'；可能有一位是来学习的助手，请核对岗位写法（如改成「学徒」）').join('。');
   return '';
 }
 
@@ -1194,7 +1194,7 @@ function dayView(){
     +'<span class="nmfix">虚线下划线</span> '+nFix+' 处（鼠标停上去看名单原写法）'
     +(nSus?'；<span class="nmsus">⚠ 黄色</span> '+nSus+' 处考勤名单里对不上，要在「超工时明细 › 数据待核实」里指定':'')
     +(nNew?'；<b class="tagnew">新</b> '+nNew+' 处考勤统计里没有这个人（新员工）':'')
-    +'；<span style="color:#c0392b">⚠</span> 标在机台上 = 这台机这一班有多个主手，可能是机台号写错了</div>';
+    +'；机台后的 <span style="color:#b45309">ⓘ</span> = 这一班记了两个「主手」（常见是一位来学习的助手），点一下看名字，按需改岗位写法</div>';
   let t='<thead><tr><th>工序</th><th>类别</th><th>岗位</th><th class="nm">姓名</th>';
   for(let i=1;i<maxCols;i++)t+='<th>岗位</th><th class="nm">姓名</th>';
   t+='<th>备注</th></tr></thead><tbody>';
@@ -1205,11 +1205,11 @@ function dayView(){
     for(const g of b.machines){
       const notes=g.es.filter(e=>APPR.includes(e.role)).map(e=>e.role+'：'+nmCell(e));
       const mains=[...new Set(g.es.filter(e=>e.role==='主手').map(e=>e.name))];
-      const conflict=mains.length>1&&!MULTI_OK.has(g.machine)&&g.machine!=='—';          // 一台机几个主手：多半是机台号写错了，只提示
+      const conflict=mains.length>1&&!MULTI_OK.has(g.machine)&&g.machine!=='—';          // 一台机两个「主手」：常见是带了个来学习的助手，只提示、不算录错
       const unknown=g.machine!=='—'&&MID_RANK[b.x.p+'|'+g.machine]===undefined;          // 不在机台名称对照表里的写法
       t+='<tr><td>'+tag+'</td><td'+(conflict?' class="mconf"':'')+'>'+esc(g.machine)
         +(MID_NAME[g.machine]&&MID_NAME[g.machine]!==g.machine?'<span class="mname">'+esc(MID_NAME[g.machine])+'</span>':'')
-        +(conflict?' <span title="这台机这一班有 '+mains.length+' 个主手：'+esc(mains.join('、'))+'，可能是机台号写错了" style="color:#c0392b;cursor:help">⚠</span>':'')
+        +(conflict?' <span title="这台机这一班有 '+mains.length+' 个主手：'+esc(mains.join('、'))+'；可能有一位是来学习的助手，核对一下岗位写法即可" style="color:#b45309;cursor:help">ⓘ</span>':'')
         +(unknown?' <span title="这个写法不在机台名称对照表里" style="color:#c0392b;cursor:help">?</span>':'')+'</td>';
       for(let i=0;i<maxCols;i++){
         const e=g.es[i];
