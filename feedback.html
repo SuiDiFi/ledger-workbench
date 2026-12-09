@@ -196,6 +196,12 @@ html.fb-in-shell .fb-back { display: none; }
 .fb-search svg { width: 15px; height: 15px; }
 .fb-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: 0; font-size: 13.5px; color: var(--ink); }
 .fb-search input::placeholder { color: var(--ink-faint); }
+/* 页头的「喵提醒」开关：工作台里的提醒宠物（assets/feedback-pet.js）开不开。记在本机、按账号分开 */
+.fb-pet { display: inline-flex; gap: 6px; white-space: nowrap; }
+.fb-pet svg { width: 15px; height: 15px; }
+.fb-pet[aria-pressed="false"] { color: var(--ink-faint); }
+.fb-pet i { width: 7px; height: 7px; border-radius: 50%; background: var(--tick-strong); flex: none; }
+.fb-pet[aria-pressed="false"] i { background: var(--ink-faint); }
 .fb-bar {
   position: relative; z-index: 10;
   display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding-top: 10px; background: var(--canvas);
@@ -372,6 +378,8 @@ html.fb-in-shell .fb-back { display: none; }
   /* 页头两行：名字 + 返回工作台 ／ 搜索框 + 提意见 */
   .fb-search { flex: 1 1 150px; min-width: 0; order: 5; }
   #btnNew { order: 6; }
+  .fb-pet { padding: 0 10px; }                 /* 窄屏只留图标，待在第一行（开 / 关看悬停提示） */
+  .fb-pet span, .fb-pet i { display: none; }
   .fb-top { gap: 8px 10px; }
   /* 页签一行（放不下时自己横向滚）、两个筛选下拉第二行各占一半 */
   .fb-bar { row-gap: 8px; }
@@ -401,6 +409,7 @@ html.fb-in-shell .fb-back { display: none; }
     <a class="fb-btn is-ghost fb-back" id="backHome" href="/#/feedback">返回工作台</a>
     <span class="fb-sp"></span>
     <label class="fb-search" id="searchBox"><span id="searchIco" aria-hidden="true"></span><input id="q" type="search" placeholder="搜索意见" autocomplete="off" aria-label="搜索意见"></label>
+    <button type="button" class="fb-btn is-ghost fb-pet" id="petToggle" aria-pressed="true"></button>
     <button type="button" class="fb-btn is-primary" id="btnNew">提意见</button>
   </header>
   <div class="fb-bar">
@@ -456,6 +465,7 @@ html.fb-in-shell .fb-back { display: none; }
     clip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
     inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    cat: '<path d="M4 10V4l5 3.2a7.6 7.6 0 0 1 6 0L20 4v6a7 7 0 0 1-5 6.7V19H9v-2.3A7 7 0 0 1 4 10z"/><path d="M9 12v1"/><path d="M15 12v1"/>',
     alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
   };
   const ico = (name) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (PATHS[name] || "") + "</svg>";
@@ -1049,6 +1059,22 @@ html.fb-in-shell .fb-back { display: none; }
     el("btnNew").addEventListener("click", () => openSubmit(null));
     el("backHome").innerHTML = ico("back") + "返回工作台";
     el("lbClose").innerHTML = ico("close");
+    // 「喵提醒」开关：工作台里的提醒宠物（assets/feedback-pet.js）开不开。记在本机、按账号分开，宠物每次冒出来之前都会看一眼
+    const petKey = "ledger.feedbackPet:" + S.me.username + ":off", petBtn = el("petToggle");
+    petBtn.innerHTML = ico("cat") + "<span></span><i aria-hidden=\"true\"></i>";
+    const petOff = () => { try { return localStorage.getItem(petKey) === "1"; } catch (e) { return false; } };
+    const paintPet = () => {
+      const off = petOff();
+      petBtn.setAttribute("aria-pressed", String(!off));
+      petBtn.querySelector("span").textContent = off ? "喵提醒：关" : "喵提醒：开";
+      petBtn.title = off ? "已关闭：有待你验收 / 确认的意见时，工作台里不会冒出猫来提醒" : "已开启：有待你验收 / 确认的意见时，工作台里会有一只猫冒出来提醒";
+    };
+    paintPet();
+    petBtn.addEventListener("click", () => {
+      try { if (petOff()) localStorage.removeItem(petKey); else localStorage.setItem(petKey, "1"); } catch (e) {}
+      paintPet();
+      toast(petOff() ? "已关掉提醒宠物（只影响这个浏览器上的这个账号）" : "已打开提醒宠物：有等您验收 / 确认的意见时会冒出来提醒");
+    });
     el("tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (!b) return; S.tab = b.dataset.tab; loadList(); });
     el("fKind").addEventListener("change", (e) => { S.kind = e.target.value; loadList(); });
     el("fModule").addEventListener("change", (e) => { S.module = e.target.value; loadList(); });
@@ -1100,8 +1126,11 @@ html.fb-in-shell .fb-back { display: none; }
     }
     bind();
     buildFilters();
-    await loadList();
+    // 地址上可以直接带页签（提醒宠物的「去看看」用）：tab=accept 待我验收、tab=mine 待我确认；没带还是从「没办完」开始
     const sp = new URLSearchParams(location.search);
+    const wantTab = String(sp.get("tab") || "");
+    if (wantTab && (wantTab !== "queue" || isAdmin())) S.tab = wantTab;
+    await loadList();
     const want = String(sp.get("id") || location.hash.replace(/^#/, ""));
     if (/^\d+$/.test(want)) {
       try { setDetail(await api("/api/feedback/" + want)); el("main").classList.add("show-detail"); } catch (e) { toast(e.message, true); renderDetail(-1); }

@@ -763,12 +763,14 @@ function visibleModules() { return ALL_MODULES.filter(m => !m.adminOnly || isAdm
 let updateAvailable = null;   // null = 未知
 /* 意见反馈的待办数（左侧栏「意见反馈」入口上的红数字）：提出人看「待确认 + 待验收」，管理员看「还没写确认卡的新意见 + 已确认待开发」。
    打开工作台时、之后每 5 分钟、切回这个标签页时各问一次；意见页里有变化时也会发消息过来（ledger:feedback-changed） */
-let feedbackTodo = 0;
+let feedbackTodo = 0, lastFeedbackCount = null;
 async function refreshFeedbackCount() {
   try {
     const r = await getJson("/api/feedback/count");
+    lastFeedbackCount = r;
     const n = Number(r && r.todo) || 0;
     if (n !== feedbackTodo) { feedbackTodo = n; renderSidebar(); }
+    if (window.LedgerFeedbackPet) LedgerFeedbackPet.count(r);   // 提醒宠物（页面最后引入的 assets/feedback-pet.js）用的是同一份待办数
   } catch (e) {}
 }
 async function refreshUpdateHint() {
@@ -1547,5 +1549,15 @@ window.addEventListener("hashchange", () => {
   else if (h.startsWith("/")) openModule(h);
 });
 </script>
+<script>
+  // 意见反馈的提醒宠物（assets/feedback-pet.js）：有等我验收 / 确认的意见时，从角落冒出来提醒。这里交给它工作台的几个入口
+  window.LedgerFeedbackPetHost = {
+    open: (u) => openModule(u),                     // 在本工作台里打开意见页（带地址参数）
+    feedbackActive: () => activeId === "feedback",  // 正开着的就是意见反馈页：这时候不打扰
+    insets: () => { const s = document.querySelector(".sidebar"), r = s ? s.getBoundingClientRect() : null; return { left: r && r.right > 0 && innerWidth > 900 ? Math.round(r.right) : 0, right: 0, bottom: 0 }; },   // 内容区的边界：猫从左侧栏右边算起（窄屏时侧栏是抽屉，不算）
+    lastCount: () => lastFeedbackCount,
+  };
+</script>
+<script src="/assets/feedback-pet.js"></script>
 </body>
 </html>

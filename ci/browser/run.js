@@ -9,6 +9,7 @@
 //     nav                带自己导航的页面在新版工作台 / 旧版操控台 / 独立打开时的表现
 //     theme              外观设置（浅色 / 深色 / 跟随系统、表格密度，几个标签页之间同步）
 //     rail               左侧导航轨的「下面还有」淡出条
+//     pet                意见反馈的提醒宠物（有待我验收 / 确认的意见时从角落冒出来）：灌几条样例意见，以录入员身份在两个工作台里实际走一遍
 //     audit              外壳体检（小字 / 溢出 / 截断 / 指示块），深浅两色 × 六个宽度，结果写成 JSON；查出问题时逐项列出来，退出码 1
 //     shots              整套截图，深浅两色（浅色直接在输出目录里，深色在它的 dark 子目录）
 //     errors:<路径>,…    直接打开这些页面（不经过工作台，如 errors:/weigh,/badge），各收集 12 秒内的脚本报错；有报错时汇总里记「有报错」，不算失败
@@ -28,6 +29,7 @@ const CHECKS = {
   nav: { file: "own-nav-check.js", title: "带自己导航的页面", extra: (c) => [c.out] },
   theme: { file: "theme-func-check.js", title: "外观设置", extra: () => [] },
   rail: { file: "rail-more-check.js", title: "导航轨淡出条", extra: (c) => [c.out] },
+  pet: { file: "feedback-pet-check.js", title: "提醒宠物", extra: (c) => [c.editor, c.editorPass, c.out] },
   audit: { file: "shell-audit.js", title: "外壳体检", extra: (c) => [c.out, "light"], again: (c) => [c.out, "dark"], toFile: (c, i) => path.join(c.out, "audit-" + i + ".json") },
   shots: { file: "shell-shots.js", title: "截图", extra: (c) => [c.out, "light", c.editorPass, c.editor], again: (c) => [path.join(c.out, "dark"), "dark"], toFile: (c, i) => path.join(c.out, "shots-" + i + ".log") },
 };
@@ -61,7 +63,7 @@ const rand = (n) => crypto.randomBytes(n).toString("base64url");
   const child = spawn(process.execPath, [path.join(ROOT, "server.js")], {
     cwd: ROOT, stdio: ["ignore", "ignore", "pipe"],
     env: Object.assign({}, process.env, { HOST: "127.0.0.1", PORT: String(port), DB_PATH: path.join(tmp, "test.db"), BACKUP_DIR: path.join(tmp, "backups"), RELEASES_DIR: path.join(tmp, "releases"),
-      GIT_REPO_DIR: ROOT, AUTH_SECRET: rand(24), INIT_ADMIN_USER: admin.user, INIT_ADMIN_PASS: admin.pass }),
+      GIT_REPO_DIR: ROOT, AUTH_SECRET: rand(24), INIT_ADMIN_USER: admin.user, INIT_ADMIN_PASS: admin.pass, FEEDBACK_THROTTLE_MS: "0" }),   // 提醒宠物的检查要连着提交几条样例意见，关掉提交节流（节流本身由 ci/smoke.js 另起服务验）
   });
   let serverErr = "";
   child.stderr.on("data", (d) => { serverErr += d; });

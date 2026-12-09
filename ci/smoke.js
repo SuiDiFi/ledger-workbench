@@ -249,6 +249,32 @@ function checkComposed(name, viewFile, engineFile, body) {
       const n = (fs.readFileSync(path.join(ROOT, f), "utf8").match(/<link rel="stylesheet" href="\/assets\/v2-theme\.css">/g) || []).length;
       if (n === 1) ok(f + " 引用共用主题（一处）"); else fail(f + " 引用共用主题", "找到 " + n + " 处");
     }
+    // 提醒宠物（assets/feedback-pet.js）：不登录也能取、不缓存、与仓库文件一致；两个工作台都引入它并交了入口；意见页有开关、认得地址上的页签
+    {
+      const petDisk = fs.readFileSync(path.join(ROOT, "assets", "feedback-pet.js"), "utf8");
+      r = await fetch(BASE + "/assets/feedback-pet.js", { redirect: "manual" });
+      const petBody = r.status === 200 ? await r.text() : "";
+      if (r.status === 200 && /javascript/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && petBody === petDisk)
+        ok("GET /assets/feedback-pet.js（意见反馈的提醒宠物；与仓库文件一致，不缓存）");
+      else fail("GET /assets/feedback-pet.js", "status " + r.status + " 一致=" + (petBody === petDisk));
+      for (const f of ["console.html", "console-v2.html"]) {
+        const s = fs.readFileSync(path.join(ROOT, f), "utf8");
+        const need = [
+          ['<script src="/assets/feedback-pet.js"></script>', "引入脚本"],
+          ["window.LedgerFeedbackPetHost = {", "交给它工作台的入口"],
+          ["open: (u) => openModule(u)", "打开意见页"],
+          ['feedbackActive: () => activeId === "feedback"', "判断正开着意见页"],
+          ["insets: () =>", "内容区的边界"],
+          ["lastCount: () => lastFeedbackCount", "上一次的待办数"],
+          ["LedgerFeedbackPet.count(r)", "待办数转交给它"],
+        ];
+        const miss = need.filter(([t]) => s.split(t).length !== 2).map((x) => x[1]);
+        if (!miss.length) ok(f + " 接入了提醒宠物（引入脚本一处 + 入口齐全）"); else fail(f + " 接入提醒宠物", "缺或多出：" + miss.join("、"));
+      }
+      const fbPet = fs.readFileSync(path.join(ROOT, "feedback.html"), "utf8");
+      if (fbPet.includes('id="petToggle"') && fbPet.includes('sp.get("tab")')) ok("意见反馈页：页头有「喵提醒」开关，认得地址上的页签（tab=accept / mine）");
+      else fail("意见反馈页的提醒宠物相关改动", "开关或页签参数不见了");
+    }
     // 取值不许悬空：三个页面里用到的每个变量，要么在主题文件里有定义，要么是本页面自己定义的（含脚本里动态设置的）
     {
       const defined = new Set([...themeDisk.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1]));

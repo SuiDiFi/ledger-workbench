@@ -5357,6 +5357,19 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // 意见反馈的提醒宠物：两个工作台共用的脚本（公开静态资源，不含业务数据；数据由工作台转交）
+    // 这份脚本七万多字节，出口带宽紧，浏览器认 gzip 就压着发（其它几个静态脚本都小，不用）
+    if (req.method === "GET" && pathname === "/assets/feedback-pet.js") {
+      const file = path.join(__dirname, "assets", "feedback-pet.js");
+      const js = fs.readFileSync(file, "utf8");
+      const headers = { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" };
+      const gz = gzipIfAccepted(res, js, "feedback-pet.js:" + Math.round(fs.statSync(file).mtimeMs) + ":" + js.length);   // 按文件修改时间记：本地改了文件（哪怕长度没变）也不会发旧的压缩结果
+      if (gz) { headers["Content-Encoding"] = "gzip"; headers.Vary = "Accept-Encoding"; headers["Content-Length"] = gz.length; res.writeHead(200, headers); res.end(gz); return; }
+      res.writeHead(200, headers);
+      res.end(js);
+      return;
+    }
+
     if (req.method === "GET" && pathname === "/api/health") {
       const check = db.prepare("SELECT 1 AS ok").get();
       json(res, 200, {
