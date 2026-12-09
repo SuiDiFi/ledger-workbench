@@ -1318,7 +1318,7 @@ function rangeCalc(dates){
 }
 
 /* ---------- 渲染框架 ---------- */
-const TITLES={entry:['今日填报',''],bulletin:['每日公布','发给全公司看的当日明细'],month:['月度汇总',''],person:['个人查询',''],scrap:['报废数据','胶料 · 纤维帘布 · 带束帘布 · 钢丝圈 · 当班产生与处理报废库存分项'],dqrep:['脱节汇报','每道工序脱节时间 · 日/周/月汇总与趋势 · 口径＝每日公布'],params:['参数设置',''],data:['数据管理','']};
+const TITLES={entry:['今日填报',''],bulletin:['每日公布','发给全公司看的当日明细'],month:['月度汇总',''],person:['个人查询',''],scrap:['报废数据','胶料 · 纤维帘布 · 带束帘布 · 钢丝圈 · 当班产生与处理报废库存分项 · 裸钢丝/塑料纸单算 · 汇报总览'],dqrep:['脱节汇报','每道工序脱节时间 · 日/周/月汇总与趋势 · 口径＝每日公布'],params:['参数设置',''],data:['数据管理','']};
 /* 旧地址兼容：产量统计已独立成 /prod 板块，原 ?v=q_* 链接自动跳到新板块对应报表 */
 const QVIEW_MAP={q_daily:'daily',q_machine:'machine',q_person:'person',q_matrix:'matrix',
   q_week:'week',q_month:'month',q_leader:'leader',q_detail:'detail'};
@@ -3065,6 +3065,8 @@ function download(name, text, type){
      ① 内损表上报、⑥ 综合办称重 只用于对账；称重差异 = 综合办 − 内损表
    数据沿用 localStorage 的 scrapDB_v2：days[日期][物料] = { a, ns, zh, note }，
    新增 cl（处理报废库存）和带束的 sj / djb / bj。旧记录缺这些字段 = 没填：读取时按空处理，启动不改写数据包。
+   分项汇报版_4 新增：裸钢丝 / 塑料纸单算（日根字段 lgs / slz，不并入四类合计）、
+   「汇报总览」子页（当班明细 / 报废日周月汇总 / 单算物料）、处理报废库存「按物料类别纵向明细」。
    ============================================================ */
 const SKEY='scrapDB_v2', SKEY_OLD='scrapDB_v1';
 const SMODS=[
@@ -3077,6 +3079,8 @@ const SDEF_T={jl:252,xw:303,ds:487,gs:56};
 /* 每类物料要填的数字字段：a 当班产生、cl 处理报废库存、ns 内损表上报、zh 综合办称重；带束帘布多三项剥胶明细 */
 const SFLD={jl:['a','cl','ns','zh'],xw:['a','cl','ns','zh'],ds:['a','cl','sj','djb','bj','ns','zh'],gs:['a','cl','ns','zh']};
 const SPEEL=[['sj','送剥胶'],['djb','待剥胶(可回收)'],['bj','剥胶报废(另算)']];
+/* 单算物料（分项汇报版_4）：裸钢丝 / 塑料纸，记当班量，不并入四类合计，单独日/周/月核算 */
+const SEXTRA=[{id:'lgs',name:'裸钢丝',color:'#0e7490'},{id:'slz',name:'塑料纸',color:'#b45309'}];
 
 /* ---------- 小工具（s 前缀，避免与主系统重名） ---------- */
 const snum=v=>{ const n=Number(v); return isFinite(n)?n:0; };
@@ -3100,7 +3104,7 @@ const sWARN=t=>'<span class="s-warn">⚠ '+t+'</span>';
 const sDayNo=ds=>{ const p=ds.split('-').map(Number); return Date.UTC(p[0],p[1]-1,p[2])/864e5; };
 
 /* ---------- 数据层 ---------- */
-function sTplDay(){ const d={}; SMODS.forEach(m=>d[m.id]={a:null,ns:null,zh:null,note:''}); return d; }
+function sTplDay(){ const d={}; SMODS.forEach(m=>d[m.id]={a:null,ns:null,zh:null,note:''}); SEXTRA.forEach(x=>d[x.id]=null); return d; }
 function sBlank(){ return {days:{},targets:Object.assign({},SDEF_T)}; }
 function sEnsureIn(db,date){ if(!db.days[date]) db.days[date]=sTplDay(); return db.days[date]; }
 function sSeed(db){
@@ -3156,6 +3160,7 @@ function sPeek(date){ return SDB.days[date]||sTplDay(); }
 /* 这一天填过东西没有（含新字段；旧记录缺字段按没填算） */
 function sHasAny(day){
   if(!day) return false;
+  if(SEXTRA.some(x=>shas(day[x.id]))) return true;
   return SMODS.some(m=>{ const r=day[m.id]; return !!r&&(SFLD[m.id].some(f=>shas(r[f]))||shas(r.note)); });
 }
 function sDayTgt(){ return SMODS.reduce((s,m)=>s+snum(SDB.targets[m.id]),0); }
@@ -3168,20 +3173,23 @@ function sAgg(days){
   const m={};
   SMODS.forEach(x=>{ m[x.id]={}; SFLD[x.id].forEach(f=>{ m[x.id][f]=0; m[x.id][f+'N']=0; }); });
   let n=0,aDays=0,clDays=0;
+  const ext={}; SEXTRA.forEach(x=>{ ext[x.id]=0; ext[x.id+'N']=0; });
   (days||[]).forEach(ds=>{
     const d=SDB.days[ds];
     if(!d||!sHasAny(d)) return;
     n++;
     let ha=false,hc=false;
+    SEXTRA.forEach(x=>{ if(shas(d[x.id])){ ext[x.id]+=snum(d[x.id]); ext[x.id+'N']++; } });
     SMODS.forEach(x=>{ const r=d[x.id]; SFLD[x.id].forEach(f=>{ const v=sG(r,f); if(v!==null){ m[x.id][f]+=v; m[x.id][f+'N']++; if(f==='a')ha=true; if(f==='cl')hc=true; } }); });
     if(ha)aDays++;
     if(hc)clDays++;
   });
   const any=f=>SMODS.some(x=>m[x.id][f+'N']>0);
   const tot=f=>round2(SMODS.reduce((s,x)=>s+m[x.id][f],0));
-  const o={n,m,aDays,clDays,has:{a:any('a'),cl:any('cl'),ns:any('ns'),zh:any('zh'),peel:m.ds.sjN+m.ds.djbN+m.ds.bjN>0}};
+  const o={n,m,aDays,clDays,has:{a:any('a'),cl:any('cl'),ns:any('ns'),zh:any('zh'),peel:m.ds.sjN+m.ds.djbN+m.ds.bjN>0,lgs:ext.lgsN>0,slz:ext.slzN>0}};
   o.tA=tot('a'); o.tCl=tot('cl'); o.tNs=tot('ns'); o.tZh=tot('zh');
   o.tBj=round2(m.ds.bj); o.tClBj=round2(o.tCl+o.tBj); o.w=round2(o.tZh-o.tNs);
+  o.ext=ext; o.tLgs=round2(ext.lgs); o.tSlz=round2(ext.slz);
   return o;
 }
 /* 剥胶里「不算当班消耗」的量（链路里的 ②）：有送剥胶总量就用它，没有就用 待剥胶 + 剥胶报废 */
@@ -3250,6 +3258,7 @@ function renderScrap(){
       <button data-act="stab" data-sv="sum" class="${UI.sv==='sum'?'on':''}">汇总与趋势</button>
       <button data-act="stab" data-sv="stock" class="${UI.sv==='stock'?'on':''}">处理报废库存</button>
       <button data-act="stab" data-sv="rep" class="${UI.sv==='rep'?'on':''}">汇报模板</button>
+      <button data-act="stab" data-sv="ov" class="${UI.sv==='ov'?'on':''}">汇报总览</button>
     </div>
     ${UI.sv==='entry' ? '' : '<span class="muted">口径：<b>当班产生</b> = 本班次真实消耗，和消耗指标比 ｜ <b>处理报废库存</b> 按物料分列、非当班，不并入当班产生</span>'}
   </div>`;
@@ -3257,6 +3266,7 @@ function renderScrap(){
   if(UI.sv==='entry') body=sEntryHtml();
   else if(UI.sv==='sum') body=sSumHtml();
   else if(UI.sv==='stock') body=sStockHtml();
+  else if(UI.sv==='ov') body=sOvHtml();
   else body=sRepHtml();
   $('#view').innerHTML=tabs+body;
   sAfter();
@@ -3346,6 +3356,18 @@ function sEntryHtml(){
     </table></div>
     <div class="card-b" id="sChain" style="padding-top:10px"></div>
   </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">单算物料 · 裸钢丝 / 塑料纸</div><span class="muted mini">分项汇报版：单独核算，<b>不并入</b>上面四类物料的合计</span></div>
+    <div class="tblwrap"><table class="tb" id="sTblX">
+      <thead><tr><th style="width:100px">物料</th><th style="width:140px" title="当班量，单独核算">当班量<br><span class="thsub">kg · 单独核算</span></th><th>备注</th></tr></thead>
+      <tbody>${SEXTRA.map(x=>'<tr data-sm="'+x.id+'">'
+        +'<td class="c"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+x.color+';margin-right:6px;vertical-align:1px"></i><b>'+x.name+'</b></td>'
+        +'<td class="c n"><input class="cell num" data-sf="'+x.id+'" data-sm="'+x.id+'" type="number" step="0.1" value="'+(shas(day[x.id])?sfq(day[x.id]):'')+'" placeholder="填当班量" aria-label="'+x.name+'当班量"></td>'
+        +'<td class="c muted mini">'+(x.id==='lgs'?'当班量，单独核算':'当班量，单独核算')+'</td>'
+      +'</tr>').join('')}
+      </tbody>
+    </table></div>
+  </div>
   <div class="card no-print">
     <div class="card-h"><div class="card-t">默认指标设置</div><span class="muted mini">固定口径，修改后所有日期的差异自动重算</span></div>
     <div class="card-b fx" id="sSet">
@@ -3381,6 +3403,8 @@ function onScrapInput(el){
   const m=el.dataset.sm, f=el.dataset.sf, v=el.value.trim();
   if(!m||!f) return;
   const day=sEnsure(UI.sed);
+  /* 单算物料（裸钢丝/塑料纸）：值直接记在日根上，不并入四类物料 */
+  if(SEXTRA.some(x=>x.id===m)){ day[m]= v===''?null:Number(v); sSave(); sPaintEntry(); return; }
   day[m][f]= f==='note'? v : (v===''?null:Number(v));
   sSave();
   sPaintEntry();
@@ -3390,6 +3414,8 @@ function sAfter(){
   if(dp) dp.onchange=()=>{ UI.sed=dp.value||UI.sed; UI.swk=smonday(UI.sed); renderScrap(); };
   const tb=$('#sTbl');
   if(tb) tb.addEventListener('input',e=>{ const el=e.target; if(el.dataset&&el.dataset.sm) onScrapInput(el); });
+  const tbx=$('#sTblX');
+  if(tbx) tbx.addEventListener('input',e=>{ const el=e.target; if(el.dataset&&el.dataset.sm) onScrapInput(el); });
   const st=$('#sSet');
   if(st) st.addEventListener('change',e=>{
     const el=e.target;
@@ -3421,7 +3447,9 @@ const SCOLS=[
   {g:'合计',t:'处理+剥胶报废',h:'处理报废+<br>剥胶报废',has:'clbj',get:x=>x.tClBj,csv:'处理报废+剥胶报废',tip:'处理报废库存合计 + 剥胶报废(另算)'},
   {g:'对账',t:'内损表上报',has:'ns',get:x=>x.tNs,csv:'内损表上报合计',tip:'每日上报给内损表的总量'},
   {g:'对账',t:'综合办实称',has:'zh',get:x=>x.tZh,csv:'综合办实称合计',tip:'综合办地磅实称'},
-  {g:'对账',t:'称重差异',has:'w',get:x=>x.w,csv:'称重差异(综合办-内损表)',tip:'综合办 − 内损表'}
+  {g:'对账',t:'称重差异',has:'w',get:x=>x.w,csv:'称重差异(综合办-内损表)',tip:'综合办 − 内损表'},
+  {g:'单算',t:'裸钢丝',has:'lgs',get:x=>x.tLgs,csv:'裸钢丝(单算)',tip:'当班量，单独核算，不并入四类合计'},
+  {g:'单算',t:'塑料纸',has:'slz',get:x=>x.tSlz,csv:'塑料纸(单算)',tip:'当班量，单独核算，不并入四类合计'}
 ];
 const sVal=(x,c)=> c.get ? c.get(x) : x.m[c.k.split('.')[0]][c.k.split('.')[1]];
 const sFilled=(x,c)=>{
@@ -3430,8 +3458,7 @@ const sFilled=(x,c)=>{
   if(h==='clbj') return x.has.cl||x.m.ds.bjN>0;
   if(h==='w') return x.has.ns&&x.has.zh;
   return x.has[h];
-};
-const sColHtml=(x,c)=> sFilled(x,c) ? (c.has==='w'?sDiff(x.w):(c.int?String(sVal(x,c)):sf1(sVal(x,c)))) : '—';
+};const sColHtml=(x,c)=> sFilled(x,c) ? (c.has==='w'?sDiff(x.w):(c.int?String(sVal(x,c)):sf1(sVal(x,c)))) : '—';
 const sColCsv=(x,c)=> sFilled(x,c) ? (c.has==='w'?x.w:(c.int?sVal(x,c):round2(sVal(x,c)))) : '';
 /* 两行表头：按物料分组（合计 / 对账各成一组），第一列「周期」跨两行；名字长的（h）折成两行，免得把列撑宽 */
 function sTwoHead(first){
@@ -3600,7 +3627,28 @@ function sStockHtml(){
   <div class="card">
     <div class="card-h"><div class="card-t">三、按月汇总</div><span class="muted mini">所有有数据的月份</span></div>
     ${tbl('sStkMo',sStkHead,months.map(m=>sStkRow(m.label,sAgg(m.days))).join(''))}
+  </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">四、按物料类别明细（纵向）</div><span class="muted mini">哪一类贡献了多少一目了然 · 时间作为列，可在右侧滚动查看</span></div>
+    ${sStkVertical(ym)}
   </div>`;
+}
+/* 纵向明细：行=物料类别（处理报废库存），列=该月有数据的日期；合计行可直接溯源到每一类 */
+function sStkVertical(ym){
+  const days=sDaysOfMonth(ym);
+  if(!days.length) return '<div class="muted" style="text-align:center;padding:18px">这个月还没有物料数据</div>';
+  const heads=days.map(ds=>'<th>'+ds.slice(5).replace('-','/')+'</th>').join('');
+  const rows=SSTK.map(c=>'<tr><td class="c"><b>'+c.t+'</b><span class="muted mini"> 处理报废库存</span></td>'
+    +days.map(ds=>{ const x=sAgg([ds]); return '<td class="c n">'+sCell(x.m[c.k].cl,x.m[c.k].clN)+'</td>'; }).join('')
+    +'<td class="c n"><b>'+sCell(sAgg(days).m[c.k].cl,sAgg(days).m[c.k].clN)+'</b></td></tr>').join('');
+  const ag=sAgg(days);
+  const sumRows='<tr class="sum"><td class="c">处理报废库存合计(全物料)</td>'
+    +days.map(ds=>{ const x=sAgg([ds]); return '<td class="c n">'+sCell(x.tCl,x.clDays)+'</td>'; }).join('')
+    +'<td class="c n"><b>'+sCell(ag.tCl,ag.clDays)+'</b></td></tr>'
+    +'<tr><td class="c muted">剥胶报废(另算·不计入合计)</td>'
+    +days.map(ds=>{ const x=sAgg([ds]); return '<td class="c n">'+sCell(x.m.ds.bj,x.m.ds.bjN)+'</td>'; }).join('')
+    +'<td class="c n">'+sCell(ag.m.ds.bj,ag.m.ds.bjN)+'</td></tr>';
+  return '<div class="tblwrap"><table class="tb s-wide"><thead><tr><th style="min-width:190px">物料类别 \\ 日期</th>'+heads+'<th>本月合计</th></tr></thead><tbody>'+rows+sumRows+'</tbody></table></div>';
 }
 function sStkCsv(){
   const head=['日期/周期'].concat(SSTK.map(c=>c.t+'处理报废库存'),['处理报废库存合计(全物料)','剥胶报废(另算)']);
@@ -3612,7 +3660,116 @@ function sStkCsv(){
   sWeekRows().forEach(w=>{ out.push(row(sWeekId(w.wk)+' '+w.label,sAgg(w.days))); });
   out.push(['三、按月汇总'],head);
   sMonthRows().forEach(m=>{ out.push(row(m.key,sAgg(m.days))); });
+  /* 四、按物料类别明细（纵向）：行=物料类别，列=该月有数据的日期，哪一类贡献多少直接溯源 */
+  const vd=sDaysOfMonth(ym);
+  if(vd.length){
+    const vAg=vd.map(ds=>sAgg([ds])), tot=sAgg(vd);
+    out.push(['四、按物料类别明细(纵向)'],['物料类别\\日期'].concat(vd,['本月合计']));
+    SSTK.forEach(c=>{ out.push([c.t+'处理报废库存'].concat(vAg.map(x=>x.m[c.k].clN?x.m[c.k].cl:''),[tot.m[c.k].clN?tot.m[c.k].cl:''])); });
+    out.push(['处理报废库存合计(全物料)'].concat(vAg.map(x=>x.clDays?x.tCl:''),[tot.clDays?tot.tCl:'']));
+    out.push(['剥胶报废(另算·不计入合计)'].concat(vAg.map(x=>x.m.ds.bjN?x.m.ds.bj:''),[tot.m.ds.bjN?tot.m.ds.bj:'']));
+  }
   dlCsv('处理报废库存汇总_'+ym+'.csv',out);
+}
+
+/* ---------- 子页 5：汇报总览（分项汇报版_4 · 一屏看全） ----------
+   表1 当班明细：当班产生 / 处理报废库存 / 剥胶报废 / 报废合计(处理+剥胶) / 当班+报废总计
+   表2 报废日周月汇总：当日报废、本周报废、本月报废（=处理报废库存合计）+ 当班量 + 本月剥胶报废
+   表3 裸钢丝 / 塑料纸单算：当日 / 本周 / 本月，不并入四类合计 */
+function sOvHtml(){
+  const ym=smonth(UI.sed), wkStart=smonday(UI.sed);
+  const wkDays=Array.from({length:7},(_,i)=>addDay(wkStart,i)).filter(ds=>sHasAny(SDB.days[ds]));
+  const moDays=sDaysOfMonth(ym);
+  const T=sAgg([UI.sed]), W=sAgg(wkDays), M=sAgg(moDays);
+  const day=sPeek(UI.sed);
+  const g1=(v,n)=> v==null?'—':sf1(v);
+  const cell=(v,n)=> n?sf1(v):'—';
+  /* 表1：当班各物料报废明细 */
+  const r1=SMODS.map(m=>{
+    const r=day[m.id], a=sG(r,'a'), cl=sG(r,'cl'), bj=(m.id==='ds')?sG(r,'bj'):null;
+    const hb=(cl!==null||bj!==null)?round2((cl||0)+(bj||0)):null;
+    const ht=(a!==null||hb!==null)?round2((a||0)+((hb===null)?0:hb)):null;
+    return '<tr><td class="c"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+m.color+';margin-right:6px;vertical-align:1px"></i><b>'+m.name+'</b></td>'
+      +'<td class="c n">'+g1(a)+'</td><td class="c n">'+g1(cl)+'</td><td class="c n">'+(m.id==='ds'?g1(bj):'—')+'</td>'
+      +'<td class="c n">'+g1(hb)+'</td><td class="c n"><b>'+g1(ht)+'</b></td></tr>';
+  }).join('');
+  const s1={a:0,cl:0,bj:0,hb:0,ht:0};
+  SMODS.forEach(m=>{
+    const r=day[m.id], a=sG(r,'a'), cl=sG(r,'cl'), bj=(m.id==='ds')?sG(r,'bj'):null;
+    const hb=(cl!==null||bj!==null)?round2((cl||0)+(bj||0)):null;
+    if(a!==null)s1.a+=a;
+    if(cl!==null)s1.cl+=cl;
+    if(bj!==null)s1.bj+=bj;
+    if(hb!==null)s1.hb+=hb;
+    if(a!==null||hb!==null)s1.ht+=(a||0)+hb;
+  });
+  const t1='<tr class="sum"><td class="c">合计</td>'
+    +'<td class="c n">'+(T.aDays?sf1(round2(s1.a)):'—')+'</td>'
+    +'<td class="c n">'+(T.clDays?sf1(round2(s1.cl)):'—')+'</td>'
+    +'<td class="c n">'+(T.m.ds.bjN?sf1(round2(s1.bj)):'—')+'</td>'
+    +'<td class="c n">'+((T.clDays||T.m.ds.bjN)?sf1(round2(s1.hb)):'—')+'</td>'
+    +'<td class="c n"><b>'+((T.aDays||T.clDays||T.m.ds.bjN)?sf1(round2(s1.ht)):'—')+'</b></td></tr>';
+  /* 表2：报废日周月汇总 */
+  const bjCell=x=> sCell(x.m.ds.bj,x.m.ds.bjN);
+  const r2=SMODS.map(m=>{
+    const x={};
+    x.d=T.m[m.id]; x.w=W.m[m.id]; x.mo=M.m[m.id];
+    return '<tr><td class="c"><b>'+m.name+'</b></td>'
+      +'<td class="c n">'+cell(x.d.cl,x.d.clN)+'</td>'
+      +'<td class="c n">'+cell(x.w.cl,x.w.clN)+'</td>'
+      +'<td class="c n">'+cell(x.mo.cl,x.mo.clN)+'</td>'
+      +'<td class="c n">'+cell(x.d.a,x.d.aN)+'</td>'
+      +'<td class="c n">'+cell(x.w.a,x.w.aN)+'</td>'
+      +'<td class="c n">'+cell(x.mo.a,x.mo.aN)+'</td>'
+      +'<td class="c n">'+(m.id==='ds'?bjCell(M):'—')+'</td></tr>';
+  }).join('');
+  const t2='<tr class="sum"><td class="c">合计</td>'
+    +'<td class="c n">'+cell(T.tCl,T.clDays)+'</td>'
+    +'<td class="c n">'+cell(W.tCl,W.clDays)+'</td>'
+    +'<td class="c n">'+cell(M.tCl,M.clDays)+'</td>'
+    +'<td class="c n">'+cell(T.tA,T.aDays)+'</td>'
+    +'<td class="c n">'+cell(W.tA,W.aDays)+'</td>'
+    +'<td class="c n">'+cell(M.tA,M.aDays)+'</td>'
+    +'<td class="c n">'+bjCell(M)+'</td></tr>';
+  /* 表3：裸钢丝 / 塑料纸单算 */
+  const r3=SEXTRA.map(x=>{
+    const v=T.ext&&T.ext[x.id+'N']?T.ext[x.id]:null;
+    return '<tr><td class="c"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+x.color+';margin-right:6px;vertical-align:1px"></i><b>'+x.name+'</b></td>'
+      +'<td class="c n">'+cell(T.ext?T.ext[x.id]:null,T.ext?T.ext[x.id+'N']:0)+'</td>'
+      +'<td class="c n">'+cell(W.ext?W.ext[x.id]:null,W.ext?W.ext[x.id+'N']:0)+'</td>'
+      +'<td class="c n">'+cell(M.ext?M.ext[x.id]:null,M.ext?M.ext[x.id+'N']:0)+'</td>'
+      +'<td class="c muted mini">当班量，单独核算</td><td class="c muted mini">不并入四类合计</td></tr>';
+  }).join('');
+  const t3='<tr class="sum"><td class="c">合计</td>'
+    +'<td class="c n">'+cell(T.tLgs+T.tSlz,(T.ext&&T.ext.lgsN?T.ext.lgsN:0)+(T.ext&&T.ext.slzN?T.ext.slzN:0))+'</td>'
+    +'<td class="c n">'+cell(W.tLgs+W.tSlz,(W.ext&&W.ext.lgsN?W.ext.lgsN:0)+(W.ext&&W.ext.slzN?W.ext.slzN:0))+'</td>'
+    +'<td class="c n">'+cell(M.tLgs+M.tSlz,(M.ext&&M.ext.lgsN?M.ext.lgsN:0)+(M.ext&&M.ext.slzN?M.ext.slzN:0))+'</td>'
+    +'<td colspan="2"></td></tr>';
+  return `
+  <div class="card no-print"><div class="card-b fx">
+    <span class="muted">当前日期</span>
+    <input type="date" class="inp" id="sDate" value="${UI.sed}">
+    <button class="btn sm" data-act="sday" data-n="-1">◀</button>
+    <button class="btn sm" data-act="sday" data-n="1">▶</button>
+    <div class="sp"></div>
+    <span class="muted mini">本周 = ${dfmt(wkStart)}~${dfmt(addDay(wkStart,6))}（已录 ${W.n} 天） · 本月 = ${ym.replace('-','/')}（已录 ${M.n} 天）</span>
+  </div></div>
+  <div class="s-note">数据源：每日录入明细；当班产生 / 消耗、处理报废库存、剥胶报废分区展示；裸钢丝 / 塑料纸单算（不并入四类合计）。「报废合计」= 处理报废库存 + 剥胶报废。</div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">当班各物料报废明细（${dfmt(UI.sed)}）</div></div>
+    <div class="tblwrap"><table class="tb"><thead><tr><th style="width:110px">物料</th><th>当班产生 / 消耗<br><span class="thsub">kg</span></th><th>处理报废库存<br><span class="thsub">kg · 非当班</span></th><th>剥胶报废<br><span class="thsub">kg · 另算</span></th><th>报废合计<br><span class="thsub">处理+剥胶</span></th><th>当班+报废总计<br><span class="thsub">kg</span></th></tr></thead>
+    <tbody>${r1}${t1}</tbody></table></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">四类物料 · 报废日周月汇总</div><span class="muted mini">「报废」= 处理报废库存合计；剥胶报废另算</span></div>
+    <div class="tblwrap"><table class="tb s-wide"><thead><tr><th style="width:110px">物料</th><th>当日报废<br><span class="thsub">处理库存</span></th><th>本周报废<br><span class="thsub">处理库存</span></th><th>本月报废<br><span class="thsub">处理库存</span></th><th>当日当班量<br><span class="thsub">kg</span></th><th>本周当班量<br><span class="thsub">kg</span></th><th>本月当班量<br><span class="thsub">kg</span></th><th>本月剥胶报废<br><span class="thsub">另算</span></th></tr></thead>
+    <tbody>${r2}${t2}</tbody></table></div>
+  </div>
+  <div class="card">
+    <div class="card-h"><div class="card-t">裸钢丝 / 塑料纸单算</div><span class="muted mini">不并入四类合计</span></div>
+    <div class="tblwrap"><table class="tb"><thead><tr><th style="width:110px">物料</th><th>当日<br><span class="thsub">kg</span></th><th>本周<br><span class="thsub">kg</span></th><th>本月<br><span class="thsub">kg</span></th><th style="width:150px">口径</th><th>备注</th></tr></thead>
+    <tbody>${r3}${t3}</tbody></table></div>
+  </div>`;
 }
 
 /* ---------- 子页 4：汇报模板（日 / 周 / 月，可打印 + 复制文案） ---------- */
@@ -3686,6 +3843,7 @@ function sRepDay(){
     +'<div class="tblwrap"><table class="tb"><thead><tr><th style="width:90px">物料</th><th>消耗指标<br><span class="thsub">kg / 天</span></th><th>①上报量<br><span class="thsub">内损表</span></th><th>②送剥胶<br><span class="thsub">仅带束</span></th><th>③实际拉出去<br><span class="thsub">① − ②</span></th><th>④处理报废库存<br><span class="thsub">非当班</span></th><th>⑤当班实际产生<br><span class="thsub">本班真实消耗</span></th><th>⑥实际称重<br><span class="thsub">综合办</span></th><th>称重差异<br><span class="thsub">⑥ − ①</span></th><th>指标对比<br><span class="thsub">⑤ − 指标</span></th></tr></thead>'
     +'<tbody>'+rows+totRow+'</tbody></table></div>'
     +'<div class="srepline">当班真实消耗合计 <b>'+sCell(T.tA,T.aDays)+'</b> kg　｜　处理报废库存合计 <b>'+sCell(T.tCl,T.clDays)+'</b> kg　｜　剥胶报废(另算) '+sCell(T.m.ds.bj,T.m.ds.bjN)+' kg　｜　处理报废 + 剥胶报废 '+((T.has.cl||T.m.ds.bjN)?sf1(T.tClBj):'—')+' kg</div>'
+    +((T.has.lgs||T.has.slz)?'<div class="srepline">单算物料：裸钢丝 '+sCell(T.tLgs,T.has.lgs?1:0)+' kg　｜　塑料纸 '+sCell(T.tSlz,T.has.slz?1:0)+' kg（单独核算，不并入四类合计）</div>':'')
     +(chain?'<div style="margin-top:10px">'+chain+'</div>':'')
     +'<div class="fx" style="margin-top:28px;color:#475569;font-size:12.5px">'
       +'<span>填报：__________</span><div class="sp"></div><span>审核：__________</span><div class="sp"></div><span>日期：'+UI.sed+'</span></div>'
@@ -3713,6 +3871,7 @@ function sRepAggRep(days,curName,prevName,prevDays,ylabel,emptyMsg){
       ?'<div class="muted" style="text-align:center;padding:26px">'+emptyMsg+'</div>'
       :'<div class="tblwrap"><table class="tb"><thead>'+head+'</thead><tbody>'+rows+totRow+'</tbody></table></div>'
         +'<div class="srepline">剥胶报废(另算) '+sCell(a.m.ds.bj,a.m.ds.bjN)+' kg　｜　处理报废库存 + 剥胶报废 '+((a.has.cl||a.m.ds.bjN)?sf1(a.tClBj):'—')+' kg</div>'
+        +((a.has.lgs||a.has.slz)?'<div class="srepline">单算物料：裸钢丝 '+sCell(a.tLgs,a.has.lgs?1:0)+' kg　｜　塑料纸 '+sCell(a.tSlz,a.has.slz?1:0)+' kg（单独核算，不并入四类合计）</div>':'')
         +'<div class="srepline">'+curName+'内损表上报 '+sCell(a.tNs,a.has.ns?1:0)+' kg　｜　综合办实称 '+sCell(a.tZh,a.has.zh?1:0)+' kg　｜　称重差异 '+(a.has.ns&&a.has.zh?sDiff(a.w)+' kg':'—')+'</div>'
         +(p.aDays?'<div class="srepline">'+prevName+'当班产生 '+sf1(p.tA)+' kg（已录 '+p.aDays+' 天）· '+curName+'环比 '+pct(a.tA,p.tA)+'</div>':''))
     +'<div class="fx" style="margin-top:28px;color:#475569;font-size:12.5px">'
@@ -3740,6 +3899,7 @@ function sRepText(mode){
     const tgt=sDayTgt();
     if(T.aDays) L.push('当班真实消耗合计：'+n1(T.tA)+' kg（指标 '+n1(tgt)+'，'+(T.tA>tgt?'超 +':(T.tA<tgt?'省 ':'持平 '))+n1(Math.abs(T.tA-tgt))+'）');
     L.push('处理报废库存合计：'+(T.clDays?n1(T.tCl)+' kg':'—')+'；剥胶报废(另算)：'+(T.m.ds.bjN?n1(T.m.ds.bj)+' kg':'—'));
+    if(T.has.lgs||T.has.slz) L.push('单算物料：裸钢丝 '+(T.has.lgs?n1(T.tLgs)+' kg':'—')+'、塑料纸 '+(T.has.slz?n1(T.tSlz)+' kg':'—')+'（单独核算，不并入四类合计）');
     if(T.has.ns&&T.has.zh) L.push('称重差异（综合办−内损表）：'+n1(T.w)+' kg');
     const notes=SMODS.map(m=>day[m.id].note).filter(x=>String(x||'').trim());
     if(notes.length) L.push('异常说明：'+notes.join('；'));
@@ -3761,6 +3921,7 @@ function sRepText(mode){
     });
     if(a.aDays) L.push('当班真实消耗合计：'+n1(a.tA)+' kg（日均 '+n1(a.tA/a.aDays)+'，指标合计 '+n1(tgt)+(p.aDays&&p.tA>0?'，环比 '+(a.tA>p.tA?'+':(a.tA<p.tA?'-':''))+n1(Math.abs((a.tA-p.tA)/p.tA*100))+'%':'')+'）');
     L.push('处理报废库存合计：'+(a.clDays?n1(a.tCl)+' kg':'—')+'；剥胶报废(另算)：'+(a.m.ds.bjN?n1(a.m.ds.bj)+' kg':'—'));
+    if(a.has.lgs||a.has.slz) L.push('单算物料：裸钢丝 '+(a.has.lgs?n1(a.tLgs)+' kg':'—')+'、塑料纸 '+(a.has.slz?n1(a.tSlz)+' kg':'—')+'（单独核算，不并入四类合计）');
     if(a.has.ns&&a.has.zh) L.push('称重差异合计：'+n1(a.w)+' kg');
   }
   return L.join('\n');
