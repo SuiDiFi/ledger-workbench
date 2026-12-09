@@ -1691,7 +1691,7 @@ function kqEnrollAudit(user, ip, r, why) {
      （2026-12 起，与出勤名单校准 kqCalOne 同一条思路：廖云祥 → 廖云翔、齐双城 → 齐双成 这类不再留在台账里）
    - 其余一律不动：像的人不止一个、整名写怪了对不上的，到报表的「姓名对照表」里指定是名单里的谁
    调用方：/api/ls/put 保存 badge_v3 时、AI 导入半制品数据时、页面打开时的 /api/badge/fix-names，
-   以及页面拆分两人一格用的 /api/badge/name-map。
+   以及页面拆分两人一格用的 /api/badge/name-map、「人名更正」做完后整包再过一遍（nfApply）。
    记录是哪个月的就用哪个月的考勤名单；那个月还没有名单时（月初）用所有月份的名单 */
 const NM_PUNCT = /^[\s.,，。、;；:：'"“”‘’\-—_+·]+|[\s.,，。、;；:：'"“”‘’\-—_+·]+$/g;
 const NM_SEP = /[\/、,，;；&＆|·]+/;
@@ -1872,6 +1872,234 @@ function badgeFixNamesInDoc(doc, resolve) {
     }
   }
   return n ? { n, fixes } : null;
+}
+
+/* ---------- 人名更正（意见 #7 追加，2026-12：所有模块的人名，管理员自己可改） ----------
+   「错的名字」→「正确的名字」，一处改、处处对。规则只在这一份：
+   ① 记进姓名对照表（gangxiao_alias_v1，与岗效报表、每日出勤名单的「选他是谁」同一份）：出勤名单读取（kqCalSource）、
+      今日填报保存 / AI 导入 / 页面打开时的 fix-names（nmParse）以后都按它认 —— 所以出勤名单存着的原文不用动
+   ② 已经记下的跟着改：今日填报的姓名格（badgeFixNamesInDoc，与保存时同一条规则）、产量记录（prod_stat_v1 的 recs.p / people / leads）、
+      管理岗名单（workhour_mgmt_v1）
+   ③ 错的名字要是还在考勤名册里（多半是被「新员工自动录入」录进去的）：并到正确的名字那一行（kqPersonMove，考勤格子跟着走），
+      那个月没有那一行就地改名；自动录入的记录（kaoqin_enroll）让位或跟着改名
+   ④ 每次记一笔在 name_fix_log_v1；对照表里的条目可以删（只影响以后，已改的不回退）
+   接口 /api/names/fix/*，只许管理员。名字比较按 nfKey：去空白、去首尾符号（「赵贝贝.」和「赵贝贝」算同一个写法） */
+const NF_LOG_KEY = "name_fix_log_v1";
+const nfKey = (s) => nmNameKey(nmClean(s));
+const nfSame = (a, b) => { const k = nfKey(a); return !!k && k === nfKey(b); };
+const nfName = (s) => String(s == null ? "" : s).replace(/\s+/g, "");   // 参数整理：去掉空白
+const nfBad = (name) => /[\u0000-\u001f\u007f、,，;；/|]/.test(name);     // 带分隔符的不是一个名字
+function nfArgs(b) {
+  const raw = nfName(b.raw), name = nfName(b.name);
+  if (!raw || !name) return { error: "「错的名字」和「改成谁」都要填" };
+  if (raw.length > 20 || name.length > 20) return { error: "名字不超过 20 个字" };
+  if (nfSame(raw, name)) return { error: "两个名字是一样的，不用更正" };
+  if (nfBad(raw) || nfBad(name)) return { error: "一次只更正一个名字（名字里不能带顿号、逗号、斜杠这些分隔符）" };
+  return { raw, name };
+}
+async function nfDoc(key) {
+  const v = await lsJson(key, null);
+  return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+}
+/* 整包写回 ls_store（带新的时间戳，页面照常走同步层载入），镜像和同步日志跟着记 */
+async function nfPutLs(key, doc) {
+  const v = JSON.stringify(doc), ts = Date.now();
+  await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES (${qs(key)}, ${qs(v)}, ${ts}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = ${ts}`);
+  try { await mirrorKey(key, v); } catch (e) { console.error("[镜像失败]", key, e.message); }
+  await exec(`INSERT INTO synclog (sync_time, direction, local_count, cloud_count, pushed_add, pushed_update, pulled_to_local) VALUES (now(), ${qs("namefix:" + key)}, 0, 0, 0, 1, 0)`).catch(() => {});
+}
+async function nfAliasSave(alias) {
+  await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES ('gangxiao_alias_v1', ${qs(JSON.stringify(alias))}, ${Date.now()}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`);
+}
+/* 出勤名单的原文（不校准）：[{date, name}]。取数顺序与 loadWorkhourSource 一样：kpi_raw_v1 优先，其次 kaoqinwarn_data_v1 */
+async function nfRawRoster() {
+  const out = [];
+  const raw = await lsJson("kpi_raw_v1", null);
+  if (raw && Array.isArray(raw.days)) {
+    for (const d of raw.days) for (const e of (d && d.entries) || []) if (e && e.name) out.push({ date: String(d.date || ""), name: String(e.name) });
+    if (out.length) return out;
+  }
+  const kr = await exec("SELECT value FROM ls_store WHERE key = 'kaoqinwarn_data_v1'");
+  if (kr.length && kr[0].value) {
+    try {
+      const val = kr[0].value;
+      const warn = val.trim().startsWith("{") ? JSON.parse(val) : JSON.parse(Buffer.from(val, "base64").toString("utf8"));
+      for (const row of (warn && warn.detail) || []) if (Array.isArray(row) && row.length >= 7 && row[6]) out.push({ date: String(row[0]), name: String(row[6]) });
+    } catch (e) {}
+  }
+  return out;
+}
+/* 考勤名册里所有的人（各月份）按名字归并（去掉同名后缀）：名字 → { grp, gc, gw, months }，队伍 / 工程 / 岗位取最新月份的 */
+function nfKqIndex() {
+  const byName = new Map();
+  for (const p of db.prepare("SELECT month, grp, name, gongcheng, gangwei FROM kaoqin_people ORDER BY month").all()) {
+    const b = kqSplitName(p.name).base;
+    if (!b) continue;
+    if (!byName.has(b)) byName.set(b, { name: b, grp: p.grp, gc: p.gongcheng || "", gw: p.gangwei || "", months: new Set() });
+    const a = byName.get(b);
+    a.months.add(p.month);
+    a.grp = p.grp; a.gc = p.gongcheng || ""; a.gw = p.gangwei || "";
+  }
+  return byName;
+}
+/* 管理岗名单的树里（日期 → 岗位 → [姓名]）等于 raw 的名字换成 name；数组里换重了的只留一个。返回换了几处 */
+function nfRenameIn(v, raw, name) {
+  let n = 0;
+  const walk = (x) => {
+    if (typeof x === "string") { if (nfSame(x, raw)) { n++; return name; } return x; }
+    if (Array.isArray(x)) {
+      const out = [];
+      for (const y of x) { const w = walk(y); if (!out.includes(w)) out.push(w); }
+      x.splice(0, x.length, ...out);
+      return x;
+    }
+    if (x && typeof x === "object") for (const k of Object.keys(x)) x[k] = walk(x[k]);
+    return x;
+  };
+  walk(v);
+  return n;
+}
+/* 更正 raw → name 会动哪些地方（预览和正式更正共用；这里不改任何东西） */
+async function nfPlan(raw, name) {
+  const alias = (await lsJson("gangxiao_alias_v1", {})) || {};
+  const plan = { raw, name, aliasNow: nmAliasOf(raw, { alias }) || "", inKq: 0, roster: { n: 0, days: 0, first: "", last: "" }, badge: 0, prod: { recs: 0, people: 0, dup: false }, mgmt: 0, kaoqin: [], enroll: 0 };
+  plan.inKq = nfKqIndex().has(name) ? 1 : 0;
+  try {
+    const days = new Set();
+    for (const r of await nfRawRoster()) if (nfSame(r.name, raw)) { plan.roster.n++; days.add(r.date); }
+    plan.roster.days = days.size;
+    if (days.size) { const ds = [...days].sort(); plan.roster.first = ds[0]; plan.roster.last = ds[ds.length - 1]; }
+  } catch (e) {}
+  const badge = await nfDoc("badge_v3");
+  if (badge && badge.recs && typeof badge.recs === "object" && !Array.isArray(badge.recs)) {
+    for (const rec of Object.values(badge.recs)) {
+      if (!rec || typeof rec !== "object") continue;
+      for (const f of NM_FIELDS) if (typeof rec[f] === "string" && nfSame(rec[f], raw)) plan.badge++;
+    }
+  }
+  const prod = await nfDoc("prod_stat_v1");
+  if (prod) {
+    plan.prod.recs = (Array.isArray(prod.recs) ? prod.recs : []).filter((x) => x && nfSame(x.p, raw)).length;
+    const people = Array.isArray(prod.people) ? prod.people : [];
+    plan.prod.people = people.filter((p) => p && nfSame(p.name, raw)).length;
+    plan.prod.dup = people.some((p) => p && nfSame(p.name, name));
+  }
+  const mg = await nfDoc("workhour_mgmt_v1");
+  if (mg) plan.mgmt = nfCountIn(mg.people, raw) + nfCountIn(mg.pool, raw);
+  /* 考勤名册：错的名字的行；那个月里正确的名字已有行的记下来（并过去），没有的就地改名 */
+  const tgtByMonth = new Map();
+  const rows = db.prepare("SELECT month, grp, name FROM kaoqin_people ORDER BY month, grp, name").all();
+  for (const p of rows) {
+    if (kqSplitName(p.name).base !== name) continue;
+    if (!tgtByMonth.has(p.month)) tgtByMonth.set(p.month, []);
+    tgtByMonth.get(p.month).push({ grp: p.grp, name: p.name });
+  }
+  const cells = db.prepare("SELECT count(*) AS n FROM kaoqin_days WHERE month = ? AND grp = ? AND name = ?");
+  for (const p of rows) {
+    if (kqSplitName(p.name).base !== raw) continue;
+    const tg = tgtByMonth.get(p.month) || [];
+    plan.kaoqin.push({ month: p.month, grp: p.grp, name: p.name, cells: Number(cells.get(p.month, p.grp, p.name).n), to: tg.find((t) => t.grp === p.grp) || tg[0] || null });
+  }
+  plan.enroll = Number(db.prepare("SELECT count(*) AS n FROM kaoqin_enroll WHERE name = ? AND state <> 'off'").get(raw).n);
+  return plan;
+}
+function nfCountIn(v, raw) {
+  let n = 0;
+  const walk = (x) => { if (typeof x === "string") { if (nfSame(x, raw)) n++; } else if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") Object.values(x).forEach(walk); };
+  walk(v);
+  return n;
+}
+/* 正式更正。顺序：对照表 → 今日填报 → 产量记录 → 管理岗名单 → 考勤名册 → 自动录入的记录 → 记一笔 */
+async function nfApply(user, ip, raw, name) {
+  const plan = await nfPlan(raw, name);
+  const out = { raw, name, badge: 0, prod: plan.prod.recs, people: plan.prod.people, mgmt: 0, kaoqin: [], enroll: 0 };
+  const alias = (await lsJson("gangxiao_alias_v1", {})) || {};
+  alias[raw] = name;
+  await nfAliasSave(alias);
+  const badge = await nfDoc("badge_v3");
+  if (badge && badge.recs && typeof badge.recs === "object" && !Array.isArray(badge.recs)) {
+    const fx = badgeFixNamesInDoc(badge, await kqNameResolver());   // 整包按对照表再过一遍（与保存、页面打开时同一条规则）
+    if (fx) { await nfPutLs("badge_v3", badge); out.badge = fx.n; }
+  }
+  const prod = await nfDoc("prod_stat_v1");
+  if (prod && (plan.prod.recs || plan.prod.people)) {
+    for (const x of Array.isArray(prod.recs) ? prod.recs : []) if (x && nfSame(x.p, raw)) x.p = name;
+    if (Array.isArray(prod.people)) {
+      const keep = [];
+      for (const p of prod.people) {
+        if (!p || !nfSame(p.name, raw)) { keep.push(p); continue; }
+        if (!plan.prod.dup && !keep.some((q) => q && nfSame(q.name, name))) { p.name = name; keep.push(p); }   // 人员表里还没有正确的名字：这一条就地改名；已经有 → 这一条并过去（不重复留）
+      }
+      prod.people = keep;
+    }
+    if (prod.leads && typeof prod.leads === "object") for (const k of Object.keys(prod.leads)) if (nfSame(prod.leads[k], raw)) prod.leads[k] = name;
+    await nfPutLs("prod_stat_v1", prod);
+  }
+  const mg = await nfDoc("workhour_mgmt_v1");
+  if (mg && plan.mgmt) { out.mgmt = nfRenameIn(mg.people, raw, name) + nfRenameIn(mg.pool, raw, name); await nfPutLs("workhour_mgmt_v1", mg); }
+  const who = user ? user.username : "";
+  for (const row of plan.kaoqin) {
+    const toName = row.to ? row.to.name : name, toGrp = row.to ? row.to.grp : row.grp;
+    db.prepare("DELETE FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = 0").run(row.month, row.grp, row.name);   // 这个名字的「存疑」结论：并过去以后就不需要了
+    const res = impTransaction(() => kqPersonMove(row.month, row.grp, row.name, toGrp, toName));
+    kqCalLog({ month: row.month, kind: "name", grp: row.grp, name: toName, raw: row.name, suggest: [], result: toName, how: "manual", by: who });
+    out.kaoqin.push({ month: row.month, merged: !!res.merged, moved: res.moved, dropped: res.dropped });
+  }
+  for (const e of kqEnrollRows()) {
+    if (e.name !== raw || e.state === "off") continue;
+    const mergedHere = out.kaoqin.some((m) => m.month === e.month && m.merged), taken = db.prepare("SELECT 1 FROM kaoqin_enroll WHERE month = ? AND name = ?").get(e.month, name);
+    if (mergedHere || taken) kqEnrollPut(Object.assign({}, e, { state: "off", note: "已并到「" + name + "」（人名更正），不再自动录入" }));
+    else { db.prepare("DELETE FROM kaoqin_enroll WHERE month = ? AND name = ?").run(e.month, raw); kqEnrollPut(Object.assign({}, e, { name, note: "人名更正：原写法「" + raw + "」" })); }
+    out.enroll++;
+  }
+  await nfLogAdd({ kind: "fix", by: user ? user.display_name || user.username : "", raw, name, roster: plan.roster.days, badge: plan.badge, prod: plan.prod.recs, people: plan.prod.people, mgmt: plan.mgmt, kq: out.kaoqin.length, enroll: out.enroll });
+  writeAudit(user, "name_fix", "人名更正：「" + raw + "」→「" + name + "」：今日填报 " + plan.badge + " 格、产量记录 " + plan.prod.recs + " 条、考勤名册 " + out.kaoqin.length + " 行、出勤名单 " + plan.roster.days + " 天", ip);
+  return Object.assign({ plan }, out);
+}
+async function nfLogAdd(item) {
+  const cur = await lsJson(NF_LOG_KEY, null);
+  const items = Array.isArray(cur) ? cur : [];
+  items.unshift(Object.assign({ id: Date.now() + Math.floor(Math.random() * 1000), ts: Date.now() }, item));
+  if (items.length > 300) items.length = 300;
+  await exec(`INSERT INTO ls_store (key, value, updated_at) VALUES (${qs(NF_LOG_KEY)}, ${qs(JSON.stringify(items))}, ${Date.now()}) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`);
+}
+/* 页面打开「人名更正」时要的：考勤名册里的人（选「改成谁」用）、出勤名单里对不上的写法（点选「错的名字」用）、对照表、更正记录 */
+async function nfMeta() {
+  const alias = (await lsJson("gangxiao_alias_v1", {})) || {};
+  const log = await lsJson(NF_LOG_KEY, null);
+  const kq = nfKqIndex();
+  const people = [...kq.values()].map((a) => ({ name: a.name, grp: a.grp, gc: a.gc, gw: a.gw, months: a.months.size })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const tally = new Map(), done = new Set(Object.keys(alias).map(nfKey));   // 对照表里已经指定的写法不再列（它们已经按对的人读了）
+  for (const r of await nfRawRoster()) {
+    const k = nmNameKey(nmClean(r.name));
+    if (!k || kq.has(k) || done.has(k)) continue;   // 考勤名册里有的写法不算「对不上」
+    let t = tally.get(k);
+    if (!t) { t = { raw: nmClean(r.name), n: 0, days: new Set(), first: r.date, last: r.date }; tally.set(k, t); }
+    t.n++;
+    t.days.add(r.date);
+    if (r.date < t.first) t.first = r.date;
+    if (r.date > t.last) t.last = r.date;
+  }
+  const resolve = tally.size ? await kqNameResolver() : null;
+  const suspects = [...tally.values()].sort((a, b) => b.days.size - a.days.size || (a.raw < b.raw ? -1 : 1)).slice(0, 80).map((t) => {
+    const r = resolve ? resolve(t.raw, t.last) : null;
+    return { raw: t.raw, n: t.n, days: t.days.size, first: t.first, last: t.last, alias: nmAliasOf(t.raw, { alias }) || "", near: (r && r.near) || [] };
+  });
+  /* 对照表里指定过、但以前记下的还有没改的（产量记录 / 今日填报 / 考勤名册里还留着这个写法）：列出来，页面上点一下就能补改 */
+  const pending = [];
+  if (Object.keys(alias).length) {
+    const badge = await nfDoc("badge_v3"), prod = await nfDoc("prod_stat_v1");
+    const hit = new Map(Object.keys(alias).map((k) => [nfKey(k), { raw: k, name: alias[k], prod: 0, badge: 0, kq: kq.has(nmClean(k)) ? 1 : 0 }]));
+    for (const x of (prod && Array.isArray(prod.recs) ? prod.recs : [])) { const h = x && hit.get(nfKey(x.p)); if (h) h.prod++; }
+    if (badge && badge.recs && typeof badge.recs === "object" && !Array.isArray(badge.recs)) {
+      for (const rec of Object.values(badge.recs)) {
+        if (!rec || typeof rec !== "object") continue;
+        for (const f of NM_FIELDS) { const h = typeof rec[f] === "string" && hit.get(nfKey(rec[f])); if (h) h.badge++; }
+      }
+    }
+    for (const h of hit.values()) if (h.prod || h.badge || h.kq) pending.push(h);
+  }
+  return { people, suspects, pending, alias: Object.entries(alias).map(([raw, name]) => ({ raw, name })).sort((a, b) => (a.raw < b.raw ? -1 : 1)), log: Array.isArray(log) ? log : [] };
 }
 
 // 日期按 UTC 的 YYYY-MM-DD 推算，不受服务器时区影响
@@ -5349,6 +5577,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // 「人名更正」的弹窗脚本：工时核对页和报废页共用（公开静态资源，不含业务数据）
+    if (req.method === "GET" && pathname === "/assets/name-fix.js") {
+      const js = fs.readFileSync(path.join(__dirname, "assets", "name-fix.js"), "utf8");
+      res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(js);
+      return;
+    }
+
     // 板块登记表：两个工作台的侧栏从它取板块的简称 / 全称（公开静态资源，不含业务数据）
     if (req.method === "GET" && pathname === "/assets/modules.js") {
       const js = fs.readFileSync(path.join(__dirname, "assets", "modules.js"), "utf8");
@@ -6883,6 +7119,38 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true, raw, name });
       } catch (e) { return json(res, 400, { ok: false, error: String((e && e.message) || e) }); }
     }
+    /* 人名更正（意见 #7 追加；规则见 nfPlan / nfApply）：预览 → 确认 → 各处一起改，记一笔。只许管理员（录入员、只读账号、导入令牌都进不来） */
+    if (pathname.startsWith("/api/names/fix/")) {
+      if (!currentUser || currentUser.role !== "admin") return json(res, 403, { ok: false, error: "人名更正只有管理员能做" });
+      const sub = pathname.slice("/api/names/fix/".length);
+      try {
+        if (req.method === "GET" && sub === "meta") return json(res, 200, Object.assign({ ok: true }, await nfMeta()));
+        if (req.method === "POST" && sub === "preview") {
+          const a = nfArgs(await readBody(req));
+          if (a.error) return json(res, 400, { ok: false, error: a.error });
+          return json(res, 200, Object.assign({ ok: true }, await nfPlan(a.raw, a.name)));
+        }
+        if (req.method === "POST" && sub === "apply") {
+          const a = nfArgs(await readBody(req));
+          if (a.error) return json(res, 400, { ok: false, error: a.error });
+          return json(res, 200, Object.assign({ ok: true }, await nfApply(currentUser, ip, a.raw, a.name)));
+        }
+        if (req.method === "POST" && sub === "alias-del") {
+          const b = await readBody(req), raw = nfName(b.raw);
+          if (!raw) return json(res, 400, { ok: false, error: "要写明删哪个写法" });
+          const alias = (await lsJson("gangxiao_alias_v1", {})) || {};
+          let hit = null;
+          for (const k of Object.keys(alias)) if (nfKey(k) === nfKey(raw)) { hit = { raw: k, name: alias[k] }; delete alias[k]; }
+          if (!hit) return json(res, 404, { ok: false, error: "对照表里没有「" + raw + "」这个写法" });
+          await nfAliasSave(alias);
+          await nfLogAdd({ kind: "del", by: currentUser.display_name || currentUser.username, raw: hit.raw, name: hit.name });
+          writeAudit(currentUser, "name_fix_alias_del", "删掉姓名对照表：「" + hit.raw + "」= " + hit.name + "（只影响以后，已更正的记录不回退）", ip);
+          return json(res, 200, { ok: true, raw: hit.raw, name: hit.name });
+        }
+        return json(res, 404, { ok: false, error: "接口不存在" });
+      } catch (e) { return json(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    }
+
     if (req.method === "POST" && pathname === "/api/workhour/settings") {
       const b = await readBody(req);
       const num = (v) => (v === null || v === undefined || (typeof v === "string" && !v.trim()) ? NaN : Number(v));

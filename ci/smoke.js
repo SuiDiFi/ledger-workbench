@@ -1887,8 +1887,55 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (scopeOnRevoked.ok === false && /吊销/.test(scopeOnRevoked.error || "") && scopeByEditor.ok === false && /无权限/.test(scopeByEditor.error || ""))
       ok("已吊销的令牌不能再改板块；录入员不能改令牌板块");
     else fail("token scope edit boundaries", JSON.stringify({ scopeOnRevoked, scopeByEditor }).slice(0, 300));
+    /* ===== 人名更正（意见 #7 追加）：所有模块的人名，管理员一处改、处处对（规则见 server.js 的 nfPlan / nfApply） =====
+       新造一个月 2099-03：出勤名单里有 程小错（2 天）；考勤名册 ci甲队 里有 程小对（第 1 天有格）；
+       程小错 被「新员工自动录入」录进「新员」队伍，有 3 格考勤（第 1 天那格并不过去 —— 程小对 那边已经有）；
+       今日填报 2 个姓名格、产量记录 2 条 + 人员表 1 条、管理岗名单 2 处 都有 程小错。更正 程小错 → 程小对 以后一次改齐 */
+    const NF_MONTH = "2099-03", NF_A = "程小错", NF_B = "程小对", NF_DAYS = ["2099-03-03", "2099-03-04"];
+    const nfTk = await jpost("/api/admin/tokens", { name: "ci-namefix", scopes: ["kaoqin", "kaoqinwarn"], expiresInDays: 0 });   // 前面令牌那一段已经把旧令牌吊销了，这里另起一枚
+    const nfTok = { Authorization: "Bearer " + (nfTk.token || "") };
+    const nfPost = (p, body) => fetch(BASE + p, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, nfTok), body: JSON.stringify(body) }).then((r) => r.json());
+    const nfRow = (d, i, proc, m, role, name) => [d, ["周一", "周二", "周三", "周四", "周五"][i], "白班", proc, m, role, name];   // 这一段自己带的小工具：前面那几个定义在别的代码块里，这里够不着
+    const nfPerson = (name, banzu, gongcheng, gangwei) => ({ name, banzu, gongcheng, gangwei, days: { "1": "Y1" } });
+    const nfIn = (d, g, n) => ((d.teams || []).find((t) => t.grp === g) || { people: [] }).people.find((p) => p.name === n);
+    const nfKc = await nfPost("/api/import/kaoqinwarn", { dryRun: false, data: { dates: NF_DAYS, detail: [nfRow(NF_DAYS[0], 3, "帘布", "帘布C201", "主手", NF_A), nfRow(NF_DAYS[1], 4, "帘布", "帘布C201", "主手", NF_A)] } });
+    const nfKq0 = await nfPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-namefix-kq", data: { month: NF_MONTH, teams: [{ grp: "ci甲队", people: [nfPerson(NF_B, "A", "帘裁", "主手")] }] } });
+    const nfKqPre = await jget("/api/kaoqin/data?m=" + NF_MONTH);
+    const nfC1 = await jpost("/api/kaoqin/cell", { m: NF_MONTH, grp: "新员", name: NF_A, d: 1, code: "H" });
+    await jpost("/api/kaoqin/cell", { m: NF_MONTH, grp: "新员", name: NF_A, d: 3, code: "Y1" });
+    await jpost("/api/kaoqin/cell", { m: NF_MONTH, grp: "新员", name: NF_A, d: 4, code: "1" });
+    const nfBd = { v: 3, month: NF_MONTH, tpl: [], recs: { "2099-03-03|0": { o: NF_A, a1: "", a2: "", a3: "" }, "2099-03-04|1": { o: "别人", a1: NF_A, a2: "", a3: "" } } };
+    const nfPr = { v: 1, machines: [], people: [{ id: "pnf1", name: NF_A, post: "帘布", grp: "帘布", on: true }, { id: "pnf2", name: NF_B, post: "帘布", grp: "帘布", on: true }],
+      recs: [{ id: "rnf1", d: NF_DAYS[0], sh: "白班", m: "C201", p: NF_A, q: 100 }, { id: "rnf2", d: NF_DAYS[1], sh: "白班", m: "C201", p: NF_A, q: 200 }, { id: "rnf3", d: NF_DAYS[1], sh: "白班", m: "C201", p: NF_B, q: 300 }], leads: { "2099-03-03|白班|帘布": NF_A } };
+    const nfMg = { quotas: { 担当: 2, 值班长: 1 }, actual: {}, pool: { 担当: [NF_A, "张管理"], 值班长: [] }, people: { "2099-03-03": { 担当: [NF_A], 值班长: [] } } };
+    const nfPut = await Promise.all([jpost("/api/ls/put", { k: "badge_v3", v: JSON.stringify(nfBd) }), jpost("/api/ls/put", { k: "prod_stat_v1", v: JSON.stringify(nfPr) }), jpost("/api/ls/put", { k: "workhour_mgmt_v1", v: JSON.stringify(nfMg) })]);
+    const nfPv = await jpost("/api/names/fix/preview", { raw: NF_A, name: NF_B });
+    const nfVw = await fetch(BASE + "/api/names/fix/meta", { headers: vwH }), nfEd = await jpost("/api/names/fix/preview", { raw: NF_A, name: NF_B }, edH), nfSame = await jpost("/api/names/fix/preview", { raw: "甲乙丙", name: "甲乙丙" });
+    const nfPvOK = nfPv.ok && nfPv.roster.days === 2 && nfPv.roster.n === 2 && nfPv.roster.first === NF_DAYS[0] && nfPv.badge === 2 && nfPv.prod.recs === 2 && nfPv.prod.people === 1 && nfPv.prod.dup === true
+      && nfPv.mgmt === 2 && nfPv.kaoqin.length === 1 && nfPv.kaoqin[0].grp === "新员" && nfPv.kaoqin[0].cells === 3 && nfPv.kaoqin[0].to && nfPv.kaoqin[0].to.grp === "ci甲队" && nfPv.enroll === 1 && nfPv.inKq === 1;
+    if (nfKc.ok && nfKq0.ok && nfC1.ok && nfPut.every((x) => x.ok) && (nfKqPre.auto || []).some((x) => x.name === NF_A) && nfPvOK && nfVw.status === 403 && nfEd.ok === false && /管理员/.test(nfEd.error || "") && nfSame.ok === false && /一样/.test(nfSame.error || ""))
+      ok("人名更正·预览：出勤名单 2 天、今日填报 2 格、产量记录 2 条（人员表里 程小错 那一条并到 程小对）、管理岗名单 2 处、考勤名册 新员/程小错 3 格 → 并到 ci甲队/程小对、自动录入的记录 1 条；只读账号 403、录入员不能做；两个名字一样的不收");
+    else fail("name fix preview", JSON.stringify({ tk: nfTk && { ok: nfTk.ok, error: nfTk.error }, kc: nfKc, kq: nfKq0, nfC1, nfPut, auto: (nfKqPre.auto || []).map((x) => x.name), nfPv, vw: nfVw.status, nfEd, nfSame }).slice(0, 1500));
+    const nfAp = await jpost("/api/names/fix/apply", { raw: NF_A, name: NF_B });
+    const nfBdA = JSON.parse(await lsVal("badge_v3")), nfPrA = JSON.parse(await lsVal("prod_stat_v1")), nfMgA = JSON.parse(await lsVal("workhour_mgmt_v1")), nfAlA = JSON.parse(await lsVal("gangxiao_alias_v1"));
+    const nfKqA = await jget("/api/kaoqin/data?m=" + NF_MONTH), nfWhA = await jget("/api/workhour/data"), nfMetaA = await jget("/api/names/fix/meta");
+    const nfPbA = nfIn(nfKqA, "ci甲队", NF_B), nfRecA = nfWhA.records.find((r) => r.d === NF_DAYS[0] && r.n === NF_B);
+    if (nfAp.ok && nfAp.badge === 2 && nfBdA.recs["2099-03-03|0"].o === NF_B && nfBdA.recs["2099-03-04|1"].a1 === NF_B && nfBdA.recs["2099-03-04|1"].o === "别人"
+      && nfPrA.recs.filter((r) => r.p === NF_B).length === 3 && !nfPrA.recs.some((r) => r.p === NF_A) && nfPrA.people.length === 1 && nfPrA.people[0].id === "pnf2" && nfPrA.leads["2099-03-03|白班|帘布"] === NF_B
+      && nfMgA.pool.担当.join() === NF_B + ",张管理" && nfMgA.people["2099-03-03"].担当.join() === NF_B
+      && !(nfKqA.teams || []).some((t) => t.people.some((p) => p.name === NF_A)) && nfPbA && nfPbA.days["1"] === "Y1" && nfPbA.days["3"] === "Y1" && nfPbA.days["4"] === "1"
+      && !(nfKqA.auto || []).some((x) => x.name === NF_A) && nfRecA && nfRecA.raw === NF_A
+      && nfAlA[NF_A] === NF_B && nfMetaA.log[0].kind === "fix" && nfMetaA.log[0].raw === NF_A && nfMetaA.log[0].name === NF_B && nfMetaA.alias.some((a) => a.raw === NF_A && a.name === NF_B)
+      && !(nfMetaA.suspects || []).some((s) => s.raw === NF_A))
+      ok("人名更正·确定以后：姓名对照表记上；今日填报 2 格、产量记录 2 条、人员表、组长、管理岗名单 2 处都改成 程小对；考勤名册里 程小错 并到 程小对（搬过去 2 格、第 1 天那格不覆盖）、不再自动录入；出勤名单按 程小对 读；更正记录和对照表里看得到");
+    else fail("name fix apply", JSON.stringify({ nfAp, badge: nfBdA.recs, prod: { recs: nfPrA.recs.map((r) => r.p), people: nfPrA.people, leads: nfPrA.leads }, mg: { pool: nfMgA.pool, people: nfMgA.people }, kq: (nfKqA.teams || []).map((t) => t.grp + ":" + t.people.map((p) => p.name + "=" + JSON.stringify(p.days)).join("/")), auto: nfKqA.auto, nfPbA, nfRecA, alias: nfAlA[NF_A], log: nfMetaA.log && nfMetaA.log[0] }).slice(0, 1200));
+    const nfDel = await jpost("/api/names/fix/alias-del", { raw: NF_A }), nfAlB = JSON.parse(await lsVal("gangxiao_alias_v1")), nfMetaB = await jget("/api/names/fix/meta"), nfDel2 = await jpost("/api/names/fix/alias-del", { raw: NF_A });
+    if (nfDel.ok && nfDel.name === NF_B && nfAlB[NF_A] === undefined && nfMetaB.log[0].kind === "del" && nfDel2.ok === false)
+      ok("人名更正·对照表的条目可以删（记一笔；只影响以后，已更正的记录不回退）；已经删了的再删报错");
+    else fail("name fix alias-del", JSON.stringify({ nfDel, alias: nfAlB[NF_A], log: nfMetaB.log && nfMetaB.log[0], nfDel2 }).slice(0, 400));
+    await jpost("/api/admin/tokens/revoke", { id: nfTk.tokenInfo.id });
     const audit = await jget("/api/admin/audit?limit=300");
-    if (["token_create", "import_commit", "import_undo", "token_revoke", "token_scopes"].every((a) => audit.logs.some((l) => l.action === a))
+    if (["token_create", "import_commit", "import_undo", "token_revoke", "token_scopes", "name_fix"].every((a) => audit.logs.some((l) => l.action === a))
       && audit.logs.some((l) => l.action === "token_create" && String(l.detail || "").includes("可导入板块: " + ["weigh", "kaoqin", "kaoqinwarn"].map(impName).join(" / ")))
       && audit.logs.some((l) => l.action === "token_scopes" && String(l.detail || "").includes("新增：" + REG.byId("badge").name)))
       ok("审计日志记录了令牌与导入操作（令牌按板块名记录）"); else fail("audit log", JSON.stringify(audit).slice(0, 200));
