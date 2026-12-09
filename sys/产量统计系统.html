@@ -143,6 +143,14 @@ tbody tr.sel td{background:#e8f1ff!important}
 .nm{font-weight:600}
 tr.total td{background:#f4f7fc!important;font-weight:700;border-top:2px solid #d8e2f0;border-bottom:0}
 tr.total td .dim{font-weight:400}
+/* 人员产量评估（意见 #2）：左边三列固定的矩阵表 + 分岗位排名块 */
+.ev-t td.ev-c,.ev-t th.ev-h{white-space:nowrap;overflow:hidden;border-right:1px solid var(--bd2)}
+.ev-t td.ev-num{min-width:52px;width:52px;max-width:52px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px;padding:5px 6px}
+.ev-t th.ev-d{min-width:52px;text-align:center}
+.ev-t td.ev-c{background:#fff}
+.ev-blk{padding:8px 14px 6px;border-top:1px dashed var(--bd)}
+.ev-blk:first-of-type{border-top:0}
+.ev-bh{display:flex;align-items:center;gap:8px;margin:2px 0 6px;font-size:13.5px}
 .t-name{display:flex;align-items:center;gap:7px}
 .rk{display:inline-flex;align-items:center;justify-content:center;min-width:21px;height:21px;border-radius:6px;font-size:11.5px;font-weight:700;background:#eef2f8;color:#64748b}
 .rk.r1{background:linear-gradient(135deg,#ffd76e,#f59e0b);color:#7c3d00;box-shadow:0 2px 6px rgba(245,158,11,.35)}
@@ -861,6 +869,7 @@ const UI = {
   detail:{ grp:'', mach:'', person:'', sh:'' },
   dpage:1,
   extra:{},                       /* 机台录入表里临时增加的空行 */
+  evalMonth:'',                   /* 人员产量评估看的月份；空 = 最近一个有产量记录的月份 */
   year: new Date().getFullYear()
 };
 
@@ -871,7 +880,8 @@ const NAV = [
   {g:'产能分析', items:[
     {v:'machine', t:'机台产能', ic:'▣'},
     {v:'person',  t:'人员能力', ic:'◉'},
-    {v:'matrix',  t:'人机对照', ic:'⊞'}
+    {v:'matrix',  t:'人机对照', ic:'⊞'},
+    {v:'eval',    t:'人员产量评估', ic:'◈'}
   ]},
   {g:'汇总明细', items:[
     {v:'week',    t:'产量周汇总', ic:'▥'},
@@ -880,7 +890,7 @@ const NAV = [
     {v:'detail',  t:'产量明细', ic:'≡'}
   ]}
 ];
-const ALLOWED_VIEWS = new Set(['daily','machine','person','matrix','week','month','leader','detail']);
+const ALLOWED_VIEWS = new Set(['daily','machine','person','matrix','eval','week','month','leader','detail']);
 const VIEW_TITLE = {};
 NAV.forEach(g=>g.items.forEach(i=>VIEW_TITLE[i.v]=i.t));
 
@@ -2789,6 +2799,266 @@ function doPaste(){
 }
 
 /* ============================================================
+   18.5 人员产量评估（意见 #2）—— 照《11月半制品各工序产量.xlsx》的样子
+   每人一行：工序 | 岗位 | 姓名 | 当月每一天 | 在机天数 | 合计产量，空白 = 当天没在机。
+   岗位：在「人员能力」里登记了岗位的人，产量全部记在他的岗位下；没登记的按所在机台的类别。
+   排序：工序按 压出 / 帘布 / 带束 / 钢丝圈（别的工序放最后）；岗位块按块内合计从高到低，块里的人按合计从高到低；
+         分工序的排名表里按日均产量从高到低。只读，不改任何产量数据。
+   ============================================================ */
+const EVAL_SHEETS = [['压出','压出产量'],['帘布','帘布产量'],['带束','带束'],['钢丝圈','钢丝圈产量']];
+function evalLabel(g){ for(const [k,t] of EVAL_SHEETS) if(k===g) return t; return g || '其他'; }
+/* 看哪个月：页面上选了的月份；没选过 = 最近一个有产量记录的月份（本月还没录产量时，一进来就是上个月的） */
+function evalMonth(){
+  if(UI.evalMonth) return UI.evalMonth;
+  let best = '';
+  for(const r of DB.recs){ const m = monthOf(r.d); if(m > best) best = m; }
+  return best || monthOf(todayStr());
+}
+function evalModel(month){
+  const mb = monthBounds(month), mm = machMap(), nDay = mb.days;
+  const postOf = new Map((DB.people||[]).map(p=>[p.name, p.post]));
+  const map = new Map();
+  for(const r of recsOf(mb.from, mb.to, {})){
+    const mach = mm.get(r.m) || {};
+    const g = GRPS.includes(mach.grp) ? mach.grp : (mach.grp || '其他');
+    const cat = postOf.get(r.p) || mach.cat || '其他';
+    const k = g+'|'+cat+'|'+r.p;
+    let a = map.get(k);
+    if(!a){ a = {grp:g, post:cat, name:r.p, days:new Array(nDay).fill(0), total:0, dayCount:0, avg:0}; map.set(k, a); }
+    const q = Number(r.q)||0, di = +String(r.d).slice(8,10)-1;
+    if(di>=0 && di<nDay) a.days[di] += q;
+    a.total += q;
+  }
+  const all = [...map.values()];
+  for(const a of all){ a.dayCount = a.days.reduce((s,v)=>s+(v?1:0),0); a.avg = a.dayCount ? a.total/a.dayCount : 0; }
+  const order = GRPS.concat([...new Set(all.map(a=>a.grp))].filter(g=>!GRPS.includes(g)));
+  const procs = [];
+  for(const g of order){
+    const cats = [...new Set(all.filter(a=>a.grp===g).map(a=>a.post))];
+    if(!cats.length) continue;
+    const blocks = cats.map(c=>{
+      const list = all.filter(a=>a.grp===g && a.post===c).sort((x,y)=> y.total-x.total || (x.name<y.name?-1:1));
+      const dc = list.reduce((s,a)=>s+a.dayCount,0);
+      return {post:c, rows:list, total:list.reduce((s,a)=>s+a.total,0), days:dc, max:Math.max(0, ...list.map(a=>Math.max(0, ...a.days)))};
+    }).sort((x,y)=> y.total-x.total || (x.post<y.post?-1:1));
+    procs.push({grp:g, label:evalLabel(g), blocks, total:blocks.reduce((s,b)=>s+b.total,0), days:blocks.reduce((s,b)=>s+b.days,0), n:blocks.reduce((s,b)=>s+b.rows.length,0)});
+  }
+  return {month, mb, procs, rows:procs.reduce((s,p)=>s.concat(p.blocks.reduce((t,b)=>t.concat(b.rows),[])),[]), nPeople:new Set(all.map(a=>a.name)).size};
+}
+/* 颜色越深 = 这一天的产量在同岗位里越高 */
+function evalHeat(v, max){
+  return 'rgba(37,99,235,'+(0.06 + 0.42*(max ? Math.min(1, v/max) : 0)).toFixed(3)+')';
+}
+const EVAL_W = [64, 86, 68];   /* 矩阵表固定在左边的三列（工序 / 岗位 / 姓名）宽度 */
+function viewEval(){
+  const m = evalMonth(), E = evalModel(m);
+  let left = 0;
+  const st = EVAL_W.map(w=>{ const s='left:'+left+'px;width:'+w+'px;min-width:'+w+'px;max-width:'+w+'px'; left+=w; return s; });
+  const head = ['工序','岗位','姓名'].map((h,i)=>'<th class="ev-h" style="'+st[i]+';z-index:5">'+h+'</th>').join('')
+    + Array.from({length:E.mb.days},(_,i)=>'<th class="ev-d">'+(i+1)+'</th>').join('')
+    + '<th class="r" style="min-width:58px">在机天数</th><th class="r" style="min-width:82px">合计产量</th>';
+  const body = E.procs.map(p=> p.blocks.map(b=> b.rows.map((a,i)=>{
+    const lead = i===0
+      ? '<td class="ev-c" rowspan="'+b.rows.length+'" style="position:sticky;'+st[0]+';z-index:2;font-weight:600">'+esc(p.label)+'</td>'
+       +'<td class="ev-c" rowspan="'+b.rows.length+'" style="position:sticky;'+st[1]+';z-index:2">'+esc(b.post)+'</td>'
+      : '';
+    return '<tr>'+lead
+      +'<td class="ev-c nm" style="position:sticky;'+st[2]+';z-index:2">'+esc(a.name)+'</td>'
+      + a.days.map(v=> v ? '<td class="r ev-num" style="background:'+evalHeat(v,b.max)+'">'+v+'</td>' : '<td class="ev-num"></td>').join('')
+      +'<td class="r">'+a.dayCount+'</td><td class="r b">'+nf(a.total)+'</td></tr>';
+  }).join('')).join('')).join('');
+  const rank = E.procs.map(p=> `
+  <div class="card"><div class="card-h"><div class="card-t">${esc(p.label)} · 各岗位排名</div><span class="sp"></span>
+    <span class="muted">${p.blocks.length} 个岗位 · ${p.n} 人 · 按日均产量从高到低</span></div>
+    ${p.blocks.map(b=>`
+    <div class="ev-blk"><div class="ev-bh"><b>${esc(b.post)}</b><span class="muted">${b.rows.length} 人 · 岗位合计 ${nf(b.total)} · 岗位日均 ${nf(b.days ? b.total/b.days : 0)}</span></div>
+    <table style="width:auto;min-width:520px"><thead><tr><th style="width:52px">序号</th><th style="min-width:120px">姓名</th><th class="r" style="width:110px">合计产量</th><th class="r" style="width:84px">在机天数</th><th class="r" style="width:104px">日均产量</th></tr></thead>
+    <tbody>${b.rows.slice().sort((x,y)=> y.avg-x.avg || (x.name<y.name?-1:1)).map((a,i)=>'<tr><td class="c">'+(i+1)+'</td><td class="nm">'+esc(a.name)+'</td><td class="r">'+nf(a.total)+'</td><td class="r">'+a.dayCount+'</td><td class="r b">'+nf(a.avg,1)+'</td></tr>').join('')}</tbody></table></div>`).join('')}
+  </div>`).join('');
+  return `
+  <div class="card"><div class="card-h"><div class="card-t">人员产量评估</div><span class="sp"></span>
+    <input class="inp" type="month" id="eMonth" value="${m}" style="width:142px;padding:5px 8px">
+    <button class="btn sm" data-act="export-eval-csv">导出矩阵 CSV</button>
+    <button class="btn sm pri" data-act="export-eval-xlsx">导出 Excel</button></div>
+    <div class="card-b"><div class="note blue"><b>怎么看：</b>每人一行，空白 = 当天没在机，颜色越深这一天的产量越高。
+      在「人员能力」里登记了岗位的人，产量记在他的岗位下，没登记的按所在机台的类别；白班、夜班合并成一天；
+      压出 / 帘布 / 带束的单位是米，钢丝圈是个，跨工序不加总。${m === monthOf(todayStr()) ? '' : '（默认停在最近一个有产量记录的月份）'}</div></div>
+  </div>
+  ${E.rows.length ? `
+  <div class="card">
+    <div class="card-h"><div class="card-t">各工序每日产量明细 · ${monthTitle(m)}</div><span class="sp"></span>
+      <span class="muted">${E.rows.length} 行 · ${E.nPeople} 人 · ${E.mb.days} 天 · 左边三列固定，右边可以横向拖</span></div>
+    <div class="t-scroll" style="max-height:70vh"><table class="ev-t">
+      <thead><tr>${head}</tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>
+  </div>
+  ${rank}` : '<div class="card"><div class="card-b muted" style="text-align:center;padding:30px">'+monthTitle(m)+' 还没有产量数据</div></div>'}`;
+}
+
+/* ---------- 最小 xlsx 写出（不压缩的 zip + 内联字符串，不引第三方库）：给「人员产量评估」导出用 ---------- */
+const XLSX_CRC = (()=>{ const t=new Int32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c&1 ? (0xEDB88320 ^ (c>>>1)) : (c>>>1); t[n]=c; } return t; })();
+function xlsxZip(files){
+  const enc = new TextEncoder(), parts = [], dir = [], now = new Date();
+  const dtime = (now.getHours()<<11)|(now.getMinutes()<<5)|(now.getSeconds()>>1);
+  const ddate = ((now.getFullYear()-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate();
+  let off = 0;
+  for(const f of files){
+    const nb = enc.encode(f.name), d = f.data;
+    let crc = -1;
+    for(let i=0;i<d.length;i++) crc = XLSX_CRC[(crc ^ d[i]) & 255] ^ (crc >>> 8);
+    crc = (crc ^ -1) >>> 0;
+    const lh = new Uint8Array(30 + nb.length), v = new DataView(lh.buffer);
+    v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true);
+    v.setUint16(10, dtime, true); v.setUint16(12, ddate, true); v.setUint32(14, crc, true); v.setUint32(18, d.length, true); v.setUint32(22, d.length, true);
+    v.setUint16(26, nb.length, true); v.setUint16(28, 0, true); lh.set(nb, 30);
+    const ch = new Uint8Array(46 + nb.length), c = new DataView(ch.buffer);
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, dtime, true); c.setUint16(14, ddate, true); c.setUint32(16, crc, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true);
+    c.setUint16(28, nb.length, true); c.setUint32(42, off, true); ch.set(nb, 46);
+    parts.push(lh, d); dir.push(ch); off += lh.length + d.length;
+  }
+  const dirSize = dir.reduce((s,x)=>s+x.length,0), end = new Uint8Array(22), e = new DataView(end.buffer);
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, dirSize, true); e.setUint32(16, off, true);
+  const out = new Uint8Array(off + dirSize + 22); let p = 0;
+  for(const x of parts.concat(dir)){ out.set(x, p); p += x.length; }
+  out.set(end, p);
+  return out;
+}
+const xEsc = s => String(s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function xCol(n){ let s=''; for(let x=n; x>0; x=Math.floor((x-1)/26)) s = String.fromCharCode(65+(x-1)%26)+s; return s; }
+/* 一张表：rows = 二维数组，格子里放 数字 / 文字 / {v 值, f 公式, s 样式号}；merges 合并范围；freeze {x,y} 冻结；widths 列宽 */
+function xSheet(sh){
+  const fz = sh.freeze || {};
+  let x = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">';
+  x += '<sheetViews><sheetView workbookViewId="0">'
+    + (fz.x || fz.y ? '<pane'+(fz.x ? ' xSplit="'+fz.x+'"' : '')+(fz.y ? ' ySplit="'+fz.y+'"' : '')
+        + ' topLeftCell="'+xCol((fz.x||0)+1)+((fz.y||0)+1)+'" activePane="'+(fz.x && fz.y ? 'bottomRight' : (fz.y ? 'bottomLeft' : 'topRight'))+'" state="frozen"/>'
+        + '<selection pane="'+(fz.x && fz.y ? 'bottomRight' : (fz.y ? 'bottomLeft' : 'topRight'))+'" activeCell="'+xCol((fz.x||0)+1)+((fz.y||0)+1)+'" sqref="'+xCol((fz.x||0)+1)+((fz.y||0)+1)+'"/>' : '')
+    + '</sheetView></sheetViews>';
+  if(sh.widths && sh.widths.length) x += '<cols>' + sh.widths.map((w,i)=> w ? '<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>' : '').join('') + '</cols>';
+  x += '<sheetData>';
+  sh.rows.forEach((row, ri) => {
+    x += '<row r="'+(ri+1)+'">';
+    row.forEach((cell, ci) => {
+      if(cell===undefined || cell===null || cell==='') return;
+      const o = (cell && typeof cell==='object') ? cell : {v:cell}, ref = xCol(ci+1)+(ri+1), s = o.s ? ' s="'+o.s+'"' : '';
+      if(o.f != null) x += '<c r="'+ref+'"'+s+'><f>'+xEsc(o.f)+'</f><v>'+(typeof o.v==='number' && isFinite(o.v) ? o.v : 0)+'</v></c>';
+      else if(typeof o.v==='number' && isFinite(o.v)) x += '<c r="'+ref+'"'+s+'><v>'+o.v+'</v></c>';
+      else if(o.v==null) x += '<c r="'+ref+'"'+s+'/>';
+      else x += '<c r="'+ref+'"'+s+' t="inlineStr"><is><t xml:space="preserve">'+xEsc(o.v)+'</t></is></c>';
+    });
+    x += '</row>';
+  });
+  x += '</sheetData>';
+  if(sh.autofilter) x += '<autoFilter ref="'+sh.autofilter+'"/>';
+  if(sh.merges && sh.merges.length) x += '<mergeCells count="'+sh.merges.length+'">' + sh.merges.map(r=>'<mergeCell ref="'+r+'"/>').join('') + '</mergeCells>';
+  return x + '</worksheet>';
+}
+/* 样式号：0 默认 ｜ 1 标题（14 号加粗）｜ 2 表头（加粗、浅蓝底、居中）｜ 3 岗位块标题（加粗、浅绿底）｜ 4 带边框 ｜ 5 带边框加粗 ｜ 6 带边框、两位小数 */
+const XLSX_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+  + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+  + '<numFmts count="1"><numFmt numFmtId="164" formatCode="0.00"/></numFmts>'
+  + '<fonts count="3"><font><sz val="11"/><name val="DengXian"/></font><font><b/><sz val="11"/><name val="DengXian"/></font><font><b/><sz val="14"/><name val="DengXian"/></font></fonts>'
+  + '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+  + '<fill><patternFill patternType="solid"><fgColor rgb="FFEAF1FB"/><bgColor indexed="64"/></patternFill></fill>'
+  + '<fill><patternFill patternType="solid"><fgColor rgb="FFE7F4EA"/><bgColor indexed="64"/></patternFill></fill></fills>'
+  + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
+  + '<border><left style="thin"><color rgb="FFBFCCDF"/></left><right style="thin"><color rgb="FFBFCCDF"/></right><top style="thin"><color rgb="FFBFCCDF"/></top><bottom style="thin"><color rgb="FFBFCCDF"/></bottom><diagonal/></border></borders>'
+  + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+  + '<cellXfs count="7">'
+  + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+  + '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+  + '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+  + '<xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>'
+  + '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>'
+  + '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"/>'
+  + '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>'
+  + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+/* sheets = [{name, xml}] → 整个 .xlsx 的字节 */
+function xWorkbook(sheets){
+  const enc = new TextEncoder(), CT = 'http://schemas.openxmlformats.org/package/2006/content-types', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  // <Relationships> 元素自己的命名空间是 package 那个（和 Type 里的不是一个）：写错成 R 的话 Excel / LibreOffice 找不到主文档，整个文件打不开
+  const PR = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const xml = s => enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + s);
+  const files = [
+    {name:'[Content_Types].xml', data: xml('<Types xmlns="'+CT+'"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+      + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+      + sheets.map((s,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>')},
+    {name:'_rels/.rels', data: xml('<Relationships xmlns="'+PR+'"><Relationship Id="rId1" Type="'+R+'/officeDocument" Target="xl/workbook.xml"/></Relationships>')},
+    {name:'xl/workbook.xml', data: xml('<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="'+R+'"><sheets>'
+      + sheets.map((s,i)=>'<sheet name="'+xEsc(s.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('') + '</sheets></workbook>')},
+    {name:'xl/_rels/workbook.xml.rels', data: xml('<Relationships xmlns="'+PR+'">'
+      + sheets.map((s,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+R+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join('')
+      + '<Relationship Id="rId'+(sheets.length+1)+'" Type="'+R+'/styles" Target="styles.xml"/></Relationships>')},
+    {name:'xl/styles.xml', data: enc.encode(XLSX_STYLES)}
+  ].concat(sheets.map((s,i)=>({name:'xl/worksheets/sheet'+(i+1)+'.xml', data: enc.encode(s.xml)})));
+  return xlsxZip(files);
+}
+function dlBlob(name, data, mime){
+  try{
+    const blob = new Blob([data], {type: mime || 'application/octet-stream'});
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url), 1500);
+    toast('已导出 ' + name);
+  }catch(e){ toast('导出失败：'+e.message); }
+}
+/* 导出 Excel：和样板同名的 5 个页签。矩阵那页的在机天数 / 合计产量是 COUNT / SUM 公式，
+   排名页的合计 / 天数用 SUMIFS 从矩阵那页取、日均 = 合计 ÷ 天数；公式里同时带算好的值，不重算的预览也能看到数 */
+function exportEvalXLSX(){
+  const E = evalModel(evalMonth()), m = E.month, mon = +m.slice(5,7), nD = E.mb.days;
+  const S1 = '各工序每日产量明细', cTot = xCol(3+nD+2), cDays = xCol(3+nD+1), lastCol = cTot;
+  const rows1 = [
+    [{v: mon+'月各人员每日产量矩阵（按工序 / 岗位分组排列，空白＝当日未在机）', s:1}],
+    [{v: '每人一行；空白 = 当天没在机。岗位：在「人员能力」里登记了岗位的人记在他的岗位下，没登记的按所在机台的类别。导出时间 '+new Date().toLocaleString('zh-CN')+'。'}]
+  ];
+  rows1.push(['工序','岗位','姓名'].concat(Array.from({length:nD},(_,i)=> mon+'月'+(i+1)+'日'), ['在机天数','合计产量']).map(h=>({v:h, s:2})));
+  E.procs.forEach(p=> p.blocks.forEach(b=> b.rows.forEach(a=>{
+    const r = rows1.length + 1, d0 = 'D'+r, d1 = xCol(3+nD)+r;
+    rows1.push([{v:p.label, s:4}, {v:b.post, s:4}, {v:a.name, s:5}]
+      .concat(a.days.map(v=> v ? {v, s:4} : {v:null, s:4}))
+      .concat([{v:a.dayCount, f:'COUNT('+d0+':'+d1+')', s:4}, {v:a.total, f:'SUM('+d0+':'+d1+')', s:4}]));
+  })));
+  const last = rows1.length;
+  const sheets = [{name:S1, xml:xSheet({rows:rows1, merges:['A1:'+lastCol+'1','A2:'+lastCol+'2'], freeze:{x:3,y:3}, autofilter: last>3 ? 'A3:'+lastCol+last : '',
+    widths:[9,11,9].concat(new Array(nD).fill(7), [8, 11])})}
+  ];
+  // 分工序排名页：页签名和样板一致（压出产量 / 帘布产量 / 带束 / 钢丝圈产量）；样板里那四个工序即使这个月没数据也留着页
+  EVAL_SHEETS.map(([g,t])=> t).concat(E.procs.filter(p=>!EVAL_SHEETS.some(([g])=>g===p.grp)).map(p=>p.label)).forEach(label=>{
+    const p = E.procs.find(x=> x.label===label), rows = [[{v: label+' · 各岗位（机台）排名', s:1}],
+      [{v: '同一岗位的人放在一起评比，按日均产量从高到低；合计产量 / 在机天数从「各工序每日产量明细」按工序、岗位、姓名取。' + (p ? '' : '这个月没有数据。')}]];
+    const merges = ['A1:E1','A2:E2'];
+    if(p && last > 3){
+      const rng = k => S1+'!$'+k+'$4:$'+k+'$'+last;
+      p.blocks.forEach(b=>{
+        // 每个岗位一块：先一行块标题（岗位 / 人数 / 岗位合计 / 岗位日均），再表头，再人，块后空一行
+        rows.push([{v:'岗位：'+b.post+'　｜ '+b.rows.length+' 人 ｜ 岗位合计 '+nf(b.total)+' ｜ 在机 '+b.days+' 天'+(b.days ? ' ｜ 岗位日均 '+nf(b.total/b.days) : ''), s:3}]);
+        merges.push('A'+rows.length+':E'+rows.length);
+        rows.push(['序号','姓名','合计产量','在机天数','日均产量'].map(h=>({v:h, s:2})));
+        b.rows.slice().sort((x,y)=> y.avg-x.avg || (x.name<y.name?-1:1)).forEach((a,i)=>{
+          const r = rows.length + 1;
+          rows.push([{v:i+1, s:4}, {v:a.name, s:5},
+            {v:a.total, f:'SUMIFS('+rng(cTot)+','+rng('A')+',"'+p.label+'",'+rng('B')+',"'+b.post+'",'+rng('C')+',$B'+r+')', s:4},
+            {v:a.dayCount, f:'SUMIFS('+rng(cDays)+','+rng('A')+',"'+p.label+'",'+rng('B')+',"'+b.post+'",'+rng('C')+',$B'+r+')', s:4},
+            {v: a.avg, f:'IF(OR(D'+r+'="",D'+r+'=0),"",C'+r+'/D'+r+')', s:6}]);   // 日均带全精度（和公式算出来的一样，显示成两位小数靠格式）
+        });
+        rows.push([]);
+      });
+    }
+    sheets.push({name:label, xml:xSheet({rows, merges, widths:[6, 12, 13, 11, 12]})});
+  });
+  dlBlob('半制品各工序产量_'+m+'.xlsx', xWorkbook(sheets));
+}
+function exportEvalCSV(){
+  const E = evalModel(evalMonth()), nD = E.mb.days;
+  const rows = [['各工序每日产量明细', E.month]].concat([['工序','岗位','姓名'].concat(Array.from({length:nD},(_,i)=> i+1), ['在机天数','合计产量'])]);
+  E.procs.forEach(p=> p.blocks.forEach(b=> b.rows.forEach(a=> rows.push([p.label, b.post, a.name].concat(a.days.map(v=> v || ''), [a.dayCount, a.total])))));   // 没在机的日子留空（和页面、Excel 一样）
+  dl('人员产量评估_'+E.month+'.csv', csvText(rows));
+}
+
+/* ============================================================
    19. 动作与事件
    ============================================================ */
 const VIEWS = {
@@ -2797,6 +3067,7 @@ const VIEWS = {
   machine: viewMachine,
   person: viewPerson,
   matrix: viewMatrix,
+  eval: viewEval,
   week: viewWeek,
   month: viewMonth,
   leader: viewLeader,
@@ -2982,6 +3253,8 @@ function handleAct(act, el, ev){
     case 'export-mach':   exportMachCSV(); break;
     case 'export-person': exportPersonCSV(); break;
     case 'export-matrix': exportMatrixCSV(); break;
+    case 'export-eval-xlsx': exportEvalXLSX(); break;
+    case 'export-eval-csv': exportEvalCSV(); break;
     case 'export-week':   exportWeekCSV(); break;
     case 'export-month':  exportMonthCSV(); break;
     case 'export-leader': exportLeaderCSV(); break;
@@ -3050,6 +3323,7 @@ document.addEventListener('change', function(ev){
   if(t.id === 'rTo'){ UI.to = t.value; render(); return; }
   if(t.id === 'wMonth'){ UI.month = t.value; render(); return; }
   if(t.id === 'mMonth'){ UI.month = t.value; render(); return; }
+  if(t.id === 'eMonth'){ UI.evalMonth = t.value || ''; render(); return; }
 
   if(t.id === 'fFrom'){ UI.detail.from = t.value; UI.dpage = 1; render(); return; }
   if(t.id === 'fTo'){ UI.detail.to = t.value; UI.dpage = 1; render(); return; }
