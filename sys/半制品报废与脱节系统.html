@@ -163,6 +163,8 @@ select.inp{padding-right:26px;cursor:pointer}
 .nm-pop-s{padding:6px 10px;border-bottom:1px solid #edf2f7;background:#f8fafc}
 .nm-pop-s input{width:100%;box-sizing:border-box;border:1px solid #d7e2f1;border-radius:6px;padding:4px 8px;font-size:12px;outline:none;background:#fff}
 .nm-pop-s input:focus{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,.12)}
+.nm-pop-fix{display:block;width:100%;text-align:left;border:0;border-top:1px dashed #edf2f7;background:#fff;padding:7px 10px;color:#2563eb;cursor:pointer;font-size:12px;font-family:inherit}
+.nm-pop-fix:hover{background:#eff6ff}
 .nm-pop-b{overflow-y:auto;padding:8px 10px 10px;flex:1}
 .nm-pop-sec{font-size:11px;color:#64748b;margin:8px 0 4px;font-weight:600}
 .nm-pop-sec:first-child{margin-top:0}
@@ -422,6 +424,7 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
   </main>
 </div>
 <div class="toast" id="toast"></div>
+<script src="/assets/name-fix.js"></script>
 <script>
 /* ============================================================
    半制品报废与脱节 · 日激励管理系统
@@ -1631,6 +1634,19 @@ function nmLoad(){
   });
 }
 /* ---------- 标黄姓名格：点选候选替换浮层 ---------- */
+/* 「人名更正」做完先不刷新，等弹窗关了再整页重载：云端那一包已经变了，留几秒给还没推上去的本地修改 */
+let NM_FIX_DONE=false;
+window.NameFixAfterApply=function(){
+  NM_FIX_DONE=true;
+  /* 记住刚才在改哪天哪个班次：刷新完还停在这一格，别让人以为没改成功 */
+  try{ sessionStorage.setItem('nm_fix_view', JSON.stringify({ d: UI.ed, sh: UI.esh, t: Date.now() })); }catch(e){}
+};
+window.addEventListener('nfx:closed',function(){
+  if(!NM_FIX_DONE)return;
+  NM_FIX_DONE=false;
+  toast('人名已更正，页面马上刷新');
+  setTimeout(function(){ location.reload(); },4000);
+});
 let NM_POP=null;
 function nmClosePicker(){
   if(!NM_POP) return;
@@ -1683,7 +1699,8 @@ async function nmOpenPicker(el){
       <button type="button" class="nm-x" title="关闭">×</button>
     </div>
     <div class="nm-pop-s"><input type="text" id="nmPopQ" placeholder="输入姓名或岗位筛选（直接点击下方姓名替换）"></div>
-    <div class="nm-pop-b"><div class="muted mini" style="padding:10px 0">正在读取本工程考勤候选…</div></div>`;
+    <div class="nm-pop-b"><div class="muted mini" style="padding:10px 0">正在读取本工程考勤候选…</div></div>
+    <button type="button" class="nm-pop-fix" id="nmFixBtn" title="打开「人名更正」：这个写法以后都按正确的人记，以前记下的也一起改"></button>`;
   document.body.appendChild(pop);
   nmPlacePop(pop, el);
   const onOut=e=>{ if(!pop.contains(e.target) && e.target!==el) nmClosePicker(); };
@@ -1693,6 +1710,10 @@ async function nmOpenPicker(el){
   window.addEventListener('resize', nmClosePicker);
   NM_POP={ el: pop, anchor: el, onOut, onKey };
   pop.querySelector('.nm-x').onclick=nmClosePicker;
+  /* 「更正这个名字」：与工时核对页共用的弹窗（assets/name-fix.js，规则在服务端 nfApply） */
+  const fixBtn=pop.querySelector('#nmFixBtn');
+  fixBtn.textContent='「'+raw+'」这个名字本身不对？更正这个名字…';
+  fixBtn.onclick=function(){ nmClosePicker(); NameFix.open(raw); };
 
   let data=null;
   try{
@@ -4498,6 +4519,12 @@ try{
   var _q=new URLSearchParams(location.search);
   if(_q.get('d')){ UI.bd=_q.get('d'); UI.ed=_q.get('d'); }
   var _v=_q.get('v'); if(_v) go(_v);
+  /* 人名更正做完刷新：回到刚才那一格所在的日期班次（云端校准可能连续刷两次，标记留 2 分钟） */
+  var _nf=sessionStorage.getItem('nm_fix_view');
+  if(_nf){
+    try{ var _v2=JSON.parse(_nf); if(Date.now()-(_v2.t||0)>120000) sessionStorage.removeItem('nm_fix_view');
+      else { if(_v2.d){ UI.ed=_v2.d; UI.bd=_v2.d; } if(_v2.sh) UI.esh=_v2.sh; go('entry'); } }catch(e){ sessionStorage.removeItem('nm_fix_view'); }
+  }
 }catch(e){}
 </script>
 <!-- ==== PGSync · 台账云同步层（对接本机 PG 服务器 v1） ==== -->

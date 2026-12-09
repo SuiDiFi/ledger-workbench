@@ -240,6 +240,7 @@
 </div>
 <div id="toast"></div>
 
+<script src="/assets/name-fix.js"></script>
 <script>
 /* 工时核对 · 加班管控 —— 原「加班预警看板」「工序班次KPI汇总」合并成的统一页面。
    数据只从 /api/workhour/data 拉一次（出勤记录已清洗，每人的连续出勤天数与管控状态服务端已算好），
@@ -280,6 +281,7 @@ function diffDays(a,b){return Math.round((new Date(b+'T00:00:00')-new Date(a+'T0
 function monday(ds){const d=new Date(ds+'T00:00:00');d.setDate(d.getDate()-(d.getDay()+6)%7);return ymd(d)}
 function weekday(ds){return WEEK[(new Date(ds+'T00:00:00').getDay()+6)%7]}
 function md(ds){return ds?ds.slice(5).replace('-','/'):'—'}
+function fmtTsLocal(ts){const d=new Date(Number(ts)||0);return isNaN(d.getTime())?'':ymd(d)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
 function int(n){return Math.round(n).toLocaleString('zh-CN')}
 function pct(delta,base){return base?(delta>=0?'+':'')+Math.round(delta/base*100)+'%':'—'}
 function hoursOf(s){const h=M.settings.shiftHours[s];return typeof h==='number'&&h>0?h:12}
@@ -317,13 +319,15 @@ async function enrollCheck(){
     if(r&&r.ok&&r.enroll&&(r.enroll.on.length||r.enroll.wait.length||r.enroll.back.length||r.enroll.off.length))load();
   }catch(e){}
 }
+/* 「选他是名单里的谁」：打开「人名更正」弹窗，两个名字都带进去 —— 先看会动哪些地方，确认了才改
+   （弹窗和规则见 assets/name-fix.js 与 server.js 的 nfApply：对照表 + 今日填报 + 产量记录 + 考勤名册一次改齐） */
 async function aliasOk(raw,el){
   const sel=el.parentElement.querySelector('select'),name=sel?sel.value:'';
   if(!name)return;
-  const r=await fetch('/api/workhour/alias',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw,name})}).then(x=>x.json()).catch(()=>null);
-  if(r&&r.ok){toast('已记入姓名对照表：「'+raw+'」= '+name);load()}
-  else toast('保存失败：'+((r&&r.error)||'服务器没响应'),true);
+  NameFix.open(raw,name);
 }
+/* 人名更正做完：名单是按对照表读的，重新拉一遍模型就都对上了 */
+window.NameFixAfterApply=function(){load();};
 async function enrollNow(name){
   const r=await fetch('/api/workhour/enroll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({force:[name]})}).then(x=>x.json()).catch(()=>null);
   if(r&&r.ok){toast(r.enroll&&r.enroll.on.includes(name)?'已把「'+name+'」录入考勤统计':(r.enroll&&r.enroll.wait.includes(name)?'当月考勤表还没导入，已记成「等导入」':'没有变化（可能已停止自动录入）'));load()}
@@ -501,7 +505,9 @@ function renderHeader(){
   $('rangeMeta').textContent='';
   if(!M.ok){gen.textContent=M.error||'数据不可用';hint.innerHTML='';hint.hidden=true;return}
   const w=M.window,S=M.settings,{from,to}=rangeOf();
-  gen.textContent='数据截至 '+w.to+' · 窗口 '+md(w.from)+' ~ '+md(w.to)+'（'+w.days+' 天）'+(M.generated?' · 导入于 '+String(M.generated).replace('T',' ').slice(0,16):'');
+  const imported=M.generated?' · 导入于 '+String(M.generated).replace('T',' ').slice(0,16):'';
+  const stored=M.storedAt?' · 系统读入于 '+fmtTsLocal(M.storedAt):'';
+  gen.textContent='数据截至 '+w.to+' · 窗口 '+md(w.from)+' ~ '+md(w.to)+'（'+w.days+' 天）'+imported+stored;
   $('rangeMeta').textContent='当前范围 '+md(from)+' ~ '+md(to)+'（'+(diffDays(from,to)+1)+' 天）';
   const msgs=[];
   const lag=diffDays(w.to,ymd(new Date()));
@@ -754,8 +760,10 @@ function renderDetail(){
     h+=iss.length?'<div class="wrap mid"><table class="exp"><thead><tr><th>类型</th><th>日期</th><th class="nm">姓名</th><th>工序 / 班次</th><th>说明</th></tr></thead><tbody>'
       +iss.map(i=>{
         let act='';
-        if(i.t==='namesus'&&i.near&&i.near.length)act='<div style="margin-top:4px;white-space:nowrap"><select class="aliasSel" aria-label="选择是名单里的谁">'+i.near.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select> <button type="button" class="btn sm" data-act="aliasOk" data-name="'+esc(i.n)+'">确定是他</button></div>';
-        else if(i.t==='newface'&&!i.enroll)act='<div style="margin-top:4px"><button type="button" class="btn sm" data-act="enrollNow" data-name="'+esc(i.n)+'">现在录入考勤统计</button></div>';
+        const fx=(raw,to,txt)=>'<button type="button" class="btn sm ghost" data-act="namefix" data-name="'+esc(raw)+'" data-to="'+esc(to||'')+'" title="打开「人名更正」：先看会动哪些地方，确认了才改">'+txt+'</button>';
+        if(i.t==='variant')act='<div style="margin-top:4px;white-space:nowrap">'+fx(i.n,i.n2,'「'+esc(i.n)+'」其实是他')+' '+fx(i.n2,i.n,'「'+esc(i.n2)+'」其实是他')+'</div>';
+        else if(i.t==='namesus')act=(i.near&&i.near.length?'<div style="margin-top:4px;white-space:nowrap"><select class="aliasSel" aria-label="选择是名单里的谁">'+i.near.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select> <button type="button" class="btn sm" data-act="aliasOk" data-name="'+esc(i.n)+'">确定是他</button></div>':'')+'<div style="margin-top:4px">'+fx(i.n,'','更正这个名字…')+'</div>';
+        else if(i.t==='newface')act=(i.enroll?'':'<div style="margin-top:4px"><button type="button" class="btn sm" data-act="enrollNow" data-name="'+esc(i.n)+'">现在录入考勤统计</button></div>')+'<div style="margin-top:4px">'+fx(i.n,'','这个名字写错了？更正')+'</div>';
         return '<tr><td><span class="tag '+(i.t==='variant'||i.t==='namesus'||i.t==='newface'||i.t==='namefix'?'rest':'remind')+'">'+ISSUE_NAME[i.t]+'</span></td><td>'+(i.d?md(i.d):'—')+'</td><td class="nm">'+esc(i.n)+(i.n2?' → '+esc(i.n2):'')+'</td><td>'+esc(i.p||'')+(i.s?' / '+esc(i.s):'')+'</td><td class="lt" style="white-space:normal;text-align:left">'+issueText(i)+act+'</td></tr>';
       }).join('')
       +'</tbody></table></div>'
@@ -767,14 +775,14 @@ function issueText(i){
   if(i.t==='placeholder')return '「'+esc(i.n)+'」不是人名，是名单里的机台状态标记，已从人数和工时中剔除';
   if(i.t==='dup')return '同一人同一班次出现多条记录，按 1 条计';
   if(i.t==='double')return '同一天 '+esc((i.shifts||[]).join(' 和 '))+' 都有记录，按 '+int((i.shifts||[]).reduce((s,x)=>s+hoursOf(x),0))+'h 计，请核实是双班还是录入重复';
-  if(i.t==='variant')return '「'+esc(i.n)+'」和「'+esc(i.n2)+'」只差一个字且从未同一天出现，可能是同一个人写错；如确认是同一人，请在原始名单里统一写法';
+  if(i.t==='variant')return '「'+esc(i.n)+'」和「'+esc(i.n2)+'」只差一个字且从未同一天出现，可能是同一个人写错了；确认是同一个人的，点下面的按钮更正（以前记下的也一起改）';
   return issueText2(i);
 }
 /* 服务端按考勤名单校准出勤名单后的几类待核实项（规则见 server.js 的 kqCalOne） */
 function issueText2(i){
   if(i.t==='namefix')return '名单里写的是「'+esc(i.n)+'」，按考勤统计的名单读作「'+esc(i.n2)+'」（'+i.c+' 次）';
-  if(i.t==='namesus')return '「'+esc(i.n)+'」在考勤统计的名单里对不上，像是写错了'+(i.c>1?'（'+i.c+' 次）':'')+(i.why?'；'+esc(i.why):'')+'。下面选他是名单里的谁，记入「姓名对照表」，以后都按这个人读（岗效报表里也认）';
-  if(i.t==='badname')return '「'+esc(i.n)+'」'+esc(i.why||'不像姓名')+'（'+i.c+' 次），没有算进人数。如果其实是个人，先在考勤统计里添加，再到这里用对照表指定';
+  if(i.t==='namesus')return '「'+esc(i.n)+'」在考勤统计的名单里对不上，像是写错了'+(i.c>1?'（'+i.c+' 次）':'')+(i.why?'；'+esc(i.why):'')+'。下面选他是名单里的谁、点「确定是他」，或者点「更正这个名字」：先看会动哪些地方，确认了一次改齐（今日填报、产量记录、考勤名册都跟着改）';
+  if(i.t==='badname')return '「'+esc(i.n)+'」'+esc(i.why||'不像姓名')+'（'+i.c+' 次），没有算进人数。如果其实是个人，先在考勤统计里添加，再点上面的「人名更正」指定是他';
   if(i.t==='newface'){
     const e=i.enroll;
     let s='考勤统计的名单里没有「'+esc(i.n)+'」：出现 '+i.days+' 天 '+i.c+' 次，'+esc(i.p)+(i.r?' · '+esc(i.r):'');
@@ -892,7 +900,7 @@ function dayView(){
   // 搜索只影响名单里显示哪些人，卡片上的实际人数仍按全部名单算
   const rows=Object.keys(a).sort(keyCmp).map(k=>({x:a[k],entries:(a[k].days[date]?a[k].days[date].recs:[]).map(r=>({name:r.n,role:r.r,machine:r.m,nst:r.nst||'',raw:r.raw||r.n,near:r.near||[],auto:AUTO.has(r.n)}))}));
   const shown=rows.map(r=>({x:r.x,entries:r.entries.filter(e=>hitRec({n:e.name,r:e.role,m:e.machine}))}));
-  let h='<div class="bar" style="background:#fff;border:1px solid #e2e7ee;border-radius:10px;padding:10px 14px;margin-bottom:12px"><label>日期 <select id="daySel" onchange="F.day=this.value;renderDetail()">'+M.dates.map(d=>'<option value="'+d+'"'+(d===date?' selected':'')+'>'+d+' '+weekday(d)+'</option>').join('')+'</select></label><span class="meta">'+date+' '+weekday(date)+' · 共 '+rows.length+' 个工序班次</span></div>';
+  let h='<div class="bar" style="background:#fff;border:1px solid #e2e7ee;border-radius:10px;padding:10px 14px;margin-bottom:12px"><label>日期 <select id="daySel" onchange="F.day=this.value;renderDetail()">'+M.dates.map(d=>'<option value="'+d+'"'+(d===date?' selected':'')+'>'+d+' '+weekday(d)+'</option>').join('')+'</select></label><span class="meta">'+date+' '+weekday(date)+' · 共 '+rows.length+' 个工序班次</span><span style="flex:1"></span><button type="button" class="btn sm ghost" data-act="namefix" title="群里报错、认错的名字，管理员在这里改一次，各处都跟着对">人名更正</button><button type="button" class="btn sm ghost" data-act="namefixlog" title="更正记录和姓名对照表">更正记录</button></div>';
   if(!rows.length)return h+'<div class="box empty">该日期在当前筛选条件下没有出勤数据</div>';
   rows.sort((b,c)=>pRank(b.x.p)-pRank(c.x.p)||sRank(b.x.s)-sRank(c.x.s));
   // 一个工序一张卡，白班/夜班上下排列（各自定员、实际、学徒、汇总）
@@ -957,7 +965,7 @@ function dayView(){
   const nPeople=rows.reduce((s,r)=>s+r.entries.length,0);
   const ent=rows.flatMap(r=>r.entries);
   const nFix=ent.filter(e=>e.nst==='fix'||e.nst==='alias').length,nSus=ent.filter(e=>e.nst==='suspect').length,nNew=ent.filter(e=>e.nst==='new'||e.auto).length;
-  h+='<div class="sec">出勤人员岗位明细<span class="meta">'+blocks.length+' 个工序班次 · '+blocks.reduce((s,b)=>s+b.machines.length,0)+' 个机台 · '+nPeople+' 人 · 机台按机台名称对照表排，行内岗位顺序：主手 → 供料 → 卷曲 → 其余（名单原顺序）</span></div>';
+  h+='<div class="sec">出勤人员岗位明细<span class="meta">'+blocks.length+' 个工序班次 · '+blocks.reduce((s,b)=>s+b.machines.length,0)+' 个机台 · '+nPeople+' 人 · 机台按机台名称对照表排，行内岗位顺序：主手 → 供料 → 卷曲 → 其余（名单原顺序）；末尾附管理岗（不计工时）</span></div>';
   if(nFix||nSus||nNew)h+='<div class="note" style="margin:0 0 8px;padding:6px 10px;font-size:12px;line-height:1.7;background:#F5F8FF;border:1px solid #dbe3ee;border-radius:8px">这一天名单里的姓名已按<b>考勤统计的名单</b>校准：'
     +'<span class="nmfix">虚线下划线</span> '+nFix+' 处（鼠标停上去看名单原写法）'
     +(nSus?'；<span class="nmsus">⚠ 黄色</span> '+nSus+' 处考勤名单里对不上，要在「超工时明细 › 数据待核实」里指定':'')
@@ -996,6 +1004,17 @@ function dayView(){
         else t+='<td></td><td></td>';
       }
       t+='<td></td></tr>';
+    }
+  }
+  // 意见 #7 追加：管理岗（担当 / 值班长）并进同一张岗位明细表，放在工序行之后、全厂不计工时
+  if(MG_ROLES.some(([role])=>{const i=mgmtInfo(date,role);return i&&i.v>0})){
+    for(const [role] of MG_ROLES){
+      const info=mgmtInfo(date,role);
+      if(!info||!info.v)continue;
+      const names=info.names&&info.names.length?info.names:['—'];
+      let cells='';
+      for(let i=0;i<maxCols;i++)cells+=(names[i]?'<td>'+esc(role)+'</td><td class="nm">'+esc(names[i])+'</td>':'<td></td><td></td>');
+      t+='<tr style="background:#eef4ff"><td>管理岗<span style="color:#9aa4b2;font-size:11px;margin-left:5px">全厂 · 不计工时</span></td><td>—</td>'+cells+'<td>'+(info.src==='names'?'名单录入':(info.src==='roster'?'群名单':'手填'))+'</td></tr>';
     }
   }
   return h+'<div class="wrap"><table>'+t+'</tbody></table></div>';
@@ -1314,6 +1333,8 @@ document.addEventListener('click',e=>{
   else if(act==='showFix'){SHOW_FIX=!SHOW_FIX;renderDetail()}
   else if(act==='aliasOk')aliasOk(name,el);
   else if(act==='enrollNow')enrollNow(name);
+  else if(act==='namefix')NameFix.open(name,el.dataset.to||'');
+  else if(act==='namefixlog')NameFix.openLog();
 });
 // 标准工时核对表里的定员输入框（每日出勤名单里的用 onchange 直接保存）
 document.addEventListener('change',e=>{
