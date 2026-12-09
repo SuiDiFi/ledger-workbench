@@ -242,6 +242,7 @@
 <div id="toast"></div>
 
 <script src="/assets/name-fix.js"></script>
+<script src="/assets/name-complete.js"></script>
 <script>
 /* 工时核对 · 加班管控 —— 原「加班预警看板」「工序班次KPI汇总」合并成的统一页面。
    数据只从 /api/workhour/data 拉一次（出勤记录已清洗，每人的连续出勤天数与管控状态服务端已算好），
@@ -1359,7 +1360,7 @@ function mgDlgRender(){
       +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:14px">'+role+'</b><span class="muted" style="font-size:12px">已选 '+sel.length+' 人</span>'
         +(prev?'<button type="button" class="mgact" data-mg-r="'+role+'" style="margin-left:auto" title="'+esc(prev.names.join('、'))+'" onclick="mgDlgPrev(this.dataset.mgR)">沿用 '+prev.d+'</button>':'')+'</div>'
       +'<div class="mgchips">'+chips+'</div>'
-      +'<input id="mgInp_'+role+'" data-mg-r="'+role+'" type="text" maxlength="120" autocomplete="off" placeholder="输入'+role+'的姓名，回车添加（几个名字用顿号或空格隔开）" onkeydown="if(event.key===\'Enter\'){event.preventDefault();mgDlgAdd(this)}">'
+      +'<input id="mgInp_'+role+'" data-mg-r="'+role+'" data-nc="multi" type="text" maxlength="120" autocomplete="off" placeholder="输入'+role+'的姓名，回车添加（几个名字用顿号或空格隔开）" onkeydown="if(event.key===\'Enter\'){event.preventDefault();mgDlgAdd(this)}">'
       +'</div>';
   }).join('');
 }
