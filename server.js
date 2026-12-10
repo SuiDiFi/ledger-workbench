@@ -1077,6 +1077,7 @@ const EDITOR_WRITE_PATHS = new Set([
   "/api/workhour/enroll",
   "/api/workhour/alias",
   "/api/workhour/mgmt",
+  "/api/workhour/roster-edit",
 ]);
 
 /* ================= 工时核对 · 加班管控：统一的出勤人日模型 =================
@@ -1148,6 +1149,107 @@ function whMgmtOf(raw) {
     }
   }
   return out;
+}
+
+/* ---------- 岗位明细的人工修改（用户 2026-12-10：「岗位明细表可编辑：改姓名、能加减人、换机台」「改了一直有效」「改过的格子要标出来」） ----------
+   每日出勤名单是整包导入覆盖的（/api/kaoqin-warn/import），页面上改的东西必须另存一层。存 workhour_roster_edit_v1（ls_store）：
+     edits  { 键: { n?: 新姓名, m?: 新机台, r?: 新岗位, at, by, note } }   改：名单里原来的一条
+     dels   { 键: { at, by, note } }                                      删：名单里原来的一条
+     adds   [ { d, s, p, m, r, n, at, by, note } ]                        加：名单里没有的人（以后改他 / 删他直接动这一条）
+     log    [ { t, at, by, text } ]                                        最近 300 条
+   键 = [日期, 班次, 工序, 机台, 岗位, 姓名].join("\u0001")，取名单里那条记录的值（校准后的姓名、归一化后的机台）。
+   读取时在 buildWorkhourModel 里套用（whRosterApply）：人工修改优先于名单；对不上的（名单后来把那条改了 / 删了）记成待核实 ovlost，
+   套用后同一天同一班次重名的记成 ovdup。只许管理员改（POST /api/workhour/roster-edit）。 */
+const WH_RE_KEY = "workhour_roster_edit_v1";
+const whReKey = (c) => [c.d, c.s, c.p, c.m, c.r, c.n].join("\u0001");
+const whReUnkey = (k) => { const a = k.split("\u0001"); return { d: a[0], s: a[1], p: a[2], m: a[3], r: a[4], n: a[5] }; };
+/* 工序 / 班次 / 机台 / 岗位：去掉首尾空白后不超过 20 个字，不带控制字符（allowEmpty = 允许空，如不挂机台的岗位） */
+function whReStr(v, allowEmpty) {
+  if (typeof v !== "string") return false;
+  const t = v.trim();
+  return (allowEmpty ? true : t.length > 0) && t.length <= 20 && !/[\u0000-\u001f\u007f]/.test(t);
+}
+/* 姓名：1~20 个字，不带控制字符，也不带「张三、李四」这种几个人的分隔符 */
+function whReName(v) {
+  if (typeof v !== "string") return false;
+  const t = v.trim();
+  return t.length > 0 && t.length <= 20 && !/[\u0000-\u001f\u007f、,，;；/|<>"]/.test(t);
+}
+/* 读出存储的人工修改并兜底：读不到 / 存坏了 / 字段缺了，都回到空的结构；不合法的条目丢掉 */
+function whRosterEditOf(raw) {
+  const out = { edits: {}, dels: {}, adds: [], log: [] };
+  if (!raw || typeof raw !== "object") return out;
+  const meta = (v) => { const o = { at: Number(v.at) || 0, by: String(v.by || "") }; if (typeof v.note === "string" && v.note) o.note = v.note.slice(0, 100); return o; };
+  for (const [k, v] of Object.entries(raw.edits && typeof raw.edits === "object" ? raw.edits : {})) {
+    if (!v || typeof v !== "object") continue;
+    const e = meta(v);
+    if (v.n !== undefined && whReName(v.n)) e.n = v.n.trim();
+    if (v.m !== undefined && whReStr(v.m, true)) e.m = v.m.trim();
+    if (v.r !== undefined && whReStr(v.r, true)) e.r = v.r.trim();
+    if (e.n !== undefined || e.m !== undefined || e.r !== undefined) out.edits[k] = e;
+  }
+  for (const [k, v] of Object.entries(raw.dels && typeof raw.dels === "object" ? raw.dels : {})) if (v && typeof v === "object") out.dels[k] = meta(v);
+  for (const a of Array.isArray(raw.adds) ? raw.adds : []) {
+    if (!a || !/^\d{4}-\d{2}-\d{2}$/.test(String(a.d)) || !whReStr(a.s) || !whReStr(a.p) || !whReStr(a.m, true) || !whReStr(a.r, true) || !whReName(a.n)) continue;
+    out.adds.push({ d: a.d, s: a.s.trim(), p: a.p.trim(), m: a.m.trim(), r: a.r.trim(), n: a.n.trim(), at: Number(a.at) || 0, by: String(a.by || ""), note: typeof a.note === "string" ? a.note.slice(0, 100) : "" });
+  }
+  if (Array.isArray(raw.log)) out.log = raw.log.filter((x) => x && typeof x === "object").slice(-300);
+  return out;
+}
+/* 把人工修改套在清洗好的记录上：返回 { records（套用后的）, tombs（被删的）, issues（ovlost / ovdup） }
+     改过的带 ov:"edit" + ovFrom（原值）；加的带 ov:"add"；加的人名单里现在有了（一模一样的一条）就不再加；
+     同一人同一天同一班次只能有一条（人工改名 / 加人正好撞上已有的名字）：留先出现的，后出现的丢掉并记 ovdup */
+function whRosterApply(records, ov) {
+  const out = { records: [], tombs: [], issues: [] };
+  const srcKeys = new Set(records.map(whReKey));
+  const usedEdit = new Set(), usedDel = new Set();
+  for (const r of records) {
+    const k = whReKey(r);
+    if (ov.dels[k]) {
+      usedDel.add(k);
+      const d = ov.dels[k];
+      out.tombs.push(Object.assign({}, r, { ovAt: d.at, ovBy: d.by, ovNote: d.note || "" }));
+      continue;
+    }
+    const e = ov.edits[k];
+    if (e) {
+      usedEdit.add(k);
+      out.records.push(Object.assign({}, r, { n: e.n !== undefined ? e.n : r.n, m: e.m !== undefined ? e.m : r.m, r: e.r !== undefined ? e.r : r.r, ov: "edit", ovFrom: { n: r.n, m: r.m, r: r.r }, ovAt: e.at, ovBy: e.by, ovNote: e.note || "" }));
+    } else out.records.push(r);
+  }
+  for (const k of Object.keys(ov.edits)) if (!usedEdit.has(k)) out.issues.push(Object.assign({ t: "ovlost", what: "edit", key: k, e: ov.edits[k] }, whReUnkey(k)));
+  for (const k of Object.keys(ov.dels)) if (!usedDel.has(k)) out.issues.push(Object.assign({ t: "ovlost", what: "del", key: k, e: ov.dels[k] }, whReUnkey(k)));
+  for (const a of ov.adds) {
+    if (srcKeys.has(whReKey(a))) continue;   /* 名单里现在已经有这个人了（群里报上来了），这条加人不再需要 */
+    out.records.push({ d: a.d, s: a.s, p: a.p, m: a.m, r: a.r, n: a.n, raw: a.n, nst: "", ov: "add", ovAt: a.at, ovBy: a.by, ovNote: a.note || "" });
+  }
+  const seen = new Set();
+  out.records = out.records.filter((r) => {
+    const k = r.n + "\u0001" + r.d + "\u0001" + r.s;
+    if (!seen.has(k)) { seen.add(k); return true; }
+    out.issues.push({ t: "ovdup", d: r.d, s: r.s, n: r.n, p: r.p });
+    return false;
+  });
+  return out;
+}
+/* 人名更正（raw → name）时把人工修改里的旧名字一起换掉：键的最后一段、改成的新名字、加的人。
+   键换完和别的键重了就不换那一条。返回换了几处 */
+function nfRosterRename(ov, raw, name) {
+  let n = 0;
+  const renameKeys = (obj) => {
+    const next = {};
+    for (const [k, v] of Object.entries(obj)) {
+      const a = k.split("\u0001");
+      if (a.length === 6 && nfSame(a[5], raw)) { n++; a[5] = name; const k2 = a.join("\u0001"); if (!next[k2]) next[k2] = v; } else next[k] = v;
+    }
+    for (const k of Object.keys(obj)) delete obj[k];
+    Object.assign(obj, next);
+  };
+  renameKeys(ov.edits);
+  renameKeys(ov.dels);
+  for (const e of Object.values(ov.edits)) if (e.n !== undefined && nfSame(e.n, raw)) { e.n = name; n++; }
+  for (const a of ov.adds) if (nfSame(a.n, raw)) { a.n = name; n++; }
+  return n;
 }
 
 /* ---------- 出勤名单「类别」机台号归一化 ----------
@@ -2015,6 +2117,7 @@ async function nfPlan(raw, name) {
   }
   const mg = await nfDoc("workhour_mgmt_v1");
   if (mg) plan.mgmt = nfCountIn(mg.people, raw) + nfCountIn(mg.pool, raw) + nfCountKeys(mg.def, raw) + (mg.hours ? Object.values(mg.hours).reduce((s, m) => s + nfCountKeys(m, raw), 0) : 0);
+  try { const reDoc = await nfDoc(WH_RE_KEY); if (reDoc) plan.rosterEdit = nfRosterRename(JSON.parse(JSON.stringify(reDoc)), raw, name); } catch (e) {}   /* 只数会动几处（在副本上换） */
   /* 考勤名册：错的名字的行；那个月里正确的名字已有行的记下来（并过去），没有的就地改名 */
   const tgtByMonth = new Map();
   const rows = db.prepare("SELECT month, grp, name FROM kaoqin_people ORDER BY month, grp, name").all();
@@ -2066,6 +2169,8 @@ async function nfApply(user, ip, raw, name) {
   }
   const mg = await nfDoc("workhour_mgmt_v1");
   if (mg && plan.mgmt) { out.mgmt = nfRenameIn(mg.people, raw, name) + nfRenameIn(mg.pool, raw, name) + nfRenameKeys(mg.def, raw, name) + (mg.hours ? Object.values(mg.hours).reduce((s, m) => s + nfRenameKeys(m, raw, name), 0) : 0); await nfPutLs("workhour_mgmt_v1", mg); }
+  const reDoc = await nfDoc(WH_RE_KEY);   /* 岗位明细的人工修改里等于旧名字的也换成新名字（键、改成的新名字、加的人） */
+  if (reDoc) { const n = nfRosterRename(reDoc, raw, name); if (n) { await nfPutLs(WH_RE_KEY, reDoc); out.rosterEdit = n; } }
   const who = user ? user.username : "";
   for (const row of plan.kaoqin) {
     const toName = row.to ? row.to.name : name, toGrp = row.to ? row.to.grp : row.grp;
@@ -2175,7 +2280,9 @@ async function loadWorkhourSource() {
   if (!cand.length) return null;
   cand.forEach((c) => { c.last = c.days.reduce((m, d) => (d.date && d.date > m ? d.date : m), ""); });
   cand.sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : 0));
-  return cand[0];
+  const one = cand[0];
+  one.rosterEdit = whRosterEditOf(await lsJson(WH_RE_KEY, null));   /* 岗位明细的人工修改（说明见 WH_RE_KEY）：挂在 src 上带下去，调用方不用改 */
+  return one;
 }
 
 // 两个名字是否只差一个字（替换 / 多字 / 少字）
@@ -2213,10 +2320,17 @@ function buildWorkhourModel(src, settings, quotas, actions) {
       if (seen.has(k)) { issues.push({ t: "dup", d: d.date, s, p, n: name }); continue; }
       seen.add(k);
       records.push({ d: d.date, s, p, m: normKqMachine(p, e.machine), r: String(e.role || ""), n: name, raw: e.raw != null ? String(e.raw) : name, nst: e.nst || "", near: e.nst === "suspect" ? e.near || [] : undefined });   // near 只在对不上时带（页面停上去看候选）
-      const pk = name + "\u0001" + d.date;
-      if (!personDay.has(pk)) personDay.set(pk, new Set());
-      personDay.get(pk).add(s);
     }
+  }
+  /* 岗位明细的人工修改（说明见 WH_RE_KEY）：套在清洗好的记录上；后面的人日、连班、人员清单都用套用后的记录 ——
+     工时、人数、报废页调人都跟着人工修改走 */
+  const re = whRosterApply(records, src.rosterEdit || whRosterEditOf(null));
+  records.length = 0;
+  records.push(...re.records);
+  for (const r of records) {
+    const pk = r.n + "\u0001" + r.d;
+    if (!personDay.has(pk)) personDay.set(pk, new Set());
+    personDay.get(pk).add(r.s);
   }
   for (const [pk, shifts] of personDay) {
     if (shifts.size > 1) {
@@ -2352,7 +2466,8 @@ function buildWorkhourModel(src, settings, quotas, actions) {
     if (p.pending) summary[p.state]++;
   }
   people.sort((a, b) => a.proc.localeCompare(b.proc, "zh") || a.name.localeCompare(b.name, "zh"));
-  return { records, dates, people, issues, summary };
+  issues.push(...re.issues);
+  return { records, dates, people, issues, summary, rosterTombs: re.tombs };
 }
 
 /* ================= AI 数据导入：按行合并 / 预览 / 按批次撤销 =================
@@ -6993,6 +7108,7 @@ const server = http.createServer(async (req, res) => {
           window: { from: model.dates[0] || "", to: model.dates[model.dates.length - 1] || "", days: model.dates.length },
           settings, quotas: quotas || {}, mgmt: whMgmtOf(mgmtRaw), machines: KQ_MACHINES, multiOk: [...KQ_MID_MULTI_OK],
           canEditMgmt: !!currentUser && currentUser.role !== "viewer",   /* 管理岗的名单、定员、每人每天几小时：要录入权限（与 /api/workhour/mgmt 同一道门） */
+          canEditRoster: !!currentUser && currentUser.role === "admin",   /* 岗位明细的人工修改只许管理员（rosterTombs 在 model 里） */
         }, model));
       } catch (e) {
         json(res, 200, { ok: false, error: e.message });
@@ -7302,6 +7418,120 @@ const server = http.createServer(async (req, res) => {
       writeAudit(currentUser, "workhour_settings", `提醒 ${remindDay} 天 / 休息 ${restDay} 天 / 时长 ${Object.entries(shiftHours).map(([k, v]) => k + v + "h").join(" ")}`, ip);
       json(res, 200, { ok: true, settings: next });
       return;
+    }
+
+    /* 岗位明细的人工修改（用户 2026-12-10；存法见 WH_RE_KEY）。只许管理员：录入员、只读账号、导入令牌都进不来。
+       请求体 { op, d, s, p, m, r, n, to?, note? }，d s p m r n 是页面上现在显示的那条记录的位置（改过的记录显示的是改以后的值）。
+         op=edit  to:{n?,m?,r?} 要改成的新值（只带改了的项）；源记录写 edits，加的人直接改 adds 里那一条
+         op=add   加一个人（d s p m r n 就是要加的；这一天这一班在名单里存在才行）
+         op=del   删一个人；源记录写 dels，加的人从 adds 里去掉
+         op=undo  撤销：被删的恢复、改过的还原、加的去掉；也可以直接给 key，撤销一条已经对不上的修改
+       校验不过一律 400 + 中文错误；每次成功记审计、写 log */
+    if (req.method === "POST" && pathname === "/api/workhour/roster-edit") {
+      if (!currentUser || currentUser.role !== "admin") return json(res, 403, { ok: false, error: "岗位明细的人工修改只有管理员能做" });
+      const user = currentUser.display_name || currentUser.username;
+      const save = async (ov, text) => {
+        const ts = Date.now();
+        ov.log.push({ t: "op", at: ts, by: user, text });
+        if (ov.log.length > 300) ov.log.splice(0, ov.log.length - 300);
+        await exec("INSERT INTO ls_store (key, value, updated_at) VALUES ('workhour_roster_edit_v1', " + qs(JSON.stringify(ov)) + ", " + ts + ") ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = " + ts);
+        writeAudit(currentUser, "workhour_roster_edit", text, ip);
+      };
+      try {
+        const b = (await readBody(req)) || {};
+        const op = String(b.op || "");
+        const ov = whRosterEditOf(await lsJson(WH_RE_KEY, null));
+        const src = await loadWorkhourSource();
+        if (!src) return json(res, 400, { ok: false, error: "还没有出勤名单" });
+        src.rosterEdit = ov;
+        const model = buildWorkhourModel(src, await whSettings(), {}, {});
+        const tombs = model.rosterTombs || [];
+        const str = (v) => (v == null ? "" : String(v).trim());
+        const same = (r, o) => r.d === str(o.d) && r.s === str(o.s) && r.p === str(o.p) && r.m === str(o.m) && r.r === str(o.r) && r.n === str(o.n);
+        const describe = (r) => r.d + " " + r.s + " " + r.p + " " + (r.m || "—") + " " + (r.r || "—") + " " + r.n;
+        const badName = () => json(res, 400, { ok: false, error: "姓名应是 1~20 个字；几个人要分开加，不要写成「张三、李四」" });
+        const badStr = (k) => json(res, 400, { ok: false, error: "「" + k + "」不超过 20 个字，不要带换行" });
+        if (op === "undo" && typeof b.key === "string") {
+          if (ov.edits[b.key]) { delete ov.edits[b.key]; await save(ov, "撤销修改：" + describe(whReUnkey(b.key))); return json(res, 200, { ok: true }); }
+          if (ov.dels[b.key]) { delete ov.dels[b.key]; await save(ov, "撤销删除：" + describe(whReUnkey(b.key))); return json(res, 200, { ok: true }); }
+          return json(res, 404, { ok: false, error: "这条修改已经不存在了" });
+        }
+        const day = str(b.d);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || isNaN(Date.parse(day + "T00:00:00"))) return json(res, 400, { ok: false, error: "日期格式应为合法的 YYYY-MM-DD" });
+        const cur = model.records.find((r) => same(r, b)) || null;        /* 页面上现在显示的那条 */
+        const tomb = cur ? null : tombs.find((r) => same(r, b)) || null;  /* 已经被删掉的 */
+        const at = Date.now(), note = str(b.note).slice(0, 100);
+        /* 名单里原有记录的键：改过的记录显示的是改以后的值，原值在 ovFrom */
+        const srcOf = (r) => Object.assign({ d: r.d, s: r.s, p: r.p }, r.ovFrom || { m: r.m, r: r.r, n: r.n });
+        const addOf = (r) => ov.adds.find((a) => same(a, r)) || null;
+        /* 同一天同一班次里，除了自己（except）还有没有叫这个名的人 */
+        const clash = (name, except) => model.records.some((r) => r !== except && r.d === day && r.s === except.s && r.n === name);
+
+        if (op === "edit") {
+          if (!cur) return json(res, tomb ? 400 : 404, { ok: false, error: tomb ? "这个人已经被删掉了，要先恢复才能改" : "名单里没有这一条（可能刚被导入的名单改了），刷新页面再看" });
+          const to = b.to && typeof b.to === "object" ? b.to : {};
+          const nn = to.n !== undefined ? str(to.n) : cur.n, nm = to.m !== undefined ? str(to.m) : cur.m, nr = to.r !== undefined ? str(to.r) : cur.r;
+          if (!whReName(nn)) return badName();
+          if (!whReStr(nm, true)) return badStr("机台");
+          if (!whReStr(nr, true)) return badStr("岗位");
+          if (nn === cur.n && nm === cur.m && nr === cur.r) return json(res, 400, { ok: false, error: "没有改动" });
+          if (nn !== cur.n && clash(nn, cur)) return json(res, 400, { ok: false, error: "这天这个班次已经有「" + nn + "」了（一个人一天一个班次只能出现一次）" });
+          const add = addOf(cur);
+          if (add) {   /* 加的人：直接改 adds 里那一条 */
+            add.n = nn; add.m = nm; add.r = nr; add.at = at; add.by = user; add.note = note;
+            await save(ov, "修改（加的人）：" + describe(cur) + " → " + describe(add));
+            return json(res, 200, { ok: true });
+          }
+          const k = whReKey(srcOf(cur)), was = srcOf(cur);
+          const e = Object.assign({}, ov.edits[k] || {}, { at, by: user });
+          if (note) e.note = note; else delete e.note;
+          if (nn !== was.n) e.n = nn; else delete e.n;
+          if (nm !== was.m) e.m = nm; else delete e.m;
+          if (nr !== was.r) e.r = nr; else delete e.r;
+          const after = { d: was.d, s: was.s, p: was.p, m: nm, r: nr, n: nn };
+          if (e.n === undefined && e.m === undefined && e.r === undefined) { delete ov.edits[k]; await save(ov, "改回原样：" + describe(was)); }
+          else { ov.edits[k] = e; await save(ov, "修改：" + describe(was) + " → " + describe(after) + (note ? "（" + note + "）" : "")); }
+          return json(res, 200, { ok: true });
+        }
+        if (op === "add") {
+          const c = { d: day, s: str(b.s), p: str(b.p), m: str(b.m), r: str(b.r), n: str(b.n) };
+          if (!whReName(c.n)) return badName();
+          if (!whReStr(c.s)) return badStr("班次");
+          if (!whReStr(c.p)) return badStr("工序");
+          if (!whReStr(c.m, true)) return badStr("机台");
+          if (!whReStr(c.r, true)) return badStr("岗位");
+          if (!(src.days || []).some((x) => x.date === day && x.shift === c.s && x.process === c.p)) return json(res, 400, { ok: false, error: "这一天没有「" + c.p + " " + c.s + "」的名单，不能在这里加人" });
+          if (clash(c.n, c)) return json(res, 400, { ok: false, error: "这天这个班次已经有「" + c.n + "」了（一个人一天一个班次只能出现一次）" });
+          if (ov.adds.some((a) => whReKey(a) === whReKey(c))) return json(res, 400, { ok: false, error: "这个人已经加过了" });
+          const a = Object.assign({ at, by: user, note }, c);
+          ov.adds.push(a);
+          await save(ov, "加人：" + describe(a) + (note ? "（" + note + "）" : ""));
+          return json(res, 200, { ok: true });
+        }
+        if (op === "del") {
+          if (tomb) return json(res, 400, { ok: false, error: "这个人已经删掉了" });
+          if (!cur) return json(res, 404, { ok: false, error: "名单里没有这一条（可能刚被导入的名单改了），刷新页面再看" });
+          const add = addOf(cur);
+          if (add) { ov.adds.splice(ov.adds.indexOf(add), 1); await save(ov, "删掉（加的人）：" + describe(add)); return json(res, 200, { ok: true }); }
+          const k = whReKey(srcOf(cur)), was = srcOf(cur);
+          ov.dels[k] = { at, by: user, note };
+          delete ov.edits[k];
+          await save(ov, "删掉：" + describe(was) + (note ? "（" + note + "）" : ""));
+          return json(res, 200, { ok: true });
+        }
+        if (op === "undo") {
+          if (cur) {
+            const add = addOf(cur);
+            if (add) { ov.adds.splice(ov.adds.indexOf(add), 1); await save(ov, "撤销加人：" + describe(add)); return json(res, 200, { ok: true }); }
+            const k = whReKey(srcOf(cur));
+            if (ov.edits[k]) { delete ov.edits[k]; await save(ov, "撤销修改：" + describe(srcOf(cur))); return json(res, 200, { ok: true }); }
+            return json(res, 400, { ok: false, error: "这条记录没有人工修改" });
+          }
+          if (tomb) { const k = whReKey(tomb); delete ov.dels[k]; await save(ov, "撤销删除：" + describe(tomb)); return json(res, 200, { ok: true }); }
+          return json(res, 404, { ok: false, error: "名单里没有这一条" });
+        }
+        return json(res, 400, { ok: false, error: "op 应为 edit / add / del / undo" });
+      } catch (e) { return json(res, 500, { ok: false, error: String((e && e.message) || e) }); }
     }
 
     /* 每日出勤名单「管理岗」的定员 / 在岗名单（意见 #7）。服务管理岗卡片、当日 KPI 汇报框和「标准工时核对」里的「管理岗 · 全天」一行，
