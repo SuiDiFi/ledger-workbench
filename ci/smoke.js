@@ -2002,6 +2002,78 @@ function checkComposed(name, viewFile, engineFile, body) {
       && audit.logs.some((l) => l.action === "token_create" && String(l.detail || "").includes("可导入板块: " + ["weigh", "kaoqin", "kaoqinwarn"].map(impName).join(" / ")))
       && audit.logs.some((l) => l.action === "token_scopes" && String(l.detail || "").includes("新增：" + REG.byId("badge").name)))
       ok("审计日志记录了令牌与导入操作（令牌按板块名记录）"); else fail("audit log", JSON.stringify(audit).slice(0, 200));
+
+    /* ===== 岗位明细的人工修改（用户 2026-12-10）：管理员在每日出勤名单的岗位明细里改姓名 / 加减人 / 换机台 / 改岗位，
+       另存 workhour_roster_edit_v1，读取时套在名单上（导入名单不会盖掉）；只许管理员；对不上记待核实；可以撤销 ===== */
+    {
+      const re = (b) => jpost("/api/workhour/roster-edit", b);
+      const data = async () => jget("/api/workhour/data");
+      const keyOf = (r) => [r.d, r.s, r.p, r.m, r.r, r.n].join("|");
+      const pos = (r) => ({ d: r.d, s: r.s, p: r.p, m: r.m, r: r.r, n: r.n });
+      const before = await data();
+      const recs0 = before.records.map(keyOf).sort();
+      const pick = before.records.find((r) => r.d === before.window.to && r.r !== "组长") || before.records[before.records.length - 1];
+      const mates = before.records.filter((r) => r !== pick && r.d === pick.d && r.s === pick.s && r.n !== pick.n);
+      const other = mates[0], third = mates[1] || null;
+      const e1 = await re(Object.assign({ op: "edit", to: { n: "测试改名" } }, pos(pick)));
+      const D1 = await data(), r1 = D1.records.find((r) => r.n === "测试改名");
+      const a1 = await re({ op: "add", d: pick.d, s: pick.s, p: pick.p, m: pick.m, r: "学徒", n: "测试加人" });
+      const D2 = await data(), a2 = D2.records.find((r) => r.n === "测试加人");
+      const m1 = await re(Object.assign({ op: "edit", to: { m: "", r: "辅助岗" } }, pos(r1 || pick)));
+      const D3 = await data(), r3 = D3.records.find((r) => r.n === "测试改名");
+      const d1 = other ? await re(Object.assign({ op: "del" }, pos(other))) : { ok: true };
+      const D4 = await data(), t1 = other ? D4.rosterTombs.find((t) => t.n === other.n && t.d === other.d && t.s === other.s) : { ok: true };
+      const bads = [
+        [{ op: "add", d: "2099-13-45", s: pick.s, p: pick.p, m: "", r: "学徒", n: "甲" }, "日期不合法"],
+        [{ op: "add", d: pick.d, s: pick.s, p: pick.p, m: "", r: "学徒", n: "" }, "空姓名"],
+        [{ op: "add", d: pick.d, s: pick.s, p: pick.p, m: "", r: "学徒", n: "甲".repeat(21) }, "姓名太长"],
+        [{ op: "add", d: pick.d, s: pick.s, p: pick.p, m: "", r: "学徒", n: "张三、李四" }, "几个人写在一起"],
+        [{ op: "add", d: pick.d, s: pick.s, p: "不存在的工序", m: "", r: "学徒", n: "丙" }, "不存在的工序班次"],
+        [{ op: "add", d: pick.d, s: pick.s, p: pick.p, m: pick.m, r: "学徒", n: "测试加人" }, "重复加人"],
+        [{ op: "add", d: pick.d, s: pick.s, p: pick.p, m: pick.m, r: "学徒", n: "测试改名" }, "和已有的人重名"],
+        [{ op: "edit", d: pick.d, s: pick.s, p: pick.p, m: r3 ? r3.m : pick.m, r: r3 ? r3.r : pick.r, n: "测试改名", to: {} }, "什么都没改"],
+        [{ op: "edit", d: pick.d, s: pick.s, p: pick.p, m: pick.m, r: pick.r, n: pick.n, to: { n: "丁" } }, "改一条不存在的记录"],
+        [{ op: "nope", d: pick.d, s: pick.s, p: pick.p, m: pick.m, r: pick.r, n: pick.n }, "不认识的 op"],
+      ];
+      if (third) bads.push([{ op: "edit", d: pick.d, s: pick.s, p: pick.p, m: r3 ? r3.m : pick.m, r: r3 ? r3.r : pick.r, n: "测试改名", to: { n: third.n } }, "改成别人已有的名字"]);
+      const badRes = []; for (const [b, name] of bads) { const r = await re(b); if (r.ok !== false || !r.error) badRes.push(name + " → " + JSON.stringify(r).slice(0, 80)); }
+      const vw = await fetch(BASE + "/api/workhour/roster-edit", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, vwH), body: JSON.stringify({ op: "add", d: pick.d, s: pick.s, p: pick.p, m: "", r: "学徒", n: "只读加的人" }) });
+      const vwData = await (await fetch(BASE + "/api/workhour/data", { headers: vwH })).json();
+      const u1 = await re(Object.assign({ op: "undo" }, pos(a2)));            // 撤销加的人
+      const u2 = await re(Object.assign({ op: "undo" }, pos(r3)));            // 撤销修改
+      const u3 = other ? await re(Object.assign({ op: "undo" }, pos(other))) : { ok: true };   // 撤销删除
+      const D5 = await data();
+      const same = JSON.stringify(D5.records.map(keyOf).sort()) === JSON.stringify(recs0) && D5.rosterTombs.length === 0;
+      // 对不上：先改一条，再把名单里那条的姓名换掉重新导入 → ovlost；按键撤销 → 不再提示；把名单导回原样
+      let lost = { skip: true };
+      try {
+        const rawVal = (await lsVal("kaoqinwarn_data_v1")) || "";
+        const doc = rawVal.trim().startsWith("{") ? JSON.parse(rawVal) : JSON.parse(Buffer.from(rawVal, "base64").toString("utf8"));
+        const row = (doc.detail || []).find((x) => Array.isArray(x) && x[0] === pick.d && x[2] === pick.s && x[3] === pick.p && x[6] === pick.raw && x[5] === pick.r);
+        if (row) {
+          const e4 = await re(Object.assign({ op: "edit", to: { n: "测试改名2" } }, pos(pick)));
+          row[6] = pick.raw + "乙";
+          await jpost("/api/kaoqin-warn/import", doc);
+          const D6 = await data(), it = D6.issues.find((i) => i.t === "ovlost");
+          const u4 = it ? await re({ op: "undo", key: it.key }) : null;
+          const D7 = await data();
+          row[6] = pick.raw;
+          await jpost("/api/kaoqin-warn/import", doc);
+          const D8 = await data();
+          lost = { e4: e4.ok, found: !!it, key: !!(it && it.key), u4: !!(u4 && u4.ok), gone: !D7.issues.some((i) => i.t === "ovlost"), restored: JSON.stringify(D8.records.map(keyOf).sort()) === JSON.stringify(recs0) };
+        }
+      } catch (e) { lost = { err: e.message }; }
+      const audit8 = await jget("/api/admin/audit?limit=400");
+      if (e1.ok && r1 && r1.ov === "edit" && r1.ovFrom && r1.ovFrom.n === pick.n && !D1.records.some((x) => x.n === pick.n && x.d === pick.d && x.s === pick.s && x.p === pick.p && x.m === pick.m)
+        && D1.canEditRoster === true && a1.ok && a2 && a2.ov === "add" && a2.r === "学徒"
+        && m1.ok && r3 && r3.m === "" && r3.r === "辅助岗" && r3.ovFrom.n === pick.n
+        && (!other || (d1.ok && t1 && !D4.records.some((x) => x.n === other.n && x.d === other.d && x.s === other.s && x.p === other.p && x.m === other.m && x.r === other.r)))
+        && !badRes.length && vw.status === 403 && vwData.canEditRoster === false && u1.ok && u2.ok && u3.ok && same
+        && (lost.skip || (lost.e4 && lost.found && lost.key && lost.u4 && lost.gone && lost.restored))
+        && audit8.logs.some((l) => l.action === "workhour_roster_edit"))
+        ok("岗位明细人工修改：POST /api/workhour/roster-edit 改姓名 / 改机台岗位 / 加人 / 删人，数据跟着变（改的带原值、删的进 rosterTombs）；" + bads.length + " 种不合法写法 400；只读账号 403、canEditRoster=false；撤销全部回到原样；名单变了以后记 ovlost、按键撤销；记审计");
+      else fail("roster edit", JSON.stringify({ e1, r1: r1 && { ov: r1.ov, from: r1.ovFrom }, a1, a2: a2 && { ov: a2.ov, r: a2.r }, m1, r3: r3 && { m: r3.m, r: r3.r }, d1, t1: !!t1, badRes, vw: vw.status, vwCan: vwData.canEditRoster, can: D1.canEditRoster, u1, u2, u3, same, lost, audit: audit8.logs.some((l) => l.action === "workhour_roster_edit") }).slice(0, 1200));
+    }
   } catch (e) {
     failed++;
     console.log("FAIL " + e.message);

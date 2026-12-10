@@ -122,6 +122,18 @@
   .nmfix{border-bottom:1px dotted #2563eb;cursor:help}
   .nmsus{color:#b45309;font-weight:600;cursor:help}
   .tagnew{display:inline-block;padding:0 5px;border-radius:8px;background:#EDE7F6;color:#5b21b6;font-size:11px;line-height:16px;vertical-align:1px}
+  /* 岗位明细的人工修改：标记 改 / 加 / 删，改过的格子淡橙，管理员能点的格子 */
+  .ovtag{display:inline-block;padding:0 4px;border-radius:7px;font-size:10.5px;line-height:15px;font-weight:600;vertical-align:1px;margin-left:3px;white-space:nowrap}
+  .ovtag.edit{background:#FDEBD3;color:#9A4E00}
+  .ovtag.add{background:#E3EDFF;color:#1D4ED8}
+  .ovtag.del{background:#EDEFF2;color:#5A6B85}
+  td.re,.ovtag[data-act]{cursor:pointer}
+  td.re:hover{background:#FFF7E6}
+  td.ovch{background:#FFF1DC}
+  .ovdel{color:#9aa4b2}
+  .rebtn{margin-left:6px;padding:0 7px;font-size:11px;line-height:18px}
+  .relegend{flex-wrap:wrap;row-gap:4px}
+  .dialog select{padding:6px 8px;border:1px solid #d6dde6;border-radius:6px;font-size:13.5px;font-family:inherit;background:#fff;color:inherit}   /* 弹窗里的下拉框（如机台）跟输入框一个样子 */
   .mname{font-size:11px;color:#9aa4b2;margin-left:5px}
   /* 管理岗卡片上的在岗人名与按钮（意见 #7） */
   .mgfoot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:5px}
@@ -279,9 +291,10 @@ const WEEK=['周一','周二','周三','周四','周五','周六','周日'];
 const VIEW_NAME={kpi:'标准工时核对',detail:'超工时明细','kaoqin-warn':'加班管控'};
 const STATE_NAME={normal:'正常',remind:'提醒',rest:'待安排休息',limit:'超限上班'};
 const STATE_RANK={normal:0,remind:1,rest:2,limit:3};
-const ISSUE_NAME={placeholder:'占位行',dup:'重复行',double:'同日双班',variant:'疑似同名异写',namefix:'姓名已校准',namesus:'姓名对不上名单',badname:'不是姓名',newface:'新员工',munknown:'机台不在表里',mconflict:'一台机多个主手'};
-const ISSUE_RANK={namesus:0,badname:1,newface:2,mconflict:3,munknown:4,placeholder:5,dup:6,double:7,variant:8};
+const ISSUE_NAME={placeholder:'占位行',dup:'重复行',double:'同日双班',variant:'疑似同名异写',namefix:'姓名已校准',namesus:'姓名对不上名单',badname:'不是姓名',newface:'新员工',munknown:'机台不在表里',mconflict:'一台机多个主手',ovlost:'人工修改对不上',ovdup:'人工修改后重名'};
+const ISSUE_RANK={namesus:0,ovlost:0.5,badname:1,ovdup:1.5,newface:2,mconflict:3,munknown:4,placeholder:5,dup:6,double:7,variant:8};
 let SHOW_FIX=false;          // 「姓名已校准」是说明不是问题，默认收起
+let RE_CAN=false,RE_TOMBS=[],RE_LIST=[];   // 岗位明细的人工修改：当前账号能不能改（管理员）、被删掉的人、这张岗位明细表里可点的条目（下标 → 位置）
 let MID_RANK={},MID_NAME={},MULTI_OK=new Set(),AUTO=new Set();   // 机台名称对照（服务端的 KQ_MACHINES）、不算多个主手的机台、系统自动录入考勤统计的新员工
 
 const $=id=>document.getElementById(id);
@@ -326,6 +339,7 @@ async function load(){
     REC={};
     for(const r of M.records){const pd=REC[r.n]=REC[r.n]||{};(pd[r.d]=pd[r.d]||[]).push(r)}
     MID_RANK={};MID_NAME={};MULTI_OK=new Set(M.multiOk||[]);AUTO=new Set(M.people.filter(p=>p.auto).map(p=>p.name));
+    RE_CAN=!!M.canEditRoster;RE_TOMBS=Array.isArray(M.rosterTombs)?M.rosterTombs:[];
     for(const [proc,list] of Object.entries(M.machines||{}))list.forEach(([mid,name],i)=>{MID_RANK[proc+'|'+mid]=i;MID_NAME[mid]=name});
     enrollCheck();
   }
@@ -356,7 +370,8 @@ async function enrollNow(name){
   else toast('操作失败：'+((r&&r.error)||'服务器没响应'),true);
 }
 /* 每日出勤名单里的一个姓名：校准过的标虚线（停上去看原写法），对不上的标黄，考勤统计里没有的标「新」 */
-function nmCell(e){
+function nmCell(e){return (e.tomb?'':nmBase(e))+reTag(e)}   // 被删的人：名字只在灰色划掉的那一处（导出时连它一起去掉），不再另写一遍
+function nmBase(e){
   let h=esc(e.name);
   if(e.nst==='fix'||e.nst==='alias')return '<span class="nmfix" title="名单原写法：'+esc(e.raw)+'（已按考勤名单校准）">'+h+'</span>';
   if(e.nst==='suspect')return '<span class="nmsus" title="考勤名单里对不上，像是写错了；相近的有：'+esc(e.near.join('、'))+'">⚠ '+h+'</span>';
@@ -1058,6 +1073,7 @@ function renderDetail(){
         const fx=(raw,to,txt)=>'<button type="button" class="btn sm ghost" data-act="namefix" data-name="'+esc(raw)+'" data-to="'+esc(to||'')+'" title="打开「人名更正」：先看会动哪些地方，确认了才改">'+txt+'</button>';
         if(i.t==='variant')act='<div style="margin-top:4px;white-space:nowrap">'+fx(i.n,i.n2,'「'+esc(i.n)+'」其实是他')+' '+fx(i.n2,i.n,'「'+esc(i.n2)+'」其实是他')+'</div>';
         else if(i.t==='namesus')act=(i.near&&i.near.length?'<div style="margin-top:4px;white-space:nowrap"><select class="aliasSel" aria-label="选择是名单里的谁">'+i.near.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select> <button type="button" class="btn sm" data-act="aliasOk" data-name="'+esc(i.n)+'">确定是他</button></div>':'')+'<div style="margin-top:4px">'+fx(i.n,'','更正这个名字…')+'</div>';
+        else if(i.t==='ovlost'&&RE_CAN)act='<div style="margin-top:4px"><button type="button" class="btn sm ghost" data-act="reundokey" data-i="'+M.issues.indexOf(i)+'">撤销这条修改</button></div>';
         else if(i.t==='newface')act=(i.enroll?'':'<div style="margin-top:4px"><button type="button" class="btn sm" data-act="enrollNow" data-name="'+esc(i.n)+'">现在录入考勤统计</button></div>')+'<div style="margin-top:4px">'+fx(i.n,'','这个名字写错了？更正')+'</div>';
         return '<tr><td><span class="tag '+(i.t==='variant'||i.t==='namesus'||i.t==='newface'||i.t==='namefix'?'rest':'remind')+'">'+ISSUE_NAME[i.t]+'</span></td><td>'+(i.d?md(i.d):'—')+'</td><td class="nm">'+esc(i.n)+(i.n2?' → '+esc(i.n2):'')+'</td><td>'+esc(i.p||'')+(i.s?' / '+esc(i.s):'')+'</td><td class="lt" style="white-space:normal;text-align:left">'+issueText(i)+act+'</td></tr>';
       }).join('')
@@ -1089,6 +1105,8 @@ function issueText2(i){
   }
   if(i.t==='munknown')return '「'+esc(i.m)+'」不在机台名称对照表里（'+esc(i.p)+' '+i.c+' 行，如 '+esc(i.n)+'），请核对群里的原话';
   if(i.t==='mconflict')return i.list.map(x=>esc(x.m)+' 有 '+x.ns.length+' 个主手：'+esc(x.ns.join('、'))+'；可能有一位是来学习的助手，请核对岗位写法（如改成「学徒」）').join('。');
+  if(i.t==='ovlost')return '管理员改过（或删过）名单里的「'+esc(i.n)+'」这一条，现在找不到了（'+esc(i.d)+' '+esc(i.s)+' '+esc(i.p)+(i.m?' '+esc(i.m):'')+(i.r?' '+esc(i.r):'')+'）：名单后来变了，这条修改现在没有生效。到每日出勤名单里按现在的写法重改，或者撤销它';
+  if(i.t==='ovdup')return '人工修改以后，「'+esc(i.n)+'」在 '+esc(i.d)+' '+esc(i.s)+' 出现了两条（'+esc(i.p)+'），按先出现的一条计，请核对哪一条是对的';
   return '';
 }
 
@@ -1187,17 +1205,123 @@ function mgCardHtml(date){
   return '<div class="card" id="mgCard" style="cursor:default"><div class="lbl" style="display:flex;justify-content:space-between"><span><b>管理岗</b></span><span>全厂 · 计工时</span></div>'+MG_ROLES.map(block).join('')+'</div>';
 }
 
+/* ---------- 岗位明细的人工修改（用户 2026-12-10：「岗位明细表可编辑：改姓名、能加减人、换机台」「改了一直有效」「管理由能改」「改过的格子要标出来」） ----------
+   只许管理员改（M.canEditRoster，服务端判的）；改的东西另存一层（server.js 的 WH_RE_KEY），读取时套在名单上，所以导入名单不会把它盖掉。
+   表里的标记：「改」「加」「删」（被删的人灰色划掉、留在原来的位置），改过的格子淡橙；管理员点格子或标记开弹窗，能改、删、撤销；
+   每台机一行末尾有「加人」。岗位也顺带能改（用户举的例子：两个「主手」里其实一位是来学习的助手）。 */
+function reAttr(e){return RE_CAN&&e&&e.ri!==undefined?' data-act="reedit" data-i="'+e.ri+'"':''}   // 能点：开修改弹窗
+function reCh(e,f){return !!(e&&e.ov==='edit'&&e.ovFrom&&e.ovFrom[f]!==e[f])}                      // 这一格是不是被改过
+function reAddBtn(x,date,m){return RE_CAN?'<button type="button" class="btn sm ghost rebtn" data-act="readd" data-d="'+date+'" data-s="'+esc(x.s)+'" data-p="'+esc(x.p)+'" data-m="'+esc(m==='—'?'':m)+'" title="在这里加一个人">加人</button>':''}
+function reReg(e,s,p){e.ri=RE_LIST.length;RE_LIST.push({d:F.day,s,p,m:e.machine==='—'?'':(e.machine||''),r:e.role||'',n:e.name,tomb:!!e.tomb});return e}
+function reTombs(date,s,p){return RE_TOMBS.filter(t=>t.d===date&&t.s===s&&t.p===p)}
+function reRoles(){return [...new Set(M.records.map(r=>r.r).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh'))}
+// 这道工序能选的机台：机台名称对照表里的 + 名单里出现过的
+function reMachs(p){
+  const out=[];
+  for(const [mid] of (M.machines||{})[p]||[])if(mid&&!out.includes(mid))out.push(mid);
+  for(const r of M.records)if(r.p===p&&r.m&&!out.includes(r.m))out.push(r.m);
+  return out;
+}
+function reMachSel(p,cur){
+  const ms=reMachs(p);
+  return '<select id="reMach" style="max-width:230px"><option value="">—（不挂机台，如 组长 / 辅助）</option>'+ms.map(m=>'<option value="'+esc(m)+'"'+(m===cur?' selected':'')+'>'+esc(m)+'</option>').join('')+(cur&&!ms.includes(cur)?'<option value="'+esc(cur)+'" selected>'+esc(cur)+'</option>':'')+'</select>';
+}
+// 标记：改 / 加 / 删（鼠标停上去看谁、什么时候、从什么改成什么）
+function reTag(e){
+  if(!e||(!e.ov&&!e.tomb))return '';
+  const kind=e.tomb?'del':e.ov,txt=kind==='del'?'删':(kind==='edit'?'改':'加'),f=e.ovFrom||{};
+  const tip=(kind==='del'?'管理员删掉的人（不计工时）':'管理员手工'+(kind==='edit'?'改过':'加的')+'的人')+'：'+e.name
+    +(kind==='edit'?'；原名单 '+(f.r||'—')+' · '+(f.m||'—')+' · '+f.n:'')
+    +(e.ovBy?'；'+e.ovBy+' '+(fmtTsLocal(e.ovAt)||''):'')+(e.ovNote?'；备注：'+e.ovNote:'')
+    +(RE_CAN?'；点一下可以修改或撤销':'');
+  return (kind==='del'?'<s class="ovdel">'+esc(e.name)+'</s> ':'')+'<b class="ovtag '+kind+'"'+reAttr(e)+' title="'+esc(tip)+'">'+txt+'</b>';
+}
+// 保存：成功后重新拉数据，还停在每日出勤名单；返回错误文字（空 = 成功）
+async function rePost(body){
+  try{
+    const r=await fetch('/api/workhour/roster-edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j=await r.json();
+    if(!j||!j.ok)return (j&&j.error)||('保存失败（HTTP '+r.status+'）');
+    DMODE='day';CUR='detail';
+    await load();
+    return '';
+  }catch(e){return e.message||'保存失败'}
+}
+function reFields(c){
+  return '<div class="row"><span>姓名</span><span><input id="reName" data-nc value="'+esc(c.n)+'" maxlength="20" autocomplete="off" style="width:170px" placeholder="打姓或名，可以从名单里选"></span></div>'
+    +'<div class="row"><span>岗位</span><span><input id="reRole" list="reRoles" value="'+esc(c.r)+'" maxlength="20" style="width:150px"><datalist id="reRoles">'+reRoles().map(x=>'<option value="'+esc(x)+'">').join('')+'</datalist></span></div>'
+    +'<div class="row"><span>机台 / 类别</span><span>'+reMachSel(c.p,c.m)+'</span></div>'
+    +'<div class="row"><span>备注</span><input id="reNote" maxlength="100" placeholder="可不填，如：来学习的助手"></div>';
+}
+function reVals(){return {nn:$('reName').value.trim(),nr:$('reRole').value.trim(),nm:$('reMach').value,note:$('reNote').value.trim()}}
+// 修改弹窗（点格子或标记）：被删的人只给「恢复」
+function reOpen(i){
+  const c=RE_LIST[i];if(!c||!RE_CAN)return;
+  const head='<div class="row"><span>日期 · 班次</span><span>'+c.d+' '+weekday(c.d)+' · '+esc(c.p)+' '+esc(c.s)+(c.m?' · '+esc(c.m):'')+'</span></div>';
+  if(c.tomb){
+    showDialog('恢复 · '+esc(c.n),head+'<div class="row"><span>状态</span><span>管理员删掉的人（灰色划掉，不计工时）</span></div>','恢复以后照名单原来的样子显示和计算。','恢复',
+      async()=>{const err=await rePost({op:'undo',d:c.d,s:c.s,p:c.p,m:c.m,r:c.r,n:c.n});if(!err)toast('已恢复 '+c.n);return err});
+    return;
+  }
+  const rec=M.records.find(r=>r.d===c.d&&r.s===c.s&&r.p===c.p&&r.m===c.m&&r.r===c.r&&r.n===c.n)||null;
+  showDialog('修改 · '+esc(c.n),head+reFields(c)
+    +'<div class="row"><span></span><span><button type="button" class="btn sm ghost" onclick="reDel('+i+')">删掉这个人</button>'+(rec&&rec.ov?' <button type="button" class="btn sm ghost" onclick="reUndo('+i+')">撤销这次修改</button>':'')+'</span></div>',
+    rec&&rec.ovFrom?('原名单：'+(rec.ovFrom.r||'—')+' · '+(rec.ovFrom.m||'—')+' · '+rec.ovFrom.n+'。改了以后一直有效，以后导入名单也不会被盖掉。'):'改了以后一直有效，以后导入名单也不会被盖掉；同一天同一班次不能有重名的人。',
+    '保存',
+    async()=>{
+      const v=reVals();
+      if(!v.nn)return '请填写姓名';
+      if(v.nn===c.n&&v.nr===c.r&&v.nm===c.m)return '没有改动';
+      const to={};if(v.nn!==c.n)to.n=v.nn;if(v.nr!==c.r)to.r=v.nr;if(v.nm!==c.m)to.m=v.nm;
+      const err=await rePost(Object.assign({op:'edit',d:c.d,s:c.s,p:c.p,m:c.m,r:c.r,n:c.n,to},v.note?{note:v.note}:{}));
+      if(!err)toast('已保存');return err;
+    });
+}
+// 加人弹窗（每台机一行末尾的「加人」）
+function reAdd(d,s,p,m){
+  if(!RE_CAN)return;
+  showDialog('加人 · '+d+' '+esc(p)+' '+esc(s)+(m?' · '+esc(m):''),reFields({d,s,p,m:m||'',r:'主手',n:''}),'加的人记在 '+d+' 这一班，一直有效（以后导入名单也不会被盖掉）；同一天同一班次不能有重名的人。','加人',
+    async()=>{
+      const v=reVals();
+      if(!v.nn)return '请填写姓名';
+      if(!v.nr)return '请填写岗位';
+      const err=await rePost(Object.assign({op:'add',d,s,p,m:v.nm,r:v.nr,n:v.nn},v.note?{note:v.note}:{}));
+      if(!err)toast('已加 '+v.nn);return err;
+    });
+}
+function rec0(M,c){return M.records.find(r=>r.d===c.d&&r.s===c.s&&r.p===c.p&&r.m===c.m&&r.r===c.r&&r.n===c.n)||null}
+function reDel(i){
+  const c=RE_LIST[i];if(!c||!RE_CAN)return;
+  showDialog('删掉这个人 · '+esc(c.n),'<div class="row"><span>日期 · 班次</span><span>'+c.d+' '+esc(c.p)+' '+esc(c.s)+(c.m?' · '+esc(c.m):'')+'</span></div><div class="row"><span>岗位</span><span>'+esc(c.r||'—')+'</span></div><div class="row"><span>备注</span><input id="reNote" maxlength="100" placeholder="可不填，如：报重了"></div>',
+    (rec0(M,c)&&rec0(M,c).ov==='add'?'这个人是加进去的，删掉就等于不加（表里不再出现）。':'删掉以后这一天这一班就不算他（工时、人数都少一个），表里灰色划掉；可以随时恢复。'),'删掉',
+    async()=>{const err=await rePost(Object.assign({op:'del',d:c.d,s:c.s,p:c.p,m:c.m,r:c.r,n:c.n},$('reNote').value.trim()?{note:$('reNote').value.trim()}:{}));if(!err)toast('已删掉 '+c.n);return err});
+}
+function reUndo(i){
+  const c=RE_LIST[i];if(!c||!RE_CAN)return;
+  showDialog('撤销 · '+esc(c.n),'<div class="row"><span>要撤销的是</span><span>'+c.d+' '+esc(c.p)+' '+esc(c.s)+' · '+esc(c.n)+'</span></div>','撤销以后照名单原来的样子显示和计算。','撤销',
+    async()=>{const err=await rePost({op:'undo',d:c.d,s:c.s,p:c.p,m:c.m,r:c.r,n:c.n});if(!err)toast('已撤销');return err});
+}
+// 「数据待核实 › 人工修改对不上」里的撤销：那条修改已经对不上名单里的记录，按键撤
+function reUndoKey(i){
+  const it=M.issues[i];if(!it||it.t!=='ovlost'||!RE_CAN)return;
+  showDialog('撤销这条修改 · '+esc(it.n),'<div class="row"><span>要撤销的是</span><span>'+esc(it.d||'')+' '+esc(it.p||'')+' '+esc(it.s||'')+' · '+esc(it.n)+'（'+(it.what==='del'?'当时删掉的':'当时改过的')+'）</span></div>','这条修改已经对不上名单里的记录，撤销以后就不再提示。','撤销',
+    async()=>{const err=it.key?await rePost({op:'undo',key:it.key}):'找不到这条修改';if(!err)toast('已撤销');return err});
+}
+
 // 每日出勤名单：沿用原 KPI 页的版式 —— 工序卡片（实际 / 定员）+ 按 Excel 样板排的岗位明细
 function dayView(){
   const date=F.day;
   if(!date)return '<div class="box empty">没有日期数据</div>';
   const a=aggRange(date,date,true);   // 管理岗不做成这里的工序卡、不进岗位明细的工序块（下面有自己的卡片和一行），工时在「标准工时核对」里算
   // 搜索只影响名单里显示哪些人，卡片上的实际人数仍按全部名单算
-  const rows=Object.keys(a).sort(keyCmp).map(k=>({x:a[k],entries:(a[k].days[date]?a[k].days[date].recs:[]).map(r=>({name:r.n,role:r.r,machine:r.m,nst:r.nst||'',raw:r.raw||r.n,near:r.near||[],auto:AUTO.has(r.n)}))}));
+  const rows=Object.keys(a).sort(keyCmp).map(k=>({x:a[k],entries:(a[k].days[date]?a[k].days[date].recs:[]).map(r=>({name:r.n,role:r.r,machine:r.m,nst:r.nst||'',raw:r.raw||r.n,near:r.near||[],auto:AUTO.has(r.n),ov:r.ov||'',ovFrom:r.ovFrom||null,ovBy:r.ovBy||'',ovAt:r.ovAt||0,ovNote:r.ovNote||''}))}));
   const shown=rows.map(r=>({x:r.x,entries:r.entries.filter(e=>hitRec({n:e.name,r:e.role,m:e.machine}))}));
+  for(const t of RE_TOMBS){if(t.d!==date||(F.proc&&t.p!==F.proc)||(F.shift&&t.s!==F.shift)||rows.some(r=>r.x.s===t.s&&r.x.p===t.p))continue;rows.push({x:{p:t.p,s:t.s,days:{},rangeDays:1},entries:[]})}   // 这一天整块的人都被删掉的工序班次也列出来（只剩灰色划掉的人），不然没法恢复
   let h='<div class="bar" style="background:#fff;border:1px solid #e2e7ee;border-radius:10px;padding:10px 14px;margin-bottom:12px"><label>日期 <select id="daySel" onchange="F.day=this.value;renderDetail()">'+M.dates.map(d=>'<option value="'+d+'"'+(d===date?' selected':'')+'>'+d+' '+weekday(d)+'</option>').join('')+'</select></label><span class="meta">'+date+' '+weekday(date)+' · 共 '+rows.length+' 个工序班次</span><span style="flex:1"></span><button type="button" class="btn sm ghost" data-act="namefix" title="群里报错、认错的名字，管理员在这里改一次，各处都跟着对">人名更正</button><button type="button" class="btn sm ghost" data-act="namefixlog" title="更正记录和姓名对照表">更正记录</button></div>';
   if(!rows.length)return h+'<div class="box empty">该日期在当前筛选条件下没有出勤数据</div>';
   rows.sort((b,c)=>pRank(b.x.p)-pRank(c.x.p)||sRank(b.x.s)-sRank(c.x.s));
+  RE_LIST=[];
+  for(const r of rows)for(const e of r.entries)reReg(e,r.x.s,r.x.p);   // 岗位明细里能点的条目
   // 一个工序一张卡，白班/夜班上下排列（各自定员、实际、学徒、汇总）
   const byProc={};
   for(const r of rows)(byProc[r.x.p]=byProc[r.x.p]||[]).push(r);
@@ -1237,8 +1361,8 @@ function dayView(){
   const roleRank=r=>{const i=ROLE_ORDER.indexOf(String(r||'').trim());return i<0?ROLE_ORDER.length:i};
   const byRoleOrder=es=>es.map((e,i)=>({e,i})).sort((a,b)=>roleRank(a.e.role)-roleRank(b.e.role)||a.i-b.i).map(x=>x.e);
   const keyOf=x=>qkey(x.p,x.s);
-  const leaders={};
-  for(const r of rows)for(const e of r.entries)if(e.role==='组长'&&(!e.machine||e.machine==='—'))leaders[keyOf(r.x)]=leaders[keyOf(r.x)]||e.name;
+  const leaders={},leadTomb={};
+  for(const r of rows)for(const e of r.entries)if(e.role==='组长'&&(!e.machine||e.machine==='—'))leaders[keyOf(r.x)]=leaders[keyOf(r.x)]||e;
   const blocks=[];
   for(const r of rows){
     const gm=new Map(),aux=[];
@@ -1249,11 +1373,18 @@ function dayView(){
       if(!gm.has(m))gm.set(m,[]);
       gm.get(m).push(e);
     }
+    for(const tb of reTombs(date,r.x.s,r.x.p)){ // 被管理员删掉的人留在原来的位置，灰色划掉
+      if(!hitRec({n:tb.n,r:tb.r,m:tb.m||''}))continue;   // 搜索时和名单里的人一样按条件显示
+      const e=reReg(Object.assign({},tb,{tomb:true,name:tb.n,role:tb.r,machine:tb.m||'—'}),r.x.s,r.x.p);
+      if(e.role==='组长'&&!tb.m)leadTomb[keyOf(r.x)]=leadTomb[keyOf(r.x)]||e;
+      else if(AUX.includes(e.role))aux.push(e);
+      else{if(!gm.has(e.machine))gm.set(e.machine,[]);gm.get(e.machine).push(e)}
+    }
     const machines=[];
     for(const [m,es] of gm)if(es.length)machines.push({machine:m,es:byRoleOrder(es)});
     machines.sort((u,v)=>mRank(r.x.p,u.machine)-mRank(r.x.p,v.machine)||u.machine.localeCompare(v.machine,'en'));   // 按机台名称对照表的顺序排，对不上的排最后
     if(!machines.length&&!aux.length)continue;
-    blocks.push({x:r.x,leader:leaders[keyOf(r.x)]||'',machines,aux:byRoleOrder(aux)});
+    blocks.push({x:r.x,leader:(leaders[keyOf(r.x)]||{}).name||'',leadEnt:leaders[keyOf(r.x)]||null,leadTomb:leadTomb[keyOf(r.x)]||null,machines,aux:byRoleOrder(aux)});
   }
   let maxCols=0;
   for(const b of blocks){for(const g of b.machines)maxCols=Math.max(maxCols,g.es.length);maxCols=Math.max(maxCols,b.aux.length)}
@@ -1266,39 +1397,42 @@ function dayView(){
     +(nSus?'；<span class="nmsus">⚠ 黄色</span> '+nSus+' 处考勤名单里对不上，要在「超工时明细 › 数据待核实」里指定':'')
     +(nNew?'；<b class="tagnew">新</b> '+nNew+' 处考勤统计里没有这个人（新员工）':'')
     +'；机台后的 <span style="color:#b45309">ⓘ</span> = 这一班记了两个「主手」（常见是一位来学习的助手），点一下看名字，按需改岗位写法</div>';
+  // 岗位明细的人工修改：图例（有人改过、或者当前账号能改时才显示）
+  if(RE_CAN||ent.some(e=>e.ov)||RE_TOMBS.some(e=>e.d===date))h+='<div class="note relegend"><span><b class="ovtag edit">改</b> 管理员改过（淡橙的格是被改的）</span><span><b class="ovtag add">加</b> 管理员加的</span><span><b class="ovtag del">删</b> 管理员删掉的（灰色划掉，不计）</span><span>人工修改一直有效，以后导入名单也不会被盖掉'+(RE_CAN?'；点格子或标记可以修改、撤销，每台机一行末尾可以加人':'')+'</span></div>';
   let t='<thead><tr><th>工序</th><th>类别</th><th>岗位</th><th class="nm">姓名</th>';
   for(let i=1;i<maxCols;i++)t+='<th>岗位</th><th class="nm">姓名</th>';
   t+='<th>备注</th></tr></thead><tbody>';
   for(const b of blocks){
     const tag=esc(b.x.p)+'<span style="color:#9aa4b2;font-size:11px;margin-left:5px">'+esc(b.x.s)+'</span>';
     const rest=maxCols>1?'<td colspan="'+(2*(maxCols-1))+'"></td>':'';
-    t+='<tr style="background:#fff8e6;border-top:2px solid #d6b656"><td>'+tag+'</td><td>组长</td><td>—</td><td class="nm">'+esc(b.leader||'—')+'</td>'+rest+'<td></td></tr>';
+    t+='<tr style="background:#fff8e6;border-top:2px solid #d6b656"><td>'+tag+'</td><td>组长</td><td>—</td><td class="nm'+(RE_CAN&&b.leadEnt?' re':'')+'"'+reAttr(b.leadEnt)+'>'+(b.leadEnt?nmCell(b.leadEnt):(b.leadTomb?'':'—'))+(b.leadTomb?(b.leadEnt?'<br>':'')+nmCell(b.leadTomb):'')+'</td>'+rest+'<td></td></tr>';
     for(const g of b.machines){
-      const notes=g.es.filter(e=>APPR.includes(e.role)).map(e=>e.role+'：'+nmCell(e));
-      const mains=[...new Set(g.es.filter(e=>e.role==='主手').map(e=>e.name))];
+      const live=g.es.filter(e=>!e.tomb),reM=live.some(e=>reCh(e,'m'));
+      const notes=live.filter(e=>APPR.includes(e.role)).map(e=>e.role+'：'+nmCell(e));
+      const mains=[...new Set(live.filter(e=>e.role==='主手').map(e=>e.name))];
       const conflict=mains.length>1&&!MULTI_OK.has(g.machine)&&g.machine!=='—';          // 一台机两个「主手」：常见是带了个来学习的助手，只提示、不算录错
       const unknown=g.machine!=='—'&&MID_RANK[b.x.p+'|'+g.machine]===undefined;          // 不在机台名称对照表里的写法
-      t+='<tr><td>'+tag+'</td><td'+(conflict?' class="mconf"':'')+'>'+esc(g.machine)
+      t+='<tr><td>'+tag+'</td><td'+(conflict?' class="mconf'+(reM?' ovch':'')+'"':(reM?' class="ovch"':''))+'>'+esc(g.machine)
         +(MID_NAME[g.machine]&&MID_NAME[g.machine]!==g.machine?'<span class="mname">'+esc(MID_NAME[g.machine])+'</span>':'')
         +(conflict?' <span title="这台机这一班有 '+mains.length+' 个主手：'+esc(mains.join('、'))+'；可能有一位是来学习的助手，核对一下岗位写法即可" style="color:#b45309;cursor:help">ⓘ</span>':'')
         +(unknown?' <span title="这个写法不在机台名称对照表里" style="color:#c0392b;cursor:help">?</span>':'')+'</td>';
       for(let i=0;i<maxCols;i++){
         const e=g.es[i];
         if(e){
-          const ap=APPR.includes(e.role);
-          t+='<td'+(ap?' style="color:#c0392b;font-weight:600"':'')+'>'+esc(e.role)+'</td><td class="nm">'+nmCell(e)+'</td>';
+          const ap=APPR.includes(e.role),re=reAttr(e);
+          t+='<td'+(ap?' style="color:#c0392b;font-weight:600"':'')+(re?' class="re'+(reCh(e,'r')?' ovch':'')+'"'+re:'')+'>'+esc(e.role)+'</td><td class="nm'+(reCh(e,'n')?' ovch':'')+'"'+re+'>'+nmCell(e)+'</td>';
         }else t+='<td></td><td></td>';
       }
-      t+='<td>'+notes.join('；')+'</td></tr>';
+      t+='<td>'+notes.join('；')+reAddBtn(b.x,date,g.machine)+'</td></tr>';
     }
     if(b.aux.length){ // 辅助岗（物流/叉车/收发）单独一行，一目了然
       t+='<tr style="background:#f4f7fb"><td>'+tag+'</td><td>辅助</td>';
       for(let i=0;i<maxCols;i++){
         const e=b.aux[i];
-        if(e)t+='<td>'+esc(e.role)+'</td><td class="nm">'+nmCell(e)+'</td>';
+        if(e){const re=reAttr(e);t+='<td'+(re?' class="re'+(reCh(e,'r')?' ovch':'')+'"'+re:'')+'>'+esc(e.role)+'</td><td class="nm'+(reCh(e,'n')?' ovch':'')+'"'+re+'>'+nmCell(e)+'</td>';}
         else t+='<td></td><td></td>';
       }
-      t+='<td></td></tr>';
+      t+='<td>'+reAddBtn(b.x,date,'')+'</td></tr>';
     }
   }
   // 意见 #7 追加：管理岗（担当 / 值班长）并进同一张岗位明细表，放在工序行之后（这些人的工时另外计入「标准工时核对」的「管理岗 · 全天」一行）
@@ -1609,7 +1743,10 @@ function openSettings(){
 /* ---------- 导出 / 事件 ---------- */
 function cellText(td){
   const inp=td.querySelector('input');
-  return inp?(inp.value||''):td.innerText.trim().replace(/\s*\n\s*/g,' ');
+  if(inp)return inp.value||'';
+  // 人工修改的标记、「加人」按钮、被删掉的人不进导出：有这些东西的格子先克隆一份去掉再取文字；没有的照旧
+  if(td.querySelector('.ovtag,.rebtn,.ovdel')){const c=td.cloneNode(true);c.querySelectorAll('.ovtag,.rebtn,.ovdel').forEach(x=>x.remove());return c.textContent.trim().replace(/\s*\n\s*/g,' ')}
+  return td.innerText.trim().replace(/\s*\n\s*/g,' ');
 }
 function exportCurrent(){
   if(!M.ok){toast('没有可导出的数据',true);return}
@@ -1655,6 +1792,9 @@ document.addEventListener('click',e=>{
   else if(act==='enrollNow')enrollNow(name);
   else if(act==='namefix')NameFix.open(name,el.dataset.to||'');
   else if(act==='namefixlog')NameFix.openLog();
+  else if(act==='reedit')reOpen(+el.dataset.i);
+  else if(act==='readd')reAdd(el.dataset.d,el.dataset.s,el.dataset.p,el.dataset.m);
+  else if(act==='reundokey')reUndoKey(+el.dataset.i);
 });
 // 标准工时核对表里的定员输入框（每日出勤名单里的用 onchange 直接保存）
 document.addEventListener('change',e=>{
