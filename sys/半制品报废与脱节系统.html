@@ -3544,7 +3544,7 @@ function sMatSumHtml(x){
       +['a','cl','ns','zh'].map(f=>'<td class="c n">'+(v[f+'N']?sf1(v[f]/v[f+'N']):'—')+'</td>').join('')+'</tr>';
   };
   const rowX=e=>{
-    const v=sf1(x.ext[e.id]), n=x.ext[e.id+'N'];
+    const n=x.ext[e.id+'N'];
     return '<tr><td class="c">'+dot(e)+'<b>'+e.name+'</b></td>'
       +'<td class="c n">'+(n?sCell(x.ext[e.id],n):'—')+'</td>'
       +'<td class="c n">—</td><td class="c n">—</td><td class="c n">—</td>'
