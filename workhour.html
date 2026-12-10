@@ -133,6 +133,9 @@
   .ovdel{color:#9aa4b2}
   .rebtn{margin-left:6px;padding:0 7px;font-size:11px;line-height:18px}
   .relegend{flex-wrap:wrap;row-gap:4px}
+  /* 意见 #15 第二步：压出目前不允许设辅助岗——「辅助」那一行整行标红（标红 = 异常） */
+  tr.auxban{background:#FDECEA}
+  tr.auxban td{color:#c0392b}
   .dialog select{padding:6px 8px;border:1px solid #d6dde6;border-radius:6px;font-size:13.5px;font-family:inherit;background:#fff;color:inherit}   /* 弹窗里的下拉框（如机台）跟输入框一个样子 */
   .mname{font-size:11px;color:#9aa4b2;margin-left:5px}
   /* 管理岗卡片上的在岗人名与按钮（意见 #7） */
@@ -280,6 +283,7 @@ const SHIFTS=['白班','夜班'];
 const APPR=['学徒','徒弟','新员工','实习','见学'];
 const AUX=['物流','叉车','收发'];
 const FIXED_MACHINES={'压出':['B403','B303']};   // 意见 #15（用户 2026-12-10 定）：压出的每个班次固定列这两台机，没人也出行，管理员可以在这一行加人
+const AUX_BANNED={'压出':true};   // 意见 #15 第二步（领导 2026-12-10 21:56 补充）：压出目前不允许设辅助岗，这一行整行标红、不再给「加人」
 const ROLE_ORDER=['主手','供料','卷曲'];
 const MG_ROLES=[['担当',2],['值班长',1]];   // 每日出勤名单的管理岗（意见 #7）：[岗位, 默认定员]；怎么计工时见 mgDay / mgAgg
 /* 管理岗计工时（用户 2026-12-10：「管理岗真计工时」）。名单按天录、不分班次，所以算成「标准工时核对」里单独的一行「管理岗 · 全天」：
@@ -1208,7 +1212,7 @@ function mgCardHtml(date){
 
 /* ---------- 岗位明细的人工修改（用户 2026-12-10：「岗位明细表可编辑：改姓名、能加减人、换机台」「改了一直有效」「管理由能改」「改过的格子要标出来」） ----------
    只许管理员改（M.canEditRoster，服务端判的）；改的东西另存一层（server.js 的 WH_RE_KEY），读取时套在名单上，所以导入名单不会把它盖掉。
-   表里的标记：「改」「加」「删」（被删的人灰色划掉、留在原来的位置），改过的格子淡橙；管理员点格子或标记开弹窗，能改、删、撤销；
+   表里的标记：「改」「删」（被删的人灰色划掉、留在原来的位置），改过的格子淡橙；管理员加的人不带标记（意见 #15 第二步）、但点这个名字仍能修改 / 撤销；管理员点格子或标记开弹窗，能改、删、撤销；
    每台机一行末尾有「加人」。岗位也顺带能改（用户举的例子：两个「主手」里其实一位是来学习的助手）。 */
 function reAttr(e){return RE_CAN&&e&&e.ri!==undefined?' data-act="reedit" data-i="'+e.ri+'"':''}   // 能点：开修改弹窗
 function reCh(e,f){return !!(e&&e.ov==='edit'&&e.ovFrom&&e.ovFrom[f]!==e[f])}                      // 这一格是不是被改过
@@ -1231,6 +1235,7 @@ function reMachSel(p,cur){
 function reTag(e){
   if(!e||(!e.ov&&!e.tomb))return '';
   const kind=e.tomb?'del':e.ov,txt=kind==='del'?'删':(kind==='edit'?'改':'加'),f=e.ovFrom||{};
+  if(kind==='add')return '';   // 意见 #15 第二步：管理员加的人不带「加」标记，和名单里的人显示得一样；管理员点这个名字可以修改 / 撤销（下面的姓名格加了 re）
   const tip=(kind==='del'?'管理员删掉的人（不计工时）':'管理员手工'+(kind==='edit'?'改过':'加的')+'的人')+'：'+e.name
     +(kind==='edit'?'；原名单 '+(f.r||'—')+' · '+(f.m||'—')+' · '+f.n:'')
     +(e.ovBy?'；'+e.ovBy+' '+(fmtTsLocal(e.ovAt)||''):'')+(e.ovNote?'；备注：'+e.ovNote:'')
@@ -1400,7 +1405,7 @@ function dayView(){
     +(nNew?'；<b class="tagnew">新</b> '+nNew+' 处考勤统计里没有这个人（新员工）':'')
     +'；机台后的 <span style="color:#b45309">ⓘ</span> = 这一班记了两个「主手」（常见是一位来学习的助手），点一下看名字，按需改岗位写法</div>';
   // 岗位明细的人工修改：图例（有人改过、或者当前账号能改时才显示）
-  if(RE_CAN||ent.some(e=>e.ov)||RE_TOMBS.some(e=>e.d===date))h+='<div class="note relegend"><span><b class="ovtag edit">改</b> 管理员改过（淡橙的格是被改的）</span><span><b class="ovtag add">加</b> 管理员加的</span><span><b class="ovtag del">删</b> 管理员删掉的（灰色划掉，不计）</span><span>人工修改一直有效，以后导入名单也不会被盖掉'+(RE_CAN?'；点格子或标记可以修改、撤销，每台机一行末尾可以加人':'')+'</span></div>';
+  if(RE_CAN||ent.some(e=>e.ov)||RE_TOMBS.some(e=>e.d===date))h+='<div class="note relegend"><span><b class="ovtag edit">改</b> 管理员改过（淡橙的格是被改的）</span><span><b class="ovtag del">删</b> 管理员删掉的（灰色划掉，不计）</span><span>人工修改一直有效，以后导入名单也不会被盖掉'+(RE_CAN?'；点格子或标记可以修改、撤销，每台机一行末尾可以加人':'')+'</span></div>';
   let t='<thead><tr><th>工序</th><th>类别</th><th>岗位</th><th class="nm">姓名</th>';
   for(let i=1;i<maxCols;i++)t+='<th>岗位</th><th class="nm">姓名</th>';
   t+='<th>备注</th></tr></thead><tbody>';
@@ -1422,19 +1427,20 @@ function dayView(){
         const e=g.es[i];
         if(e){
           const ap=APPR.includes(e.role),re=reAttr(e);
-          t+='<td'+(ap?' style="color:#c0392b;font-weight:600"':'')+(re?' class="re'+(reCh(e,'r')?' ovch':'')+'"'+re:'')+'>'+esc(e.role)+'</td><td class="nm'+(reCh(e,'n')?' ovch':'')+'"'+re+'>'+nmCell(e)+'</td>';
+          t+='<td'+(ap?' style="color:#c0392b;font-weight:600"':'')+(re?' class="re'+(reCh(e,'r')?' ovch':'')+'"'+re:'')+'>'+esc(e.role)+'</td><td class="nm'+(reCh(e,'n')?' ovch':(e.ov==='add'&&re?' re':''))+'"'+re+'>'+nmCell(e)+'</td>';
         }else t+='<td></td><td></td>';
       }
       t+='<td>'+notes.join('；')+reAddBtn(b.x,date,g.machine)+'</td></tr>';
     }
     if(b.aux.length){ // 辅助岗（物流/叉车/收发）单独一行，一目了然
-      t+='<tr style="background:#f4f7fb"><td>'+tag+'</td><td>辅助</td>';
+      const ban=!!AUX_BANNED[b.x.p];   // 这道工序目前不允许设辅助岗：整行标红
+      t+='<tr'+(ban?' class="auxban" title="'+esc(b.x.p)+'目前不允许设辅助岗（物流 / 叉车 / 收发）：这一行标红 = 异常，不再加人"':' style="background:#f4f7fb"')+'><td>'+tag+'</td><td>辅助</td>';
       for(let i=0;i<maxCols;i++){
         const e=b.aux[i];
-        if(e){const re=reAttr(e);t+='<td'+(re?' class="re'+(reCh(e,'r')?' ovch':'')+'"'+re:'')+'>'+esc(e.role)+'</td><td class="nm'+(reCh(e,'n')?' ovch':'')+'"'+re+'>'+nmCell(e)+'</td>';}
+        if(e){const re=reAttr(e);t+='<td'+(re?' class="re'+(reCh(e,'r')?' ovch':'')+'"'+re:'')+'>'+esc(e.role)+'</td><td class="nm'+(reCh(e,'n')?' ovch':(e.ov==='add'&&re?' re':''))+'"'+re+'>'+nmCell(e)+'</td>';}
         else t+='<td></td><td></td>';
       }
-      t+='<td>'+reAddBtn(b.x,date,'')+'</td></tr>';
+      t+='<td>'+(ban?'':reAddBtn(b.x,date,''))+'</td></tr>';
     }
   }
   // 意见 #7 追加：管理岗（担当 / 值班长）并进同一张岗位明细表，放在工序行之后（这些人的工时另外计入「标准工时核对」的「管理岗 · 全天」一行）
