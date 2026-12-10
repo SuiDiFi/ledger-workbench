@@ -5396,12 +5396,21 @@ const FB_HOPES = { today: "今天要", week: "这周", later: "不急" };
 const FB_STATUS = { wait: "待确认", agreed: "已确认", doing: "开发中", live: "待验收", done: "已完成", hold: "暂缓", drop: "不做" };
 const FB_OPEN = ["wait", "agreed", "doing", "live", "hold"];          // 没办完的
 const FB_RANK = { wait: 0, live: 1, doing: 2, agreed: 3, hold: 4, done: 5, drop: 6 };   // 列表先后：等人的在前
-// 状态能怎么改：管理员一行；提出人只能「确认」「验收通过」「验收没通过」
+// 状态能怎么改：开发者一行；提出人只能「确认」「验收通过」「验收没通过」
 const FB_ADMIN_MOVES = {
   wait: ["agreed", "doing", "live", "hold", "drop"], agreed: ["doing", "live", "wait", "hold", "drop"], doing: ["live", "wait", "hold", "drop"],
   live: ["done", "doing", "wait", "hold"], done: ["doing", "wait"], hold: ["agreed", "doing", "live", "wait", "drop"], drop: ["agreed", "wait"],
 };
 const FB_OWNER_MOVES = { wait: ["agreed"], live: ["done", "doing"] };
+// 管理员角色里再分两种人（只在意见反馈里这样分）：
+//  · 开发者 —— 写 / 改需求确认卡、改状态（开始做 / 已上线 / 暂缓…）、删除任何意见。只有 FB_DEV_ACCOUNTS 里列出的管理员账号才是开发者；
+//    以后要加开发者，在这个名单里加一个账号，或者在环境变量 FB_DEV_ACCOUNTS 里用逗号分隔写上（测试用）
+//  · 其余的管理员账号（比如领导用的 admin）按「提出人」对待：提意见、确认需求、验收，能做的和普通提出人一样
+// 领导和开发者都是管理员角色，所以都看得到所有人提的意见、都可以替别人提交
+const FB_DEV_ACCOUNTS = new Set(String(process.env.FB_DEV_ACCOUNTS === undefined ? "airuan" : process.env.FB_DEV_ACCOUNTS).split(",").map((s) => s.trim()).filter(Boolean));
+function fbIsDev(user) { return user.role === "admin" && FB_DEV_ACCOUNTS.has(user.username); }
+function fbSeesAll(user) { return user.role === "admin"; }
+function fbCap(user) { return { dev: fbIsDev(user), seeAll: fbSeesAll(user) }; }
 // 「在哪个板块」= 左侧栏「业务板块」里的条目（名称从板块登记表 assets/modules.js 取，和导入令牌的可导入范围同一条规矩）；
 // 不列意见反馈自己——给意见反馈提意见直接写在讨论里
 const FB_MODULES = LEDGER_MODULES.MODULES.filter((m) => m.biz && m.id !== "feedback").map((m) => [m.id, m.name]).concat([["", "整个工作台 / 其他"]]);
@@ -5444,9 +5453,9 @@ function fbTooFast(user, key, ms) {
 function fbLoad(id) { return db.prepare("SELECT * FROM feedback WHERE id = ?").get(Number(id)) || null; }
 function fbOwner(f) { return f.for_user || f.by_user; }   // 提出人：替别人提交时是那个人
 function fbIsOwner(f, user) { return fbOwner(f) === user.username; }
-function fbCanSee(f, user) { return user.role === "admin" || f.by_user === user.username || Boolean(f.for_user) && f.for_user === user.username; }
+function fbCanSee(f, user) { return fbSeesAll(user) || f.by_user === user.username || Boolean(f.for_user) && f.for_user === user.username; }
 function fbMoves(f, user) {
-  if (user.role === "admin") return FB_ADMIN_MOVES[f.status] || [];
+  if (fbIsDev(user)) return FB_ADMIN_MOVES[f.status] || [];
   return fbIsOwner(f, user) ? (FB_OWNER_MOVES[f.status] || []) : [];
 }
 function fbNote(fid, kind, body, user, at) {
@@ -5474,9 +5483,9 @@ function fbDetail(f, user) {
     .map((r) => ({ id: r.id, noteId: r.note_id, name: r.name, mime: r.mime, size: r.size }));
   return Object.assign(view, {
     notes, atts, moves: fbMoves(f, user),
-    // 内容还能改：还没写确认卡、还没人开始处理的时候；删除：管理员随时，提出人只在自己的意见还没人回复过时
-    canEdit: f.status === "wait" && !f.spec && (user.role === "admin" || fbIsOwner(f, user)),
-    canDelete: user.role === "admin" || (fbIsOwner(f, user) && f.status === "wait" && n.msg === 0),
+    // 内容还能改：还没写确认卡、还没人开始处理的时候；删除：开发者随时，提出人只在自己的意见还没人回复过时
+    canEdit: f.status === "wait" && !f.spec && (fbIsDev(user) || fbIsOwner(f, user)),
+    canDelete: fbIsDev(user) || (fbIsOwner(f, user) && f.status === "wait" && n.msg === 0),
   });
 }
 const fbExtOf = (name) => { const m = /\.([a-z0-9]+)$/i.exec(String(name || "").trim()); return m ? m[1].toLowerCase() : ""; };
@@ -5562,24 +5571,24 @@ function fbAttSave(fid, noteId, list, user, at) {
   for (const a of list) st.run(fid, noteId, a.name, a.mime, a.size, a.thumb, a.data, user.username, at);
 }
 
-// 待办数字（两个工作台左侧栏的角标）：提出人看「待确认 + 待验收」，管理员看「还没写确认卡的新意见 + 已确认待开发」
+// 待办数字（两个工作台左侧栏的角标）：提出人看「待确认 + 待验收」，开发者看「还没写确认卡的新意见 + 已确认待开发」
 function fbCount(user) {
-  const admin = user.role === "admin";
-  const rows = db.prepare("SELECT status, spec, by_user, for_user FROM feedback WHERE deleted_at IS NULL" + (admin ? "" : " AND (by_user = ? OR for_user = ?)"))
-    .all(...(admin ? [] : [user.username, user.username]));
+  const seesAll = fbSeesAll(user), dev = fbIsDev(user);
+  const rows = db.prepare("SELECT status, spec, by_user, for_user FROM feedback WHERE deleted_at IS NULL" + (seesAll ? "" : " AND (by_user = ? OR for_user = ?)"))
+    .all(...(seesAll ? [] : [user.username, user.username]));
   const c = { mine: { wait: 0, live: 0 }, admin: { fresh: 0, agreed: 0 }, total: rows.length };
   for (const r of rows) {
     if (fbOwner(r) === user.username) { if (r.status === "wait") c.mine.wait++; else if (r.status === "live") c.mine.live++; }
-    if (admin && ((r.status === "wait" && !r.spec) || r.status === "agreed")) c.admin[r.status === "agreed" ? "agreed" : "fresh"]++;
+    if (dev && ((r.status === "wait" && !r.spec) || r.status === "agreed")) c.admin[r.status === "agreed" ? "agreed" : "fresh"]++;
   }
-  c.todo = admin ? c.admin.fresh + c.admin.agreed : c.mine.wait + c.mine.live;
+  c.todo = dev ? c.admin.fresh + c.admin.agreed : c.mine.wait + c.mine.live;
   return Object.assign({ ok: true }, c);
 }
 
 function fbList(sp, user) {
-  const admin = user.role === "admin";
+  const seesAll = fbSeesAll(user), dev = fbIsDev(user);
   const where = ["f.deleted_at IS NULL"], args = [];
-  if (!admin) { where.push("(f.by_user = ? OR f.for_user = ?)"); args.push(user.username, user.username); }
+  if (!seesAll) { where.push("(f.by_user = ? OR f.for_user = ?)"); args.push(user.username, user.username); }
   // 先按「这个人能看到的全部」数一遍，给页签用；下面的筛选不影响它
   const counts = { open: 0, done: 0, all: 0, mineWait: 0, mineLive: 0, queue: 0 };
   for (const r of db.prepare("SELECT f.status AS s, f.spec AS spec, f.by_user AS by_user, f.for_user AS for_user FROM feedback f WHERE " + where.join(" AND ")).all(...args)) {
@@ -5587,12 +5596,12 @@ function fbList(sp, user) {
     if (FB_OPEN.includes(r.s)) counts.open++;
     if (r.s === "done") counts.done++;
     if (fbOwner(r) === user.username) { if (r.s === "wait") counts.mineWait++; else if (r.s === "live") counts.mineLive++; }
-    if (admin && ((r.s === "wait" && !r.spec) || r.s === "agreed")) counts.queue++;
+    if (dev && ((r.s === "wait" && !r.spec) || r.s === "agreed")) counts.queue++;
   }
-  // 范围：mine = 我提的（页签「待我确认 / 待我验收」再配 status）；queue = 管理员的待办（还没写确认卡的新意见 + 已确认待开发）
+  // 范围：mine = 我提的（页签「待我确认 / 待我验收」再配 status）；queue = 开发者的待办（还没写确认卡的新意见 + 已确认待开发）
   const scope = fbText(sp.get("scope"), 12);
   if (scope === "mine") { where.push("((f.for_user = '' AND f.by_user = ?) OR f.for_user = ?)"); args.push(user.username, user.username); }
-  else if (scope === "queue" && admin) where.push("((f.status = 'wait' AND f.spec = '') OR f.status = 'agreed')");
+  else if (scope === "queue" && dev) where.push("((f.status = 'wait' AND f.spec = '') OR f.status = 'agreed')");
   const want = String(sp.get("status") || "").split(",").map((s) => s.trim()).filter((s) => FB_STATUS[s]);
   if (want.length) { where.push("f.status IN (" + want.map(() => "?").join(",") + ")"); args.push(...want); }
   const kind = fbText(sp.get("kind"), 12);
@@ -5662,7 +5671,7 @@ async function handleFeedbackApi(req, res, url, pathname, user, ip) {
       return json(res, 200, { ok: true, kinds: pairs(FB_KINDS), hopes: pairs(FB_HOPES), statuses: pairs(FB_STATUS), open: FB_OPEN,
         modules: FB_MODULES.map(([key, label]) => ({ key, label })), limits: FB_LIM, attMax: FB_ATT.max,
         docMax: FB_ATT.docMax, docSize: FB_ATT.docSize, docTypes: Object.entries(FB_ATT.docs).map(([ext, d]) => ({ ext, label: d.label })),
-        version: versionInfo() });
+        version: versionInfo(), cap: fbCap(user) });
     }
     if (req.method === "GET" && pathname === "/api/feedback/count") return json(res, 200, fbCount(user));
     if (req.method === "GET" && pathname === "/api/feedback") return json(res, 200, fbList(url.searchParams, user));
@@ -5691,10 +5700,10 @@ async function handleFeedbackApi(req, res, url, pathname, user, ip) {
     const f = fbLoad(m[1]);
     if (!f || f.deleted_at) return refuse(404, "这条意见不存在（可能已经被删除）");
     if (!fbCanSee(f, user)) return refuse(403, "这条意见只有提出人和管理员能看");
-    const act = m[2] || "", admin = user.role === "admin", owner = fbIsOwner(f, user);
+    const act = m[2] || "", dev = fbIsDev(user), owner = fbIsOwner(f, user);
     if (req.method === "GET" && !act) return json(res, 200, Object.assign({ ok: true }, fbDetail(f, user)));
     if (req.method === "DELETE" && !act) {
-      if (!(admin || (owner && f.status === "wait" && !db.prepare("SELECT 1 FROM feedback_notes WHERE fid = ? AND kind = 'msg' LIMIT 1").get(f.id)))) {
+      if (!(dev || (owner && f.status === "wait" && !db.prepare("SELECT 1 FROM feedback_notes WHERE fid = ? AND kind = 'msg' LIMIT 1").get(f.id)))) {
         return refuse(403, "已经有人回复过，这条意见不能自己撤回了");
       }
       db.prepare("UPDATE feedback SET deleted_at = ?, updated_at = ? WHERE id = ?").run(Date.now(), Date.now(), f.id);
@@ -5720,18 +5729,18 @@ async function handleFeedbackApi(req, res, url, pathname, user, ip) {
       const to = fbText(b.to, 12);
       if (!FB_STATUS[to]) return refuse(400, "没有这个状态");
       if (to === f.status) return refuse(400, "这条意见已经在「" + FB_STATUS[to] + "」了");
-      if (!fbMoves(f, user).includes(to)) return refuse(403, admin ? "不能从「" + FB_STATUS[f.status] + "」直接改成「" + FB_STATUS[to] + "」" : "当前状态（" + FB_STATUS[f.status] + "）下你不用操作，等管理员处理就行");
+      if (!fbMoves(f, user).includes(to)) return refuse(403, dev ? "不能从「" + FB_STATUS[f.status] + "」直接改成「" + FB_STATUS[to] + "」" : "当前状态（" + FB_STATUS[f.status] + "）下你不用操作，等开发者处理就行");
       const note = fbText(b.note, FB_LIM.note), liveNote = fbText(b.liveNote, FB_LIM.liveNote);
       if (to === "drop" && !note) return refuse(400, "标成「不做」要写一下原因");
       const label = versionInfo().label;
       const liveVer = to === "live" && label !== "开发版" ? label : "";   // 本地开发没有版本号，记录里就不带
       db.prepare("UPDATE feedback SET status = ?, live_ver = ?, live_note = ?, updated_at = ? WHERE id = ?").run(to, liveVer || f.live_ver, liveNote || (to === "live" ? "" : f.live_note), now, f.id);
-      fbNote(f.id, "sys", fbMoveText(f, to, owner && !admin, note, liveVer, liveNote), user, now);
+      fbNote(f.id, "sys", fbMoveText(f, to, owner && !dev, note, liveVer, liveNote), user, now);
       return json(res, 200, Object.assign({ ok: true }, fbDetail(fbLoad(f.id), user)));
     }
-    // 需求确认卡：管理员把「我理解的需求」写下来，提出人看过点头才算数。已经确认过的卡改了内容 → 退回「待确认」重新确认
+    // 需求确认卡：开发者把「我理解的需求」写下来，提出人看过点头才算数。已经确认过的卡改了内容 → 退回「待确认」重新确认
     if (act === "spec") {
-      if (!admin) return refuse(403, "需求确认卡只有管理员能写");
+      if (!dev) return refuse(403, "需求确认卡只有开发者能写");
       const spec = fbText(b.spec, FB_LIM.spec);
       if (spec === f.spec) return json(res, 200, Object.assign({ ok: true, changed: false }, fbDetail(f, user)));
       const reopen = f.status === "agreed";
@@ -5739,9 +5748,9 @@ async function handleFeedbackApi(req, res, url, pathname, user, ip) {
       fbNote(f.id, "sys", reopen ? "改了需求确认卡，请提出人重新确认" : (f.spec ? "改了需求确认卡" : "写了需求确认卡"), user, now);
       return json(res, 200, Object.assign({ ok: true, changed: true, reopened: reopen }, fbDetail(fbLoad(f.id), user)));
     }
-    // 改内容：还没写确认卡、没开始处理的时候，提出人自己（或管理员）可以改
+    // 改内容：还没写确认卡、没开始处理的时候，提出人自己（或开发者）可以改
     if (act === "edit") {
-      if (!(f.status === "wait" && !f.spec && (admin || owner))) return refuse(403, "已经开始处理的内容不能改了，有补充请在下面留言");
+      if (!(f.status === "wait" && !f.spec && (dev || owner))) return refuse(403, "已经开始处理的内容不能改了，有补充请在下面留言");
       const title = fbText(b.title, FB_LIM.title);
       if (!title) return refuse(400, "标题不能是空的");
       const kind = FB_KINDS[fbText(b.kind, 12)] ? fbText(b.kind, 12) : f.kind;
