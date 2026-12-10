@@ -1091,10 +1091,15 @@ const WORKHOUR_DEFAULTS = { shiftHours: { "白班": 12, "夜班": 12 }, remindDa
      people  { 日期: { 担当: [姓名…], 值班长: [姓名…] } }   某天在岗的管理岗名单（用户 2026-12-09：群里不报管理岗，名单由他本人在页面上录）
      pool    { 担当: [姓名…], 值班长: [姓名…] }            名单库：录过的名字留在这里，页面上点选
      actual  { 日期: { 担当: 人数 } }                      早先按天手填的实到人数（兼容保留，页面已不再这样录）
-   只给「每日出勤名单」的管理岗卡片和当日 KPI 汇报框用，不参与标准工时 / 超工时 / 加班管控的任何计算。
+     hours   { 日期: { 姓名: 8 } }                        这天按 8 小时计的管理岗（名单里没标的人都按 12 小时；用户 2026-12-10：管理岗有上 8 小时班的）
+     def     { 姓名: 8 }                                  这个人上 8 小时班：录进哪一天的名单都默认按 8 小时，直到在卡片上改回
+   给「每日出勤名单」的管理岗卡片和当日 KPI 汇报框用；工时核对页另外把它算成「标准工时核对」里的「管理岗 · 全天」一行（页面侧合成，见 workhour.html 的 mgAgg）；加班管控不算管理岗。
    某天某岗位的实到取数顺序（页面 mgmtInfo）：录了名单按名单人数 → 群名单里当天有这个岗位的记录按记录数 → 早先手填的实到。 */
 const WH_MGMT_ROLES = ["担当", "值班长"];
-const WH_MGMT_DEFAULT = { quotas: { "担当": 2, "值班长": 1 }, actual: {}, pool: { "担当": [], "值班长": [] }, people: {} };
+const WH_MGMT_DEFAULT = { quotas: { "担当": 2, "值班长": 1 }, actual: {}, pool: { "担当": [], "值班长": [] }, people: {}, hours: {}, def: {} };
+const WH_MGMT_SHORT = 8, WH_MGMT_DEFAULT_HOURS = 12;   // 管理岗里上 8 小时班的人按 8 小时计，其余按 12 小时（管理岗都是长白班，用户 2026-12-10）
+/* 管理岗「8 小时」标记里的姓名键：1~20 个字，不带几个人的分隔符 */
+function whMgmtShortName(nm) { return typeof nm === "string" && nm.length > 0 && nm.length <= 20 && !/[\u0000-\u001f\u007f、,，;；/|]/.test(nm); }
 /* 一份姓名清单（写接口和读取共用）：数组里每个都是 1~20 个字的姓名（去掉空白、去重）。
    「张三、李四」这种几个人写在一起的不算一个姓名，页面上拆开以后才提交。合法返回姓名数组，不合法返回 null；max = 最多几个人 */
 function whMgmtNames(list, max) {
@@ -1111,7 +1116,7 @@ function whMgmtNames(list, max) {
 }
 /* 读出存储的 mgmt 并兜底：读不到 / 存坏了 / 字段缺了，都回到默认值（页面拿到的结构永远完整） */
 function whMgmtOf(raw) {
-  const out = { quotas: Object.assign({}, WH_MGMT_DEFAULT.quotas), actual: {}, pool: {}, people: {} };
+  const out = { quotas: Object.assign({}, WH_MGMT_DEFAULT.quotas), actual: {}, pool: {}, people: {}, hours: {}, def: {} };
   for (const r of WH_MGMT_ROLES) out.pool[r] = [];
   if (raw && typeof raw === "object") {
     for (const r of WH_MGMT_ROLES) {
@@ -1129,6 +1134,17 @@ function whMgmtOf(raw) {
         for (const r of WH_MGMT_ROLES) { if (Array.isArray(day[r])) { const a = whMgmtNames(day[r], 50); if (a) o[r] = a; } }
         if (Object.keys(o).length) out.people[dt] = o;
       }
+    }
+    if (raw.hours && typeof raw.hours === "object" && !Array.isArray(raw.hours)) {
+      for (const [dt, day] of Object.entries(raw.hours)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || !day || typeof day !== "object" || Array.isArray(day)) continue;
+        const o = {};
+        for (const [nm, v] of Object.entries(day)) if (whMgmtShortName(nm) && v === WH_MGMT_SHORT) o[nm] = WH_MGMT_SHORT;
+        if (Object.keys(o).length) out.hours[dt] = o;
+      }
+    }
+    if (raw.def && typeof raw.def === "object" && !Array.isArray(raw.def)) {
+      for (const [nm, v] of Object.entries(raw.def)) if (whMgmtShortName(nm) && v === WH_MGMT_SHORT) out.def[nm] = WH_MGMT_SHORT;
     }
   }
   return out;
@@ -1959,6 +1975,19 @@ function nfRenameIn(v, raw, name) {
   walk(v);
   return n;
 }
+/* 以姓名为键的表（管理岗的「谁上 8 小时」）里等于 raw 的键：数几处 / 换成 name（换完和别的键重了就并过去） */
+function nfCountKeys(m, raw) { let n = 0; if (!m || typeof m !== "object") return 0; for (const k of Object.keys(m)) if (nfSame(k, raw)) n++; return n; }
+function nfRenameKeys(m, raw, name) {
+  if (!m || typeof m !== "object") return 0;
+  let n = 0;
+  for (const k of Object.keys(m)) {
+    if (!nfSame(k, raw)) continue;
+    n++;
+    if (m[name] === undefined) m[name] = m[k];
+    delete m[k];
+  }
+  return n;
+}
 /* 更正 raw → name 会动哪些地方（预览和正式更正共用；这里不改任何东西） */
 async function nfPlan(raw, name) {
   const alias = (await lsJson("gangxiao_alias_v1", {})) || {};
@@ -1985,7 +2014,7 @@ async function nfPlan(raw, name) {
     plan.prod.dup = people.some((p) => p && nfSame(p.name, name));
   }
   const mg = await nfDoc("workhour_mgmt_v1");
-  if (mg) plan.mgmt = nfCountIn(mg.people, raw) + nfCountIn(mg.pool, raw);
+  if (mg) plan.mgmt = nfCountIn(mg.people, raw) + nfCountIn(mg.pool, raw) + nfCountKeys(mg.def, raw) + (mg.hours ? Object.values(mg.hours).reduce((s, m) => s + nfCountKeys(m, raw), 0) : 0);
   /* 考勤名册：错的名字的行；那个月里正确的名字已有行的记下来（并过去），没有的就地改名 */
   const tgtByMonth = new Map();
   const rows = db.prepare("SELECT month, grp, name FROM kaoqin_people ORDER BY month, grp, name").all();
@@ -2036,7 +2065,7 @@ async function nfApply(user, ip, raw, name) {
     await nfPutLs("prod_stat_v1", prod);
   }
   const mg = await nfDoc("workhour_mgmt_v1");
-  if (mg && plan.mgmt) { out.mgmt = nfRenameIn(mg.people, raw, name) + nfRenameIn(mg.pool, raw, name); await nfPutLs("workhour_mgmt_v1", mg); }
+  if (mg && plan.mgmt) { out.mgmt = nfRenameIn(mg.people, raw, name) + nfRenameIn(mg.pool, raw, name) + nfRenameKeys(mg.def, raw, name) + (mg.hours ? Object.values(mg.hours).reduce((s, m) => s + nfRenameKeys(m, raw, name), 0) : 0); await nfPutLs("workhour_mgmt_v1", mg); }
   const who = user ? user.username : "";
   for (const row of plan.kaoqin) {
     const toName = row.to ? row.to.name : name, toGrp = row.to ? row.to.grp : row.grp;
@@ -6963,6 +6992,7 @@ const server = http.createServer(async (req, res) => {
           ok: true, source: src.source, generated: src.generated, storedAt: src.storedAt || 0,
           window: { from: model.dates[0] || "", to: model.dates[model.dates.length - 1] || "", days: model.dates.length },
           settings, quotas: quotas || {}, mgmt: whMgmtOf(mgmtRaw), machines: KQ_MACHINES, multiOk: [...KQ_MID_MULTI_OK],
+          canEditMgmt: !!currentUser && currentUser.role !== "viewer",   /* 管理岗的名单、定员、每人每天几小时：要录入权限（与 /api/workhour/mgmt 同一道门） */
         }, model));
       } catch (e) {
         json(res, 200, { ok: false, error: e.message });
@@ -7274,12 +7304,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    /* 每日出勤名单「管理岗」的定员 / 在岗名单（意见 #7）。只服务管理岗卡片和当日 KPI 汇报框，
-       不参与标准工时 / 超工时 / 加班管控的计算。请求体里带哪一项改哪一项：
+    /* 每日出勤名单「管理岗」的定员 / 在岗名单（意见 #7）。服务管理岗卡片、当日 KPI 汇报框和「标准工时核对」里的「管理岗 · 全天」一行，
+       加班管控不算管理岗。请求体里带哪一项改哪一项：
          quotas  { 担当: 定员, 值班长: 定员 }               只认这两个岗位（值 0~50 整数）
          people  { 担当: [姓名…], 值班长: [姓名…] } + date  某天在岗的名单；只改传来的岗位，空数组 = 这天录过、一个都没有
          pool    { 担当: [姓名…], 值班长: [姓名…] }         名单库，整份替换（每个岗位最多 100 人）
-         actual  { 担当: 人数, 值班长: 人数 } + date        早先手填的实到（兼容保留；null = 清除当天手填）
+         actual  { 日期: { 担当: 人数 } } + date        早先手填的实到（兼容保留；null = 清除当天手填）
+         hours   { 姓名: 8 或 12 } + date               某天某个管理岗按几小时计（12 = 改回默认，并忘掉这个人的 8 小时设置）
        要录入权限（与 /api/workhour/settings 同一道门，只读账号在 EDITOR_WRITE_PATHS 那里被拦） */
     if (req.method === "POST" && pathname === "/api/workhour/mgmt") {
       const b = await readBody(req);
@@ -7321,6 +7352,26 @@ const server = http.createServer(async (req, res) => {
           what.push(dt + " 「" + k + "」在岗：" + (names.length ? names.join("、") : "无"));
         }
         next.people[dt] = day;
+        // 名单里的人：以前标过 8 小时的默认还按 8 小时；名单里已经没有的人，那天的标记一并去掉
+        const all = WH_MGMT_ROLES.reduce((s, r) => s.concat(day[r] || []), []);
+        const hs = next.hours[dt] || (next.hours[dt] = {});
+        for (const nm of all) if (hs[nm] === undefined && next.def[nm] === WH_MGMT_SHORT) hs[nm] = WH_MGMT_SHORT;
+        for (const nm of Object.keys(hs)) if (!all.includes(nm)) delete hs[nm];
+        if (!Object.keys(hs).length) delete next.hours[dt];
+      }
+      if (b.hours !== undefined && b.hours !== null) {
+        const dt = String(b.date || "");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || isNaN(Date.parse(dt + "T00:00:00"))) return badDate();
+        if (!b.hours || typeof b.hours !== "object" || Array.isArray(b.hours)) return json(res, 400, { ok: false, error: "hours 应为 { 姓名: 8 或 12 }" });
+        for (const [nm, v] of Object.entries(b.hours)) {
+          if (!whMgmtShortName(nm)) return json(res, 400, { ok: false, error: "「" + nm + "」不像一个姓名" });
+          const n = v === null ? WH_MGMT_DEFAULT_HOURS : numOrNaN(v);
+          if (n !== WH_MGMT_SHORT && n !== WH_MGMT_DEFAULT_HOURS) return json(res, 400, { ok: false, error: "管理岗每人每天只能按 12 小时或 8 小时计" });
+          const dayH = next.hours[dt] || (next.hours[dt] = {});
+          if (n === WH_MGMT_SHORT) { dayH[nm] = WH_MGMT_SHORT; next.def[nm] = WH_MGMT_SHORT; }   // 记住这个人上 8 小时，以后别的日期默认照这个算
+          else { delete dayH[nm]; delete next.def[nm]; if (!Object.keys(dayH).length) delete next.hours[dt]; }
+          what.push(dt + " 「" + nm + "」按 " + n + " 小时计");
+        }
       }
       if (b.actual !== undefined && b.actual !== null) {
         const dt = String(b.date || "");
