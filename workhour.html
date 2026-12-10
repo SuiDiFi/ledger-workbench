@@ -282,7 +282,7 @@ const PROCS=['压出','帘布','带束','钢丝圈','钢丝压延','纤维压延
 const SHIFTS=['白班','夜班'];
 const APPR=['学徒','徒弟','新员工','实习','见学'];
 const AUX=['物流','叉车','收发'];
-const FIXED_MACHINES={'压出':['B403','B303']};   // 意见 #15（用户 2026-12-10 定）：压出的每个班次固定列这两台机，没人也出行，管理员可以在这一行加人
+const FIXED_MACHINES={};   // 意见 #16：机台名称对照表以外也要固定列出的机台写在这里（现在没有；压出的 B403 / B303 对照表里本来就有；#15 第一步的写法由 M.machines 全量固定取代）
 const AUX_BANNED={'压出':true};   // 意见 #15 第二步（领导 2026-12-10 21:56 补充）：压出目前不允许设辅助岗，这一行整行标红、不再给「加人」
 const ROLE_ORDER=['主手','供料','卷曲'];
 const MG_ROLES=[['担当',2],['值班长',1]];   // 每日出勤名单的管理岗（意见 #7）：[岗位, 默认定员]；怎么计工时见 mgDay / mgAgg
@@ -1388,8 +1388,10 @@ function dayView(){
     }
     const machines=[];
     for(const [m,es] of gm)if(es.length)machines.push({machine:m,es:byRoleOrder(es)});
+    const tblM=((M.machines||{})[r.x.p]||[]).map(x=>x[0]);   // 意见 #16：这道工序的固定机台（对照表顺序）
+    // 名单里的人都不写机台号的工序（纤维压延、钢丝压延：对照表只有 1 台）照旧不另加空行；别的工序按对照表把没报的机台补成空行
+    if(tblM.length>1||!machines.length||machines.some(g=>g.machine!=='—'))for(const m of [...tblM,...(FIXED_MACHINES[r.x.p]||[])])if(m&&!machines.some(g=>g.machine===m))machines.push({machine:m,es:[]});
     if(!machines.length&&!aux.length)continue;
-    for(const m of (FIXED_MACHINES[r.x.p]||[]))if(!machines.some(g=>g.machine===m))machines.push({machine:m,es:[]});   // 意见 #15：这一块本来就有人的机台不动，没人把固定机台补成空行
     machines.sort((u,v)=>mRank(r.x.p,u.machine)-mRank(r.x.p,v.machine)||u.machine.localeCompare(v.machine,'en'));   // 按机台名称对照表的顺序排，对不上的排最后
     blocks.push({x:r.x,leader:(leaders[keyOf(r.x)]||{}).name||'',leadEnt:leaders[keyOf(r.x)]||null,leadTomb:leadTomb[keyOf(r.x)]||null,machines,aux:byRoleOrder(aux)});
   }
