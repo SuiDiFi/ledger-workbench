@@ -383,6 +383,7 @@
 <div id="pk" aria-label="快捷选码"></div>
 <textarea id="kqClip" aria-hidden="true" tabindex="-1" style="position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0"></textarea>
 
+<script src="/assets/name-complete.js"></script>
 <script>
 const CODES = {
   "Y1":{cls:"c-Y1",day:1,h:12}, "Y":{cls:"c-Y1",day:1,h:12}, "Y11":{cls:"c-Y1",day:1,h:12},
@@ -2565,7 +2566,7 @@ async function personPost(body) {
 function renamePerson(td) {
   if (td.querySelector("input")) return;
   const g = td.dataset.g, old = td.dataset.n;
-  td.innerHTML = `<input value="${esc(old)}">`;
+  td.innerHTML = `<input value="${esc(old)}" data-nc>`;
   const inp = td.querySelector("input");
   inp.focus(); inp.select();
   let closed = false;
@@ -2701,17 +2702,18 @@ function addPerson() {
   const teams = DATA ? DATA.teams.map((t) => t.grp) : [];
   const vals = (f) => [...new Set(allPeople().map((p) => String(p[f] || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh"));
   const pending = (DATA && Array.isArray(DATA.pending) ? DATA.pending : []).filter((e) => !allPeople().some((p) => p.name === e.name));
+  /* 名单上等着录入的新员工也给自动补全当候选（排在考勤名册候选后面），打名字照样能带出工程 / 岗位（pickPending 靠 input 事件） */
+  window.kqPendingNames = () => pending.map((e) => e.name);
   const dl = (id, list) => `<datalist id="${id}">${list.map((v) => `<option value="${esc(v)}">`).join("")}</datalist>`;
   const box = document.getElementById("mbox");
   box.innerHTML = `<h3>添加人员</h3>
     <div class="frow"><label>队伍</label><select id="ap-grp">${teams.map((g) => `<option ${g === TEAM ? "selected" : ""}>${esc(g)}</option>`).join("")}<option value="__new">＋ 新建队伍…</option></select>
       <input id="ap-grp-new" placeholder="新队伍的名称" style="display:none;flex:1" maxlength="20"></div>
-    <div class="frow"><label>姓名</label><input id="ap-name" placeholder="必填" list="ap-names" maxlength="20"></div>
+    <div class="frow"><label>姓名</label><input id="ap-name" placeholder="必填" data-nc data-nc-extra="kqPendingNames" maxlength="20"></div>
     <div class="frow"><label>班组</label><input id="ap-banzu" list="ap-banzu" placeholder="可留空" maxlength="10"></div>
     <div class="frow"><label>工程</label><input id="ap-gongcheng" list="ap-gongcheng" placeholder="可留空" maxlength="20"></div>
     <div class="frow"><label>岗位</label><input id="ap-gangwei" list="ap-gangwei" placeholder="可留空" maxlength="20"></div>
     ${dl("ap-banzu", vals("banzu"))}${dl("ap-gongcheng", vals("gongcheng"))}${dl("ap-gangwei", vals("gangwei"))}
-    <datalist id="ap-names">${pending.map((e) => `<option value="${esc(e.name)}">${esc(e.gongcheng || "")} ${esc(e.gangwei || "")}</option>`).join("")}</datalist>
     ${pending.length ? `<div class="kq-pend" style="margin:4px 0 6px"><b>每日出勤名单里有 ${pending.length} 名新员工</b>还没进考勤名单（打上面的姓名就能带出工程、岗位）：
       ${pending.map((e) => `<label class="kq-pend-it"><input type="checkbox" data-n="${esc(e.name)}"> ${esc(e.name)} <span class="muted">${esc(e.gongcheng || "")} ${esc(e.gangwei || "")}</span></label>`).join("")}
       <span class="muted">不着急的话，这个月的考勤表导入后系统会自动把他们录进「新员」队伍</span></div>` : ""}
@@ -3002,7 +3004,7 @@ function openLeaveModal(g, n) {
     <p class="muted" style="margin-bottom:10px">标成 离职 / 旷离 / 开除 / 调走 的人进本月「离职人员」清单，下个月顺延名单时自动跳过；「调岗」不算离职，照常顺延。本月名单里有的人，也可以直接在考勤录入页把离职那一天的格子写成「离职」。</p>
     ${ppl.length ? `<div class="frow"><label>从名单选</label><select id="lv-pick" onchange="lvPick()"><option value="">— 本月名单里的人 —</option>${ppl.map((p) => `<option data-g="${esc(p.grp)}" data-n="${esc(p.name)}"${p.grp === cur.grp && p.name === cur.name ? " selected" : ""}>${esc(p.grp)} · ${esc(p.name)}${p.banzu ? "（" + esc(p.banzu) + "）" : ""}</option>`).join("")}</select></div>` : ""}
     <div class="frow"><label>队伍</label><input id="lv-grp" list="lv-teams" value="${esc(cur.grp)}" maxlength="40" oninput="lvSyncInfo()"${onInput}><datalist id="lv-teams">${DATA.teams.map((t) => `<option value="${esc(t.grp)}">`).join("")}</datalist></div>
-    <div class="frow"><label>姓名</label><input id="lv-name" value="${esc(cur.name)}" maxlength="20" oninput="lvSyncInfo()"${onInput}></div>
+    <div class="frow"><label>姓名</label><input id="lv-name" value="${esc(cur.name)}" maxlength="20" data-nc oninput="lvSyncInfo()"${onInput}></div>
     <div class="frow"><label>离职原因</label><select id="lv-reason">${[...LEAVE_CODES].map((r) => `<option${cur.reason === r ? " selected" : ""}>${r}</option>`).join("")}</select></div>
     <div class="frow"><label>离职日期</label><input type="date" id="lv-date" min="${MON}-01" max="${MON}-${String(NDAY).padStart(2, "0")}" value="${esc(cur.leaveDate || "")}"${onInput}><span class="muted">可留空</span></div>
     <div class="frow"><label>备注</label><input id="lv-note" value="${esc(cur.note || "")}" maxlength="200" placeholder="可留空"${onInput}></div>

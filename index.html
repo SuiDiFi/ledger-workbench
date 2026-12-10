@@ -70,7 +70,7 @@
       <div class="fld"><label>日期</label><input type="date" id="prod-d"></div>
       <div class="fld"><label>班次</label><select id="prod-sh"><option>白班</option><option>夜班</option></select></div>
       <div class="fld"><label>机台</label><input list="dl-machines" id="prod-m" placeholder="B201"></div>
-      <div class="fld"><label>操作人</label><input list="dl-people" id="prod-p"></div>
+      <div class="fld"><label>操作人</label><input data-nc data-nc-extra="ncProdPeople" id="prod-p"></div>
       <div class="fld"><label>产量（米/公斤）</label><input type="number" step="0.1" id="prod-q"></div>
       <div class="fld"><label>备注</label><input id="prod-note"></div>
       <div class="fld"><button class="btn" onclick="saveProd()">保 存</button> <button class="btn gray" onclick="resetForm('prod')">清空</button></div>
@@ -105,13 +105,13 @@
     <h3>半制品报废录入</h3>
     <div class="form">
       <div class="fld"><label>日期</label><input type="date" id="bg-d"></div>
-      <div class="fld"><label>操作工</label><input list="dl-bpeople" id="bg-o"></div>
+      <div class="fld"><label>操作工</label><input data-nc data-nc-extra="ncBadgePeople" id="bg-o"></div>
       <div class="fld"><label>车数</label><input type="number" step="1" id="bg-s"></div>
       <div class="fld"><label>报废重量（kg）</label><input type="number" step="0.1" id="bg-dkg"></div>
       <div class="fld"><label>原因</label><input list="dl-reasons" id="bg-r"></div>
-      <div class="fld"><label>见证人1</label><input list="dl-bpeople" id="bg-a1"></div>
-      <div class="fld"><label>见证人2</label><input list="dl-bpeople" id="bg-a2"></div>
-      <div class="fld"><label>见证人3</label><input list="dl-bpeople" id="bg-a3"></div>
+      <div class="fld"><label>见证人1</label><input data-nc data-nc-extra="ncBadgePeople" id="bg-a1"></div>
+      <div class="fld"><label>见证人2</label><input data-nc data-nc-extra="ncBadgePeople" id="bg-a2"></div>
+      <div class="fld"><label>见证人3</label><input data-nc data-nc-extra="ncBadgePeople" id="bg-a3"></div>
       <div class="fld"><button class="btn" onclick="saveBadge()">保 存</button> <button class="btn gray" onclick="resetForm('bg')">清空</button></div>
     </div>
   </div>
@@ -210,6 +210,7 @@
 <datalist id="dl-reasons"></datalist>
 <datalist id="dl-entrym"></datalist>
 
+<script src="/assets/name-complete.js"></script>
 <script>
 /* ================= 基础 ================= */
 const $ = (id) => document.getElementById(id);
@@ -274,6 +275,9 @@ async function init() {
     fill("dl-bpeople", META.badgePeople);
     fill("dl-reasons", META.badgeReasons);
     fill("dl-entrym", META.entryM);
+    /* 姓名输入框自动补全的额外候选：产量记录里的人 / 报废台账里的人（不在考勤名册里的也有，排在名册候选后面） */
+    window.ncProdPeople = () => META.people.map((p) => p.name);
+    window.ncBadgePeople = () => META.badgePeople || [];
     $("sc-target-hint").textContent = "指标： " + META.targets.map((t) => `${CATN[t.cat] || t.cat} ${fmt(t.value,0)}kg`).join(" ｜ ");
   } catch (e) {
     $("conn").textContent = "连接失败：" + e.message;

@@ -5664,6 +5664,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // 姓名输入框自动补全的候选脚本：工时核对 / 考勤统计 / 综合录入三个页面共用（公开静态资源，不含业务数据）
+    if (req.method === "GET" && pathname === "/assets/name-complete.js") {
+      const js = fs.readFileSync(path.join(__dirname, "assets", "name-complete.js"), "utf8");
+      res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(js);
+      return;
+    }
+
     // 板块登记表：两个工作台的侧栏从它取板块的简称 / 全称（公开静态资源，不含业务数据）
     if (req.method === "GET" && pathname === "/assets/modules.js") {
       const js = fs.readFileSync(path.join(__dirname, "assets", "modules.js"), "utf8");
@@ -5828,6 +5836,18 @@ const server = http.createServer(async (req, res) => {
       writeAudit(currentUser, "change_password", "自主修改密码", ip);
       const cookie = makeSessionCookie(Object.assign({}, row, { pass_hash: newHash }), true, httpsReq);
       json(res, 200, { ok: true }, { "Set-Cookie": cookie });
+      return;
+    }
+
+    /* ---------- 3.5 姓名输入自动补全的候选（任意已登录用户） ----------
+       考勤名册各月份的人按名字归并（nfKqIndex，同名后缀去掉），给页面上带 data-nc 的姓名输入框出候选。
+       只读、不含任何考勤记录；谁都要打名字，登录即可用，不要求管理员。cur = 当月名册里有没有这个人。 */
+    if (req.method === "GET" && pathname === "/api/names/people") {
+      const now = new Date();
+      const ym = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+      const people = [...nfKqIndex().values()].map((a) => ({ name: a.name, grp: a.grp, gc: a.gc, gw: a.gw, months: a.months.size, cur: a.months.has(ym) }))
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      json(res, 200, { ok: true, month: ym, people });
       return;
     }
 
