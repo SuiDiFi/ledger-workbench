@@ -5396,7 +5396,7 @@ const FB_HOPES = { today: "今天要", week: "这周", later: "不急" };
 const FB_STATUS = { wait: "待确认", agreed: "已确认", doing: "开发中", live: "待验收", done: "已完成", hold: "暂缓", drop: "不做" };
 const FB_OPEN = ["wait", "agreed", "doing", "live", "hold"];          // 没办完的
 const FB_RANK = { wait: 0, live: 1, doing: 2, agreed: 3, hold: 4, done: 5, drop: 6 };   // 列表先后：等人的在前
-// 状态能怎么改：管理员一行；提出人只能「确认」「验收通过」「验收没通过」
+// 状态能怎么改：开发者一行；提出人只能「确认」「验收通过」「验收没通过」
 const FB_ADMIN_MOVES = {
   wait: ["agreed", "doing", "live", "hold", "drop"], agreed: ["doing", "live", "wait", "hold", "drop"], doing: ["live", "wait", "hold", "drop"],
   live: ["done", "doing", "wait", "hold"], done: ["doing", "wait"], hold: ["agreed", "doing", "live", "wait", "drop"], drop: ["agreed", "wait"],
@@ -5483,7 +5483,7 @@ function fbDetail(f, user) {
     .map((r) => ({ id: r.id, noteId: r.note_id, name: r.name, mime: r.mime, size: r.size }));
   return Object.assign(view, {
     notes, atts, moves: fbMoves(f, user),
-    // 内容还能改：还没写确认卡、还没人开始处理的时候；删除：管理员随时，提出人只在自己的意见还没人回复过时
+    // 内容还能改：还没写确认卡、还没人开始处理的时候；删除：开发者随时，提出人只在自己的意见还没人回复过时
     canEdit: f.status === "wait" && !f.spec && (fbIsDev(user) || fbIsOwner(f, user)),
     canDelete: fbIsDev(user) || (fbIsOwner(f, user) && f.status === "wait" && n.msg === 0),
   });
@@ -5571,7 +5571,7 @@ function fbAttSave(fid, noteId, list, user, at) {
   for (const a of list) st.run(fid, noteId, a.name, a.mime, a.size, a.thumb, a.data, user.username, at);
 }
 
-// 待办数字（两个工作台左侧栏的角标）：提出人看「待确认 + 待验收」，管理员看「还没写确认卡的新意见 + 已确认待开发」
+// 待办数字（两个工作台左侧栏的角标）：提出人看「待确认 + 待验收」，开发者看「还没写确认卡的新意见 + 已确认待开发」
 function fbCount(user) {
   const seesAll = fbSeesAll(user), dev = fbIsDev(user);
   const rows = db.prepare("SELECT status, spec, by_user, for_user FROM feedback WHERE deleted_at IS NULL" + (seesAll ? "" : " AND (by_user = ? OR for_user = ?)"))
@@ -5598,7 +5598,7 @@ function fbList(sp, user) {
     if (fbOwner(r) === user.username) { if (r.s === "wait") counts.mineWait++; else if (r.s === "live") counts.mineLive++; }
     if (dev && ((r.s === "wait" && !r.spec) || r.s === "agreed")) counts.queue++;
   }
-  // 范围：mine = 我提的（页签「待我确认 / 待我验收」再配 status）；queue = 管理员的待办（还没写确认卡的新意见 + 已确认待开发）
+  // 范围：mine = 我提的（页签「待我确认 / 待我验收」再配 status）；queue = 开发者的待办（还没写确认卡的新意见 + 已确认待开发）
   const scope = fbText(sp.get("scope"), 12);
   if (scope === "mine") { where.push("((f.for_user = '' AND f.by_user = ?) OR f.for_user = ?)"); args.push(user.username, user.username); }
   else if (scope === "queue" && dev) where.push("((f.status = 'wait' AND f.spec = '') OR f.status = 'agreed')");
@@ -5738,7 +5738,7 @@ async function handleFeedbackApi(req, res, url, pathname, user, ip) {
       fbNote(f.id, "sys", fbMoveText(f, to, owner && !dev, note, liveVer, liveNote), user, now);
       return json(res, 200, Object.assign({ ok: true }, fbDetail(fbLoad(f.id), user)));
     }
-    // 需求确认卡：管理员把「我理解的需求」写下来，提出人看过点头才算数。已经确认过的卡改了内容 → 退回「待确认」重新确认
+    // 需求确认卡：开发者把「我理解的需求」写下来，提出人看过点头才算数。已经确认过的卡改了内容 → 退回「待确认」重新确认
     if (act === "spec") {
       if (!dev) return refuse(403, "需求确认卡只有开发者能写");
       const spec = fbText(b.spec, FB_LIM.spec);
@@ -5748,7 +5748,7 @@ async function handleFeedbackApi(req, res, url, pathname, user, ip) {
       fbNote(f.id, "sys", reopen ? "改了需求确认卡，请提出人重新确认" : (f.spec ? "改了需求确认卡" : "写了需求确认卡"), user, now);
       return json(res, 200, Object.assign({ ok: true, changed: true, reopened: reopen }, fbDetail(fbLoad(f.id), user)));
     }
-    // 改内容：还没写确认卡、没开始处理的时候，提出人自己（或管理员）可以改
+    // 改内容：还没写确认卡、没开始处理的时候，提出人自己（或开发者）可以改
     if (act === "edit") {
       if (!(f.status === "wait" && !f.spec && (dev || owner))) return refuse(403, "已经开始处理的内容不能改了，有补充请在下面留言");
       const title = fbText(b.title, FB_LIM.title);
