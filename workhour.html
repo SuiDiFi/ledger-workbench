@@ -279,6 +279,7 @@ const PROCS=['压出','帘布','带束','钢丝圈','钢丝压延','纤维压延
 const SHIFTS=['白班','夜班'];
 const APPR=['学徒','徒弟','新员工','实习','见学'];
 const AUX=['物流','叉车','收发'];
+const FIXED_MACHINES={'压出':['B403','B303']};   // 意见 #15（用户 2026-12-10 定）：压出的每个班次固定列这两台机，没人也出行，管理员可以在这一行加人
 const ROLE_ORDER=['主手','供料','卷曲'];
 const MG_ROLES=[['担当',2],['值班长',1]];   // 每日出勤名单的管理岗（意见 #7）：[岗位, 默认定员]；怎么计工时见 mgDay / mgAgg
 /* 管理岗计工时（用户 2026-12-10：「管理岗真计工时」）。名单按天录、不分班次，所以算成「标准工时核对」里单独的一行「管理岗 · 全天」：
@@ -1382,8 +1383,9 @@ function dayView(){
     }
     const machines=[];
     for(const [m,es] of gm)if(es.length)machines.push({machine:m,es:byRoleOrder(es)});
-    machines.sort((u,v)=>mRank(r.x.p,u.machine)-mRank(r.x.p,v.machine)||u.machine.localeCompare(v.machine,'en'));   // 按机台名称对照表的顺序排，对不上的排最后
     if(!machines.length&&!aux.length)continue;
+    for(const m of (FIXED_MACHINES[r.x.p]||[]))if(!machines.some(g=>g.machine===m))machines.push({machine:m,es:[]});   // 意见 #15：这一块本来就有人的机台不动，没人把固定机台补成空行
+    machines.sort((u,v)=>mRank(r.x.p,u.machine)-mRank(r.x.p,v.machine)||u.machine.localeCompare(v.machine,'en'));   // 按机台名称对照表的顺序排，对不上的排最后
     blocks.push({x:r.x,leader:(leaders[keyOf(r.x)]||{}).name||'',leadEnt:leaders[keyOf(r.x)]||null,leadTomb:leadTomb[keyOf(r.x)]||null,machines,aux:byRoleOrder(aux)});
   }
   let maxCols=0;
