@@ -384,6 +384,14 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
 .s-wide td:first-child,.s-stick td:first-child{position:sticky;left:0;z-index:3;box-shadow:1px 0 0 #e6edf7}
 .s-wide td:first-child,.s-stick td:first-child{background:#fff}
 .s-wide thead tr:first-child th:first-child,.s-stick thead th:first-child{z-index:4}
+/* 意见 #14：每日录入的「每日录入」表和「单算物料」卡片，宽窗口左右并排、窄窗口自动上下放；卡片内部结构不变 */
+.s-duo{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-bottom:14px}
+.s-duo>.card{margin-bottom:0}
+.s-duo-a{flex:1 1 820px;min-width:0}
+.s-duo-b{flex:0 1 280px;min-width:260px}
+@media (max-width:1180px){.s-duo-a,.s-duo-b{flex:1 1 100%}}
+/* 汇总页签最上面的「报废料汇总（合计）」：9 列在 1440 宽要整张看得见，列头写全名、允许折行 */
+#sMatSum th,#sMatSum td{padding-left:6px;padding-right:6px;white-space:normal}
 @media print{
   body.pscrap .card{display:none!important}
   body.pscrap #sRepCard{display:block!important;border:0;box-shadow:none}
@@ -3354,7 +3362,8 @@ function sEntryHtml(){
     <button class="btn sm dan" data-act="sClear">清空当日</button>
   </div></div>
   <div id="eKpiS">${sEntryKpi()}</div>
-  <div class="card">
+  <div class="s-duo">
+  <div class="card s-duo-a">
     <div class="card-h"><div class="card-t">每日录入 · ${dfmt(UI.sed)}</div>
       <span class="tip-ic" title="改动即自动保存；差值带色：红 = 超 / 多，绿 = 省 / 少">ⓘ</span>
       <span class="tip-ic" title="口径：当班产生 = 本班次真实消耗，和消耗指标比 ｜ 处理报废库存 = 这次处理的历史报废（非当班），每类物料单列；带束帘布的「处理报废库存」就是剥胶报废，「不良带束回收」在下面一行单填 ｜ 内损表 / 综合办只用于对账（称重差异 = 综合办 − 内损表）">ⓘ 口径</span></div>
@@ -3386,7 +3395,7 @@ function sEntryHtml(){
     </table></div>
     <div class="card-b" style="padding-top:10px"><span class="tip-ic" id="sChainTip" style="display:none">ⓘ 链路自查</span></div>
   </div>
-  <div class="card">
+  <div class="card s-duo-b">
     <div class="card-h"><div class="card-t">单算物料 · 裸钢丝 / 塑料纸</div><span class="tip-ic" title="分项汇报版：单独核算，不并入上面四类物料的合计">ⓘ</span></div>
     <div class="tblwrap"><table class="tb" id="sTblX">
       <thead><tr><th style="width:100px">物料</th><th style="width:140px" title="当班量，单独核算">当班量<br><span class="thsub">kg · 单独核算</span></th><th>备注</th></tr></thead>
@@ -3397,6 +3406,7 @@ function sEntryHtml(){
       +'</tr>').join('')}
       </tbody>
     </table></div>
+  </div>
   </div>
   <div class="card no-print">
     <div class="card-h"><div class="card-t">默认指标设置</div><span class="muted mini">固定口径，修改后所有日期的差异自动重算</span></div>
@@ -3522,6 +3532,33 @@ function sSumData(){
   all.forEach(r=>{ r.days=r.days.filter(ds=>sHasAny(SDB.days[ds])); });
   return {g:'week',rows:all.filter(r=>r.days.length),title:ym.replace('-','年')+'月（按整周）'};
 }
+/* 意见 #14：汇总页签最上面的「报废料汇总（合计）」。行 = 四类物料 + 裸钢丝 / 塑料纸，列 = 当班产生 / 处理报废库存 / 内损表 / 综合办 + 各自的日均。
+   合计和天数都取自 sAgg（和下面那张表的「合计」行同一段时间）；某项一次都没填过显示 —；单算物料只有当班产生 / 当班日均。 */
+function sMatSumHtml(x){
+  const head=['物料','当班产生','处理报废库存','内损表','综合办','当班日均','报废库存日均','内损表日均','综合办日均'];
+  const dot=m=>'<i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+m.color+';margin-right:6px;vertical-align:1px"></i>';
+  const row4=m=>{
+    const v=x.m[m.id];
+    return '<tr><td class="c">'+dot(m)+'<b>'+m.name+'</b></td>'
+      +['a','cl','ns','zh'].map(f=>'<td class="c n">'+sCell(v[f],v[f+'N'])+'</td>').join('')
+      +['a','cl','ns','zh'].map(f=>'<td class="c n">'+(v[f+'N']?sf1(v[f]/v[f+'N']):'—')+'</td>').join('')+'</tr>';
+  };
+  const rowX=e=>{
+    const v=sf1(x.ext[e.id]), n=x.ext[e.id+'N'];
+    return '<tr><td class="c">'+dot(e)+'<b>'+e.name+'</b></td>'
+      +'<td class="c n">'+(n?sCell(x.ext[e.id],n):'—')+'</td>'
+      +'<td class="c n">—</td><td class="c n">—</td><td class="c n">—</td>'
+      +'<td class="c n">'+(n?sf1(x.ext[e.id]/n):'—')+'</td>'
+      +'<td class="c n">—</td><td class="c n">—</td><td class="c n">—</td></tr>';
+  };
+  return '<div class="card"><div class="card-h"><div class="card-t">报废料汇总（合计）· '+sMatSumTitle()+'</div>'
+    +'<span class="muted mini">单位 kg · 「—」= 这一项没填过 · 日均 = 合计 ÷ 填了几天</span></div>'
+    +'<div class="tblwrap"><table class="tb" id="sMatSum"><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'
+    +SMODS.map(row4).join('')+SEXTRA.map(rowX).join('')+'</tbody></table></div></div>';
+}
+function sMatSumTitle(){
+  return UI.sgran==='month' ? UI.syr+'年' : smonth(sds(UI.smo)).replace('-','年')+'月';
+}
 function sSumHtml(){
   const D=sSumData();
   const aggs=D.rows.map(r=>sAgg(r.days));
@@ -3552,6 +3589,7 @@ function sSumHtml(){
     <div class="sp"></div>
     <span class="tip-ic" title="按周＝周一~周日整周统计，跨月的周按整周计入">ⓘ</span>
   </div></div>
+  ${sMatSumHtml(tot)}
   <div class="card">
     <div class="card-h"><div class="card-t">${D.title} · 物料统计</div>
       <span class="muted mini">单位 kg</span><span class="tip-ic" title="「—」= 这一项没填过">ⓘ</span>
