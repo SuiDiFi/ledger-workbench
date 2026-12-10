@@ -65,7 +65,7 @@ const rand = (n) => crypto.randomBytes(n).toString("base64url");
   const child = spawn(process.execPath, [path.join(ROOT, "server.js")], {
     cwd: ROOT, stdio: ["ignore", "ignore", "pipe"],
     env: Object.assign({}, process.env, { HOST: "127.0.0.1", PORT: String(port), DB_PATH: path.join(tmp, "test.db"), BACKUP_DIR: path.join(tmp, "backups"), RELEASES_DIR: path.join(tmp, "releases"),
-      GIT_REPO_DIR: ROOT, AUTH_SECRET: rand(24), INIT_ADMIN_USER: admin.user, INIT_ADMIN_PASS: admin.pass, FEEDBACK_THROTTLE_MS: "0" }),   // 提醒宠物的检查要连着提交几条样例意见，关掉提交节流（节流本身由 ci/smoke.js 另起服务验）
+      GIT_REPO_DIR: ROOT, AUTH_SECRET: rand(24), INIT_ADMIN_USER: admin.user, INIT_ADMIN_PASS: admin.pass, FEEDBACK_THROTTLE_MS: "0", FB_DEV_ACCOUNTS: admin.user }),   // 提醒宠物的检查要连着提交几条样例意见，关掉提交节流（节流本身由 ci/smoke.js 另起服务验）；浏览器检查用管理员测试账号写确认卡、改状态：意见反馈里只有名单里的账号是开发者，这里把它列进去
   });
   let serverErr = "";
   child.stderr.on("data", (d) => { serverErr += d; });

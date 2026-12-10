@@ -465,7 +465,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
      数据都在服务端（/api/feedback/*，规则见 server.js「意见反馈」一节），这里只做三件事：
        1. 列表 + 详情：一条意见 = 原话 / 截图和参考文件 + 需求确认卡 + 讨论（留言和系统动作按时间排）；
        2. 收：提意见（只有「一句话」必填，截图和参考文件——Excel、CSV、Word、PDF——可以直接粘贴或拖进来）、留言（也能带）；
-       3. 流转：提出人确认 / 验收，管理员写确认卡、改状态。按钮按服务端返回的 moves 画，页面不自己定规则。
+       3. 流转：提出人确认 / 验收，开发者写确认卡、改状态。按钮按服务端返回的 moves 画，页面不自己定规则。
      用户填的文字一律按纯文本显示（esc），不解析里面的标签。 */
 
   const IN_SHELL = (function () {
@@ -501,7 +501,11 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
   let MAX_DOC = 3, DOC_MB = 8;   // 参考文件（Excel、CSV、Word、PDF）一次最多几个、每个最大几 MB：打开页面时从服务端拿（拿不到就用这两个数）
   const DOC_LABEL = { xlsx: "XLSX", xls: "XLS", csv: "CSV", docx: "DOCX", doc: "DOC", pdf: "PDF" };   // 能传的参考文件类型 = 这张表的键；文件卡片上的类型标签
   const S = { me: null, meta: null, users: [], items: [], pool: [], counts: {}, tab: "open", kind: "", module: "", q: "", cur: null };
-  const isAdmin = () => Boolean(S.me && S.me.role === "admin");
+  // 这个账号在意见反馈里能做什么，由服务端说了算（/api/feedback/meta 里的 cap）：
+  //   isDev   开发者：写确认卡、改状态、删除任何意见
+  //   seeAll  管理员角色（领导、开发者）：看得到所有人提的意见、可以替别人提交
+  const isDev = () => Boolean(S.meta && S.meta.cap && S.meta.cap.dev);
+  const seeAll = () => Boolean(S.meta && S.meta.cap && S.meta.cap.seeAll);
 
   /* ---------- 小工具 ---------- */
   async function api(path, body, method) {
@@ -592,7 +596,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
   }
   function renderTabs() {
     const c = S.counts;
-    const tabs = isAdmin()
+    const tabs = isDev()
       ? [["open", "没办完", c.open, false], ["queue", "待我处理", c.queue, true], ["done", "已完成", c.done, false], ["all", "全部", c.all, false]]
       : [["open", "没办完", c.open, false], ["mine", "待我确认", c.mineWait, true], ["accept", "待我验收", c.mineLive, true], ["done", "已完成", c.done, false], ["all", "全部", c.all, false]];
     if (!tabs.some((t) => t[0] === S.tab)) S.tab = "open";
@@ -606,7 +610,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
       const filtered = Boolean(S.q || S.kind || S.module);
       const empty = { queue: "没有等你处理的意见", mine: "没有等你确认的意见", accept: "没有等你验收的意见", done: "还没有已完成的意见" };
       const msg = filtered ? "没有符合条件的意见" : (empty[S.tab] || (S.tab === "all" ? "" : "手头没有没办完的意见。") +
-        (isAdmin() ? "领导随口说的，也可以点「提意见」替他记一条。" : "有想法、发现问题，点「提意见」。"));
+        (isDev() ? "领导随口说的，也可以点「提意见」替他记一条。" : "有想法、发现问题，点「提意见」。"));
       box.innerHTML = '<div class="fb-empty">' + ico(filtered ? "search" : "inbox") + "<p>" + esc(msg) + "</p></div>";
       return;
     }
@@ -617,7 +621,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
         const nDoc = it.nAtts - it.nImgs;
         meta.push((it.nImgs ? it.nImgs + " 张截图" : "") + (it.nImgs && nDoc ? " · " : "") + (nDoc ? nDoc + " 个参考文件" : ""));
       }
-      if (isAdmin() && it.forName) meta.push(esc(it.forName) + " 提出");
+      if (seeAll() && it.forName) meta.push(esc(it.forName) + " 提出");
       return '<button type="button" class="fb-item' + (S.cur && S.cur.id === it.id ? " on" : "") + '" data-id="' + it.id + '" title="' + esc(it.title) + '">' +
         '<span class="fb-item-top"><span class="fb-tag is-' + esc(it.kind) + '">' + esc(it.kindLabel) + '</span><span class="fb-item-mod">' + esc(it.moduleLabel) + '</span><span class="fb-item-time">' + esc(fmtDT(it.createdAt)) + "</span></span>" +
         '<span class="fb-item-title">' + esc(it.title) + "</span>" +
@@ -678,12 +682,12 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
     if (ta0 && prevId === (d ? d.id : -1)) keepText = ta0.value;   // 同一条意见重画：留着没发出去的留言
     else if (d && prevId !== d.id) { compPending = []; keepText = ""; }
     if (!d) {
-      const mine = isAdmin() ? "选一条意见看详情" : "选一条你提的意见看详情";
+      const mine = seeAll() ? "选一条意见看详情" : "选一条你提的意见看详情";
       box.innerHTML = '<div class="fb-empty">' + ico("msg") + "<p>" + (narrow.matches ? "" : esc(mine)) + "</p>" +
-        (narrow.matches || !isAdmin() ? "" : '<span class="fb-empty-sub">领导口头说的，点右上角「提意见」可以替他记下来。</span>') + "</div>";
+        (narrow.matches || !isDev() ? "" : '<span class="fb-empty-sub">领导口头说的，点右上角「提意见」可以替他记下来。</span>') + "</div>";
       return;
     }
-    const st = d.status, owner = d.mine && !isAdmin();   // 管理员自己提的意见只给管理员的按钮（「代为确认」那套已经包含提出人能做的）
+    const st = d.status, owner = d.mine && !isDev();   // 开发者自己提的意见只给开发者的按钮（「代为确认」那套已经包含提出人能做的）
     const btn = (label, act, cls) => '<button type="button" class="fb-btn' + (cls ? " " + cls : "") + '" data-act="' + act + '">' + esc(label) + "</button>";
     const acts = [];
     if (owner) {
@@ -692,7 +696,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
       if (d.moves.includes("doing")) acts.push(btn("还不对", "reject", "is-ghost"));
       if (st === "wait") acts.push(btn("补充说明", "focus", "is-ghost"));
     }
-    if (isAdmin()) {
+    if (isDev()) {
       let prim = st === "wait" && !d.spec;
       if (st === "wait" || d.spec) acts.push(btn(d.spec ? "改确认卡" : "写确认卡", "spec", prim ? "is-primary" : "is-ghost"));
       d.moves.forEach((to) => {
@@ -702,7 +706,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
       });
     }
     if (d.canEdit) acts.push(btn("修改内容", "edit", "is-ghost"));
-    if (d.canDelete) acts.push(btn(d.mine && !isAdmin() ? "撤回这条意见" : "删除", "del", "is-danger"));
+    if (d.canDelete) acts.push(btn(d.mine && !isDev() ? "撤回这条意见" : "删除", "del", "is-danger"));
     const meta = [
       d.forName ? esc(d.byName) + " 替 " + esc(d.forName) + " 提交" : esc(d.ownerName) + " 提交",
       '<span title="' + esc(fmtFull(d.createdAt)) + '">' + esc(fmtDT(d.createdAt)) + "</span>",
@@ -732,7 +736,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
       "</div>" +
       '<div class="fb-d-body"><div class="fb-d-content">' +
         (d.body ? '<div class="fb-d-quote">' + esc(d.body) + "</div>" : "") + files(null) +
-        (d.spec ? '<section class="fb-spec"><div class="fb-spec-title">' + ico("check") + '需求确认卡<span>管理员理解的需求</span></div><div class="fb-spec-body">' + esc(d.spec) + "</div></section>" : "") +
+        (d.spec ? '<section class="fb-spec"><div class="fb-spec-title">' + ico("check") + '需求确认卡<span>开发者理解的需求</span></div><div class="fb-spec-body">' + esc(d.spec) + "</div></section>" : "") +
         '<div class="fb-sec">讨论与记录</div><div class="fb-evs">' + evs + "</div>" +
       "</div></div>" +   // 上面是滚动区（原话 / 截图 / 确认卡 / 讨论）；下面是固定在详情底部的输入框
       '<div class="fb-comp"><div class="fb-thumbs"></div>' +
@@ -819,7 +823,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
     });
   }
   function askDelete() {
-    const d = S.cur, self = d.mine && !isAdmin();
+    const d = S.cur, self = d.mine && !isDev();
     openSheet({
       title: self ? "撤回这条意见？" : "删除这条意见？",
       body: '<p class="fb-p">「' + esc(d.title) + "」" + (self ? "撤回以后列表里不再有它，之前的讨论也一起收起。" : "删除以后列表里不再有它。只是暂时不做的，用「暂缓」。") + "</p>",
@@ -920,8 +924,8 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
         '<div class="fb-field"><span class="fb-label">参考文件（文档、表格，可不填，最多 ' + MAX_DOC + " 个，每个不超过 " + DOC_MB + " MB）</span>" +
           '<div class="fb-drop" data-dropdoc tabindex="0" role="button" aria-label="添加参考文件">' + ico("doc") + "<span>点这里选文件，或者把文件拖进来：<b>Excel、CSV、Word、PDF</b></span></div>" +
           '<div class="fb-thumbs" data-docthumbs></div></div>') +
-        (isAdmin() && !d && users.length ? '<div class="fb-field"><label class="fb-label" for="fbFor">替谁提交</label><span class="fb-selwrap"><select class="fb-select fb-input-full" id="fbFor"><option value="">我自己提的</option>' +
-          users.map((u) => opt(u.username, u.display_name)).join("") + '</select></span><span class="fb-hint">领导口头说的可以替他记下来，之后由他确认、验收。</span></div>' : "") +
+        (seeAll() && !d && users.length ? '<div class="fb-field"><label class="fb-label" for="fbFor">替谁提交</label><span class="fb-selwrap"><select class="fb-select fb-input-full" id="fbFor"><option value="">我自己提的</option>' +
+          users.map((u) => opt(u.username, u.display_name)).join("") + '</select></span><span class="fb-hint">' + (isDev() ? "领导口头说的可以替他记下来，之后由他确认、验收。" : "替别人提的，之后由他确认、验收。") + '</span></div>' : "") +
         (d ? "" : '<div class="fb-sim" id="fbSim" hidden></div>'),
       foot: '<button type="button" class="fb-btn is-primary" data-save>' + (d ? "保存" : "提交") + "</button>",
       onOpen(sh) {
@@ -1221,7 +1225,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
       const me = await api("/api/auth/me"), meta = await api("/api/feedback/meta");
       S.me = me.user; S.meta = meta;
       MAX_DOC = meta.docMax || MAX_DOC; DOC_MB = Math.round((meta.docSize || DOC_MB * 1048576) / 1048576);
-      if (isAdmin()) { try { const u = await api("/api/admin/users"); S.users = (u.users || []).filter((x) => x.enabled); } catch (e) { S.users = []; } }
+      if (seeAll()) { try { const u = await api("/api/admin/users"); S.users = (u.users || []).filter((x) => x.enabled); } catch (e) { S.users = []; } }
     } catch (e) {
       el("list").innerHTML = '<div class="fb-empty">' + ico("alert") + "<p>" + esc(e.message || "读取失败") + '</p><button type="button" class="fb-btn" id="retry">重试</button></div>';
       return;
@@ -1231,7 +1235,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
     // 地址上可以直接带页签（提醒宠物的「去看看」用）：tab=accept 待我验收、tab=mine 待我确认；没带还是从「没办完」开始
     const sp = new URLSearchParams(location.search);
     const wantTab = String(sp.get("tab") || "");
-    if (wantTab && (wantTab !== "queue" || isAdmin())) S.tab = wantTab;
+    if (wantTab && (wantTab !== "queue" || isDev())) S.tab = wantTab;
     await loadList();
     const want = String(sp.get("id") || location.hash.replace(/^#/, ""));
     if (/^\d+$/.test(want)) {

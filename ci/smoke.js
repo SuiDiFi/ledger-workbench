@@ -108,6 +108,7 @@ function checkComposed(name, viewFile, engineFile, body) {
         GIT_REPO_DIR: path.join(tmp, "repo"), RELEASES_DIR: path.join(tmp, "releases"),
         AUTH_SECRET: "ci-smoke-secret-not-for-production",
         INIT_ADMIN_USER: USER, INIT_ADMIN_PASS: PASS,
+        FB_DEV_ACCOUNTS: USER,   // 意见反馈里只有名单里的管理员账号是开发者；冒烟测试的管理员账号要能写确认卡、改状态
       }),
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -1940,6 +1941,28 @@ function checkComposed(name, viewFile, engineFile, body) {
         && dNo.s === 403 && dAdmin.s === 200 && dOwn.s === 200 && gone.s === 404 && ids(left).join() === String(ID1) && auditFb.logs.some((l) => l.action === "feedback_delete"))
         ok("标成「不做」必须写原因，记录里能看到原因；删除：提出人只能撤回还没人回复过的（已经办完、有人回复的 403），管理员随时能删；删了以后接口 404、列表里不再有；管理员删除记审计");
       else fail("feedback delete", JSON.stringify({ dropNo: dropNo.s, drop: dropOk.j && dropOk.j.status, reopen: reopen.j && reopen.j.status, dNo: dNo.s, dAdmin: dAdmin.s, dOwn: dOwn.s, gone: gone.s, left: ids(left), audit: auditFb.logs.filter((l) => l.action === "feedback_delete").length }).slice(0, 400));
+      // 管理员角色里不是开发者的账号（比如领导用的 admin）：看得到全部，但写确认卡 / 改状态 / 改别人的内容 / 删除别人的都不行，自己提的照提出人的规矩来
+      await jpost("/api/admin/users", { username: "ci_leader", display_name: "ci", role: "admin", password: "ci-leader-pass" });
+      await jpost("/api/admin/users", { username: "ci_member", display_name: "ci", role: "editor", password: "ci-member-pass" });
+      const ldH = await loginAs("ci_leader", "ci-leader-pass"), mbH = await loginAs("ci_member", "ci-member-pass");
+      const ldA = await call("/api/feedback", { kind: "idea", module: "", title: "领导自己提的" }, ldH);
+      const ldB = await call("/api/feedback", { kind: "idea", module: "", title: "给领导看的一条" }, mbH);
+      const LA = ldA.j && ldA.j.id, LB = ldB.j && ldB.j.id;
+      const ldOwn = await call("/api/feedback/" + LA, undefined, ldH);
+      const ldCap = await call("/api/feedback/meta", undefined, ldH), capA = await call("/api/feedback/meta"), capV = await call("/api/feedback/meta", undefined, vwH);
+      const ldSpec = await call("/api/feedback/" + LB + "/spec", { spec: "领导写的卡" }, ldH);
+      const ldHold = await call("/api/feedback/" + LB + "/status", { to: "hold", note: "先放一放" }, ldH);
+      const ldEdit = await call("/api/feedback/" + LB + "/edit", { title: "领导改的" }, ldH);
+      const ldDel = await fetch(BASE + "/api/feedback/" + LB, { method: "DELETE", headers: ldH });
+      const ldAgree = await call("/api/feedback/" + LA + "/status", { to: "agreed" }, ldH);
+      const ldCnt = await call("/api/feedback/count", undefined, ldH), ldList = await call("/api/feedback", undefined, ldH), ldQueue = await call("/api/feedback?scope=queue", undefined, ldH);
+      if (ldCap.j.cap && ldCap.j.cap.dev === false && ldCap.j.cap.seeAll === true && capA.j.cap && capA.j.cap.dev === true && capV.j.cap && capV.j.cap.dev === false && capV.j.cap.seeAll === false
+        && ldOwn.j && ldOwn.j.moves.join() === "agreed" && ldOwn.j.canEdit === true && ldSpec.s === 403 && ldHold.s === 403 && ldEdit.s === 403 && ldDel.status === 403
+        && ldAgree.j && ldAgree.j.status === "agreed" && ldAgree.j.moves.length === 0
+        && (ldList.j.items || []).some((i) => i.id === LB) && ldCnt.j.admin.fresh + ldCnt.j.admin.agreed === 0 && ldCnt.j.todo === ldCnt.j.mine.wait + ldCnt.j.mine.live
+        && (ldQueue.j.items || []).length === (ldList.j.items || []).length && (await fetch(BASE + "/api/feedback/" + LB, { headers: hdr })).status === 200)
+        ok("管理员账号里不是开发者的（领导用的那种）：看得到全部、自己提的能确认能改，但写确认卡 / 改状态 / 改别人的内容 / 删除别人的都是 403，角标只数自己提的；开发者照常；普通账号不变");
+      else fail("feedback leader role", JSON.stringify({ cap: ldCap.j && ldCap.j.cap, capA: capA.j && capA.j.cap, own: ldOwn.j && ldOwn.j.moves, spec: ldSpec.s, hold: ldHold.s, edit: ldEdit.s, del: ldDel.status, agree: ldAgree.j && ldAgree.j.status, cnt: ldCnt.j && [ldCnt.j.todo, ldCnt.j.admin], q: (ldQueue.j.items || []).length, all: (ldList.j.items || []).length }).slice(0, 500));
     }
     await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
     if ((await tokGet("/api/import/schema")).status === 401) ok("吊销令牌后立刻失效（401）"); else fail("token revoke", "status " + (await tokGet("/api/import/schema")).status);
