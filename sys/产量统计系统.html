@@ -148,6 +148,12 @@ tr.total td .dim{font-weight:400}
 .ev-t td.ev-num{min-width:52px;width:52px;max-width:52px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px;padding:5px 6px}
 .ev-t th.ev-d{min-width:52px;text-align:center}
 .ev-t td.ev-c{background:#fff}
+/* 每人每日产量表（意见 #17）：左边「岗位 / 姓名」两列固定，右边一天一列可以横向拖 */
+.sh-t th.sh-h,.sh-t td.sh-c{white-space:nowrap;overflow:hidden;border-right:1px solid var(--bd2)}
+.sh-t td.sh-c{background:#fff}
+.sh-t th.sh-d{min-width:52px;width:52px;text-align:right;font-size:12px;padding:5px 6px}
+.sh-t td{padding:5px 6px;font-size:12px;white-space:nowrap}
+.sh-t td.r{text-align:right;font-variant-numeric:tabular-nums}
 .ev-blk{padding:8px 14px 6px;border-top:1px dashed var(--bd)}
 .ev-blk:first-of-type{border-top:0}
 .ev-bh{display:flex;align-items:center;gap:8px;margin:2px 0 6px;font-size:13.5px}
@@ -870,6 +876,7 @@ const UI = {
   dpage:1,
   extra:{},                       /* 机台录入表里临时增加的空行 */
   evalMonth:'',                   /* 人员产量评估看的月份；空 = 最近一个有产量记录的月份 */
+  sheetsMonth:'',                 /* 每人每日产量表看的月份；空 = 最近一个有产量记录的月份 */
   year: new Date().getFullYear()
 };
 
@@ -881,7 +888,8 @@ const NAV = [
     {v:'machine', t:'机台产能', ic:'▣'},
     {v:'person',  t:'人员能力', ic:'◉'},
     {v:'matrix',  t:'人机对照', ic:'⊞'},
-    {v:'eval',    t:'人员产量评估', ic:'◈'}
+    {v:'eval',    t:'人员产量评估', ic:'◈'},
+    {v:'sheets',  t:'每人每日产量表', ic:'▦'}
   ]},
   {g:'汇总明细', items:[
     {v:'week',    t:'产量周汇总', ic:'▥'},
@@ -890,7 +898,7 @@ const NAV = [
     {v:'detail',  t:'产量明细', ic:'≡'}
   ]}
 ];
-const ALLOWED_VIEWS = new Set(['daily','machine','person','matrix','eval','week','month','leader','detail']);
+const ALLOWED_VIEWS = new Set(['daily','machine','person','matrix','eval','sheets','week','month','leader','detail']);
 const VIEW_TITLE = {};
 NAV.forEach(g=>g.items.forEach(i=>VIEW_TITLE[i.v]=i.t));
 
@@ -2966,7 +2974,7 @@ function xSheet(sh){
    千分位 #,##0（内置格式 3）、一位小数 #,##0.0（自定义格式 164）。cellXfs 一共 15 个，样式号见下面的 EVAL_XS。 */
 const XLSX_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
   + '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-  + '<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.0"/></numFmts>'
+  + '<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.0"/><numFmt numFmtId="165" formatCode="0.0%"/></numFmts>'
   + '<fonts count="5">'
   + '<font><sz val="10"/><color rgb="FF1A1A1A"/><name val="微软雅黑"/><charset val="134"/></font>'
   + '<font><b/><sz val="15"/><color rgb="FFFFFFFF"/><name val="微软雅黑"/><charset val="134"/></font>'
@@ -2988,7 +2996,7 @@ const XLSX_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
   + '<border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border>'
   + '</borders>'
   + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-  + '<cellXfs count="15">'
+  + '<cellXfs count="16">'
   + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
   + '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>'
   + '<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>'
@@ -3004,10 +3012,11 @@ const XLSX_STYLES = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
   + '<xf numFmtId="3" fontId="0" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
   + '<xf numFmtId="164" fontId="0" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
   + '<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
+  + '<xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>'
   + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 /* 样式号（= 上面 cellXfs 里第 n 个 xf，0 是默认）：1 标题条 ｜ 2 说明条 ｜ 3 表头 ｜ 4 文字格 ｜ 5 数字格(#,##0) ｜
    6 空日格（带框线）｜ 7 整数格(0) ｜ 8 岗位基准绿条 ｜ 9 基准条右侧岗位日均 ｜ 10/11/12/13 = 7/4/5/14 的斑马纹版（浅灰底）｜ 14 日均(#,##0.0) */
-const EVAL_XS = {title:1, note:2, head:3, text:4, num:5, blank:6, int:7, bar:8, barAvg:9, zInt:10, zText:11, zNum:12, zAvg:13, avg:14};
+const EVAL_XS = {title:1, note:2, head:3, text:4, num:5, blank:6, int:7, bar:8, barAvg:9, zInt:10, zText:11, zNum:12, zAvg:13, avg:14, pct:15};
 /* sheets = [{name, xml}] → 整个 .xlsx 的字节 */
 function xWorkbook(sheets){
   const enc = new TextEncoder(), CT = 'http://schemas.openxmlformats.org/package/2006/content-types', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -3105,6 +3114,129 @@ function exportEvalCSV(){
 }
 
 /* ============================================================
+   18b. 每人每日产量表（意见 #17）：照领导的 10 月表格复刻——四张工序明细 + 一张全月汇总
+   ============================================================ */
+/* 看的月份：和人员产量评估同一规则，只是状态分开存 */
+function sheetsMonth(){ return UI.sheetsMonth || evalMonth(); }
+/* 工序顺序：先固定的四个，别出现的工序排最后 */
+function sheetsProcs(E){
+  return EVAL_SHEETS.map(([g,t])=> E.procs.find(p=>p.grp===g) || {grp:g, label:t, blocks:[], total:0, days:0, n:0})
+    .concat(E.procs.filter(p=> !EVAL_SHEETS.some(([g])=>g===p.grp)));
+}
+/* 每周合计：按 weeksOfMonth 的 1–7、8–14… 划分，岗位 → [5] */
+function sheetsWeeks(month, rows){
+  const ws = weeksOfMonth(month), by = new Map();
+  for(const a of rows){
+    let arr = by.get(a.post);
+    if(!arr){ arr = [0,0,0,0,0]; by.set(a.post, arr); }
+    a.days.forEach((q,i)=>{
+      const di = i+1;
+      for(let w=0; w<ws.length; w++){
+        const from = +ws[w].from.slice(8,10), to = +ws[w].to.slice(8,10);
+        if(di>=from && di<=to){ arr[w] += q; break; }
+      }
+    });
+  }
+  return by;
+}
+function viewSheets(){
+  const m = sheetsMonth(), E = evalModel(m), procs = sheetsProcs(E);
+  const nD = E.mb.days, has = E.rows.length > 0;
+  let left = 0;
+  const st = [78, 92].map(w=>{ const s='left:'+left+'px;width:'+w+'px;min-width:'+w+'px;max-width:'+w+'px'; left+=w; return s; });
+  const ctrl = `
+  <div class="card"><div class="card-h"><div class="card-t">每人每日产量表</div><span class="sp"></span>
+    <input class="inp" type="month" id="sMonth" value="${m}" style="width:142px;padding:5px 8px">
+    <button class="btn sm pri" data-act="export-sheets-xlsx">导出 Excel</button></div>
+    <div class="card-b"><div class="note blue">每人一行，一天一列，空白 = 这一天没有产量。岗位：在人员能力里登记了岗位的按登记的，没登记的按机台类别。${m === monthOf(todayStr()) ? '' : '（默认停在最近一个有产量记录的月份）'}</div></div>
+  </div>`;
+  if(!has) return ctrl + '<div class="card"><div class="card-b muted" style="text-align:center;padding:30px">'+monthTitle(m)+' 还没有产量数据</div></div>';
+  const detail = procs.map(p=>{
+    if(!p.blocks.length) return '';
+    const head = '<th class="sh-h" style="'+st[0]+';z-index:5">岗位</th><th class="sh-h" style="'+st[1]+';z-index:5">姓名</th>'
+      + '<th class="r" style="min-width:82px">合计产量</th><th class="r" style="min-width:78px">日均产量</th>'
+      + Array.from({length:nD},(_,i)=>'<th class="sh-d">'+String(i+1)+'</th>').join('')
+      + '<th style="min-width:70px">备注</th>';
+    const body = p.blocks.map(b=> b.rows.map(a=>
+      '<tr><td class="sh-c" style="position:sticky;'+st[0]+';z-index:2">'+esc(b.post)+'</td>'
+      +'<td class="sh-c nm" style="position:sticky;'+st[1]+';z-index:2">'+esc(a.name)+'</td>'
+      +'<td class="r">'+a.total+'</td><td class="r">'+(a.dayCount ? (a.total/a.dayCount).toFixed(1) : (0).toFixed(1))+'</td>'
+      + a.days.map(v=> v ? '<td class="r">'+v+'</td>' : '<td></td>').join('')
+      +'<td></td></tr>'
+    ).join('')).join('');
+    return `
+    <div class="card"><div class="card-h"><div class="card-t">${esc(p.label)}产量明细</div><span class="sp"></span>
+      <span class="muted">${p.n} 人 · ${nD} 天 · 左边两列固定，右边可以横向拖</span></div>
+      <div class="t-scroll" style="max-height:70vh"><table class="st sh-t" id="sheet-${esc(p.grp)}">
+        <thead><tr>${head}</tr></thead><tbody>${body}</tbody>
+      </table></div></div>`;
+  }).join('');
+  /* 全月汇总：工序块 + 岗位行 + 块尾合计行；周划分按 weeksOfMonth，占比 = 岗位占本工序 */
+  const sumBody = procs.map(p=>{
+    if(!p.blocks.length) return '';
+    const by = sheetsWeeks(m, p.blocks.reduce((s,b)=>s.concat(b.rows),[]));
+    const tot = p.total || 0;
+    const row = (label, post, weeks, total) => {
+      const pctCell = tot ? pct(total/tot,1) : '—';
+      return '<tr>'+(post ? '<td>'+esc(label)+'</td><td>'+esc(post)+'</td>' : '<td>'+esc(label)+'</td><td>合计</td>')
+        + weeks.map(v=> v ? '<td class="r">'+v+'</td>' : '<td></td>').join('')
+        + (total ? '<td class="r b">'+total+'</td>' : '<td></td>')
+        + '<td class="r">'+pctCell+'</td></tr>';
+    };
+    const rows = p.blocks.map(b=> row(p.label, b.post, by.get(b.post)||[0,0,0,0,0], b.total)).join('');
+    const sumWeeks = [0,0,0,0,0];
+    by.forEach(w=> w.forEach((v,i)=>sumWeeks[i]+=v));
+    return rows + row(p.label, '', sumWeeks, tot);
+  }).join('');
+  const sum = `
+    <div class="card"><div class="card-h"><div class="card-t">全月汇总 · ${monthTitle(m)}</div><span class="sp"></span>
+      <span class="muted">按周划分：1–7 / 8–14 / 15–21 / 22–28 / 29–月末，占比 = 本岗位占本工序</span></div>
+      <div class="t-scroll" style="max-height:70vh"><table class="st" id="sheet-month">
+        <thead><tr><th>工序</th><th>岗位</th><th class="r">第1周</th><th class="r">第2周</th><th class="r">第3周</th><th class="r">第4周</th><th class="r">第5周</th><th class="r">月合计</th><th class="r">占比</th></tr></thead>
+        <tbody>${sumBody}</tbody>
+      </table></div></div>`;
+  return ctrl + detail + sum;
+}
+/* 导出 Excel：四张工序明细 + 全月汇总，共 5 个工作表 */
+function exportSheetsXLSX(){
+  const m = sheetsMonth(), E = evalModel(m), procs = sheetsProcs(E), nD = E.mb.days;
+  const sheets = procs.filter(p=>p.blocks.length).map(p=>{
+    const nCol = 4 + nD + 1;   /* 岗位 | 姓名 | 合计 | 日均 | 1…N | 备注 */
+    const title = [{v: p.label+' '+(+m.slice(5,7))+'月份产量', s:EVAL_XS.title}];
+    for(let c=1;c<nCol;c++) title.push({v:null, s:EVAL_XS.title});
+    const rows = [title,
+      ['岗位','姓名','合计产量','日均产量'].concat(Array.from({length:nD},(_,i)=>String(i+1)), ['备注']).map(h=>({v:h, s:EVAL_XS.head}))];
+    p.blocks.forEach(b=> b.rows.forEach(a=> rows.push([{v:b.post, s:EVAL_XS.text}, {v:a.name, s:EVAL_XS.text},
+      {v:a.total, s:EVAL_XS.num}, {v:a.avg, s:EVAL_XS.avg}]
+      .concat(a.days.map(v=> v ? {v, s:EVAL_XS.num} : {v:null, s:EVAL_XS.blank}))
+      .concat([{v:null, s:EVAL_XS.text}]))));
+    return {name:p.label, xml:xSheet({rows, heights:[30].concat(new Array(rows.length-1).fill(15)),
+      merges:['A1:'+xCol(nCol)+'1'], freeze:{x:2,y:2},
+      widths:[14,12,13,12].concat(new Array(nD).fill(8.5), [12]), tab:'FF4472C4'})};
+  });
+  /* 全月汇总 */
+  const sRows = [[{v:'全月汇总 '+monthTitle(m), s:EVAL_XS.title}, {v:null,s:EVAL_XS.title}, {v:null,s:EVAL_XS.title}, {v:null,s:EVAL_XS.title}, {v:null,s:EVAL_XS.title}, {v:null,s:EVAL_XS.title}, {v:null,s:EVAL_XS.title}, {v:null,s:EVAL_XS.title}, {v:null,s:EVAL_XS.title}],
+    ['工序','岗位','第1周','第2周','第3周','第4周','第5周','月合计','占比'].map(h=>({v:h, s:EVAL_XS.head}))];
+  procs.forEach(p=>{
+    if(!p.blocks.length) return;
+    const by = sheetsWeeks(m, p.blocks.reduce((s,b)=>s.concat(b.rows),[])), tot = p.total || 0;
+    p.blocks.forEach(b=>{
+      const w = by.get(b.post)||[0,0,0,0,0];
+      sRows.push([{v:p.label,s:EVAL_XS.text},{v:b.post,s:EVAL_XS.text}]
+        .concat(w.map(v=> v ? {v,s:EVAL_XS.num} : {v:null,s:EVAL_XS.blank}))
+        .concat([{v:b.total,s:EVAL_XS.num},{v: tot ? b.total/tot : null, s:EVAL_XS.pct}]));   // 占比是 0~1 的小数，靠格式显示成 23.4%
+    });
+    const sw = [0,0,0,0,0]; by.forEach(w=>w.forEach((v,i)=>sw[i]+=v));
+    sRows.push([{v:p.label,s:EVAL_XS.text},{v:'合计',s:EVAL_XS.text}]
+      .concat(sw.map(v=> v ? {v,s:EVAL_XS.num} : {v:null,s:EVAL_XS.blank}))
+      .concat([{v:tot,s:EVAL_XS.num},{v: tot ? 1 : null, s:EVAL_XS.pct}]));
+  });
+  sheets.push({name:'全月汇总', xml:xSheet({rows:sRows, heights:[30].concat(new Array(sRows.length-1).fill(15)),
+    merges:['A1:I1'], freeze:{x:0,y:2}, widths:[15,14,11,11,11,11,11,13,11], tab:'FF548235'})});
+  dlBlob('每人每日产量表_'+m+'.xlsx', xWorkbook(sheets));
+}
+
+/* ============================================================
    19. 动作与事件
    ============================================================ */
 const VIEWS = {
@@ -3114,6 +3246,7 @@ const VIEWS = {
   person: viewPerson,
   matrix: viewMatrix,
   eval: viewEval,
+  sheets: viewSheets,
   week: viewWeek,
   month: viewMonth,
   leader: viewLeader,
@@ -3301,6 +3434,7 @@ function handleAct(act, el, ev){
     case 'export-matrix': exportMatrixCSV(); break;
     case 'export-eval-xlsx': exportEvalXLSX(); break;
     case 'export-eval-csv': exportEvalCSV(); break;
+    case 'export-sheets-xlsx': exportSheetsXLSX(); break;
     case 'export-week':   exportWeekCSV(); break;
     case 'export-month':  exportMonthCSV(); break;
     case 'export-leader': exportLeaderCSV(); break;
@@ -3370,6 +3504,7 @@ document.addEventListener('change', function(ev){
   if(t.id === 'wMonth'){ UI.month = t.value; render(); return; }
   if(t.id === 'mMonth'){ UI.month = t.value; render(); return; }
   if(t.id === 'eMonth'){ UI.evalMonth = t.value || ''; render(); return; }
+  if(t.id === 'sMonth'){ UI.sheetsMonth = t.value || ''; render(); return; }
 
   if(t.id === 'fFrom'){ UI.detail.from = t.value; UI.dpage = 1; render(); return; }
   if(t.id === 'fTo'){ UI.detail.to = t.value; UI.dpage = 1; render(); return; }
