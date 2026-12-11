@@ -948,7 +948,9 @@ const PAGE = {
   "/badge": ["sys/半制品报废与脱节系统.html", "text/html; charset=utf-8"],
   "/gangxiao": ["sys/半制品岗效报表.html", "text/html; charset=utf-8"],
   "/huisi": ["sys/回丝率分析看板.html", "text/html; charset=utf-8"],
-  "/glm": ["sys/隔离膜台账看板.html", "text/html; charset=utf-8"],
+  // 隔离膜台账：2026-12-12 起换成领导做的「薄膜领用库存台账系统」（录入工作台 + 数据看板 + 导出长图，数据键 filmLedger_v1）。
+  // 旧页面 sys/隔离膜台账看板.html 与其 gelimo_ledger_v1 数据保留备查（回退时把这里改回去即可）。
+  "/glm": ["glm.html", "text/html; charset=utf-8"],
   "/kaoqin": ["kaoqin.html", "text/html; charset=utf-8"],
   "/huisi-fhj": ["huisi-fhj.html", "text/html; charset=utf-8"],
   // 二合一页面：考勤统计 + 岗效报表（combo.html，按路径选择组合）
