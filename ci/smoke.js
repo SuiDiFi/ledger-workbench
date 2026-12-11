@@ -233,8 +233,8 @@ function checkComposed(name, viewFile, engineFile, body) {
       const readmeMiss = REG.MODULES.filter((m) => m.biz).filter((m) => !readme.includes("| " + (m.step || "–") + " | " + m.name + " | " + m.full + " | `" + m.id + "` | `" + m.path + "`")).map((m) => m.id);
       r = await fetch(BASE + "/assets/modules.js", { redirect: "manual" });
       const modBody = r.status === 200 ? await r.text() : "";
-      if (!problems.length && REG.MODULES.length === 12 && shellsOk && demoOk && !readmeMiss.length && r.status === 200 && /javascript/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && modBody === disk)
-        ok("板块登记表 assets/modules.js（12 个板块；简称不重复、互不包含、首字互不相同；两个工作台的侧栏、演示数据里的名称、README 的简称表都取自它；不登录能取、不缓存、与仓库文件一致）");
+      if (!problems.length && REG.MODULES.length === 13 && shellsOk && demoOk && !readmeMiss.length && r.status === 200 && /javascript/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && modBody === disk)
+        ok("板块登记表 assets/modules.js（13 个板块；简称不重复、互不包含、首字互不相同；两个工作台的侧栏、演示数据里的名称、README 的简称表都取自它；不登录能取、不缓存、与仓库文件一致）");
       else fail("板块登记表", JSON.stringify({ problems, shells, demoPairs: demoPairs.length, demoBiz: demoBiz.length, readmeMiss, status: r.status }).slice(0, 500));
     }
 
@@ -376,10 +376,11 @@ function checkComposed(name, viewFile, engineFile, body) {
     r = await fetch(BASE + "/prodembed?view=machine", { headers: { Cookie: cookie }, redirect: "manual" });
     if (r.status === 302 && r.headers.get("location") === "/prod?view=machine") ok("GET /prodembed?view=machine（独立打开 → 302 /prod?view=machine）");
     else fail("GET /prodembed 独立跳转", "status " + r.status + " location " + r.headers.get("location"));
-    // 已下线的页面：旧地址要跳到接替它的页面，而不是 404
+    // 压出产量工作台 /yywb：2026-12-04 曾下线 302 到 /prod，2026-12-12 领导要求按样板恢复成独立板块
     r = await fetch(BASE + "/yywb", { headers: { Cookie: cookie }, redirect: "manual" });
-    if (r.status === 302 && r.headers.get("location") === "/prod") ok("GET /yywb（已下线页面 → 302 /prod）");
-      else fail("GET /yywb 旧地址跳转", "status " + r.status + " location " + r.headers.get("location"));
+    const yywbBody = r.status === 200 ? await r.text() : "";
+    if (r.status === 200 && yywbBody.includes("const INIT_DATA") && yywbBody.includes("/assets/v2-theme.css") && yywbBody.includes("yy_prod_wb_v1")) ok("GET /yywb（压出产量工作台已恢复为独立板块：领导数据 + 当前主题 + 云同步键齐全）");
+      else fail("GET /yywb", "status " + r.status + " body " + yywbBody.length + " 字符");
     // 已下线的页面：旧入口页 V0.5（/classic，只是一张链接菜单）→ 当前工作台；页面文件不再随版本下发
     r = await fetch(BASE + "/classic", { headers: { Cookie: cookie }, redirect: "manual" });
     if (r.status === 302 && r.headers.get("location") === "/") ok("GET /classic（旧入口页已下线 → 302 /）");

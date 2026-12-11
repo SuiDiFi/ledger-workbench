@@ -101,6 +101,15 @@
       kw: "feedback yijian fankui 意见 反馈 建议 需求 问题 想法 bug",
       files: ["feedback.html"],
     },
+    // 压出产量工作台：领导做的产量自动汇总（明细录入 → 自动汇总 / 周汇总 / 曲线），数据键 yy_prod_wb_v1。
+    // 2026-12-04 曾下线并进产量统计，2026-12-12 领导要求按样板恢复成独立板块
+    {
+      id: "yywb", path: "/yywb",
+      name: "压出产量", full: "压出车间 · 产量自动汇总工作台",
+      desc: "各工序每日产量明细录入、自动汇总与周曲线", icon: "chart", biz: true,
+      kw: "yywb yachu 压出产量 压出车间 产量自动汇总 自动汇总 产量工作台 压出产量工作台 各工序产量 每日产量 周汇总",
+      files: ["yywb.html"],
+    },
     {
       // 半制品产量统计独立板块（只读查看；产量数据在「报废脱节 › 今日填报」录入并单向同步到 prod_stat_v1）
       id: "prod", path: "/prod",

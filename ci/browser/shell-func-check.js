@@ -77,9 +77,9 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   // 1. 结构
   check("结构：没有标签栏、没有二级视图条，内容区一次只有一个页面（首屏是「工作台」）", !s.tabbar && !s.subnav && s.active === "pane-home" && s.hash === "" && s.railActive === "home" && s.back === false, s);
   check("结构：左侧栏分组 = 工作台 › 业务板块（默认展开）› 账号与接入 › 版本与发布 › 数据与审计", s.groups === "工作台 > 业务板块 > 账号与接入 > 版本与发布 > 数据与审计", s.groups);
-  check("结构：管理页面逐项列出（8 项），业务板块 11 项（7 项带序号 + 考勤统计 / 综合录入 / 意见反馈 / 产量统计）", s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel,feedback,prod,admin:users,admin:tokens,admin:update,admin:dashboard,admin:backups,admin:batches,admin:loginlog,admin:operlog", s.items);
-  // 板块的名称只有登记表 assets/modules.js 一份：左侧栏显示简称、悬停提示（title）是全称。这里把 11 个业务板块的两个名字都写死对一遍
-  const BIZ_NAMES = [["weigh", "原料称重", "原料称重管理系统"], ["huisi-fhj", "返回胶汇总", "回丝与返回胶汇总"], ["wms", "物料收发存", "物料收发存系统"], ["glm", "隔离膜台账", "隔离膜台账看板"], ["badge", "报废脱节", "半制品报废与脱节"], ["huisi", "回丝率看板", "回丝率分析看板"], ["kaoqin-warn-kpi", "工时核对", "工时核对 · 加班管控"], ["kaoqin-gangxiao", "考勤统计", "考勤统计 · 岗效报表"], ["panel", "综合录入", "综合录入看板"], ["feedback", "意见反馈", "意见反馈"], ["prod", "产量统计", "半制品产量统计"]];
+  check("结构：管理页面逐项列出（8 项），业务板块 12 项（7 项带序号 + 考勤统计 / 综合录入 / 意见反馈 / 产量统计 / 压出产量）", s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel,feedback,prod,yywb,admin:users,admin:tokens,admin:update,admin:dashboard,admin:backups,admin:batches,admin:loginlog,admin:operlog", s.items);
+  // 板块的名称只有登记表 assets/modules.js 一份：左侧栏显示简称、悬停提示（title）是全称。这里把 12 个业务板块的两个名字都写死对一遍
+  const BIZ_NAMES = [["weigh", "原料称重", "原料称重管理系统"], ["huisi-fhj", "返回胶汇总", "回丝与返回胶汇总"], ["wms", "物料收发存", "物料收发存系统"], ["glm", "隔离膜台账", "隔离膜台账看板"], ["badge", "报废脱节", "半制品报废与脱节"], ["huisi", "回丝率看板", "回丝率分析看板"], ["kaoqin-warn-kpi", "工时核对", "工时核对 · 加班管控"], ["kaoqin-gangxiao", "考勤统计", "考勤统计 · 岗效报表"], ["panel", "综合录入", "综合录入看板"], ["feedback", "意见反馈", "意见反馈"], ["prod", "产量统计", "半制品产量统计"], ["yywb", "压出产量", "压出车间 · 产量自动汇总工作台"]];
   const bizLabels = await A.ev(`[...document.querySelectorAll("#railNav .nav-item")].filter((b) => !b.dataset.nav.includes(":") && b.dataset.nav !== "home").map((b) => b.dataset.nav + "=" + b.querySelector(".nav-label").textContent + "|" + b.getAttribute("title"))`);
   check("板块名称：11 个业务板块左侧栏显示简称、悬停提示是全称（登记表 assets/modules.js）", bizLabels.join(";") === BIZ_NAMES.map(([id, n, f]) => id + "=" + n + "|" + f).join(";"), bizLabels);
   // 提醒宠物（assets/feedback-pet.js）：脚本加载了、工作台把入口交给它了。管理员名下没有等处理的意见，所以它不冒出来；完整的行为在 pet 那一套里查
@@ -202,7 +202,7 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   check("准备：切换成录入员", (await login(A, edUser, edPass)) === 200);
   await A.go(base + "/console-v2", 5500);
   s = await A.ev(S);
-  check("录入员：左侧栏只有「工作台」和「业务板块」，没有管理页面（产量统计在业务板块最后）", s.groups === "工作台 > 业务板块" && s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel,feedback,prod", { groups: s.groups, items: s.items });
+  check("录入员：左侧栏只有「工作台」和「业务板块」，没有管理页面（压出产量在业务板块最后）", s.groups === "工作台 > 业务板块" && s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel,feedback,prod,yywb", { groups: s.groups, items: s.items });
   await A.ev(`openModule("/admin-v2?view=users")`); await sleep(500);
   s = await A.ev(S);
   check("录入员：直接输管理页地址进不去（提示无权限，仍停在「工作台」）", s.active === "pane-home" && dialogs.length === 1 && /无权限/.test(dialogs[0]), { active: s.active, dialogs: dialogs.slice() });
