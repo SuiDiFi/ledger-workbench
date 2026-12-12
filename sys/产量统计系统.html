@@ -174,6 +174,38 @@ tr.total td .dim{font-weight:400}
 .idx{font-weight:700}
 .idx.hi{color:#dc2626} .idx.lo{color:#16a34a}
 
+/* ---------- 压出产量工作台（并入「产量明细」，只读版；数据 = prod_stat_v1，原「压出产量工作台 /yywb」2026-12-12 错误恢复后并入此处） ---------- */
+.wb-note{font-size:12px;color:var(--dim);margin:2px 0 0}
+.wb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:12px 0 4px}
+.wb-grid .wb-cell{background:#fff;border:1px solid var(--bd);border-radius:var(--r);padding:10px 13px}
+.wb-grid .wb-cell b{font-size:20px;font-weight:700;display:block;margin-top:2px;font-variant-numeric:tabular-nums}
+.wb-grid .wb-cell span{font-size:11.5px;color:var(--dim)}
+.wb-grid .wb-cell small{font-size:11px;color:var(--dim);font-weight:400}
+/* 矩阵表：左边 岗位/姓名 两列固定，右边一天一列可横向拖 */
+.wb-matrix th.wb-h,.wb-matrix td.wb-c{white-space:nowrap;overflow:hidden;border-right:1px solid var(--bd2)}
+.wb-matrix td.wb-c{background:#fff;font-weight:600}
+.wb-matrix th.wb-d{min-width:52px;width:52px;text-align:right;font-size:12px;padding:5px 6px}
+.wb-matrix td.wb-d{min-width:52px;width:52px;text-align:right;font-variant-numeric:tabular-nums;font-size:12px;padding:5px 6px;white-space:nowrap}
+.wb-matrix td.wb-zero{color:var(--dim)}
+/* 汇总 / 周汇总表 */
+.wb-tbl th{background:#f7f9fc}
+.wb-tbl td.r,.wb-tbl th.r{text-align:right;font-variant-numeric:tabular-nums}
+.wb-tbl tr.wb-tot td{background:#f4f7fc!important;font-weight:700;border-top:2px solid #d8e2f0}
+/* 曲线 */
+.wb-chartbox .wb-inner{position:relative}
+.wb-chartbox .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:11.5px;color:var(--txt2)}
+.wb-chartbox .legend .li{display:inline-flex;align-items:center;gap:5px}
+.wb-chartbox .legend i{width:13px;height:3px;border-radius:2px;display:inline-block}
+.wb-chartbox .tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--bd);border-radius:8px;
+  box-shadow:0 4px 14px rgba(16,24,40,.12);padding:7px 10px;font-size:12px;z-index:9;opacity:0;transition:opacity .12s}
+.wb-chartbox .tip b{color:var(--txt2)}
+.wb-chartbox .tip .row{display:flex;gap:12px;align-items:center;margin-top:3px}
+.wb-chartbox .tip .row span{display:inline-flex;align-items:center;gap:5px}
+.wb-chartbox .tip .row i{width:12px;height:3px;border-radius:2px;display:inline-block}
+.wb-block-h{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.wb-block-h .wb-n{font-weight:700;color:var(--pri)}
+.wb-empty{text-align:center;padding:26px;color:var(--dim);font-size:13px}
+
 /* ---------- entry ---------- */
 .e-row{display:grid;grid-template-columns:132px 132px minmax(150px,1.1fr) minmax(130px,1fr) 110px auto;gap:9px;align-items:end}
 .fld{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -874,6 +906,9 @@ const UI = {
   matrixGrp:'压出',
   detail:{ grp:'', mach:'', person:'', sh:'' },
   dpage:1,
+  mode:'rows',                     /* 产量明细的显示态：rows = 逐条流水（默认）；wb = 压出产量工作台 */
+  wbTab:'压出产量',                /* 压出产量工作台当前工序页签 */
+  wbMonth:'',                      /* 压出产量工作台看的月份；空 = 最近一个有产量记录的月份 */
   extra:{},                       /* 机台录入表里临时增加的空行 */
   evalMonth:'',                   /* 人员产量评估看的月份；空 = 最近一个有产量记录的月份 */
   sheetsMonth:'',                 /* 每人每日产量表看的月份；空 = 最近一个有产量记录的月份 */
@@ -2389,6 +2424,18 @@ function leaderDayHtml(d){
    15. 明细查询
    ============================================================ */
 function viewDetail(){
+  /* 顶部两态切换：逐条流水 ↔ 压出产量工作台（只读；数据同 prod_stat_v1） */
+  const modeSeg = `
+  <div class="card"><div class="card-h"><div class="card-t">产量明细</div><span class="sp"></span>
+    <span class="seg">
+      <button data-act="dmode" data-m="rows" class="${UI.detail.mode==='wb'?'':'on'}">逐条明细</button>
+      <button data-act="dmode" data-m="wb" class="${UI.detail.mode==='wb'?'on':''}">压出产量工作台</button>
+    </span></div></div>`;
+  if((UI.detail.mode||'') === 'wb') return modeSeg + viewWorkbook();
+  return modeSeg + viewDetailRows();
+}
+/* 逐条流水（原产量明细内容，保持不变） */
+function viewDetailRows(){
   const f = UI.detail;
   const from = f.from || monthBounds(UI.month).from;
   const to   = f.to   || monthBounds(UI.month).to;
@@ -2459,6 +2506,342 @@ function viewDetail(){
       <button class="btn sm" data-act="dnext">下一页 ›</button>
     </div>
   </div>`;
+}
+
+/* ============================================================
+   15b. 压出产量工作台（并入「产量明细」，只读版）
+   版式与文案照领导原「压出产量工作台」，数据用 prod_stat_v1（报废脱节 › 今日填报录入、8 张报表共用），
+   不新建数据键、不写入任何数据；改产量请到「报废脱节 › 今日填报」。
+   ============================================================ */
+const WB_GRPS = ['压出','帘布','带束','钢丝圈'];
+
+/* 工序的岗位数据：仿 evalModel 的「岗位聚合」（岗位 = 人员在「人员能力」登记的岗位，没登 = 机台类别），返回 {grp, label, blocks}，block = {post, rows:[{name,days,total,dayCount,avg}]} */
+function wbProc(m, grp){
+  const mb = monthBounds(m), mm = machMap(), nDay = mb.days;
+  const postOf = new Map((DB.people||[]).map(p=>[p.name, p.post]));
+  const map = new Map();
+  for(const r of recsOf(mb.from, mb.to, {grp:grp})){
+    const mach = mm.get(r.m) || {};
+    const cat = postOf.get(r.p) || mach.cat || '其他';
+    const k = cat+'|'+r.p;
+    let a = map.get(k);
+    if(!a){ a = {post:cat||'其他', name:r.p, days:new Array(nDay).fill(0), total:0, dayCount:0}; map.set(k, a); }
+    const q = Number(r.q)||0, di = +String(r.d).slice(8,10)-1;
+    if(di>=0 && di<nDay) a.days[di] += q;
+    a.total += q;
+  }
+  const all = [...map.values()];
+  for(const a of all){ a.dayCount = a.days.reduce((s,v)=>s+(v?1:0),0); a.avg = a.dayCount ? a.total/a.dayCount : 0; }
+  const cats = [...new Set(all.map(a=>a.post))];
+  const blocks = cats.map(c=>{
+    const list = all.filter(a=>a.post===c).sort((x,y)=> y.total-x.total || (x.name<y.name?-1:1));
+    return {post:c, rows:list, total:list.reduce((s,a)=>s+a.total,0), days:list.reduce((s,a)=>s+a.dayCount,0),
+      max:Math.max(0, ...list.map(a=>Math.max(0, ...a.days)))};
+  }).sort((x,y)=> y.total-x.total || (x.post<y.post?-1:1));
+  const n = all.length, total = blocks.reduce((s,b)=>s+b.total,0), days = blocks.reduce((s,b)=>s+b.days,0);
+  return {grp:grp, label:evalLabel(grp), blocks:blocks, total:total, days:days, n:n, nd:nDay};
+}
+/* 全工序模型：固定四工序顺序，缺的补空块 */
+function wbModel(m){
+  const procs = WB_GRPS.map(g=>{
+    const p = wbProc(m, g);
+    return {grp:g, label:evalLabel(g), blocks:p.blocks, total:p.total, days:p.days, n:p.n, nd:p.nd};
+  });
+  const nd = Math.max.apply(null, procs.map(p=>p.nd));
+  return {month:m, mb:monthBounds(m), procs, nd};
+}
+/* 岗位 → 周合计 [5]：复用 sheetsWeeks 的 1–7 / 8–14 分周 */
+function wbWeeks(month, rows, weeks){
+  const by = new Map();
+  for(const a of rows){
+    let arr = by.get(a.post);
+    if(!arr){ arr = new Array(weeks.length).fill(0); by.set(a.post, arr); }
+    a.days.forEach((q,i)=>{
+      const di = i+1;
+      for(let w=0; w<weeks.length; w++){
+        const from = +weeks[w].from.slice(8,10), to = +weeks[w].to.slice(8,10);
+        if(di>=from && di<=to){ arr[w] += q; break; }
+      }
+    });
+  }
+  return by;
+}
+
+function viewWorkbook(){
+  const m = UI.wbMonth || evalMonth();
+  const E = wbModel(m);
+  const nd = E.nd, ws = weeksOfMonth(m);
+  const tab = (UI.wbTab === '__all' || WB_GRPS.includes(UI.wbTab)) ? UI.wbTab : '压出';
+  const has = E.procs.some(p=>p.total>0);
+
+  const tabs = `
+  <div class="card"><div class="card-h"><div class="card-t">压出产量工作台</div><span class="sp"></span>
+    <input class="inp" type="month" id="wbMonth" value="${m}" style="width:142px;padding:5px 8px">
+    ${has?'':'<span class="muted">本月还没有产量数据</span>'}</div>
+    <div class="card-b" style="padding-top:0">
+      <span class="tabs">${WB_GRPS.concat(['__all']).map(g=>
+        `<button data-act="wbtab" data-tab="${g}" class="${(tab===g || (g==='__all' && tab==='__all'))?'on':''}">${g==='__all'?'总览 / 全厂曲线':g}</button>`).join('')}
+      </span>
+      <div class="wb-note">只读汇总 · 数据与上方 8 张报表同源（prod_stat_v1），要改产量请到 <a href="/badge">报废脱节 › 今日填报</a></div>
+    </div>
+  </div>`;
+
+  const ONE = 1;   /* 日期列全部显示（一天一列，与领导原版一致） */
+  /* 矩阵表：岗位 × 日期 */
+  function matrix(p){
+    const W1 = 110, W2 = 78;   /* 左边两列的宽度（岗位 / 姓名），后列以这两列总宽为左偏 */
+    const stL = [0, W1];
+    const head = ['岗位','姓名'].map((h,i)=>'<th class="wb-h" style="position:sticky;left:'+stL[i]+'px;width:'+(i?W2:W1)+'px;min-width:'+(i?W2:W1)+'px;max-width:'+(i?W2:W1)+'px;z-index:5">'+h+'</th>').join('')
+      + Array.from({length:nd},(_,i)=> (i%ONE===0||i===nd-1) ? `<th class="wb-d">${i+1}</th>` : '').join('')
+      + '<th class="r" style="min-width:58px">在机天数</th><th class="r" style="min-width:88px">合计产量</th>';
+    const body = p.blocks.map(b=> b.rows.map((a,ri)=>
+      '<tr>'
+      + (ri===0?`<td class="wb-c" style="position:sticky;left:0;width:${W1}px;min-width:${W1}px;max-width:${W1}px;z-index:2" rowspan="${b.rows.length}">${esc(b.post)}</td>`:'')
+      +`<td class="wb-c" style="position:sticky;left:${W1}px;width:${W2}px;min-width:${W2}px;max-width:${W2}px;z-index:2;font-weight:600">${esc(a.name)}</td>`
+      + a.days.map((v,i)=>(i%ONE===0||i===nd-1) ? `<td class="wb-d${v===0?' wb-zero':''}">${v===0?'0':nf(v)}</td>` : '').join('')
+      +`<td class="r">${a.dayCount}</td><td class="r b">${nf(a.total)}</td></tr>`).join('')).join('');
+    return `
+    <section class="card"><div class="wb-block-h"><span class="wb-n">①</span><b>每日各岗位产量</b>
+      <span class="wb-note">每人一行，空白 = 当天没产量；要改产量请到「报废脱节 › 今日填报」</span></div>
+      <div class="t-scroll" style="max-height:68vh"><table class="wb-matrix">
+        <thead><tr>${head}</tr></thead><tbody>${body||`<tr><td colspan="${Math.ceil(nd/ONE)+4}" class="wb-empty">该工序本月还没有产量记录</td></tr>`}</tbody>
+      </table></div>
+    </section>`;
+  }
+  /* 汇总表：岗位 × 日期（SUMIF 同岗位同日期） */
+  function summary(p){
+    const by = new Map();
+    p.blocks.forEach(b=> b.rows.forEach(a=>{
+      let arr = by.get(a.post);
+      if(!arr){ arr = new Array(nd).fill(0); by.set(a.post, arr); }
+      a.days.forEach((q,i)=> arr[i]+=q);
+    }));
+    const daily = new Array(nd).fill(0); p.blocks.forEach(b=>b.rows.forEach(a=>a.days.forEach((q,i)=>daily[i]+=q)));
+    const head = '<th style="position:sticky;left:0;z-index:5">岗位</th>'
+      + Array.from({length:nd},(_,i)=> (i%ONE===0||i===nd-1) ? `<th class="r">${i+1}</th>` : '').join('')
+      + '<th class="r" style="min-width:80px">月合计</th>';
+    let b = '';
+    by.forEach((vals,post)=>{
+      b += '<tr><td style="position:sticky;left:0">'+esc(post)+'</td>'
+        + vals.map((v,i)=>(i%ONE===0||i===nd-1)?`<td class="r${v===0?' wb-zero':''}">${v===0?'0':nf(v)}</td>`:'').join('')
+        + `<td class="r b">${nf(vals.reduce((a,b)=>a+b,0))}</td></tr>`;
+    });
+    b += '<tr class="wb-tot"><td style="position:sticky;left:0">每日总产量</td>'
+      + daily.map((v,i)=>(i%ONE===0||i===nd-1)?`<td class="r">${v===0?'0':nf(v)}</td>`:'').join('')
+      + `<td class="r">${nf(daily.reduce((a,b)=>a+b,0))}</td></tr>`;
+    return `
+    <section class="card"><div class="wb-block-h"><span class="wb-n">②</span><b>每日各岗位汇总产量</b>
+      <span class="wb-note">按「岗位」自动归集（同岗位、同日期求和）</span></div>
+      <div class="t-scroll" style="max-height:auto"><table class="wb-tbl">
+        <thead><tr>${head}</tr></thead><tbody>${b}</tbody></table></div>
+    </section>`;
+  }
+  /* 周汇总：岗位 × 周 */
+  function weekly(p){
+    const by = wbWeeks(m, p.blocks.reduce((all,b)=>all.concat(b.rows),[]), ws);
+    const head = '<th style="position:sticky;left:0">岗位</th>' + ws.map(w=>`<th class="r">${w.label}<div style="font-weight:400;font-size:10.5px;color:var(--dim)">${md(w.from)}–${md(w.to)}</div></th>`).join('')
+      + '<th class="r" style="min-width:80px">月合计</th>';
+    let b = '';
+    by.forEach((vals,post)=>{
+      b += '<tr><td style="position:sticky;left:0">'+esc(post)+'</td>'
+        + vals.map(v=>`<td class="r${v===0?' wb-zero':''}">${v===0?'0':nf(v)}</td>`).join('')
+        + `<td class="r b">${nf(vals.reduce((a,b)=>a+b,0))}</td></tr>`;
+    });
+    const wt2 = ws.map(w=>{ let s=0; p.blocks.forEach(b=>b.rows.forEach(a=>a.days.forEach((q,j)=>{ const di=j+1; if(di>=+w.from.slice(8,10) && di<=+w.to.slice(8,10)) s+=q; }))); return s; });
+    b += '<tr class="wb-tot"><td style="position:sticky;left:0">周合计</td>' + wt2.map(v=>`<td class="r">${nf(v)}</td>`).join('') + `<td class="r">${nf(p.total)}</td></tr>`;
+    return `
+    <section class="card"><div class="wb-block-h"><span class="wb-n">③</span><b>周汇总</b>
+      <span class="wb-note">每周 7 天（末周不足 7 天按实际天数）</span></div>
+      <div class="t-scroll"><table class="wb-tbl">
+        <thead><tr>${head}</tr></thead><tbody>${b||`<tr><td colspan="${ws.length+2}" class="wb-empty">暂无数据</td></tr>`}</tbody></table></div>
+    </section>`;
+  }
+  /* 周曲线 */
+  function chart(p){
+    const labels = ws.map(w=>w.label);
+    const series = p.blocks.map((b,i)=>({name:b.post, color:WB_PALETTE[i%WB_PALETTE.length], values: (()=>{ const arr = new Array(ws.length).fill(0); b.rows.forEach(a=>a.days.forEach((q,j)=>{ const di=j+1; ws.forEach((w,wi)=>{ const fr=+w.from.slice(8,10), to=+w.to.slice(8,10); if(di>=fr&&di<=to) arr[wi]+=q; }) })); return arr; })()}));
+    const wt = ws.map(w=>{ let s=0; p.blocks.forEach(b=>b.rows.forEach(a=>a.days.forEach((q,j)=>{ const di=j+1; if(di>=+w.from.slice(8,10) && di<=+w.to.slice(8,10)) s+=q; }))); return s; });
+    series.push({name:'本周总产量', color:'var(--txt)', values:wt, width:3.5});
+    return `
+    <section class="card"><div class="wb-block-h"><span class="wb-n">④</span><b>周曲线图</b>
+      <span class="wb-note">横轴＝周次，每条线＝一个岗位，粗线＝本周总产量</span></div>
+      <div class="wb-chartbox" data-chart="${p.grp}">${p.total>0?'':'<div class="wb-empty">本工序暂无产量数据</div>'}</div>
+    </section>`;
+  }
+
+  /* 总览页 */
+  function overview(){
+    const grand = E.procs.reduce((a,p)=>a+p.total,0);
+    const allDaily = new Array(nd).fill(0);
+    E.procs.forEach(p=> p.blocks.forEach(b=>b.rows.forEach(a=>a.days.forEach((q,i)=>allDaily[i]+=q))));
+    const last = (()=>{ for(let j=nd-1;j>=0;j--) if(allDaily[j]!==0) return j; return -1; })();
+    const allWeek = ws.map(w=>{ let s=0; for(let j=+w.from.slice(8,10)-1;j<=+w.to.slice(8,10)-1;j++) s+=allDaily[j]||0; return s; });
+    let curW = -1; for(let i=allWeek.length-1;i>=0;i--) if(allWeek[i]!==0){ curW=i; break; }
+    const w2 = curW>0 ? allWeek[curW-1] : 0;
+    const growth = w2>0 ? ((allWeek[curW]-w2)/w2*100) : null;
+    const actDays = allDaily.filter(v=>v!==0).length;
+    const rank = E.procs.slice().sort((a,b)=>b.total-a.total).map((p,i)=>`${i+1}. ${esc(p.grp)} ${nf(p.total)}`).join('<br>');
+    const kpis = `
+    <div class="wb-grid">
+      <div class="wb-cell"><span>本月总产量</span><b>${nf(grand)}</b><small>${WB_GRPS.length} 个工序 · 有数据 ${actDays} 天</small></div>
+      <div class="wb-cell"><span>最新有数据日</span><b>${last>=0?nf(allDaily[last]):'0'}</b><small>${last>=0?md(m+'-'+String(last+1).padStart(2,'0')):'本月暂无数据'}</small></div>
+      <div class="wb-cell"><span>本周产量（${curW>=0?ws[curW].label:'—'}）</span><b>${curW>=0?nf(allWeek[curW]):'0'}</b><small>${growth==null?'无上周对比':(growth>=0?'较上周 ↑ ':'较上周 ↓ ')+Math.abs(growth).toFixed(1)+'%'}</small></div>
+      <div class="wb-cell"><span>工序排名</span><b style="font-size:14px;line-height:1.5">${rank||'暂无数据'}</b></div>
+    </div>`;
+    /* 工序 × 日期 */
+    const head1 = '<th style="position:sticky;left:0">工序</th>'
+      + Array.from({length:nd},(_,i)=> (i%ONE===0||i===nd-1) ? `<th class="r">${i+1}</th>` : '').join('')
+      + '<th class="r" style="min-width:80px">月合计</th>';
+    let b1 = '';
+    E.procs.forEach(p=>{
+      const days = new Array(nd).fill(0); p.blocks.forEach(b=>b.rows.forEach(a=>a.days.forEach((q,i)=>days[i]+=q)));
+      b1 += '<tr><td style="position:sticky;left:0">'+esc(p.grp)+'</td>'
+        + days.map((v,i)=>(i%ONE===0||i===nd-1)?`<td class="r${v===0?' wb-zero':''}">${v===0?'0':nf(v)}</td>`:'').join('')
+        + `<td class="r b">${nf(p.total)}</td></tr>`;
+    });
+    b1 += '<tr class="wb-tot"><td style="position:sticky;left:0">全车间合计</td>'
+      + allDaily.map((v,i)=>(i%ONE===0||i===nd-1)?`<td class="r">${v===0?'0':nf(v)}</td>`:'').join('')
+      + `<td class="r">${nf(grand)}</td></tr>`;
+    /* 工序 × 周 */
+    const head2 = '<th style="position:sticky;left:0">工序</th>' + ws.map(w=>`<th class="r">${w.label}<div style="font-weight:400;font-size:10.5px;color:var(--dim)">${md(w.from)}–${md(w.to)}</div></th>`).join('')
+      + '<th class="r" style="min-width:80px">月合计</th>';
+    let b2 = '';
+    E.procs.forEach(p=>{
+      const wt2 = ws.map(w=>{ let s=0; p.blocks.forEach(b=>b.rows.forEach(a=>a.days.forEach((q,j)=>{ const di=j+1; if(di>=+w.from.slice(8,10) && di<=+w.to.slice(8,10)) s+=q; }))); return s; });
+      b2 += '<tr><td style="position:sticky;left:0">'+esc(p.grp)+'</td>' + wt2.map(v=>`<td class="r${v===0?' wb-zero':''}">${v===0?'0':nf(v)}</td>`).join('') + `<td class="r b">${nf(p.total)}</td></tr>`;
+    });
+    b2 += '<tr class="wb-tot"><td style="position:sticky;left:0">周合计</td>' + allWeek.map(v=>`<td class="r">${nf(v)}</td>`).join('') + `<td class="r">${nf(grand)}</td></tr>`;
+    /* 全厂曲线 */
+    const labels = ws.map(w=>w.label);
+    const series = E.procs.map((p,i)=>({name:p.grp, color:WB_PALETTE[i%WB_PALETTE.length], values: ws.map(w=>{ let s=0; p.blocks.forEach(b=>b.rows.forEach(a=>a.days.forEach((q,j)=>{ const di=j+1; if(di>=+w.from.slice(8,10) && di<=+w.to.slice(8,10)) s+=q; }))); return s; })}));
+    series.push({name:'全车间总产量', color:'var(--txt)', values:allWeek, width:3.5});
+    return `
+    ${kpis}
+    <section class="card"><div class="wb-block-h"><span class="wb-n">①</span><b>各工序每日总产量</b>
+      <span class="wb-note">每行＝一个工序，最后一行为全车间合计</span></div>
+      <div class="t-scroll"><table class="wb-tbl"><thead><tr>${head1}</tr></thead><tbody>${b1}</tbody></table></div></section>
+    <section class="card"><div class="wb-block-h"><span class="wb-n">②</span><b>各工序周汇总</b>
+      <span class="wb-note">行＝工序，列＝周次</span></div>
+      <div class="t-scroll"><table class="wb-tbl"><thead><tr>${head2}</tr></thead><tbody>${b2}</tbody></table></div></section>
+    <section class="card"><div class="wb-block-h"><span class="wb-n">③</span><b>全车间周曲线图</b>
+      <span class="wb-note">每条线＝一个工序，粗线＝全车间总产量</span></div>
+      <div class="wb-chartbox" data-chart="__all">${grand>0?'':'<div class="wb-empty">本月暂无产量数据</div>'}</div></section>`;
+  }
+
+  const parts = [];
+  WB_GRPS.forEach(g=>{
+    const p = E.procs[WB_GRPS.indexOf(g)];
+    parts.push(matrix(p));
+    parts.push(summary(p));
+    parts.push(weekly(p));
+    parts.push(chart(p));
+  });
+  parts.push(overview());
+  /* 按当前页签取 4 块（每工序连续 4 块），总览只取自己那一页 */
+  const idx = { '压出':[0,1,2,3], '帘布':[4,5,6,7], '带束':[8,9,10,11], '钢丝圈':[12,13,14,15], '__all':[16] };
+  const show = (idx[tab]||[0]).map(i=> parts[i]);
+  const html = tabs + show.join('');
+  /* 曲线要插进 DOM 才能量尺寸，这里在插入后立即画（当前已是 wb 态） */
+  setTimeout(wbDrawCharts, 0);
+  return html;
+}
+const WB_PALETTE = ['var(--pri)','var(--amb)','var(--vio)','var(--ok)','var(--cy)','var(--pk)','#64748b','#0ea5e9'];
+/* 画本页所有 wb-chartbox（drawChart 移植：免依赖 SVG，悬停提示 + 图例） */
+function wbDrawCharts(html){
+  const type = UI.detail.mode==='wb' ? 'wb' : 'rows';
+  if(type!=='wb') return;
+  document.querySelectorAll('.wb-chartbox[data-chart]').forEach(host=>{
+    const key = host.dataset.chart;
+    const m = UI.wbMonth || evalMonth();
+    const mb = monthBounds(m);
+    const E = wbModel(m);
+    const nd = E.nd, ws = weeksOfMonth(m);
+    let series = [], labels = ws.map(w=>w.label);
+    const build = p => (p.blocks.map((b,i)=>({name:b.post, color:WB_PALETTE[i%WB_PALETTE.length], values: ws.map(w=>{ let s=0; b.rows.forEach(a=>a.days.forEach((q,j)=>{ const di=j+1; if(di>=+w.from.slice(8,10) && di<=+w.to.slice(8,10)) s+=q; })); return s; })})));
+    if(key==='__all'){
+      series = E.procs.map((p,i)=>({name:p.grp, color:WB_PALETTE[i%WB_PALETTE.length], values: ws.map(w=>{ let s=0; p.blocks.forEach(b=>b.rows.forEach(a=>a.days.forEach((q,j)=>{ const di=j+1; if(di>=+w.from.slice(8,10) && di<=+w.to.slice(8,10)) s+=q; }))); return s; })}));
+      const totals = ws.map(w=> E.procs.reduce((a,p)=>a+(p.blocks.reduce((t,b)=>t+b.rows.reduce((tt,x)=>tt+(x.days.slice(+w.from.slice(8,10)-1, +w.to.slice(8,10)).reduce((s,v)=>s+v,0)),0),0)),0));
+      series.push({name:'全车间总产量', color:'var(--txt)', values:totals, width:3.5});
+    } else {
+      const p = E.procs[WB_GRPS.indexOf(key)];
+      series = build(p);
+      const wt = ws.map(w=>{ let s=0; p.blocks.forEach(b=>b.rows.forEach(a=>a.days.forEach((q,j)=>{ const di=j+1; if(di>=+w.from.slice(8,10) && di<=+w.to.slice(8,10)) s+=q; }))); return s; });
+      series.push({name:'本周总产量', color:'var(--txt)', values:wt, width:3.5});
+    }
+    wbDraw(host, labels, series, {id:key});
+  });
+}
+function wbDraw(host, labels, series, opt){
+  const H = opt.height || 330, W = 1000;
+  const P = {l:66, r:24, t:20, b:46};
+  const iw = W-P.l-P.r, ih = H-P.t-P.b;
+  let max = 0; series.forEach(s=> s.values.forEach(v=>{ if(v>max) max=v; }));
+  const top = niceMaxLite(max);
+  const n = labels.length;
+  const X = i => P.l + (n<=1 ? iw/2 : iw*i/(n-1));
+  const Y = v => P.t + ih - (top? (v/top)*ih : 0);
+  const TICKS = 5;
+  let g = '';
+  for(let t=0;t<=TICKS;t++){
+    const v = top*t/TICKS, y = Y(v);
+    g += `<line x1="${P.l}" y1="${y.toFixed(1)}" x2="${W-P.r}" y2="${y.toFixed(1)}" stroke="var(--bd)" stroke-width="1"/>`;
+    g += `<text x="${P.l-8}" y="${(y+4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="var(--dim)">${fmtAxisLite(v)}</text>`;
+  }
+  let xl = '';
+  labels.forEach((L,i)=>{
+    const every = n>8 ? 2 : 1;
+    if(i%every!==0 && i!==n-1) return;
+    xl += `<text x="${X(i).toFixed(1)}" y="${(P.t+ih+18)}" text-anchor="middle" font-size="10.5" fill="var(--dim)">${esc(L)}</text>`;
+  });
+  let lines = '', dots = '';
+  series.forEach(s=>{
+    const pts = s.values.map((v,i)=>`${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+    lines += `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="${s.width||2}" stroke-linejoin="round" stroke-linecap="round" ${s.dash?`stroke-dasharray="${s.dash}"`:''}/>`;
+    s.values.forEach((v,i)=>{
+      dots += `<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${s.width>2?4:3}" fill="#fff" stroke="${s.color}" stroke-width="2"><title>${esc(s.name)} · ${esc(labels[i])}：${nf(v)}</title></circle>`;
+    });
+  });
+  const svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" style="width:100%;height:auto">
+    ${g}<line x1="${P.l}" y1="${P.t+ih}" x2="${W-P.r}" y2="${P.t+ih}" stroke="var(--bd)" stroke-width="1"/>
+    ${xl}<g>${lines}</g>${dots}
+    <line class="wb-hline" x1="0" y1="${P.t}" x2="0" y2="${P.t+ih}" stroke="var(--dim)" stroke-width="1" stroke-dasharray="4 3" opacity="0"/>
+  </svg>`;
+  const legend = '<div class="legend">' + series.map(s=>`<span class="li"><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('') + '</div>';
+  const tipHtml = '<div class="tip"></div>';
+  host.innerHTML = `<div class="wb-inner">${svg}${legend}${tipHtml}</div>`;
+  const inner = host.querySelector('.wb-inner');
+  const svgEl = inner.querySelector('svg'), tipEl = inner.querySelector('.tip'), hl = svgEl.querySelector('.wb-hline');
+  const ns = 'http://www.w3.org/2000/svg';
+  const rect = document.createElementNS(ns,'rect');
+  rect.setAttribute('x',P.l); rect.setAttribute('y',P.t-8); rect.setAttribute('width',iw); rect.setAttribute('height',ih+16); rect.setAttribute('fill','transparent');
+  svgEl.appendChild(rect);
+  const band = iw/Math.max(1,n-1);
+  rect.addEventListener('mousemove', ev=>{
+    const r = svgEl.getBoundingClientRect();
+    const px = (ev.clientX - r.left) * (W/r.width);
+    let i = Math.round((px - P.l)/band);
+    i = Math.max(0, Math.min(n-1, i));
+    hl.setAttribute('x1', X(i)); hl.setAttribute('x2', X(i)); hl.setAttribute('opacity','1');
+    tipEl.innerHTML = `<b>${esc(labels[i])}</b>` + series.map(s=>`<div class="row"><span><i style="background:${s.color}"></i>${esc(s.name)}</span><b>${nf(s.values[i])}</b></div>`).join('');
+    tipEl.style.opacity = 1;
+    const hostR = inner.getBoundingClientRect();
+    let left = (X(i)/W)*hostR.width + 14;
+    if(left > hostR.width - 200) left = (X(i)/W)*hostR.width - 200;
+    tipEl.style.left = Math.max(4,left)+'px'; tipEl.style.top = '14px';
+  });
+  rect.addEventListener('mouseleave', ()=>{ tipEl.style.opacity = 0; hl.setAttribute('opacity','0'); });
+}
+function niceMaxLite(m){
+  if(m<=0) return 1;
+  const exp = Math.floor(Math.log10(m)), base = Math.pow(10,exp), f = m/base;
+  let nf2;
+  if(f<=1) nf2=1; else if(f<=2) nf2=2; else if(f<=2.5) nf2=2.5; else if(f<=5) nf2=5; else nf2=10;
+  return nf2*base;
+}
+function fmtAxisLite(v){
+  const a = Math.abs(v);
+  if(a>=10000) return (v/10000).toFixed(a%10000===0?0:1)+'万';
+  return Math.round(v).toLocaleString('zh-CN');
 }
 
 /* ============================================================
@@ -3444,6 +3827,10 @@ function handleAct(act, el, ev){
     case 'backup': backupJSON(); break;
     case 'dshift':
       UI.detail.sh = ds.s || ''; UI.dpage = 1; render(); break;
+    case 'dmode':
+      UI.detail.mode = ds.m === 'wb' ? 'wb' : 'rows'; UI.dpage = 1; render(); break;
+    case 'wbtab':
+      UI.wbTab = ds.tab || '压出'; render(); break;
     case 'dprev':
       if(UI.dpage > 1){ UI.dpage--; render(); } break;
     case 'dnext':
@@ -3505,6 +3892,7 @@ document.addEventListener('change', function(ev){
   if(t.id === 'mMonth'){ UI.month = t.value; render(); return; }
   if(t.id === 'eMonth'){ UI.evalMonth = t.value || ''; render(); return; }
   if(t.id === 'sMonth'){ UI.sheetsMonth = t.value || ''; render(); return; }
+  if(t.id === 'wbMonth'){ UI.wbMonth = t.value || ''; render(); return; }
 
   if(t.id === 'fFrom'){ UI.detail.from = t.value; UI.dpage = 1; render(); return; }
   if(t.id === 'fTo'){ UI.detail.to = t.value; UI.dpage = 1; render(); return; }

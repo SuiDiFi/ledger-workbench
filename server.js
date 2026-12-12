@@ -942,9 +942,9 @@ const PAGE = {
   "/wms-v2": ["wms-v2.html", "text/html; charset=utf-8", "sys/物料收发存系统.html"],
   "/prod": ["sys/产量统计系统.html", "text/html; charset=utf-8"],
   "/prodembed": ["sys/产量统计系统.html", "text/html; charset=utf-8"],
-  // 压出产量工作台：领导做的产量自动汇总工作台（明细录入 → 自动汇总 / 周报 / 曲线），数据键 yy_prod_wb_v1。
-  // 2026-12-04 曾按领导要求下线并进 /prod，2026-12-12 领导要求按样板恢复成独立板块。
-  "/yywb": ["yywb.html", "text/html; charset=utf-8"],
+  // 压出产量工作台：2026-12-12 误按备份恢复成独立板块（真正的领导需求是隔离膜台账，已由 /glm 承接），
+  // 当天并入「产量统计 › 产量明细」的「压出产量工作台」只读视图（数据同 prod_stat_v1），独立板块撤掉，
+  // 旧地址 /yywb 由下方跳转段 302 到 /prod?view=detail。
   "/badge": ["sys/半制品报废与脱节系统.html", "text/html; charset=utf-8"],
   "/gangxiao": ["sys/半制品岗效报表.html", "text/html; charset=utf-8"],
   "/huisi": ["sys/回丝率分析看板.html", "text/html; charset=utf-8"],
@@ -6314,8 +6314,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // /yywb（压出产量工作台）：2026-12-04 曾下线 302 到 /prod；2026-12-12 领导要求按样板恢复成独立板块，
-    // 现在走上面的正常路由（yywb.html），不再跳转
+    // /yywb（压出产量工作台）：2026-12-12 误按备份恢复成独立板块后并入「产量统计 › 产量明细」，
+    // 独立板块已撤，旧地址统一 302 到 /prod?view=detail
+    if (req.method === "GET" && pathname === "/yywb") {
+      res.writeHead(302, { Location: "/prod?view=detail" });
+      res.end();
+      return;
+    }
+
     // /prodembed 独立打开时跳到新板块 /prod（保留 view 参数）；带 ?embed=1 时继续按内嵌模式直出，兼容旧地址
     if (req.method === "GET" && pathname === "/prodembed" && url.searchParams.get("embed") !== "1") {
       const v = String(url.searchParams.get("view") || "").trim();

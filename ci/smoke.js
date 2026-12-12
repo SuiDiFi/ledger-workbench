@@ -233,8 +233,8 @@ function checkComposed(name, viewFile, engineFile, body) {
       const readmeMiss = REG.MODULES.filter((m) => m.biz).filter((m) => !readme.includes("| " + (m.step || "–") + " | " + m.name + " | " + m.full + " | `" + m.id + "` | `" + m.path + "`")).map((m) => m.id);
       r = await fetch(BASE + "/assets/modules.js", { redirect: "manual" });
       const modBody = r.status === 200 ? await r.text() : "";
-      if (!problems.length && REG.MODULES.length === 13 && shellsOk && demoOk && !readmeMiss.length && r.status === 200 && /javascript/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && modBody === disk)
-        ok("板块登记表 assets/modules.js（13 个板块；简称不重复、互不包含、首字互不相同；两个工作台的侧栏、演示数据里的名称、README 的简称表都取自它；不登录能取、不缓存、与仓库文件一致）");
+      if (!problems.length && REG.MODULES.length === 12 && shellsOk && demoOk && !readmeMiss.length && r.status === 200 && /javascript/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && modBody === disk)
+        ok("板块登记表 assets/modules.js（12 个板块；简称不重复、互不包含、首字互不相同；两个工作台的侧栏、演示数据里的名称、README 的简称表都取自它；不登录能取、不缓存、与仓库文件一致）");
       else fail("板块登记表", JSON.stringify({ problems, shells, demoPairs: demoPairs.length, demoBiz: demoBiz.length, readmeMiss, status: r.status }).slice(0, 500));
     }
 
@@ -368,7 +368,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     r = await fetch(BASE + "/wms-v2", { redirect: "manual" });
     if (r.status === 302) ok("GET /wms-v2（未登录时跳转登录）"); else fail("GET /wms-v2 未登录", "status " + r.status);
 
-    // 产量统计独立板块 /prod 与旧地址兼容（/prodembed?embed=1 保留内嵌直出，独立访问 /prodembed 和 /yywb → 302 /prod）
+    // 产量统计独立板块 /prod 与旧地址兼容（/prodembed?embed=1 保留内嵌直出，独立访问 /prodembed → 302 /prod）
     r = await fetch(BASE + "/prodembed?embed=1&view=daily", { headers: { Cookie: cookie } });
     const embedBody = r.status === 200 ? await r.text() : "";
     if (r.status === 200 && embedBody.includes("html.embed-mode")) ok("GET /prodembed?embed=1（兼容内嵌的产量报表）");
@@ -376,11 +376,13 @@ function checkComposed(name, viewFile, engineFile, body) {
     r = await fetch(BASE + "/prodembed?view=machine", { headers: { Cookie: cookie }, redirect: "manual" });
     if (r.status === 302 && r.headers.get("location") === "/prod?view=machine") ok("GET /prodembed?view=machine（独立打开 → 302 /prod?view=machine）");
     else fail("GET /prodembed 独立跳转", "status " + r.status + " location " + r.headers.get("location"));
-    // 压出产量工作台 /yywb：2026-12-04 曾下线 302 到 /prod，2026-12-12 领导要求按样板恢复成独立板块
+    // 压出产量工作台 /yywb：2026-12-12 误按备份恢复成独立板块，当天并入「产量统计 › 产量明细」只读视图，
+    // 独立板块已撤（yywb.html 已删），旧地址 302 到 /prod?view=detail
     r = await fetch(BASE + "/yywb", { headers: { Cookie: cookie }, redirect: "manual" });
-    const yywbBody = r.status === 200 ? await r.text() : "";
-    if (r.status === 200 && yywbBody.includes("const INIT_DATA") && yywbBody.includes("/assets/v2-theme.css") && yywbBody.includes("yy_prod_wb_v1")) ok("GET /yywb（压出产量工作台已恢复为独立板块：领导数据 + 当前主题 + 云同步键齐全）");
-      else fail("GET /yywb", "status " + r.status + " body " + yywbBody.length + " 字符");
+    if (r.status === 302 && r.headers.get("location") === "/prod?view=detail") ok("GET /yywb（压出产量工作台已并入产量统计 → 302 /prod?view=detail）");
+    else fail("GET /yywb 旧地址跳转", "status " + r.status + " location " + (r.headers.get("location") || ""));
+    if (!fs.existsSync(path.join(ROOT, "yywb.html"))) ok("yywb.html 已删除（独立板块的文件不再随版本下发）");
+    else fail("yywb.html", "压出产量已并入产量统计，独立板块文件应删除");
     // 已下线的页面：旧入口页 V0.5（/classic，只是一张链接菜单）→ 当前工作台；页面文件不再随版本下发
     r = await fetch(BASE + "/classic", { headers: { Cookie: cookie }, redirect: "manual" });
     if (r.status === 302 && r.headers.get("location") === "/") ok("GET /classic（旧入口页已下线 → 302 /）");
