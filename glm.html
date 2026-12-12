@@ -330,7 +330,7 @@ td.enter input:focus { outline:none; border-color:var(--amber-text); }
       <div class="spacer"></div>
       <button class="btn primary" onclick="publishBoard()">📤 生成分享看板</button>
     </div>
-    <div class="notice"><b>操作速记：</b>①入库登记——搜规格、填卷数和重量，金额自动算，领进自动进台账；②库存盘点——每天只填当日库存，用量自动倒推（用量=当日库存+当日领进−次日库存）；③库存台账绿/蓝列均只读自动。数据保存在本机浏览器，换电脑用“导出→导入”。“发布看板”生成只含看板的独立网页用于分享。</div>
+    <div class="notice"><b>操作速记：</b>①入库登记——搜规格、填卷数和重量，金额自动算，领进自动进台账；②库存盘点——每天只填当日库存，用量自动倒推（用量=当日库存+当日领进−次日库存）；③库存台账绿/蓝列均只读自动。数据已云同步：多台电脑共用一份，改完自动上传；导出 / 导入只用于备份或迁移。“发布看板”生成只含看板的独立网页用于分享。</div>
   </div>
 </div>
 
@@ -2254,6 +2254,338 @@ document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
 document.getElementById('dlgMask').addEventListener('click',e=>{ if(e.target.id==='dlgMask') closeDlg(); });
 
 renderAll();
+save();  /* 首开写入本机缓存：云同步层把它当初始数据上传（领导 JSON 90 条库存） */
 </script>
 </body>
+<!-- ==== PGSync · 台账云同步层（对接本机 PG 服务器 v1） ==== -->
+<script>
+/* ============================================================
+ * PGSync v1 · 与原 CloudSync 同一交互模型：
+ *  - 应用本体照常读写 localStorage（本地留缓存，断网可用）
+ *  - 启动时同步拉取云端（PG）→ 比本地新则自动刷新一次
+ *  - 本地数据变化 → 2 秒防抖推送（仅用户真实操作后）
+ *  - 每 30 秒 / 窗口聚焦轮询，有新数据自动刷新
+ * ============================================================ */
+window.PG_SYNC_CFG = {
+  keys:  ['filmLedger_v1'],       /* 本应用要同步的 localStorage 键 */
+  label: '隔离膜台账'     /* 角标显示的应用名 */
+};
+
+(function () {
+  'use strict';
+  var C = window.PG_SYNC_CFG || {};
+  var KEYS = C.keys || [];
+  var LS = window.localStorage;
+  var STK = 'pgsync_v1_state';
+
+  /* —— 状态角标（与原版同款） —— */
+  var badge = document.createElement('div');
+  badge.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483000;font-size:11.5px;'
+    + 'padding:5px 12px;border-radius:20px;background:var(--float-bg);color:var(--ink-muted);'
+    + 'box-shadow:0 2px 8px rgba(0,0,0,.14);opacity:.93;cursor:default;user-select:none';
+  function setBadge(t, bg, fg) {
+    badge.textContent = '\u2601 ' + t;
+    badge.style.background = bg; badge.style.color = fg;
+  }
+  /* 根据 离线/未推送 状态刷新角标，提醒用户数据是否安全 */
+  function refreshBadge() {
+    var pendingKeys = Object.keys(dirty).filter(function (k) { return dirty[k]; });
+    if (offline || pendingKeys.length) {
+      var msg = offline ? '服务离线·数据仅存本机' : '有未上传修改·正在重试';
+      if (pendingKeys.length) msg += '（' + pendingKeys.length + '项）';
+      setBadge(msg, 'var(--red-soft)', 'var(--red-text)');
+      return true;
+    }
+    return false;
+  }
+  function mountBadge() {
+    (document.body || document.documentElement).appendChild(badge);
+  }
+  if (document.body) mountBadge();
+  else document.addEventListener('DOMContentLoaded', mountBadge);
+
+  /* 双击本地文件打开 → 纯本地模式 */
+  if (location.protocol === 'file:') {
+    setBadge('本地模式（未连服务器）', 'var(--float-bg)', 'var(--ink-muted)');
+    return;
+  }
+  if (!KEYS.length) { setBadge('同步未配置', 'var(--float-bg)', 'var(--ink-muted)'); return; }
+
+  var st = {};        /* 各键已知云端 ts */
+  var lastSeen = {};  /* 各键上次已知本地内容 */
+  var dirty = {};     /* 各键本地是否有未成功推送的修改 */
+  var dirtyAt = {};   /* 各键本地变脏时刻（毫秒）—— 用于与云端 ts 仲裁，谁新谁赢 */
+  var offline = false;/* 服务端是否不可达 */
+  var busy = false, userActed = false;
+
+  try { st = JSON.parse(LS.getItem(STK) || '{}') || {}; } catch (e) { st = {}; }
+  try { dirty = JSON.parse(LS.getItem('pgsync_v1_dirty') || '{}') || {}; } catch (e) { dirty = {}; }
+  try { dirtyAt = JSON.parse(LS.getItem('pgsync_v1_dirtyat') || '{}') || {}; } catch (e) { dirtyAt = {}; }
+  var rescue = {};   /* 启动整理产生的待回写项：仅本实例内存可见，不写入共享 dirty，避免其他页面/标签误判并把旧副本回推云端 */
+  function saveSt() {
+    try {
+      var d = dirty, at = dirtyAt, any = false, rk;
+      for (rk in rescue) if (rescue[rk]) any = true;
+      if (any) {
+        d = {}; at = {};
+        for (rk in dirty) if (dirty[rk] && !rescue[rk]) d[rk] = true;
+        for (rk in dirtyAt) if (!rescue[rk]) at[rk] = dirtyAt[rk];
+      }
+      LS.setItem(STK, JSON.stringify(st));
+      LS.setItem('pgsync_v1_dirty', JSON.stringify(d));
+      LS.setItem('pgsync_v1_dirtyat', JSON.stringify(at));
+    } catch (e) {}
+  }
+
+  ['pointerdown', 'keydown'].forEach(function (ev) {
+    window.addEventListener(ev, function () { userActed = true; }, { passive: true });
+  });
+
+  function now() { return Date.now(); }
+  function fmtErr(e) { return (e && (e.message || e.msg)) || String(e); }
+
+  function hasLocalPending() {
+    return Object.keys(dirty).some(function (k) { return dirty[k]; });
+  }
+  var reloadTimer = null;
+  function safeReload(msg) {
+    /* 关键保护：本地有未推送数据时不刷新，避免 bootPull 用云端旧版覆盖本地新数据 */
+    if (hasLocalPending() || offline) {
+      setBadge('⚠ 有本地数据未上传，已暂停自动刷新', 'var(--red-soft)', 'var(--red-text)');
+      return;
+    }
+    try {
+      var t = +(sessionStorage.getItem('pgs_r') || 0);
+      var wait = 10000 - (Date.now() - t);
+      if (wait > 0) {
+        /* 刚刷新过：如实显示倒计时并按时重试，避免“刷新中…”一直挂着（限流只是本地时间间隔，用本机时钟即可） */
+        setBadge('云端数据已更新，' + Math.ceil(wait / 1000) + ' 秒后自动刷新…', 'var(--amber-soft)', 'var(--amber-text)');
+        clearTimeout(reloadTimer);
+        reloadTimer = setTimeout(function () { reloadTimer = null; safeReload(msg); }, wait + 300);
+        return;
+      }
+      sessionStorage.setItem('pgs_r', String(Date.now()));
+    } catch (e) {}
+    if (msg) setBadge('服务器有新数据，正在刷新…', 'var(--amber-soft)', 'var(--amber-text)');
+    setTimeout(function () { location.reload(); }, 500);
+  }
+
+  function xhr(method, url, body, sync) {
+    var x = new XMLHttpRequest();
+    x.open(method, url, !sync);
+    x.setRequestHeader('Content-Type', 'application/json');
+    if (sync) { x.send(body ? JSON.stringify(body) : null); return parse(x); }
+    return new Promise(function (res, rej) {
+      x.onload = function () { try { res(parse(x)); } catch (e) { rej(e); } };
+      x.onerror = function () { rej(new Error('网络错误')); };
+      x.send(body ? JSON.stringify(body) : null);
+    });
+  }
+  function parse(x) {
+    var j = JSON.parse(x.responseText);
+    if (!j.ok) throw new Error(j.error || '接口错误');
+    return j;
+  }
+
+  /* —— 等待罩：拉云端包期间挡住操作（等数据校准完再让用户动） ——
+     原来下面的启动拉取是「同步 XHR」：请求回来之前整个页面（在工作台里连外壳一起）冻住。服务器出口带宽
+     只有 3Mbps，数据包大的时候要冻好几秒。现在改成异步请求：界面先画出来，上面盖一层半透明等待罩，
+     校准完成再放开；「校准完之前用户改不了数据」这条不变。校准完成前也不跑轮询和本地变化检测。 */
+  var veilOn = false;
+  var VEIL_EV = ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown', 'keypress', 'paste', 'cut', 'drop', 'contextmenu'];
+  /* 只拦真实用户操作（鼠标 / 键盘 / 粘贴）；页面自己或工作台外壳用脚本触发的点击不拦 */
+  var veilBlock = function (e) { if (!e.isTrusted) return; e.preventDefault(); e.stopImmediatePropagation(); };
+  var bootVeil = {
+    on: function () {
+      if (veilOn) return; veilOn = true;
+      try {
+        if (!document.getElementById('__pg_boot_veil')) {
+          var v = document.createElement('div'); v.id = '__pg_boot_veil';
+          v.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:2147483100;background:rgba(248,250,252,.55)';
+          v.innerHTML = '<div id="__pg_boot_veil_txt" style="position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);white-space:nowrap;'
+            + 'font:600 13px/1.5 \'Microsoft YaHei\',sans-serif;color:#1e40af;background:#fff;border:1px solid #bfdbfe;border-radius:999px;'
+            + 'padding:8px 18px;box-shadow:0 6px 20px rgba(15,23,52,.12)">☁ 正在校准云端数据…</div>';
+          (document.body || document.documentElement).appendChild(v);
+        }
+        document.getElementById('__pg_boot_veil').style.display = 'block';
+        VEIL_EV.forEach(function (t) { window.addEventListener(t, veilBlock, true); });
+      } catch (_) {}
+    },
+    text: function (t) { var x = document.getElementById('__pg_boot_veil_txt'); if (x && t) x.textContent = t; },
+    off: function () {
+      if (!veilOn) return; veilOn = false;
+      try {
+        VEIL_EV.forEach(function (t) { window.removeEventListener(t, veilBlock, true); });
+        var v = document.getElementById('__pg_boot_veil'); if (v) v.style.display = 'none';
+      } catch (_) {}
+    }
+  };
+  var booted = false;   /* 启动校准是否已结束（成功、失败、超时都算结束）；没结束之前不轮询、不检测本地变化 */
+
+  /* —— 启动：拉取云端并校准本地缓存（完成之前用户操作被等待罩挡住） —— */
+  function bootPull() {
+    /* 45 秒还没回来就按「服务器没响应」处理，不让等待罩一直盖着 */
+    var p = Promise.race([
+      xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false),
+      new Promise(function (_, rej) { setTimeout(function () { rej(new Error('启动拉取超时')); }, 45000); })
+    ]);
+    bootVeil.on();
+    setBadge(C.label + ' · 正在校准云端数据…', 'var(--float-bg)', 'var(--ink-muted)');
+    p.then(function (j) {
+      try { bootApply(j); }
+      finally { booted = true; bootVeil.off(); }
+    }, function () {
+      offline = true;
+      booted = true;
+      bootVeil.off();
+      setBadge('服务器未响应·数据仅存本机，请勿关闭页面', 'var(--red-soft)', 'var(--red-text)');
+    });
+  }
+  function bootApply(j) {
+    offline = false;
+    var changed = false, rescued = 0;
+    for (var i = 0; i < KEYS.length; i++) {
+      var k = KEYS[i];
+      var d = j.data && j.data[k];
+      var local = LS.getItem(k);
+      /* 本地有未推送修改：与云端按时间仲裁，谁新谁赢（防止旧缓存覆盖新数据） */
+      if (dirty[k] && local != null) {
+        var cloudTs = (d && d.ts) || 0;
+        var localAt = dirtyAt[k] || 0;
+        /* 云端比本地这次修改更新 → 以云端为准，丢弃本地旧脏数据 */
+        if (d && d.v != null && cloudTs > localAt) {
+          LS.setItem(k, d.v);
+          lastSeen[k] = d.v;
+          st[k] = cloudTs;
+          dirty[k] = false; delete dirtyAt[k]; delete rescue[k];
+          changed = true;
+          continue;
+        }
+        /* 本地确实更新 → 抢救本地推云端 */
+        lastSeen[k] = local;
+        rescued++;
+        schedulePush(k);
+        continue;
+      }
+      if (d && d.v != null) {
+        var bfKey = 'pgs_bootfix_' + (C.label || '') + '_' + k;
+        var fixedBefore = false;
+        if (local !== d.v) {
+          try { fixedBefore = sessionStorage.getItem(bfKey) === String(d.ts || 0); } catch (e2) {}
+          if (fixedBefore) {
+            /* 上次启动已用云端版本覆盖、且云端此后未变，本机仍不同：这是应用启动时的正常整理
+               （如一次性数据迁移），以本机为准并回写云端，不再反复覆盖刷新 */
+            lastSeen[k] = local;
+            dirty[k] = true; dirtyAt[k] = now(); rescue[k] = true;
+            schedulePush(k); rescued++;
+          } else {
+            LS.setItem(k, d.v); changed = true;
+            try { sessionStorage.setItem(bfKey, String(d.ts || 0)); } catch (e2) {}
+          }
+        } else {
+          try { sessionStorage.removeItem(bfKey); } catch (e2) {}
+        }
+        if ((d.ts || 0) > (st[k] || 0)) st[k] = d.ts;
+        if (!fixedBefore) lastSeen[k] = d.v;
+      } else {
+        /* 云端还没有该键 → 本机数据作为初始数据 */
+        if (local != null) { lastSeen[k] = local; schedulePush(k); dirty[k] = true; }
+        else lastSeen[k] = null;
+      }
+    }
+    saveSt();
+    if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', 'var(--amber-soft)', 'var(--amber-text)'); return; }
+    if (changed) { setBadge('已载入云端数据，刷新中…', 'var(--amber-soft)', 'var(--amber-text)'); safeReload(false); }
+    else setBadge(C.label + ' · 云端已同步', 'var(--lime-soft)', 'var(--leaf-text)');
+  }
+
+  /* —— 推送一个键 —— */
+  function push(k) {
+    var data = LS.getItem(k);
+    if (data == null) return Promise.resolve();
+    return xhr('POST', '/api/ls/put', { k: k, v: data }, false).then(function (r) {
+      if ((r.ts || 0) > (st[k] || 0)) st[k] = r.ts;
+      lastSeen[k] = data;
+      dirty[k] = false; delete rescue[k];   /* 上传成功，清除本地脏标记 */
+      delete dirtyAt[k];
+      offline = false;
+      saveSt();
+      if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), 'var(--lime-soft)', 'var(--leaf-text)');
+    }).catch(function (e) {
+      dirty[k] = true;           /* 上传失败：标记为本地未推送，禁止被云端覆盖 */
+      offline = true;
+      saveSt();
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面（8秒后重试）', 'var(--red-soft)', 'var(--red-text)');
+      setTimeout(function () { push(k); }, 8000);
+    });
+  }
+
+  var pushT = {}, pending = {};
+  function schedulePush(k) {
+    pending[k] = 1;
+    clearTimeout(pushT[k]);
+    pushT[k] = setTimeout(function () { pushT[k] = null; push(k); }, 2000);
+  }
+
+  /* —— 轮询（30 秒 / 聚焦） —— */
+  function pullPoll() {
+    if (busy || !booted) return;
+    busy = true;
+    /* 本地有未推送数据：仍重试推送；但拉取改由下方逐键仲裁，避免旧缓存盖掉云端新数据 */
+    if (hasLocalPending()) {
+      Object.keys(dirty).forEach(function (k) { if (dirty[k]) schedulePush(k); });
+    }
+    xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false).then(function (j) {
+      offline = false;
+      var need = false;
+      for (var i = 0; i < KEYS.length; i++) {
+        var k = KEYS[i];
+        var d = j.data && j.data[k];
+        var cloudTs = (d && d.ts) || 0;
+        /* 本地脏数据且云端比本地修改更新 → 云端赢，丢弃本地旧缓存 */
+        if (dirty[k] && LS.getItem(k) != null && d && d.v != null && cloudTs > (dirtyAt[k] || 0)) {
+          LS.setItem(k, d.v);
+          lastSeen[k] = d.v; st[k] = cloudTs;
+          dirty[k] = false; delete dirtyAt[k]; delete rescue[k]; need = true;
+          continue;
+        }
+        if (d && d.v != null && cloudTs > (st[k] || 0) && !dirty[k]) {
+          if (LS.getItem(k) !== d.v) { LS.setItem(k, d.v); need = true; }
+          st[k] = cloudTs; lastSeen[k] = d.v;
+        } else if (d && cloudTs > (st[k] || 0)) st[k] = cloudTs;
+      }
+      saveSt();
+      if (need) safeReload(true);
+      else refreshBadge();
+      busy = false;
+    }).catch(function () {
+      offline = true;
+      busy = false;
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面', 'var(--red-soft)', 'var(--red-text)');
+    });
+  }
+  setInterval(pullPoll, 30000);
+  window.addEventListener('focus', function () { if (!document.hidden) pullPoll(); });
+
+  /* —— 本地变化检测（应用照常写 localStorage，这里轮询差异） —— */
+  setInterval(function () {
+    if (!userActed || !booted) return;
+    for (var i = 0; i < KEYS.length; i++) {
+      var k = KEYS[i], v = LS.getItem(k);
+      if (v == null) continue;
+      if (lastSeen[k] === undefined || lastSeen[k] === null) { lastSeen[k] = v; continue; }
+      if (v !== lastSeen[k]) {
+        lastSeen[k] = v;
+        dirty[k] = true;   /* 本地变化立即置脏 */
+        dirtyAt[k] = now(); /* 记录本地修改时刻，供与云端仲裁 */
+        saveSt();
+        schedulePush(k);
+      }
+    }
+  }, 2000);
+
+  bootPull();
+})();
+
+</script>
 </html>
