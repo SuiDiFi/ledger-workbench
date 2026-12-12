@@ -3154,7 +3154,7 @@ const sDiff=v=>'<span class="'+sCls(v)+'">'+sFmt(v)+'</span>';
 const sDayNo=ds=>{ const p=ds.split('-').map(Number); return Date.UTC(p[0],p[1]-1,p[2])/864e5; };
 
 /* ---------- 数据层 ---------- */
-function sTplDay(){ const d={}; SMODS.forEach(m=>d[m.id]={a:null,ns:null,zh:null,note:''}); SEXTRA.forEach(x=>d[x.id]=null); return d; }
+function sTplDay(){ const d={}; SMODS.forEach(m=>d[m.id]={a:null,ns:null,zh:null,note:''}); SEXTRA.forEach(x=>{ d[x.id]=null; d[x.id+'Zh']=null; }); return d; }
 function sBlank(){ return {days:{},targets:Object.assign({},SDEF_T)}; }
 function sEnsureIn(db,date){ if(!db.days[date]) db.days[date]=sTplDay(); return db.days[date]; }
 function sSeed(db){
@@ -3210,7 +3210,7 @@ function sPeek(date){ return SDB.days[date]||sTplDay(); }
 /* 这一天填过东西没有（含新字段；旧记录缺字段按没填算） */
 function sHasAny(day){
   if(!day) return false;
-  if(SEXTRA.some(x=>shas(day[x.id]))) return true;
+  if(SEXTRA.some(x=>shas(day[x.id])||shas(day[x.id+'Zh']))) return true;
   return SMODS.some(m=>{ const r=day[m.id]; return !!r&&(SFLD[m.id].some(f=>shas(r[f]))||shas(r.note)); });
 }
 function sDayTgt(){ return SMODS.reduce((s,m)=>s+snum(SDB.targets[m.id]),0); }
@@ -3223,22 +3223,25 @@ function sAgg(days){
   const m={};
   SMODS.forEach(x=>{ m[x.id]={}; SFLD[x.id].forEach(f=>{ m[x.id][f]=0; m[x.id][f+'N']=0; }); });
   let n=0,aDays=0,clDays=0;
-  const ext={}; SEXTRA.forEach(x=>{ ext[x.id]=0; ext[x.id+'N']=0; });
+  const ext={}; SEXTRA.forEach(x=>{ ext[x.id]=0; ext[x.id+'N']=0; ext[x.id+'Zh']=0; ext[x.id+'ZhN']=0; });
   (days||[]).forEach(ds=>{
     const d=SDB.days[ds];
     if(!d||!sHasAny(d)) return;
     n++;
     let ha=false,hc=false;
-    SEXTRA.forEach(x=>{ if(shas(d[x.id])){ ext[x.id]+=snum(d[x.id]); ext[x.id+'N']++; } });
+    SEXTRA.forEach(x=>{
+      if(shas(d[x.id])){ ext[x.id]+=snum(d[x.id]); ext[x.id+'N']++; }
+      if(shas(d[x.id+'Zh'])){ ext[x.id+'Zh']+=snum(d[x.id+'Zh']); ext[x.id+'ZhN']++; }
+    });
     SMODS.forEach(x=>{ const r=d[x.id]; SFLD[x.id].forEach(f=>{ const v=sG(r,f); if(v!==null){ m[x.id][f]+=v; m[x.id][f+'N']++; if(f==='a')ha=true; if(f==='cl')hc=true; } }); });
     if(ha)aDays++;
     if(hc)clDays++;
   });
   const any=f=>SMODS.some(x=>m[x.id][f+'N']>0);
   const tot=f=>round2(SMODS.reduce((s,x)=>s+m[x.id][f],0));
-  const o={n,m,aDays,clDays,has:{a:any('a'),cl:any('cl'),ns:any('ns'),zh:any('zh'),peel:m.ds.sjN>0,lgs:ext.lgsN>0,slz:ext.slzN>0}};
+  const o={n,m,aDays,clDays,has:{a:any('a'),cl:any('cl'),ns:any('ns'),zh:any('zh'),peel:m.ds.sjN>0,lgs:ext.lgsN>0,slz:ext.slzN>0,lgsZh:ext.lgsZhN>0,slzZh:ext.slzZhN>0}};
   o.tA=tot('a'); o.tCl=tot('cl'); o.tNs=tot('ns'); o.tZh=tot('zh'); o.w=round2(o.tZh-o.tNs);
-  o.ext=ext; o.tLgs=round2(ext.lgs); o.tSlz=round2(ext.slz);
+  o.ext=ext; o.tLgs=round2(ext.lgs); o.tSlz=round2(ext.slz); o.tLgsZh=round2(ext.lgsZh); o.tSlzZh=round2(ext.slzZh);
   return o;
 }
 /* 带束那行下面的提示已撤掉（剥胶报废 = 处理报废库存，说明悬停「处理报废库存」表头可见） */
@@ -3396,13 +3399,14 @@ function sEntryHtml(){
     <div class="card-b" style="padding-top:10px"><span class="tip-ic" id="sChainTip" style="display:none">ⓘ 链路自查</span></div>
   </div>
   <div class="card s-duo-b">
-    <div class="card-h"><div class="card-t">单算物料 · 裸钢丝 / 塑料纸</div><span class="tip-ic" title="分项汇报版：单独核算，不并入上面四类物料的合计">ⓘ</span></div>
+    <div class="card-h"><div class="card-t">单算物料 · 裸钢丝 / 塑料纸</div><span class="tip-ic" title="分项汇报版：单独核算，不并入上面四类物料的合计。当班量 = 当班产生；综合办称重 = 综合办地磅实称；差异 = 综合办称重 − 当班量，正数带色 = 称得多">ⓘ</span></div>
     <div class="tblwrap"><table class="tb" id="sTblX">
-      <thead><tr><th style="width:100px">物料</th><th style="width:140px" title="当班量，单独核算">当班量<br><span class="thsub">kg · 单独核算</span></th><th>备注</th></tr></thead>
+      <thead><tr><th style="width:100px">物料</th><th style="width:118px" title="当班量，单独核算">当班量<br><span class="thsub">kg · 单独核算</span></th><th style="width:118px" title="综合办地磅实称的量，与当班量对比">综合办称重<br><span class="thsub">kg</span></th><th style="width:96px" title="综合办称重 − 当班量，正数 = 称得多">差异<br><span class="thsub">综合办−当班</span></th></tr></thead>
       <tbody>${SEXTRA.map(x=>'<tr data-sm="'+x.id+'">'
         +'<td class="c"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+x.color+';margin-right:6px;vertical-align:1px"></i><b>'+x.name+'</b></td>'
         +'<td class="c n"><input class="cell num" data-sf="'+x.id+'" data-sm="'+x.id+'" type="number" step="0.1" value="'+(shas(day[x.id])?sfq(day[x.id]):'')+'" placeholder="填当班量" aria-label="'+x.name+'当班量"></td>'
-        +'<td class="c muted mini">单算</td>'
+        +'<td class="c n"><input class="cell num" data-sf="zh" data-sm="'+x.id+'" type="number" step="0.1" value="'+(shas(day[x.id+'Zh'])?sfq(day[x.id+'Zh']):'')+'" placeholder="填综合办" aria-label="'+x.name+'综合办称重"></td>'
+        +'<td class="c n" data-sc="wx:'+x.id+'"></td>'
       +'</tr>').join('')}
       </tbody>
     </table></div>
@@ -3434,7 +3438,13 @@ function sPaintEntry(){
     map['df:'+x.id]=shas(r.a)?sDiff(round2(snum(r.a)-snum(SDB.targets[x.id]))):'—';
     map['w:'+x.id]=(shas(r.zh)&&shas(r.ns))?sDiff(round2(snum(r.zh)-snum(r.ns))):'—';
   });
+  /* 单算物料的差异：综合办称重 − 当班量 */
+  SEXTRA.forEach(x=>{
+    map['wx:'+x.id]=(shas(day[x.id])&&shas(day[x.id+'Zh']))?sDiff(round2(snum(day[x.id+'Zh'])-snum(day[x.id]))):'—';
+  });
   tb.querySelectorAll('[data-sc]').forEach(td=>{ td.innerHTML=map[td.dataset.sc]||''; });
+  const tbx=$('#sTblX');   /* 单算物料卡的差异格也在 data-sc 机制里 */
+  if(tbx) tbx.querySelectorAll('[data-sc]').forEach(td=>{ td.innerHTML=map[td.dataset.sc]||''; });
   const k=$('#eKpiS'); if(k) k.innerHTML=sEntryKpi();
   /* 链路自查收进 ⓘ 悬停：有内容才显示小圆标 */
   const tip=$('#sChainTip');
@@ -3444,8 +3454,13 @@ function onScrapInput(el){
   const m=el.dataset.sm, f=el.dataset.sf, v=el.value.trim();
   if(!m||!f) return;
   const day=sEnsure(UI.sed);
-  /* 单算物料（裸钢丝/塑料纸）：值直接记在日根上，不并入四类物料 */
-  if(SEXTRA.some(x=>x.id===m)){ day[m]= v===''?null:Number(v); sSave(); sPaintEntry(); return; }
+  /* 单算物料（裸钢丝/塑料纸）：值直接记在日根上，不并入四类物料；
+     当班量记 x.id，综合办称重记 x.id+'Zh'（lgsZh / slzZh），差异自动算 */
+  if(SEXTRA.some(x=>x.id===m)){
+    if(f==='zh'){ day[m+'Zh']= v===''?null:Number(v); }
+    else { day[m]= v===''?null:Number(v); }
+    sSave(); sPaintEntry(); return;
+  }
   day[m][f]= f==='note'? v : (v===''?null:Number(v));
   sSave();
   sPaintEntry();
