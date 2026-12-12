@@ -579,7 +579,7 @@ Object.assign(ICONS, {
    板块的名称、说明、搜索词都在登记表 assets/modules.js 里（全站只有那一份）：name = 简称（左侧栏显示的），full = 全称（悬停提示、浏览器标签）。
    导入令牌的「可导入板块」、给 AI 的接入说明、意见反馈的「板块」也从它取；这里只管顺序（新版里收发存打开的是 /wms-v2，见登记表的 v2path）。 */
 const MOD = (id) => LedgerModules.byId(id, "v2");
-const BIZ = ["weigh", "huisi-fhj", "wms", "glm", "badge", "huisi", "kaoqin-warn-kpi", "kaoqin-gangxiao", "panel", "feedback", "prod", "yywb"].map(MOD);
+const BIZ = ["weigh", "huisi-fhj", "wms", "glm", "badge", "huisi", "kaoqin-warn-kpi", "kaoqin-gangxiao", "panel", "feedback", "prod"].map(MOD);
 
 /* 管理页面（仅管理员）：页面是 admin-v2.html，按演示模式的分法列在左侧栏三组里；清单要与 admin-v2.html 里的 NAV / PAGES 保持一致。
    「系统运行」就是原管理后台的「工作台」那一页（登录脉搏、线上版本、账号分布、今日操作） */
@@ -773,7 +773,8 @@ const MERGED_INTO = {
   "/kpi": ["/kaoqin-warn-kpi", "kpi"],
   // 旧书签 / 旧链接：改开独立的「产量统计」板块
   "/prodembed": ["/prod", "daily"],
-  "/yywb": ["/prod", "daily"]
+  // /yywb（压出产量工作台）并入 /prod，旧地址进产量明细的「压出产量工作台」
+  "/yywb": ["/prod", "detail"]
 };
 // 带内部视图的合并页（二合一页面、并入的「系统管理」、独立「产量统计」板块）：地址自带 ?view= 时只切换视图、不重载
 const COMBO_PAGES = new Set(["/kaoqin-gangxiao", "/kaoqin-warn-kpi", "/admin-v2", "/prod"]);
