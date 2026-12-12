@@ -375,7 +375,7 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
 .sfl{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#8a6d1a;white-space:nowrap;cursor:help}
 .sfl input.cell{width:72px;background:#fff;border-color:#f1dcb4}
 .sfl input.cell:focus{border-color:#f0b429;box-shadow:0 0 0 2px rgba(240,180,41,.2)}
-/* 剥胶子行的不良带束回收对齐「处理报废库存」列：输入框收窄到列宽内 */
+/* 剥胶子行的剥胶带束回收对齐「处理报废库存」列：输入框收窄到列宽内（「剥胶带束回收」六字 + 50px 输入框刚好放下） */
 .ssub .sfl input.cell{width:50px}
 .srepline{margin-top:10px;color:#475569;font-size:12.5px}
 /* 横向滚动时第一列固定：.s-wide 用于宽表（另外不比内容窄）；.s-stick 只固定第一列，录入表在窄窗口里用 */
@@ -3112,11 +3112,11 @@ function download(name, text, type){
    版式与口径对照《每日物料统计-分项汇报版》：
      ⑤ 当班产生      本班次真实消耗（手填），和「消耗指标」比的就是它
      ④ 处理报废库存  这次拉出去处理的历史报废，非当班产生；每类物料一列，不并入当班产生
-       带束帘布另有一项「不良带束回收」（不标准的带束送回车间剥胶取铁丝、胶回炉再利用；不算当班消耗）；带束帘布的「处理报废库存」就是剥胶报废
-         —— 意见 #9（2026-12）：不良带束回收（旧名「送剥胶」）/ 待剥胶(可回收) 是同一份数据、处理报废库存 / 剥胶报废(另算) 也是同一份数据，各合并成一格
+       带束帘布另有一项「剥胶带束回收」（不标准的带束送回车间剥胶取铁丝、胶回炉再利用；不算当班消耗）；带束帘布的「处理报废库存」就是剥胶报废
+         —— 意见 #9（2026-12）：剥胶带束回收（旧名「送剥胶」）/ 待剥胶(可回收) 是同一份数据、处理报废库存 / 剥胶报废(另算) 也是同一份数据，各合并成一格
      ① 内损表上报、⑥ 综合办称重 只用于对账；称重差异 = 综合办 − 内损表
    数据沿用 localStorage 的 scrapDB_v2：days[日期][物料] = { a, ns, zh, note }，
-   新增 cl（处理报废库存）和带束的 sj（不良带束回收）。旧记录缺这些字段 = 没填：读取时按空处理，启动不改写数据包。
+   新增 cl（处理报废库存）和带束的 sj（剥胶带束回收）。旧记录缺这些字段 = 没填：读取时按空处理，启动不改写数据包。
    合并前录的 djb（待剥胶）/ bj（剥胶报废）如果还在数据包里，不再读取、不再显示。
    分项汇报版_4 新增：裸钢丝 / 塑料纸单算（日根字段 lgs / slz，不并入四类合计）、
    「汇报总览」子页（当班明细 / 报废日周月汇总 / 单算物料）、处理报废库存「按物料类别纵向明细」。
@@ -3129,7 +3129,7 @@ const SMODS=[
   {id:'gs',name:'钢丝圈',color:'#7c3aed'}
 ];
 const SDEF_T={jl:252,xw:303,ds:487,gs:56};
-/* 每类物料要填的数字字段：a 当班产生、cl 处理报废库存、ns 内损表上报、zh 综合办称重；带束帘布多一项不良带束回收 */
+/* 每类物料要填的数字字段：a 当班产生、cl 处理报废库存、ns 内损表上报、zh 综合办称重；带束帘布多一项剥胶带束回收 */
 const SFLD={jl:['a','cl','ns','zh'],xw:['a','cl','ns','zh'],ds:['a','cl','sj','ns','zh'],gs:['a','cl','ns','zh']};
 /* 单算物料（分项汇报版_4）：裸钢丝 / 塑料纸，记当班量，不并入四类合计，单独日/周/月核算 */
 const SEXTRA=[{id:'lgs',name:'裸钢丝',color:'#0e7490'},{id:'slz',name:'塑料纸',color:'#b45309'}];
@@ -3242,7 +3242,7 @@ function sAgg(days){
   return o;
 }
 /* 带束那行下面的提示已撤掉（剥胶报废 = 处理报废库存，说明悬停「处理报废库存」表头可见） */
-/* 链路自查：① 上报量 − ② 剥胶（送出去、不算当班消耗的部分 = 不良带束回收）− ④ 处理报废库存 应等于 ⑤ 当班产生。
+/* 链路自查：① 上报量 − ② 剥胶（送出去、不算当班消耗的部分 = 剥胶带束回收）− ④ 处理报废库存 应等于 ⑤ 当班产生。
    屏幕上不再铺出来，收进「ⓘ 链路自查」的悬停提示（sChainTitle） */
 function sChainLines(day){
   if(!SMODS.some(x=>sG(day[x.id],'ns')!==null)) return [];
@@ -3322,11 +3322,11 @@ function sEntryKpi(){
   ]);
 }
 const sInp=(f,x,r,ph,lb)=>'<td class="c n"><input class="cell num" data-sf="'+f+'" data-sm="'+x+'" type="number" step="0.1" value="'+(shas(r[f])?sfq(r[f]):'')+'" placeholder="'+ph+'" aria-label="'+lb+'"></td>';
-/* 带束帘布下面的一行：按列对齐——标签跨「物料+指标+当班产生」，不良带束回收对齐「处理报废库存」列（剥胶这一组数据同列，免得落在当班产生列下方被当成该列的数据） */
+/* 带束帘布下面的一行：按列对齐——标签跨「物料+指标+当班产生」，剥胶带束回收对齐「处理报废库存」列（剥胶这一组数据同列，免得落在当班产生列下方被当成该列的数据） */
 function sPeelRow(r){
   return '<tr class="ssub">'
     +'<td colspan="3" style="padding-left:22px"><span class="ssublb">↳ 带束 · 剥胶明细</span></td>'
-    +'<td class="c n"><label class="sfl" title="不标准的带束送回车间剥胶、取出铁丝后胶回炉再利用的量（以前叫「送剥胶」/「待剥胶」，同一份数据；不并入当班产生）"><span class="ssublb" style="font-weight:400">不良带束回收</span><input class="cell num" data-sf="sj" data-sm="ds" type="number" step="0.1" value="'+(shas(r.sj)?sfq(r.sj):'')+'" placeholder="—" aria-label="带束帘布不良带束回收"></label></td>'
+    +'<td class="c n"><label class="sfl" title="不标准的带束送回车间剥胶、取出铁丝后胶回炉再利用的量（以前叫「送剥胶」/「待剥胶」，同一份数据；不并入当班产生）"><span class="ssublb" style="font-weight:400">剥胶带束回收</span><input class="cell num" data-sf="sj" data-sm="ds" type="number" step="0.1" value="'+(shas(r.sj)?sfq(r.sj):'')+'" placeholder="—" aria-label="带束帘布剥胶带束回收"></label></td>'
     +'<td colspan="5"></td>'
     +'</tr>';
 }
@@ -3341,7 +3341,7 @@ function sEntryHtml(){
       +sInp('a',m.id,r,'填当班',m.name+'当班产生')
       /* 带束帘布的处理报废库存 = 剥胶报废：格子里写明，免得再去下面那行找 */
       +(m.id==='ds'
-        ?'<td class="c n" title="带束帘布的处理报废库存就是剥胶报废（下面那行只填不良带束回收）"><input class="cell num" data-sf="cl" data-sm="ds" type="number" step="0.1" value="'+(shas(r.cl)?sfq(r.cl):'')+'" placeholder="剥胶报废" aria-label="带束帘布处理报废库存（剥胶报废）"><div class="muted mini">= 剥胶报废</div></td>'
+        ?'<td class="c n" title="带束帘布的处理报废库存就是剥胶报废（下面那行只填剥胶带束回收）"><input class="cell num" data-sf="cl" data-sm="ds" type="number" step="0.1" value="'+(shas(r.cl)?sfq(r.cl):'')+'" placeholder="剥胶报废" aria-label="带束帘布处理报废库存（剥胶报废）"><div class="muted mini">= 剥胶报废</div></td>'
         :sInp('cl',m.id,r,'填处理库存',m.name+'处理报废库存'))
       +'<td class="c n" data-sc="df:'+m.id+'"></td>'
       +sInp('ns',m.id,r,'填内损表',m.name+'内损表')
@@ -3366,7 +3366,7 @@ function sEntryHtml(){
   <div class="card s-duo-a">
     <div class="card-h"><div class="card-t">每日录入 · ${dfmt(UI.sed)}</div>
       <span class="tip-ic" title="改动即自动保存；差值带色：红 = 超 / 多，绿 = 省 / 少">ⓘ</span>
-      <span class="tip-ic" title="口径：当班产生 = 本班次真实消耗，和消耗指标比 ｜ 处理报废库存 = 这次处理的历史报废（非当班），每类物料单列；带束帘布的「处理报废库存」就是剥胶报废，「不良带束回收」在下面一行单填 ｜ 内损表 / 综合办只用于对账（称重差异 = 综合办 − 内损表）">ⓘ 口径</span></div>
+      <span class="tip-ic" title="口径：当班产生 = 本班次真实消耗，和消耗指标比 ｜ 处理报废库存 = 这次处理的历史报废（非当班），每类物料单列；带束帘布的「处理报废库存」就是剥胶报废，「剥胶带束回收」在下面一行单填 ｜ 内损表 / 综合办只用于对账（称重差异 = 综合办 − 内损表）">ⓘ 口径</span></div>
     <div class="tblwrap"><table class="tb s-stick" id="sTbl">
       <thead><tr>
         <th style="width:100px">物料</th>
@@ -3477,7 +3477,7 @@ const SCOLS=[
   {g:'纤维帘布',k:'xw.cl',t:'处理报废库存',h:'处理报废<br>库存',csv:'纤维帘布处理报废库存',tip:T_CL},
   {g:'带束帘布',k:'ds.a',t:'实际消耗',csv:'带束帘布实际消耗',tip:T_A},
   {g:'带束帘布',k:'ds.cl',t:'处理报废库存',h:'处理报废<br>库存',csv:'带束帘布处理报废库存(=剥胶报废)',tip:T_CL+'；带束帘布的这一项就是剥胶报废'},
-  {g:'带束帘布',k:'ds.sj',t:'不良带束回收',csv:'带束帘布不良带束回收',tip:'不标准的带束送回车间剥胶取铁丝、胶回炉再利用的量（以前叫「送剥胶」/「待剥胶」，同一份数据）'},
+  {g:'带束帘布',k:'ds.sj',t:'剥胶带束回收',csv:'带束帘布·剥胶带束回收',tip:'不标准的带束送回车间剥胶取铁丝、胶回炉再利用的量（以前叫「送剥胶」/「待剥胶」，同一份数据）'},
   {g:'钢丝圈',k:'gs.a',t:'当班产生',csv:'钢丝圈当班产生',tip:T_A},
   {g:'钢丝圈',k:'gs.cl',t:'处理报废库存',h:'处理报废<br>库存',csv:'钢丝圈处理报废库存',tip:T_CL},
   {g:'合计',t:'当班真实消耗',has:'a',get:x=>x.tA,csv:'当班真实消耗合计',tip:'四类物料的当班产生相加'},
@@ -3889,7 +3889,7 @@ function sRepDay(){
   return '<div style="padding:22px 26px 20px">'
     +'<div style="text-align:center;font-size:18px;font-weight:700">半制品物料消耗 · 日报</div>'
     +'<div class="muted" style="text-align:center;margin:4px 0 16px">'+dfmt(UI.sed)+'（'+swd(UI.sed)+'）</div>'
-    +'<div class="tblwrap"><table class="tb"><thead><tr><th style="width:90px">物料</th><th>消耗指标<br><span class="thsub">kg / 天</span></th><th>①上报量<br><span class="thsub">内损表</span></th><th>②不良带束回收<br><span class="thsub">仅带束</span></th><th>③实际拉出去<br><span class="thsub">① − ②</span></th><th>④处理报废库存<br><span class="thsub">非当班</span></th><th>⑤当班实际产生<br><span class="thsub">本班真实消耗</span></th><th>⑥实际称重<br><span class="thsub">综合办</span></th><th>称重差异<br><span class="thsub">⑥ − ①</span></th><th>指标对比<br><span class="thsub">⑤ − 指标</span></th></tr></thead>'
+    +'<div class="tblwrap"><table class="tb"><thead><tr><th style="width:90px">物料</th><th>消耗指标<br><span class="thsub">kg / 天</span></th><th>①上报量<br><span class="thsub">内损表</span></th><th>②剥胶带束回收<br><span class="thsub">仅带束</span></th><th>③实际拉出去<br><span class="thsub">① − ②</span></th><th>④处理报废库存<br><span class="thsub">非当班</span></th><th>⑤当班实际产生<br><span class="thsub">本班真实消耗</span></th><th>⑥实际称重<br><span class="thsub">综合办</span></th><th>称重差异<br><span class="thsub">⑥ − ①</span></th><th>指标对比<br><span class="thsub">⑤ − 指标</span></th></tr></thead>'
     +'<tbody>'+rows+totRow+'</tbody></table></div>'
     +'<div class="srepline">当班真实消耗合计 <b>'+sCell(T.tA,T.aDays)+'</b> kg　｜　处理报废库存合计 <b>'+sCell(T.tCl,T.clDays)+'</b> kg'+(T.m.ds.clN?'（其中带束剥胶报废 '+sf1(T.m.ds.cl)+'）':'')+'</div>'
     +((T.has.lgs||T.has.slz)?'<div class="srepline">单算物料：裸钢丝 '+sCell(T.tLgs,T.has.lgs?1:0)+' kg　｜　塑料纸 '+sCell(T.tSlz,T.has.slz?1:0)+' kg</div>':'')
@@ -3905,7 +3905,7 @@ function sRepAggRep(days,curName,prevName,prevDays,ylabel,emptyMsg){
     const x=a.m[m.id], hb=x.aN?x.a/x.aN:null;
     let h='<tr><td class="c"><b>'+m.name+'</b></td><td class="c n">'+sCell(x.a,x.aN)+'</td><td class="c n">'+(hb==null?'—':sf1(hb))+'</td>'
       +'<td class="c n">'+sf1(snum(SDB.targets[m.id]))+'</td><td class="c n">'+(hb==null?'—':sDiff(round2(hb-snum(SDB.targets[m.id]))))+'</td><td class="c n">'+sCell(x.cl,x.clN)+'</td></tr>';
-    if(m.id==='ds') h+='<tr><td class="c muted">↳ 带束 · 不良带束回收</td><td colspan="5" class="n">'+sCell(x.sj,x.sjN)+' kg</td></tr>';
+    if(m.id==='ds') h+='<tr><td class="c muted">↳ 带束 · 剥胶带束回收</td><td colspan="5" class="n">'+sCell(x.sj,x.sjN)+' kg</td></tr>';
     return h;
   }).join('');
   const hb=a.aDays?a.tA/a.aDays:null;
@@ -3918,7 +3918,7 @@ function sRepAggRep(days,curName,prevName,prevDays,ylabel,emptyMsg){
     +(emptyMsg
       ?'<div class="muted" style="text-align:center;padding:26px">'+emptyMsg+'</div>'
       :'<div class="tblwrap"><table class="tb"><thead>'+head+'</thead><tbody>'+rows+totRow+'</tbody></table></div>'
-        +'<div class="srepline">带束帘布不良带束回收 '+sCell(a.m.ds.sj,a.m.ds.sjN)+' kg　｜　其中带束剥胶报废（= 带束的处理报废库存）'+sCell(a.m.ds.cl,a.m.ds.clN)+' kg</div>'
+        +'<div class="srepline">带束帘布 · 剥胶带束回收 '+sCell(a.m.ds.sj,a.m.ds.sjN)+' kg　｜　其中带束剥胶报废（= 带束的处理报废库存）'+sCell(a.m.ds.cl,a.m.ds.clN)+' kg</div>'
         +((a.has.lgs||a.has.slz)?'<div class="srepline">单算物料：裸钢丝 '+sCell(a.tLgs,a.has.lgs?1:0)+' kg　｜　塑料纸 '+sCell(a.tSlz,a.has.slz?1:0)+' kg（单独核算，不并入四类合计）</div>':'')
         +'<div class="srepline">'+curName+'内损表上报 '+sCell(a.tNs,a.has.ns?1:0)+' kg　｜　综合办实称 '+sCell(a.tZh,a.has.zh?1:0)+' kg　｜　称重差异 '+(a.has.ns&&a.has.zh?sDiff(a.w)+' kg':'—')+'</div>'
         +(p.aDays?'<div class="srepline">'+prevName+'当班产生 '+sf1(p.tA)+' kg（已录 '+p.aDays+' 天）· '+curName+'环比 '+pct(a.tA,p.tA)+'</div>':''))
@@ -3940,7 +3940,7 @@ function sRepText(mode){
       s2+='）';
       if(m.id==='ds'){
         const sj=sG(r,'sj');
-        if(sj!==null) s2+='｜不良带束回收 '+n1(sj);
+        if(sj!==null) s2+='｜剥胶带束回收 '+n1(sj);
       }
       return s2;
     }).join('｜'));
@@ -3965,7 +3965,7 @@ function sRepText(mode){
       if(x.clN) s2+='，处理库存 '+n1(x.cl);
       if(p.m[m.id].aN&&p.m[m.id].a>0) s2+='，'+(isW?'较上周':'较上月')+(x.a>p.m[m.id].a?' +':(x.a<p.m[m.id].a?' -':' '))+n1(Math.abs(x.a-p.m[m.id].a));
       L.push(s2+'）');
-      if(m.id==='ds'&&x.sjN) L.push('　带束不良带束回收：'+n1(x.sj)+' kg');
+      if(m.id==='ds'&&x.sjN) L.push('　带束 · 剥胶带束回收：'+n1(x.sj)+' kg');
     });
     if(a.aDays) L.push('当班真实消耗合计：'+n1(a.tA)+' kg（日均 '+n1(a.tA/a.aDays)+'，指标合计 '+n1(tgt)+(p.aDays&&p.tA>0?'，环比 '+(a.tA>p.tA?'+':(a.tA<p.tA?'-':''))+n1(Math.abs((a.tA-p.tA)/p.tA*100))+'%':'')+'）');
     L.push('处理报废库存合计：'+(a.clDays?n1(a.tCl)+' kg':'—')+(a.m.ds.clN?'（其中带束剥胶报废 '+n1(a.m.ds.cl)+' kg）':''));
