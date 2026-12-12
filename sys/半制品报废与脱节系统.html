@@ -387,8 +387,8 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
 /* 意见 #14：每日录入的「每日录入」表和「单算物料」卡片，宽窗口左右并排、窄窗口自动上下放；卡片内部结构不变 */
 .s-duo{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-bottom:14px}
 .s-duo>.card{margin-bottom:0}
-.s-duo-a{flex:1 1 820px;min-width:0}
-.s-duo-b{flex:0 1 280px;min-width:260px}
+.s-duo-a{flex:1 1 660px;min-width:0}
+.s-duo-b{flex:1 1 450px;min-width:410px}
 @media (max-width:1180px){.s-duo-a,.s-duo-b{flex:1 1 100%}}
 /* 汇总页签最上面的「报废料汇总（合计）」：9 列在 1440 宽要整张看得见，列头写全名、允许折行 */
 #sMatSum th,#sMatSum td{padding-left:6px;padding-right:6px;white-space:normal}
@@ -3350,7 +3350,7 @@ function sEntryHtml(){
       +sInp('ns',m.id,r,'填内损表',m.name+'内损表')
       +sInp('zh',m.id,r,'填综合办',m.name+'综合办')
       +'<td class="c n" data-sc="w:'+m.id+'"></td>'
-      +'<td><input class="cell" data-sf="note" data-sm="'+m.id+'" value="'+esc(r.note||'')+'" placeholder="异常原因说明" style="min-width:110px"></td>'
+      +'<td><input class="cell" data-sf="note" data-sm="'+m.id+'" value="'+esc(r.note||'')+'" placeholder="异常原因说明" style="min-width:88px"></td>'
       +'</tr>'
       +(m.id==='ds'?sPeelRow(r):'');
   }).join('');
@@ -3380,7 +3380,7 @@ function sEntryHtml(){
         <th style="width:78px" title="每日上报给内损表的总量，只用于对账">内损表<br><span class="thsub">kg</span></th>
         <th style="width:78px" title="综合办地磅实称，只用于对账">综合办<br><span class="thsub">kg</span></th>
         <th style="width:96px">称重差异<br><span class="thsub">综合办−内损表</span></th>
-        <th>备注（异常原因说明）</th>
+        <th style="width:150px">备注（异常原因说明）</th>
       </tr></thead>
       <tbody>${rows}
         <tr class="sum">
@@ -3401,7 +3401,7 @@ function sEntryHtml(){
   <div class="card s-duo-b">
     <div class="card-h"><div class="card-t">单算物料 · 裸钢丝 / 塑料纸</div><span class="tip-ic" title="分项汇报版：单独核算，不并入上面四类物料的合计。当班量 = 当班产生；综合办称重 = 综合办地磅实称；差异 = 综合办称重 − 当班量，正数带色 = 称得多">ⓘ</span></div>
     <div class="tblwrap"><table class="tb" id="sTblX">
-      <thead><tr><th style="width:100px">物料</th><th style="width:118px" title="当班量，单独核算">当班量<br><span class="thsub">kg · 单独核算</span></th><th style="width:118px" title="综合办地磅实称的量，与当班量对比">综合办称重<br><span class="thsub">kg</span></th><th style="width:96px" title="综合办称重 − 当班量，正数 = 称得多">差异<br><span class="thsub">综合办−当班</span></th></tr></thead>
+      <thead><tr><th style="width:92px">物料</th><th style="width:108px" title="当班量，单独核算">当班量<br><span class="thsub">kg · 单独核算</span></th><th style="width:108px" title="综合办地磅实称的量，与当班量对比">综合办称重<br><span class="thsub">kg</span></th><th style="width:92px" title="综合办称重 − 当班量，正数 = 称得多">差异<br><span class="thsub">综合办−当班</span></th></tr></thead>
       <tbody>${SEXTRA.map(x=>'<tr data-sm="'+x.id+'">'
         +'<td class="c"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+x.color+';margin-right:6px;vertical-align:1px"></i><b>'+x.name+'</b></td>'
         +'<td class="c n"><input class="cell num" data-sf="'+x.id+'" data-sm="'+x.id+'" type="number" step="0.1" value="'+(shas(day[x.id])?sfq(day[x.id]):'')+'" placeholder="填当班量" aria-label="'+x.name+'当班量"></td>'
