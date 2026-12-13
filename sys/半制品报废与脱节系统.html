@@ -384,12 +384,9 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
 .s-wide td:first-child,.s-stick td:first-child{position:sticky;left:0;z-index:3;box-shadow:1px 0 0 #e6edf7}
 .s-wide td:first-child,.s-stick td:first-child{background:#fff}
 .s-wide thead tr:first-child th:first-child,.s-stick thead th:first-child{z-index:4}
-/* 意见 #14：每日录入的「每日录入」表和「单算物料」卡片，宽窗口左右并排、窄窗口自动上下放；卡片内部结构不变 */
-.s-duo{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-bottom:14px}
-.s-duo>.card{margin-bottom:0}
-.s-duo-a{flex:1 1 660px;min-width:0}
-.s-duo-b{flex:1 1 450px;min-width:410px}
-@media (max-width:1180px){.s-duo-a,.s-duo-b{flex:1 1 100%}}
+/* 单算物料已并入「每日录入」主表（合计行下分区 + 底部总计行），原左右并排卡片布局（意见 #14）撤掉 */
+/* 主表里的「单算物料」分区标题行：浅蓝底、不分斑马纹 */
+.tb tr.xhead td{background:#eff6ff!important;font-weight:700;color:#1e40af;border-top:1px solid #dbe4f0}
 /* 汇总页签最上面的「报废料汇总（合计）」：9 列在 1440 宽要整张看得见，列头写全名、允许折行 */
 #sMatSum th,#sMatSum td{padding-left:6px;padding-right:6px;white-space:normal}
 @media print{
@@ -3132,14 +3129,17 @@ const SDEF_T={jl:252,xw:303,ds:487,gs:56};
 /* 每类物料要填的数字字段：a 当班产生、cl 处理报废库存、ns 内损表上报、zh 综合办称重；带束帘布多一项剥胶带束回收 */
 const SFLD={jl:['a','cl','ns','zh'],xw:['a','cl','ns','zh'],ds:['a','cl','sj','ns','zh'],gs:['a','cl','ns','zh']};
 /* 单算物料：剥胶钢丝 / 切换钢丝 / 塑料纸，记当班量与综合办称重，不并入四类合计，单独日/周/月核算 */
-/* 意见 #18：裸钢丝拆成「剥胶钢丝 / 切换钢丝」；每种记 当班量(id) + 综合办称重(idZh)，差异 = 当班 − 综合办。
-   历史 lgs（原裸钢丝当班量）自动归到剥胶钢丝，lgsZh 留空；塑料纸 slz 照旧。都不并入四类合计。 */
+/* 意见 #18：裸钢丝拆成「剥胶钢丝 / 切换钢丝」，各记 当班量(id) + 综合办称重(idZh)。
+   按手工报表排版调整：单算物料并入主表，三种物料都有综合办称重（塑料纸记 slzZh）；
+   nsIn = 当班量计入总计的「内报表」（两种钢丝报内损表，塑料纸不报）。
+   称重差异方向与主表列头一致：综合办 − 内报表（钢丝的内报表 = 当班量；塑料纸不报内损表，综合办称重全额计差异）。
+   历史 lgs（原裸钢丝当班量）自动归到剥胶钢丝，lgsZh 留空。都不并入四类合计。 */
 const SEXTRA=[
-  {id:'lgs', zh:'lgsZh', name:'剥胶钢丝', color:'#0e7490'},
-  {id:'qgs', zh:'qgsZh', name:'切换钢丝', color:'#0891b2'},
-  {id:'slz', name:'塑料纸', color:'#b45309'}
+  {id:'lgs', zh:'lgsZh', nsIn:true,  name:'剥胶钢丝', color:'#0e7490'},
+  {id:'qgs', zh:'qgsZh', nsIn:true,  name:'切换钢丝', color:'#0891b2'},
+  {id:'slz', zh:'slzZh', nsIn:false, name:'塑料纸',   color:'#b45309'}
 ];
-const S_WIRE=SEXTRA.filter(x=>x.zh);
+const S_WIRE=SEXTRA.filter(x=>x.nsIn);
 
 /* ---------- 小工具（s 前缀，避免与主系统重名） ---------- */
 const snum=v=>{ const n=Number(v); return isFinite(n)?n:0; };
@@ -3266,11 +3266,13 @@ function sAgg(days){
   o.tA=tot('a'); o.tCl=tot('cl'); o.tNs=tot('ns'); o.tZh=tot('zh'); o.w=round2(o.tZh-o.tNs);
   o.ext=ext; o.tLgs=round2(ext.lgs); o.tSlz=round2(ext.slz);
   S_WIRE.forEach(x=>{ o['t'+x.id]=round2(ext[x.id]); o['t'+x.zh]=round2(ext[x.zh]); });
-  /* 总计 = 四类 + 单算物料：当班产生全量、综合办全量（含钢丝的综合办称重）。
-     单算物料不报内损表、没有消耗指标，所以指标 / 超指标 / 内损表 / 称重差异不另算总计 */
+  /* 总计行（按手工报表排版）：当班产生 = 四类 + 单算物料全量；
+     内报表 = 四类内损表 + 计入内报表的单算物料（两种钢丝当班量；塑料纸不报内损表，不计入）；
+     指标 / 处理报废库存 / 超指标 / 综合办不另算总计，称重差异沿用四类合计的数 */
   o.tAllA=round2(o.tA+SEXTRA.reduce((s,x)=>s+ext[x.id],0));
-  o.tAllZh=round2(o.tZh+SEXTRA.reduce((s,x)=>s+(x.zh?ext[x.zh]:0),0));
-  o.has.xA=SEXTRA.some(x=>ext[x.id+'N']>0); o.has.xZh=SEXTRA.some(x=>x.zh&&ext[x.zh+'N']>0);
+  o.tAllNs=round2(o.tNs+SEXTRA.filter(x=>x.nsIn).reduce((s,x)=>s+ext[x.id],0));
+  o.has.xA=SEXTRA.some(x=>ext[x.id+'N']>0);
+  o.has.xNs=SEXTRA.some(x=>x.nsIn&&ext[x.id+'N']>0);
   return o;
 }
 /* 带束那行下面的提示已撤掉（剥胶报废 = 处理报废库存，说明悬停「处理报废库存」表头可见） */
@@ -3383,6 +3385,22 @@ function sEntryHtml(){
       +'</tr>'
       +(m.id==='ds'?sPeelRow(r):'');
   }).join('');
+  /* 单算物料行（并入主表，紧跟「单算物料」分区标题行之后）：当班量记当班产生列，
+     综合办称重记综合办列，称重差异 / 内报表（钢丝标 +N）走 data-sc 重算格 */
+  const xrows=SEXTRA.map(x=>{
+    const a=shas(day[x.id])?snum(day[x.id]):null, b=x.zh&&shas(day[x.zh])?snum(day[x.zh]):null;
+    return '<tr data-sm="'+x.id+'">'
+      +'<td class="c"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+x.color+';margin-right:6px;vertical-align:1px"></i><b>'+x.name+'</b></td>'
+      +'<td class="c muted mini">—</td>'
+      +'<td class="c n"><input class="cell num" data-sf="'+x.id+'" data-sm="'+x.id+'" type="number" step="0.1" value="'+(a!==null?sfq(a):'')+'" placeholder="填当班量" aria-label="'+x.name+'当班量"></td>'
+      +'<td class="c muted mini">—</td>'
+      +'<td class="c muted mini">—</td>'
+      +'<td class="c n" data-sc="xns:'+x.id+'"></td>'
+      +'<td class="c n"><input class="cell num" data-sf="'+x.zh+'" data-sm="'+x.id+'" type="number" step="0.1" value="'+(b!==null?sfq(b):'')+'" placeholder="填综合办称重" aria-label="'+x.name+'综合办称重"></td>'
+      +'<td class="c n" data-sc="wx:'+x.id+'"></td>'
+      +'<td class="c muted mini">单算</td>'
+      +'</tr>';
+  }).join('');
   return `
   <div class="card no-print"><div class="card-b fx">
     <span class="muted">日期</span>
@@ -3394,11 +3412,10 @@ function sEntryHtml(){
     <button class="btn sm dan" data-act="sClear">清空当日</button>
   </div></div>
   <div id="eKpiS">${sEntryKpi()}</div>
-  <div class="s-duo">
-  <div class="card s-duo-a">
+  <div class="card">
     <div class="card-h"><div class="card-t">每日录入 · ${dfmt(UI.sed)}</div>
       <span class="tip-ic" title="改动即自动保存；差值带色：红 = 超 / 多，绿 = 省 / 少">ⓘ</span>
-      <span class="tip-ic" title="口径：当班产生 = 本班次真实消耗，和消耗指标比 ｜ 处理报废库存 = 这次处理的历史报废（非当班），每类物料单列；带束帘布的「处理报废库存」就是剥胶报废，「剥胶带束回收」在下面一行单填 ｜ 内损表 / 综合办只用于对账（称重差异 = 综合办 − 内损表）">ⓘ 口径</span></div>
+      <span class="tip-ic" title="口径：当班产生 = 本班次真实消耗，和消耗指标比 ｜ 处理报废库存 = 这次处理的历史报废（非当班），每类物料单列；带束帘布的「处理报废库存」就是剥胶报废，「剥胶带束回收」在下面一行单填 ｜ 内损表 / 综合办只用于对账（称重差异 = 综合办 − 内损表）｜ 单算物料（剥胶钢丝 / 切换钢丝 / 塑料纸）在合计行下单独核算：当班量记「当班产生」列、综合办称重记「综合办」列；两种钢丝的当班量计入总计的「内报表」（格内标红 +N），塑料纸不报内损表；称重差异 = 综合办 − 内报表（钢丝的内报表 = 当班量，塑料纸不报内损表，综合办称重全额计差异）">ⓘ 口径</span></div>
     <div class="tblwrap"><table class="tb s-stick" id="sTbl">
       <thead><tr>
         <th style="width:100px">物料</th>
@@ -3423,39 +3440,22 @@ function sEntryHtml(){
           <td class="c n" data-sc="tW"></td>
           <td></td>
         </tr>
+        <tr class="xhead"><td class="c">单算物料</td><td colspan="8"></td></tr>
+        ${xrows}
         <tr class="sum">
-          <td class="c" title="总计 = 四类物料 + 单算物料。当班产生、综合办是全量（综合办含钢丝的综合办称重）；单算物料不报内损表、没有消耗指标，所以指标 / 超指标 / 内损表 / 称重差异与合计行相同（即四类的数）或显示 —">总计</td>
+          <td class="c" title="总计：当班产生 = 四类 + 单算物料全量；内报表 = 四类内损表 + 两种钢丝当班量（格内标红 +，塑料纸不报内损表不计入）；指标 / 处理报废库存 / 超指标 / 综合办不另算总计，称重差异沿用四类合计的数">总计</td>
           <td class="c n">—</td>
           <td class="c n" data-sc="tAllA"></td>
-          <td class="c n" data-sc="tAllCl"></td>
+          <td class="c n">—</td>
           <td class="c n">—</td>
           <td class="c n" data-sc="tAllNs"></td>
-          <td class="c n" data-sc="tAllZh"></td>
           <td class="c n">—</td>
+          <td class="c n" data-sc="tW"></td>
           <td></td>
         </tr>
       </tbody>
     </table></div>
     <div class="card-b" style="padding-top:10px"><span class="tip-ic" id="sChainTip" style="display:none">ⓘ 链路自查</span></div>
-  </div>
-  <div class="card s-duo-b">
-    <div class="card-h"><div class="card-t">单算物料 · 剥胶钢丝 / 切换钢丝 / 塑料纸</div><span class="tip-ic" title="分项汇报版：单独核算，不并入上面四类物料的合计。当班量 = 当班产生；综合办称重 = 综合办地磅称重；差异 = 当班量 − 综合办称重">ⓘ</span></div>
-    <div class="tblwrap"><table class="tb" id="sTblX">
-      <thead><tr><th style="width:100px">物料</th><th style="width:112px" title="当班量，单独核算">当班量<br><span class="thsub">kg</span></th><th style="width:112px" title="综合办地磅称重">综合办称重<br><span class="thsub">kg</span></th><th style="width:96px" title="当班量 − 综合办称重">差异<br><span class="thsub">当班−综合办</span></th><th>备注</th></tr></thead>
-      <tbody>${SEXTRA.map(x=>{
-        const a=shas(day[x.id])?snum(day[x.id]):null, b=x.zh&&shas(day[x.zh])?snum(day[x.zh]):null;
-        const diff=(a!==null&&b!==null)?sDiff(round2(a-b)):'—';
-        return '<tr data-sm="'+x.id+'">'
-        +'<td class="c"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+x.color+';margin-right:6px;vertical-align:1px"></i><b>'+x.name+'</b></td>'
-        +'<td class="c n"><input class="cell num" data-sf="'+x.id+'" data-sm="'+x.id+'" type="number" step="0.1" value="'+(a!==null?sfq(a):'')+'" placeholder="填当班量" aria-label="'+x.name+'当班量"></td>'
-        +(x.zh
-          ?'<td class="c n"><input class="cell num" data-sf="'+x.zh+'" data-sm="'+x.id+'" type="number" step="0.1" value="'+(b!==null?sfq(b):'')+'" placeholder="填综合办称重" aria-label="'+x.name+'综合办称重"></td><td class="c n" data-diff="'+x.id+'">'+diff+'</td>'
-          :'<td class="c n">—</td><td class="c n">—</td>')
-        +'<td class="c muted mini">单算</td>'
-      +'</tr>';}).join('')}
-      </tbody>
-    </table></div>
-  </div>
   </div>
   <div class="card no-print">
     <div class="card-h"><div class="card-t">默认指标设置</div><span class="muted mini">固定口径，修改后所有日期的差异自动重算</span></div>
@@ -3477,24 +3477,29 @@ function sPaintEntry(){
     tDf:T.aDays?sDiff(round2(T.tA-tgt)):'—',
     tNs:sCell(T.tNs,T.has.ns?1:0), tZh:sCell(T.tZh,T.has.zh?1:0),
     tW:(T.has.ns&&T.has.zh)?sDiff(T.w):'—',
-    /* 总计行：当班产生 / 综合办 = 四类 + 单算；处理库存 / 内损表单算没有，就是四类的数 */
+    /* 总计行（按手工报表排版）：当班产生 = 四类 + 单算全量；
+       内报表 = 四类 + 计入内报表的单算物料（两种钢丝当班量），格内标红 + 号；
+       称重差异沿用四类合计的数（tW） */
     tAllA:(T.aDays||T.has.xA)?sf1(T.tAllA):'—',
-    tAllZh:(T.has.zh||T.has.xZh)?sf1(T.tAllZh):'—',
-    tAllCl:sCell(T.tCl,T.clDays),
-    tAllNs:sCell(T.tNs,T.has.ns?1:0)
+    tAllNs:(T.has.ns||T.has.xNs)?'<span class="s-up">+'+sf1(T.tAllNs)+'</span>':'—'
   };
   SMODS.forEach(x=>{
     const r=day[x.id];
     map['df:'+x.id]=shas(r.a)?sDiff(round2(snum(r.a)-snum(SDB.targets[x.id]))):'—';
     map['w:'+x.id]=(shas(r.zh)&&shas(r.ns))?sDiff(round2(snum(r.zh)-snum(r.ns))):'—';
   });
-  /* 单算物料的差异：综合办称重 − 当班量 */
+  /* 单算物料的格：内报表列——计入内报表的（两种钢丝）当班量标红 +N，塑料纸不报内损表显示 —；
+     称重差异——综合办 − 内报表（钢丝的内报表 = 当班量；塑料纸不报内损表，综合办称重全额计差异） */
   SEXTRA.forEach(x=>{
-    map['wx:'+x.id]=(shas(day[x.id])&&shas(day[x.id+'Zh']))?sDiff(round2(snum(day[x.id+'Zh'])-snum(day[x.id]))):'—';
+    map['xns:'+x.id]=(x.nsIn&&shas(day[x.id]))?'<span class="s-up">+'+sf1(snum(day[x.id]))+'</span>':'—';
+    const b=x.zh&&shas(day[x.zh])?snum(day[x.zh]):null;
+    if(b===null){ map['wx:'+x.id]='—'; }
+    else{
+      const base=x.nsIn?(shas(day[x.id])?snum(day[x.id]):null):0;
+      map['wx:'+x.id]=(x.nsIn&&base===null)?'—':sDiff(round2(b-base));
+    }
   });
   tb.querySelectorAll('[data-sc]').forEach(td=>{ td.innerHTML=map[td.dataset.sc]||''; });
-  const tbx=$('#sTblX');   /* 单算物料卡的差异格也在 data-sc 机制里 */
-  if(tbx) tbx.querySelectorAll('[data-sc]').forEach(td=>{ td.innerHTML=map[td.dataset.sc]||''; });
   const k=$('#eKpiS'); if(k) k.innerHTML=sEntryKpi();
   /* 链路自查收进 ⓘ 悬停：有内容才显示小圆标 */
   const tip=$('#sChainTip');
@@ -3505,12 +3510,8 @@ function onScrapInput(el){
   if(!m||!f) return;
   const day=sEnsure(UI.sed);
   /* 单算物料（剥胶钢丝/切换钢丝/塑料纸）：值直接记在日根上，不并入四类物料；
-     当班量记 x.id，综合办称重记 x.zh（lgsZh / qgsZh），差异自动算；
-     塑料纸没有综合办（x.zh 为空） */
-  if(SEXTRA.some(x=>x.id===m)||S_WIRE.some(x=>x.zh===f)){ day[f]= v===''?null:Number(v); sSave();
-    const dif=document.querySelector('#sTblX [data-diff="'+m+'"]');
-    if(dif){ const row=dif.closest('tr'), a=row.querySelector('[data-sf="'+m+'"]'), b=row.querySelector('[data-sf="'+(SEXTRA.find(x=>x.id===m)||{}).zh+'"]');
-      dif.innerHTML=(a&&b&&a.value!==''&&b.value!=='')?sDiff(round2(Number(a.value)-Number(b.value))):'—'; }
+     当班量记 x.id，综合办称重记 x.zh（lgsZh / qgsZh / slzZh），称重差异走 sPaintEntry 的 wx: 格自动算 */
+  if(SEXTRA.some(x=>x.id===m)||SEXTRA.some(x=>x.zh===f)){ day[f]= v===''?null:Number(v); sSave();
     sPaintEntry(); return; }
   day[m][f]= f==='note'? v : (v===''?null:Number(v));
   sSave();
@@ -3521,8 +3522,6 @@ function sAfter(){
   if(dp) dp.onchange=()=>{ UI.sed=dp.value||UI.sed; UI.swk=smonday(UI.sed); renderScrap(); };
   const tb=$('#sTbl');
   if(tb) tb.addEventListener('input',e=>{ const el=e.target; if(el.dataset&&el.dataset.sm) onScrapInput(el); });
-  const tbx=$('#sTblX');
-  if(tbx) tbx.addEventListener('input',e=>{ const el=e.target; if(el.dataset&&el.dataset.sm) onScrapInput(el); });
   const st=$('#sSet');
   if(st) st.addEventListener('change',e=>{
     const el=e.target;
