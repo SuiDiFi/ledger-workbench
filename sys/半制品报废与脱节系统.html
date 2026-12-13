@@ -3266,6 +3266,11 @@ function sAgg(days){
   o.tA=tot('a'); o.tCl=tot('cl'); o.tNs=tot('ns'); o.tZh=tot('zh'); o.w=round2(o.tZh-o.tNs);
   o.ext=ext; o.tLgs=round2(ext.lgs); o.tSlz=round2(ext.slz);
   S_WIRE.forEach(x=>{ o['t'+x.id]=round2(ext[x.id]); o['t'+x.zh]=round2(ext[x.zh]); });
+  /* 总计 = 四类 + 单算物料：当班产生全量、综合办全量（含钢丝的综合办称重）。
+     单算物料不报内损表、没有消耗指标，所以指标 / 超指标 / 内损表 / 称重差异不另算总计 */
+  o.tAllA=round2(o.tA+SEXTRA.reduce((s,x)=>s+ext[x.id],0));
+  o.tAllZh=round2(o.tZh+SEXTRA.reduce((s,x)=>s+(x.zh?ext[x.zh]:0),0));
+  o.has.xA=SEXTRA.some(x=>ext[x.id+'N']>0); o.has.xZh=SEXTRA.some(x=>x.zh&&ext[x.zh+'N']>0);
   return o;
 }
 /* 带束那行下面的提示已撤掉（剥胶报废 = 处理报废库存，说明悬停「处理报废库存」表头可见） */
@@ -3418,6 +3423,17 @@ function sEntryHtml(){
           <td class="c n" data-sc="tW"></td>
           <td></td>
         </tr>
+        <tr class="sum">
+          <td class="c" title="总计 = 四类物料 + 单算物料。当班产生、综合办是全量（综合办含钢丝的综合办称重）；单算物料不报内损表、没有消耗指标，所以指标 / 超指标 / 内损表 / 称重差异与合计行相同（即四类的数）或显示 —">总计</td>
+          <td class="c n">—</td>
+          <td class="c n" data-sc="tAllA"></td>
+          <td class="c n" data-sc="tAllCl"></td>
+          <td class="c n">—</td>
+          <td class="c n" data-sc="tAllNs"></td>
+          <td class="c n" data-sc="tAllZh"></td>
+          <td class="c n">—</td>
+          <td></td>
+        </tr>
       </tbody>
     </table></div>
     <div class="card-b" style="padding-top:10px"><span class="tip-ic" id="sChainTip" style="display:none">ⓘ 链路自查</span></div>
@@ -3460,7 +3476,12 @@ function sPaintEntry(){
     tA:sCell(T.tA,T.aDays), tCl:sCell(T.tCl,T.clDays), tTgt:sf1(tgt),
     tDf:T.aDays?sDiff(round2(T.tA-tgt)):'—',
     tNs:sCell(T.tNs,T.has.ns?1:0), tZh:sCell(T.tZh,T.has.zh?1:0),
-    tW:(T.has.ns&&T.has.zh)?sDiff(T.w):'—'
+    tW:(T.has.ns&&T.has.zh)?sDiff(T.w):'—',
+    /* 总计行：当班产生 / 综合办 = 四类 + 单算；处理库存 / 内损表单算没有，就是四类的数 */
+    tAllA:(T.aDays||T.has.xA)?sf1(T.tAllA):'—',
+    tAllZh:(T.has.zh||T.has.xZh)?sf1(T.tAllZh):'—',
+    tAllCl:sCell(T.tCl,T.clDays),
+    tAllNs:sCell(T.tNs,T.has.ns?1:0)
   };
   SMODS.forEach(x=>{
     const r=day[x.id];
