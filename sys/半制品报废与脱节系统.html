@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>半制品报废与脱节 · 日激励管理系统</title>
+<link rel="stylesheet" href="/assets/v2-theme.css">
+<script>
+/* 被工作台外壳（含嵌套）内嵌时给根节点打标记：页头里的品牌文字藏起来，外壳的面包屑已经有「报废脱节 › 当前视图」 */
+try{ if(window.self!==window.top && window.top.document.documentElement.hasAttribute('data-ledger-shell')) document.documentElement.classList.add('ph-in-shell'); }catch(e){}
+</script>
 <style>
 :root{
   --bg:#f2f5f9; --card:#fff; --bd:#e3e9f2; --bd2:#eef2f8;
@@ -24,43 +29,69 @@ button,input,select,textarea{font-family:inherit}
 a{color:var(--pri);text-decoration:none}
 
 /* ---------- layout ---------- */
-.app{display:flex;min-height:100vh}
-.side{
-  width:196px;flex:0 0 196px;position:sticky;top:0;height:100vh;
-  background:linear-gradient(180deg,#0d1729 0%,#13203a 100%);
-  color:#c3d0e2;display:flex;flex-direction:column;z-index:40;
+/* 2026-12-14 起换 V2 版式：去掉页内左侧栏，改成「页头 + 顶部视图条」（对齐 wms-v2 / 工作台外壳）。
+   取值引用 assets/v2-theme.css 的令牌；file:// 直开（令牌不在）时用 var() 的兜底值，版式不塌。
+   #nav / button[data-v] / .g / .tx / .on 这些名字别动：shell-bridge.js 靠它们上报视图（旧外壳的视图条）
+   和响应外壳的切视图请求。 */
+.app{display:flex;flex-direction:column;min-height:100vh}
+.ph-top{
+  position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px 16px;min-height:56px;flex-wrap:wrap;
+  padding:8px 20px;border-bottom:1px solid var(--line,rgba(46,58,62,.11));
+  background:var(--rail-bg,rgba(250,251,250,.92));
+  backdrop-filter:blur(22px) saturate(1.18);-webkit-backdrop-filter:blur(22px) saturate(1.18)
 }
-.brand{padding:18px 16px 14px;border-bottom:1px solid rgba(255,255,255,.07)}
-.brand .logo{
-  display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;
-  border-radius:8px;background:linear-gradient(135deg,#f87171,#b91c1c);
-  font-size:14px;font-weight:700;color:#fff;margin-right:8px;vertical-align:-7px;
-  box-shadow:0 4px 10px rgba(185,28,28,.45)
+.ph-brand{display:flex;align-items:center;gap:11px;min-width:0}
+.ph-mark{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:12px;
+  color:#fff;font-size:15px;font-weight:720;background:var(--dark-surface,#131619);
+  box-shadow:0 1px 3px rgba(14,18,20,.16),0 6px 16px rgba(14,18,20,.16),inset 0 1px 0 rgba(255,255,255,.12)
 }
-.brand b{color:#fff;font-size:14.5px;letter-spacing:.3px}
-.brand span{display:block;font-size:10.5px;color:#7386a3;margin-top:5px;letter-spacing:.5px}
-.nav{flex:1;overflow:auto;padding:8px 8px 14px}
-.nav .g{padding:13px 12px 6px;font-size:10px;letter-spacing:1.2px;color:#5d718f}
-.nav button{
-  display:flex;align-items:center;gap:9px;width:100%;padding:9px 11px;margin-bottom:2px;
-  border:0;background:none;color:#b9c7db;font-size:13.5px;border-radius:9px;cursor:pointer;text-align:left;
-  transition:background .15s,color .15s
+.ph-txt{min-width:0;display:flex;flex-direction:column}
+.ph-name{font-size:15px;font-weight:720;letter-spacing:-.02em;line-height:1.25;white-space:nowrap;color:var(--ink,#101418)}
+.ph-sub{font-size:12px;color:var(--ink-soft,#535d61);line-height:1.35;white-space:nowrap}
+html.ph-in-shell .ph-txt{display:none}
+.ph-acts{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:8px;min-width:0;margin-left:auto}
+.wv-btn{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border-radius:10px;
+  border:1px solid var(--line-strong,rgba(46,58,62,.11));
+  background:var(--pill-bg,linear-gradient(145deg,rgba(255,255,255,.93),rgba(246,251,249,.62)));
+  box-shadow:var(--e1,0 1px 2px rgba(46,58,62,.05),0 5px 14px rgba(46,58,62,.04)),inset 0 1px 0 rgba(255,255,255,.92);
+  color:var(--ink-muted,#465054);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;transition:.15s;font-family:inherit
 }
-.nav button:hover{background:rgba(255,255,255,.06);color:#fff}
-.nav button.on{
-  background:linear-gradient(90deg,#dc2626,#991b1b);color:#fff;font-weight:600;
-  box-shadow:0 6px 16px rgba(220,38,38,.32)
+.wv-btn:hover{border-color:rgba(46,58,62,.2);color:var(--ink,#101418)}
+.ph-views{
+  position:sticky;top:56px;z-index:39;display:flex;align-items:center;gap:2px;min-height:42px;
+  padding:0 20px;border-bottom:1px solid var(--line,rgba(46,58,62,.11));overflow-x:auto;scrollbar-width:none;
+  background:var(--rail-bg,rgba(250,251,250,.92));
+  backdrop-filter:blur(22px) saturate(1.18);-webkit-backdrop-filter:blur(22px) saturate(1.18)
 }
-.nav .ic{width:17px;text-align:center;font-size:13px;opacity:.95}
-.side-foot{padding:10px 14px 14px;border-top:1px solid rgba(255,255,255,.07);font-size:11px;color:#5d718f;line-height:1.6}
-main{flex:1;min-width:0;display:flex;flex-direction:column}
-.top{
-  position:sticky;top:0;z-index:30;background:rgba(255,255,255,.94);
-  backdrop-filter:blur(10px);border-bottom:1px solid var(--bd);
-  padding:11px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap
+.ph-views::-webkit-scrollbar{display:none}
+.ph-views .g{
+  flex:none;display:inline-flex;align-items:center;height:24px;margin-left:6px;padding:0 10px 0 0;
+  font-size:11px;font-weight:650;letter-spacing:.08em;color:var(--ink-faint,#616b6f);white-space:nowrap
 }
-.top h1{margin:0;font-size:16.5px;font-weight:700;letter-spacing:.2px}
-.top .crumb{font-size:11.5px;color:var(--dim);margin-left:2px}
+.ph-views .g:first-child{margin-left:0}
+.ph-views .g ~ .g{border-left:1px solid var(--line,rgba(46,58,62,.085));padding-left:10px}
+.ph-views button{
+  position:relative;display:inline-flex;align-items:center;gap:6px;flex:none;height:42px;padding:0 12px;
+  border:0;background:none;font-size:13.5px;font-weight:560;color:var(--ink-muted,#465054);white-space:nowrap;
+  cursor:pointer;transition:color .15s;font-family:inherit
+}
+.ph-views button .ic{display:inline-flex}
+.ph-views button .ic svg{width:14px;height:14px;color:var(--ink-soft,#535d61)}
+.ph-views button::after{
+  content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;
+  background:transparent;transition:background .2s
+}
+.ph-views button:hover{color:var(--ink,#101418)}
+.ph-views button.on{color:var(--ink,#101418);font-weight:680}
+.ph-views button.on .ic svg{color:var(--blue,#236de9)}
+.ph-views button.on::after{background:var(--blue,#236de9)}
+.ph-meta{flex:none;margin-left:auto;padding-left:12px;font-size:12px;color:var(--dim,#8898aa);white-space:nowrap}
+/* 工作台里业务页可用宽度 ≈ 窗口 − 268：窄于这个宽度时右侧摘要跟着滚动会被裁掉，藏掉 */
+@media(max-width:1180px){.ph-meta{display:none}}
+.vh{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+main{min-width:0}
 .sp{flex:1;min-width:8px}
 .wrap{padding:16px 20px 70px;width:100%;max-width:1720px;margin:0 auto}
 
@@ -327,16 +358,14 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
 .stat2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 @media(max-width:860px){
   .stat2{grid-template-columns:1fr}
-  .side{width:60px;flex:0 0 60px}
-  .side .brand b,.side .brand span,.nav .g,.nav button span.tx,.side-foot{display:none}
-  .nav button{justify-content:center;padding:11px 0}
+  .ph-views{position:static}
   .wrap{padding:12px 10px 60px}
-  .top{padding:9px 12px}
+  .ph-top{padding:8px 12px}
 }
 
 /* ---------- print ---------- */
 @media print{
-  .side,.top,.bb-tools,.no-print{display:none!important}
+  .ph-top,.ph-views,.bb-tools,.no-print{display:none!important}
   body{background:#fff}
   .app{display:block}
   .wrap{padding:0;max-width:none}
@@ -403,30 +432,29 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
 </head>
 <body>
 <div class="app">
-  <aside class="side">
-    <div class="brand"><span class="logo">报</span><b>报废·脱节</b><span>日激励管理系统</span></div>
-    <nav class="nav" id="nav">
-      <div class="g">每 日</div>
-      <button data-v="entry"><span class="ic">✎</span><span class="tx">今日填报</span></button>
-      <button data-v="bulletin"><span class="ic">◉</span><span class="tx">每日公布</span></button>
-      <div class="g">统 计</div>
-      <button data-v="month"><span class="ic">▤</span><span class="tx">月度汇总</span></button>
-      <button data-v="person"><span class="ic">☺</span><span class="tx">个人查询</span></button>
-      <button data-v="scrap"><span class="ic">▦</span><span class="tx">报废数据</span></button>
-      <button data-v="dqrep"><span class="ic">◔</span><span class="tx">脱节汇报</span></button>
-      <div class="g">系 统</div>
-      <button data-v="params"><span class="ic">⚙</span><span class="tx">参数设置</span></button>
-      <button data-v="data"><span class="ic">▣</span><span class="tx">数据管理</span></button>
-    </nav>
-    <div class="side-foot">数据实时同步云端<br>多设备共用同一份</div>
-  </aside>
-  <main>
-    <div class="top">
-      <h1 id="pgT">今日填报</h1>
-      <span class="crumb" id="pgS"></span>
-      <div class="sp"></div>
-      <div class="fx" id="topTools"></div>
+  <header class="ph-top no-print">
+    <div class="ph-brand">
+      <span class="ph-mark">报</span>
+      <div class="ph-txt"><span class="ph-name">半制品报废与脱节</span><small class="ph-sub">报废 · 脱节 · 日激励</small></div>
     </div>
+    <div class="fx" id="topTools" style="margin-left:auto"></div>
+  </header>
+  <nav class="ph-views no-print" id="nav" aria-label="视图">
+    <div class="g">每日</div>
+    <button data-v="entry" class="on"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></span><span class="tx">今日填报</span></button>
+    <button data-v="bulletin"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg></span><span class="tx">每日公布</span></button>
+    <div class="g">统计</div>
+    <button data-v="month"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/><path d="M12 13v4M10 15h4"/></svg></span><span class="tx">月度汇总</span></button>
+    <button data-v="person"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="3.5"/><path d="M4 20c1-3 3.2-4.5 6-4.5 1 0 1.9.2 2.7.5"/><circle cx="17" cy="16" r="3"/><path d="m19.5 18.5 2 2"/></svg></span><span class="tx">个人查询</span></button>
+    <button data-v="scrap"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></span><span class="tx">报废数据</span></button>
+    <button data-v="dqrep"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M14 3.5A9 9 0 0 1 20.5 10H14z"/></svg></span><span class="tx">脱节汇报</span></button>
+    <div class="g">系统</div>
+    <button data-v="params"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h8M18 8h2M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="8" cy="16" r="2"/></svg></span><span class="tx">参数设置</span></button>
+    <button data-v="data"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-13"/><path d="M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/></svg></span><span class="tx">数据管理</span></button>
+    <span class="ph-meta" id="pgS">数据实时同步云端 · 多设备共用同一份</span>
+  </nav>
+  <main>
+    <h1 class="vh" id="pgT">今日填报</h1>
     <div class="wrap" id="view"></div>
   </main>
 </div>
@@ -1359,7 +1387,7 @@ function go(v){
   $$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
   const t=TITLES[v]||['',''];
   $('#pgT').textContent=t[0];
-  $('#pgS').textContent=t[1]||'';
+  $('#pgS').textContent=t[1]||'数据实时同步云端 · 多设备共用同一份';
   $('#topTools').innerHTML='';
   render();
   window.scrollTo(0,0);
