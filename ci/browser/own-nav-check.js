@@ -1,8 +1,9 @@
 // 检查「带自己导航的页面」在两种外壳里的表现（修复 PR #50 带进去的回退：新版工作台没有视图条，却把页面自己的导航藏了）：
-//   新版工作台 /console-v2 —— 报废页侧栏、工时核对页签条、二合一页切换条照常显示，真实鼠标能点、能切换视图；
+//   新版工作台 /console-v2 —— 报废页 / 产量页的顶部视图条、工时核对页签条、二合一页切换条照常显示，真实鼠标能点、能切换视图；
 //                            从旧地址 / 首页工作流直达某个视图仍然生效（桥接脚本去点页面自己的导航按钮）；
 //   旧版操控台 /          —— 照旧隐藏页面自己的导航、由视图条接管（行为没变）；
 //   独立打开              —— 页面自己的导航照旧。
+//   （报废 / 产量两页 2026-12-14 起页内导航是顶部视图条 #nav，不再是左侧栏 aside.side）
 // 用法：node own-nav-check.js <browser.exe> <base> <user> <pass> <outDir>
 const { spawn } = require("child_process");
 const { closeBrowser } = require("./close-browser");
@@ -59,8 +60,8 @@ const check = (name, ok, extra) => { console.log((ok ? "ok   " : "FAIL ") + name
   const visible = (s) => !s.err && s.display !== "none" && s.vis !== "hidden" && s.w > 40 && s.h > 20;
 
   const PAGES = [
-    { pane: "badge", name: "半制品报废与脱节", box: "aside.side", wait: 7000 },
-    { pane: "prod", name: "半制品产量统计", box: "aside.side", wait: 4500 },
+    { pane: "badge", name: "半制品报废与脱节", box: "#nav", wait: 7000 },
+    { pane: "prod", name: "半制品产量统计", box: "#nav", wait: 4500 },
     { pane: "kaoqin-warn-kpi", name: "工时核对 · 加班管控", box: "#tabsBar", wait: 4500 },
     { pane: "kaoqin-gangxiao", name: "考勤统计 · 岗效报表", box: "#comboBar", wait: 5500 },
   ];
@@ -108,25 +109,25 @@ const check = (name, ok, extra) => { console.log((ok ? "ok   " : "FAIL ") + name
   check("新版工作台 · 首页工作流「当班人员考勤核对」→ 工时核对页的「超工时明细」，页签条还在", paneOn && visible(f9) && f9.active === "detail", { active: f9.active });
   await evaluate(`activateHome()`); await sleep(600);
   await evaluate(`openFlowStep("f12")`); await sleep(3500);
-  const f12 = await evaluate(NAV("badge", "aside.side"));
+  const f12 = await evaluate(NAV("badge", "#nav"));
   const paneOn2 = await evaluate(`document.querySelector("#pane-badge").classList.contains("active")`);
-  check("新版工作台 · 首页工作流「脱节报表」→ 报废页的「脱节汇报」，侧栏还在", paneOn2 && visible(f12) && f12.active === "dqrep", { active: f12.active });
+  check("新版工作台 · 首页工作流「脱节报表」→ 报废页的「脱节汇报」，视图条还在", paneOn2 && visible(f12) && f12.active === "dqrep", { active: f12.active });
   await shot("v2-badge-after-flow");
 
   // 独立打开：页面自己的导航照旧
   await send("Page.navigate", { url: base + "/badge" }, sessionId); await sleep(5500);
-  const alone = await evaluate(`(() => { const b = document.querySelector("aside.side"); const r = b.getBoundingClientRect(); return { display: getComputedStyle(b).display, w: Math.round(r.width), n: document.querySelectorAll("#nav button[data-v]").length }; })()`);
-  check("独立打开 /badge：页面自己的侧栏照旧", alone.display !== "none" && alone.w > 40 && alone.n >= 2, alone);
+  const alone = await evaluate(`(() => { const b = document.querySelector("#nav"); const r = b.getBoundingClientRect(); return { display: getComputedStyle(b).display, w: Math.round(r.width), h: Math.round(r.height), n: document.querySelectorAll("#nav button[data-v]").length }; })()`);
+  check("独立打开 /badge：页面自己的视图条照旧", alone.display !== "none" && alone.w > 40 && alone.h > 20 && alone.n >= 2, alone);
 
   // 旧版操控台：照旧隐藏页面导航、由视图条接管
   const V1 = (pathname) => `(() => { const f = Array.from(document.querySelectorAll("iframe")).find((x) => { try { return x.contentWindow.location.pathname === ${JSON.stringify(pathname)}; } catch (e) { return false; } }); if (!f) return { err: "no iframe" };
     const d = f.contentDocument, w = f.contentWindow; const bar = document.getElementById("subnavBar"); const items = Array.from(document.querySelectorAll("#subnavList .sn-item"));
-    const own = d.querySelector(${JSON.stringify(pathname === "/badge" ? "aside.side" : "#tabsBar")});
+    const own = d.querySelector(${JSON.stringify(pathname === "/badge" ? "#nav" : "#tabsBar")});
     return { own: own ? w.getComputedStyle(own).display : "missing", bar: getComputedStyle(bar).display, n: items.length, on: items.findIndex((b) => b.classList.contains("active")), labels: items.map((b) => b.textContent.trim().slice(0, 10)) }; })()`;
   await send("Page.navigate", { url: base + "/" }, sessionId); await sleep(4500);
   await evaluate(`openModule("/badge")`); await sleep(6500);
   const v1 = await evaluate(V1("/badge"));
-  check("旧版操控台 / · /badge：页面侧栏仍被隐藏，外壳的视图条仍在（行为没变）", v1.own === "none" && v1.bar !== "none" && v1.n >= 2 && v1.on >= 0, v1);
+  check("旧版操控台 / · /badge：页面视图条仍被隐藏，外壳的视图条仍在（行为没变）", v1.own === "none" && v1.bar !== "none" && v1.n >= 2 && v1.on >= 0, v1);
   await shot("v1-badge");
   if (!v1.err && v1.n >= 2 && v1.on >= 0) {
     const t = v1.on === 0 ? 1 : 0;

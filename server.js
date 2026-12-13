@@ -973,7 +973,7 @@ for (const m of LEDGER_MODULES.MODULES) {
 // 注意：不能用 toLowerCase() 后的下标切原串（内嵌 JS 库含会改变串长的特殊字符，会造成错位），
 // 这里始终在原文上用正则定位，并要求目标标签处于所有 <script> 块之外。
 // 注入点优先选 </head> 前：桥接脚本在 head 阶段同步执行，可赶在首帧绘制前隐藏
-// 操控台内页面自身的侧栏等导航（如 /badge 的 aside.side），避免“先绘制再隐藏”的闪烁。
+// 操控台内页面自身的导航（如 /badge 的顶部视图条 #nav），避免“先绘制再隐藏”的闪烁。
 function injectShellBridge(html) {
   const tag = '\n<script src="/assets/shell-bridge.js"></script>\n';
   const outsideScripts = (idx) => {

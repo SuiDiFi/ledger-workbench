@@ -18,8 +18,10 @@
   // 避免“控制台里还有一个控制台”的套娃观感；独立打开时页面导航照旧。
   // nav = 导航容器选择器（默认 #nav）；items = 导航按钮；label = 按钮内文字的选择器（缺省取按钮文字）；hide = 在操控台内要隐藏的元素。
   const SUBNAV_PAGES = {
-    "/badge": { items: "#nav button[data-v]", label: ".tx", hide: "aside.side" },
-    "/prod": { items: "#nav button[data-v]", label: null, hide: "aside.side" },
+    // 2026-12-14 起报废 / 产量两页去掉页内左侧栏，换成页头 + 顶部视图条（#nav）：旧操控台里照样由视图条接管（隐藏 #nav），
+    // 新版工作台里页面自己的视图条照常显示和使用（data-ledger-page-nav，不隐藏）。
+    "/badge": { items: "#nav button[data-v]", label: ".tx", hide: "#nav" },
+    "/prod": { items: "#nav button[data-v]", label: null, hide: "#nav" },
     "/kaoqin-gangxiao": { items: "#nav button[data-v]", label: null, hide: "#comboBar" },
     "/kaoqin-warn-kpi": { items: "#nav button[data-v]", label: null, hide: "#tabsBar" },
     "/admin": { nav: "#adminNav", items: "#adminNav button[data-v]", label: ".nl", hide: "#adminNav" }
