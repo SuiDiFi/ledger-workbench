@@ -1083,6 +1083,7 @@ const EDITOR_WRITE_PATHS = new Set([
   "/api/workhour/alias",
   "/api/workhour/mgmt",
   "/api/workhour/roster-edit",
+  "/api/simatt",
 ]);
 
 /* ================= 工时核对 · 加班管控：统一的出勤人日模型 =================
@@ -1236,6 +1237,102 @@ function whRosterApply(records, ov) {
     return false;
   });
   return out;
+}
+
+/* ---------- 模拟考勤（意见 #21，2026-12-15 定位：做在「考勤统计」里的当月草表） ----------
+   把每日出勤名单排成正式考勤表的格子：这天名单里有白班的格子 = Y1、有夜班的 = Y3（两个班都有 = Y1+Y3，多为同一台机被报了两遍），
+   当班没统计到的人留空。行 = 本月考勤名册（新月份没名单时考勤页会自动从上月顺延在职人员，所以和录入表同一批人；
+   名单里有、名册还没有的人作 extras 由页面单独一组列出）。领导拿它先排一版考勤（给厂长过目）、每周对照纸质考勤改格子：
+   手工改的另存一层（导入名单不会盖掉），每次修改都记进 log，「修改明细」能看全、能导出。存 workhour_simatt_v1（ls_store）：
+     cells  { 键: { v, at, by } }                       手工改过的格子；键 = 日期 + "\u0001" + 姓名，v ∈ WH_SIM_VALUES（"" = 明确改成空）
+     log    [ { t, d, n, from, to, at, by } ]           最近 2000 条修改；t = set 手工改 / reset 撤销手工修改（回到名单推导值）
+   格子的推导值不存：GET /api/simatt/data 现算带回（whSimMonthCells），改格时服务端也算一遍（from / to 要用到）。
+   只许管理员改（POST /api/simatt）；模拟考勤只是名单的另一种排法，不影响考勤统计 / 工时 / 人数 / 加班管控的任何数字。 */
+const WH_SIM_KEY = "workhour_simatt_v1";
+const WH_SIM_VALUES = ["Y1", "Y3", "休", "E", "+", "M", "A", "B", "0", ""];
+/* 读出存储的模拟考勤修改并兜底：读不到 / 存坏了 / 字段不合法的条目丢掉（键里的姓名不查名册——名册是按月的，删了历史月份会误伤） */
+function whSimOf(raw) {
+  const out = { cells: {}, log: [] };
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw.cells && typeof raw.cells === "object" ? raw.cells : {})) {
+    if (!v || typeof v !== "object" || !WH_SIM_VALUES.includes(v.v) || !/^\d{4}-\d{2}-\d{2}\u0001/.test(k)) continue;
+    const n = k.slice(11);
+    if (!whReName(n)) continue;
+    out.cells[k] = { v: v.v, at: Number(v.at) || 0, by: String(v.by || "") };
+  }
+  if (Array.isArray(raw.log)) out.log = raw.log
+    .filter((x) => x && typeof x === "object" && /^\d{4}-\d{2}-\d{2}$/.test(String(x.d)) && whReName(x.n) && WH_SIM_VALUES.includes(x.to) && WH_SIM_VALUES.includes(x.from === undefined ? "" : x.from))
+    .slice(-2000)
+    .map((x) => ({ t: x.t === "reset" ? "reset" : "set", d: String(x.d), n: String(x.n), from: x.from === undefined ? "" : x.from, to: x.to, at: Number(x.at) || 0, by: String(x.by || "") }));
+  return out;
+}
+/* 某个月的真实考勤（kaoqin_days）按 日期\1基础姓名 归并：一格一个代码是铁律（11 月完整考勤 7819 格无一例外），
+   同日双班用它仲裁。姓名带「(班组)」后缀的先去掉再对（与出勤名单校准后的基础姓名对上） */
+function whSimRealMap(month) {
+  const map = new Map();
+  if (!/^\d{4}-\d{2}$/.test(month || "")) return map;
+  const base = (n) => String(n).replace(/（[^）]*）$/, "").replace(/\([^)]*\)$/, "").trim();
+  for (const r of db.prepare("SELECT name, d, code FROM kaoqin_days WHERE month = ?").all(month)) {
+    const k = month + "-" + String(r.d).padStart(2, "0") + "\u0001" + base(r.name);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(String(r.code || "").trim());
+  }
+  return map;
+}
+/* 某人某天的格值：名单推导（白班 Y1 / 夜班 Y3，别的班次名照原样）。
+   同日双班（Y1+Y3 这种，多为同一台机在两个班次都被报了名字）用真实考勤仲裁：
+     真实考勤这天只有一个代码（或全是空格 = 休）→ 按它来（resolved = true）；
+     真实考勤还没识别到 / 是存疑「？」→ v 为空 + double 标记（页面红框空格标出来，等识别或手工定）。
+   返回 { v, double, resolved }：v = "" 表示这格没统计到或待定。 */
+function whSimCell(records, realMap, d, n) {
+  const shifts = [];
+  for (const r of records) if (r.d === d && r.n === n && !shifts.includes(r.s)) shifts.push(r.s);
+  const one = (s) => (/夜/.test(s) ? "Y3" : /中/.test(s) ? "Y2" : /白|早/.test(s) ? "Y1" : s);
+  const derived = shifts.length ? shifts.map(one).join("+") : "";
+  if (!derived.includes("+")) return { v: derived, double: false, resolved: false };
+  const codes = realMap.get(d + "\u0001" + n);
+  if (codes) {
+    const uniq = [...new Set(codes.filter((c) => c && c !== "？"))];   // 空格 = 真实考勤这天没写（按休息）
+    if (uniq.length === 1) return { v: uniq[0], double: true, resolved: true };
+    if (uniq.length === 0 && !codes.some((c) => c === "？")) return { v: "", double: true, resolved: true };
+  }
+  return { v: "", double: true, resolved: false };
+}
+/* 某个月的推导格值：窗口里的记录落到这个月的 1~NDAY。
+   返回 { cells（"日期\1姓名": 代码，不含空格和待定的双班）, doubles（双班还没定的：日期、姓名、两班记录）, resolved（已按真实考勤定的双班格数）} */
+function whSimMonthCells(records, month) {
+  const cells = {}, doubles = [];
+  let resolved = 0;
+  if (!/^\d{4}-\d{2}$/.test(month || "")) return { cells, doubles, resolved };
+  const pre = month + "-", nd = whMonthDays(month);
+  const realMap = whSimRealMap(month);
+  const seen = new Set();
+  for (const r of records) {
+    if (!r.d || !r.n || !r.d.startsWith(pre) || Number(r.d.slice(8)) > nd) continue;
+    const k = r.d + "\u0001" + r.n;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const c = whSimCell(records, realMap, r.d, r.n);
+    if (c.double && !c.resolved) {
+      doubles.push({ d: r.d, n: r.n, recs: records.filter((x) => x.d === r.d && x.n === r.n).map((x) => x.s + " " + x.p + (x.m ? " " + x.m : "") + (x.r ? " " + x.r : "")).join("；") });
+      continue;
+    }
+    if (c.double && c.resolved) resolved++;
+    if (c.v) cells[k] = c.v;
+  }
+  return { cells, doubles, resolved };
+}
+/* 某个月这表上允许出现的人：本月考勤名册 ∪ 出勤名单里出现过的人（防打错字存进没用的格子） */
+function whSimRowNames(month, records) {
+  const names = new Set();
+  if (/^\d{4}-\d{2}$/.test(month || "")) for (const p of db.prepare("SELECT name FROM kaoqin_people WHERE month = ?").all(month)) names.add(p.name);
+  for (const r of records) if (r.n) names.add(r.n);
+  return names;
+}
+/* 某个月的天数（2026-12 → 31；月份不合法返回 0） */
+function whMonthDays(month) {
+  const [y, m] = String(month).split("-").map(Number);
+  return y && m ? new Date(y, m, 0).getDate() : 0;
 }
 /* 人名更正（raw → name）时把人工修改里的旧名字一起换掉：键的最后一段、改成的新名字、加的人。
    键换完和别的键重了就不换那一条。返回换了几处 */
@@ -1526,6 +1623,8 @@ function kqCalMake(idx) {
     return r;
   };
 }
+/* 考勤状态用词：姓名格里写了这些 = 那台机的人没来 / 没报名字，不是人名（也不进新员工自动录入）。整词相等才算，不做包含 */
+const KQ_STATUS_WORDS = new Set(["旷工", "旷", "请假", "休息", "休班", "加班", "替班", "代班", "顶班", "事假", "病假", "停工", "停产", "放假", "调休", "出差", "培训", "待岗", "辞职", "缺勤", "未到", "离职", "旷离", "开除", "调走"]);
 function kqCalOne(idx, s, proc, post, dayNames, badWords, postWords) {
   const r = { raw: s, st: "empty", name: "", near: [], why: "" };
   if (!s) return r;
@@ -1535,6 +1634,9 @@ function kqCalOne(idx, s, proc, post, dayNames, badWords, postWords) {
   if (hit) { r.st = "ok"; r.name = s; return r; }
   r.name = s;
   if (!/^[\u4e00-\u9fa5]{2,4}$/.test(s) || (s.length === 3 && s.charAt(0) === "工")) { r.st = "bad"; r.why = "不像完整的姓名"; return r; }
+  /* 考勤状态用词（旷工 / 请假 / 休息这一类）出现在姓名格里 = 那台机的人没来或没报名字，不是新员工：
+     12-15 线上实例：钢丝圈 D103 主手写了「旷工」，被当成新面孔差点自动录入（意见 #21 演示时用户指出）。 */
+  if (KQ_STATUS_WORDS.has(s)) { r.st = "bad"; r.why = "是考勤状态用词，不是姓名"; return r; }
   /* 含工序 / 机台名 / 固定用词的，或者整个就是岗位名、岗位名 + 一个字（主手张）的：不是姓名。
      岗位词不按「包含」判 ——「王主手」这种姓 + 岗位的写法留给人看（会列为新员工） */
   if (badWords.some((w) => w.length >= 2 && (s.includes(w) || w.includes(s))) || (postWords || []).some((w) => w.length >= 2 && (s === w || (s.length === w.length + 1 && s.startsWith(w))))) { r.st = "bad"; r.why = "像是工序 / 岗位用词，不是姓名"; return r; }
@@ -2099,6 +2201,31 @@ function nfRenameKeys(m, raw, name) {
   }
   return n;
 }
+/* 模拟考勤（workhour_simatt_v1）里等于旧名字的也跟着换：格子键的最后一段（键 = 日期\1姓名）和明细里的姓名。
+   键换完和已有的重了留改得晚的那条（另一条丢掉）。数几处 / 换几处，与人名更正的预览和正式改共用 */
+function nfCountSimAtt(sa, raw) {
+  if (!sa || typeof sa !== "object") return 0;
+  let n = 0;
+  for (const k of Object.keys(sa.cells || {})) if (nfSame(k.slice(11), raw)) n++;
+  for (const x of sa.log || []) if (nfSame(x.n, raw)) n++;
+  return n;
+}
+function nfRenameSimAtt(sa, raw, name) {
+  if (!sa || typeof sa !== "object") return 0;
+  let n = 0;
+  const cells = sa.cells || {};
+  for (const k of Object.keys(cells)) {
+    if (!nfSame(k.slice(11), raw)) continue;
+    n++;
+    const k2 = k.slice(0, 11) + name;
+    if (k2 !== k) {
+      if (cells[k2] && cells[k2].at >= cells[k].at) delete cells[k];
+      else { cells[k2] = cells[k]; delete cells[k]; }
+    }
+  }
+  for (const x of sa.log || []) if (nfSame(x.n, raw)) { x.n = name; n++; }
+  return n;
+}
 /* 更正 raw → name 会动哪些地方（预览和正式更正共用；这里不改任何东西） */
 async function nfPlan(raw, name) {
   const alias = (await lsJson("gangxiao_alias_v1", {})) || {};
@@ -2127,6 +2254,7 @@ async function nfPlan(raw, name) {
   const mg = await nfDoc("workhour_mgmt_v1");
   if (mg) plan.mgmt = nfCountIn(mg.people, raw) + nfCountIn(mg.pool, raw) + nfCountKeys(mg.def, raw) + (mg.hours ? Object.values(mg.hours).reduce((s, m) => s + nfCountKeys(m, raw), 0) : 0);
   try { const reDoc = await nfDoc(WH_RE_KEY); if (reDoc) plan.rosterEdit = nfRosterRename(JSON.parse(JSON.stringify(reDoc)), raw, name); } catch (e) {}   /* 只数会动几处（在副本上换） */
+  try { const sa = await nfDoc(WH_SIM_KEY); if (sa) plan.simatt = nfCountSimAtt(sa, raw); } catch (e) {}   /* 模拟考勤的手工格子和明细（意见 #21） */
   /* 考勤名册：错的名字的行；那个月里正确的名字已有行的记下来（并过去），没有的就地改名 */
   const tgtByMonth = new Map();
   const rows = db.prepare("SELECT month, grp, name FROM kaoqin_people ORDER BY month, grp, name").all();
@@ -2180,6 +2308,8 @@ async function nfApply(user, ip, raw, name) {
   if (mg && plan.mgmt) { out.mgmt = nfRenameIn(mg.people, raw, name) + nfRenameIn(mg.pool, raw, name) + nfRenameKeys(mg.def, raw, name) + (mg.hours ? Object.values(mg.hours).reduce((s, m) => s + nfRenameKeys(m, raw, name), 0) : 0); await nfPutLs("workhour_mgmt_v1", mg); }
   const reDoc = await nfDoc(WH_RE_KEY);   /* 岗位明细的人工修改里等于旧名字的也换成新名字（键、改成的新名字、加的人） */
   if (reDoc) { const n = nfRosterRename(reDoc, raw, name); if (n) { await nfPutLs(WH_RE_KEY, reDoc); out.rosterEdit = n; } }
+  const sa = await nfDoc(WH_SIM_KEY);   /* 模拟考勤里等于旧名字的也换成新名字（格子键的最后一段、明细条目） */
+  if (sa) { const n = nfRenameSimAtt(sa, raw, name); if (n) { await nfPutLs(WH_SIM_KEY, sa); out.simatt = n; } }
   const who = user ? user.username : "";
   for (const row of plan.kaoqin) {
     const toName = row.to ? row.to.name : name, toGrp = row.to ? row.to.grp : row.grp;
@@ -7135,6 +7265,43 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    /* ---------- 10b. 模拟考勤（意见 #21，做在「考勤统计」页） ----------
+       GET /api/simatt/data?m=YYYY-MM：这个月的推导格值（每日出勤名单 → Y1/Y3；同日双班由真实考勤 kaoqin_days 仲裁，
+       没仲裁出来的列在 doubles 里、格子留空由页面红框标出）+ 手工修改（workhour_simatt_v1）+ 名单里有、名册还没有的人（extras，页面单独一组）。
+       行本身页面用考勤名册（与录入表同一批人），不在这里重复给。POST /api/simatt：改格子（op=set v∈WH_SIM_VALUES / op=reset 撤销），
+       只许管理员（EDITOR_WRITE_PATHS + 这里的 admin 校验），日期要在那个月里、人要在名册或名单里；返回整个 simatt 让页面原地更新。 */
+    if (req.method === "GET" && pathname === "/api/simatt/data") {
+      try {
+        const month = /^\d{4}-\d{2}$/.test(String(url.searchParams.get("m") || "")) ? String(url.searchParams.get("m")) : curMonth();
+        const src = await loadWorkhourSource();
+        const model = src ? buildWorkhourModel(src, await whSettings(), {}, {}) : { records: [], dates: [] };
+        const nd = whMonthDays(month);
+        const inMonth = model.records.filter((r) => r.d && r.d.startsWith(month + "-") && Number(r.d.slice(8)) <= nd);
+        const people = db.prepare("SELECT name FROM kaoqin_people WHERE month = ?").all(month);
+        const known = new Set(people.map((p) => p.name));
+        const extras = [];
+        for (const r of inMonth) {
+          if (!r.n || known.has(r.n)) continue;
+          known.add(r.n);
+          extras.push({ grp: "", banzu: "", name: r.n, gongcheng: "", gangwei: r.r || "" });
+        }
+        const sim = whSimMonthCells(inMonth, month);   // { cells, doubles（双班还没定的）, resolved（已按真实考勤定的双班格数）}
+        const simatt = whSimOf(await lsJson(WH_SIM_KEY, null));
+        json(res, 200, {
+          ok: true, month, nday: nd,
+          dates: [...new Set(model.dates.filter((d) => d.startsWith(month + "-") && Number(d.slice(8)) <= nd))].sort(),
+          cells: sim.cells,
+          doubles: sim.doubles.filter((x) => !simatt.cells[x.d + "\u0001" + x.n]),   // 领导已经手工定过的双班格不再列（红框只标真正待定的）
+          resolvedReal: sim.resolved,
+          extras, simatt,
+          canEditSim: !!currentUser && currentUser.role === "admin",   /* 模拟考勤改格子只许管理员（与 POST /api/simatt 同一道门） */
+        });
+      } catch (e) {
+        json(res, 200, { ok: false, error: e.message });
+      }
+      return;
+    }
+
     /* 姓名格 → 考勤名单里的人（规则见 nmParse）。页面用 persons 把「两人一格」拆成两个人各记一份；
        录入时名字离开格子也先问这里（fix = 应当改成的名单姓名）。只读，不改任何数据。
        names 一次最多 5000 个写法；month 可选（YYYY-MM），给了就用那个月的考勤名单，没给或那个月没有名单就用所有月份的 */
@@ -7550,6 +7717,57 @@ const server = http.createServer(async (req, res) => {
           return json(res, 404, { ok: false, error: "名单里没有这一条" });
         }
         return json(res, 400, { ok: false, error: "op 应为 edit / add / del / undo" });
+      } catch (e) { return json(res, 500, { ok: false, error: String((e && e.message) || e) }); }
+    }
+
+    /* 模拟考勤改格子（意见 #21，做在「考勤统计」页）。请求体：
+         {op:"set", d, n, v}     v ∈ WH_SIM_VALUES（Y1/Y3/休/常见假别/""）；from = 改之前格子显示的值（手工值优先，没有就是名单推导值）
+         {op:"reset", d, n}      撤销这格的手工修改，回到名单推导值（也记一条 log，t = reset）
+     日期必须合法且是当月存在的日子（草表可以先填没名单数据的日子），人必须在这个月名册或名单里，免得打错字存进没用的格子。
+     只许管理员（与 /api/simatt 的读取同一道门）。返回整个 simatt {cells, log}：页面拿它原地更新，不用整页重拉。 */
+    if (req.method === "POST" && pathname === "/api/simatt") {
+      if (!currentUser || currentUser.role !== "admin") return json(res, 403, { ok: false, error: "模拟考勤只有管理员能改" });
+      const user = currentUser.display_name || currentUser.username;
+      try {
+        const b = (await readBody(req)) || {};
+        const op = String(b.op || "");
+        const d = String(b.d || ""), n = String(b.n || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || isNaN(Date.parse(d + "T00:00:00"))) return json(res, 400, { ok: false, error: "日期格式应为合法的 YYYY-MM-DD" });
+        const [yy, mm] = d.split("-").map(Number);
+        if (!yy || !mm || Number(d.slice(8)) < 1 || Number(d.slice(8)) > new Date(yy, mm, 0).getDate()) return json(res, 400, { ok: false, error: d + " 不是真实存在的日子" });
+        if (!whReName(n)) return json(res, 400, { ok: false, error: "姓名应是 1~20 个字" });
+        const ov = whSimOf(await lsJson(WH_SIM_KEY, null));
+        const src = await loadWorkhourSource();
+        const model = src ? buildWorkhourModel(src, await whSettings(), {}, {}) : { records: [], dates: [] };
+        if (!whSimRowNames(d.slice(0, 7), model.records).has(n)) return json(res, 400, { ok: false, error: "考勤名册和出勤名单里都没有「" + n + "」，改不了这一格" });
+        const realMap = whSimRealMap(d.slice(0, 7));
+        const derivedOf = () => whSimCell(model.records, realMap, d, n).v;   // 与页面显示同一套推导（含真实考勤仲裁）
+        const k = d + "\u0001" + n, now = Date.now();
+        const save = async (t, from, to, text) => {
+          ov.log.push({ t, d, n, from, to, at: now, by: user });
+          if (ov.log.length > 2000) ov.log.splice(0, ov.log.length - 2000);
+          const ts = Date.now();
+          await exec("INSERT INTO ls_store (key, value, updated_at) VALUES ('workhour_simatt_v1', " + qs(JSON.stringify(ov)) + ", " + ts + ") ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = " + ts);
+          writeAudit(currentUser, "workhour_simatt", text, ip);
+        };
+        if (op === "set") {
+          const v = typeof b.v === "string" ? b.v : undefined;
+          if (v === undefined || !WH_SIM_VALUES.includes(v)) return json(res, 400, { ok: false, error: "v 应为 Y1 / Y3 / 休 / 常见假别（E + M A B 0）/ 空字符串" });
+          const from = ov.cells[k] ? ov.cells[k].v : derivedOf();
+          if (from === v) return json(res, 400, { ok: false, error: "没有改动（这格现在是 " + (from || "空") + "）" });
+          ov.cells[k] = { v, at: now, by: user };
+          await save("set", from, v, "模拟考勤 " + d + " " + n + "：" + (from || "空") + " → " + (v || "空"));
+          return json(res, 200, { ok: true, simatt: ov });
+        }
+        if (op === "reset") {
+          const c = ov.cells[k];
+          if (!c) return json(res, 400, { ok: false, error: "这一格没有手工修改" });
+          delete ov.cells[k];
+          const to = derivedOf();
+          await save("reset", c.v, to, "模拟考勤撤销 " + d + " " + n + "：" + (c.v || "空") + " → " + (to || "空"));
+          return json(res, 200, { ok: true, simatt: ov });
+        }
+        return json(res, 400, { ok: false, error: "op 应为 set / reset" });
       } catch (e) { return json(res, 500, { ok: false, error: String((e && e.message) || e) }); }
     }
 

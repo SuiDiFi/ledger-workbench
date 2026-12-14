@@ -32,6 +32,19 @@
   tr.sub td { background:#e8eef5; font-weight:600; }
   tr.total td { background:#1c2b3a; color:#fff; font-weight:700; }
   td.cell { cursor:pointer; min-width:34px; padding:2px 4px; font-weight:600; }
+  /* 模拟考勤（意见 #21）：手工改过的格子淡橙、双班待定的格子红框空格、可改的格子、改格子的浮层菜单 */
+  td.cell.sam { background:#FFF1DC; }
+  td.cell.simdbl { background:#FDECEA; outline:1px dashed #e6a19a; outline-offset:-3px; }
+  td.cell.simc:hover { outline:2px solid #2e7dd7; outline-offset:-2px; }
+  .simyy { color:#c0392b; font-weight:700; }
+  #simPk { position:fixed; z-index:40; display:none; padding:5px 7px 7px; background:#fff; border:1px solid #c5d0dd; border-radius:10px; box-shadow:0 8px 24px rgba(20,30,45,.24); user-select:none; max-width:470px; }
+  #simPk .pk-cap { padding:0 3px 4px; font-size:12px; line-height:18px; color:#44576b; }
+  #simPk .pk-cap b { color:#1c2b3a; }
+  #simPk .pk-chip { display:inline-block; min-width:30px; margin:0 2px; padding:3px 6px; border:1px solid rgba(0,0,0,.1); border-radius:6px; font:inherit; font-size:13px; font-weight:700; line-height:18px; text-align:center; cursor:pointer; vertical-align:top; }
+  #simPk .pk-chip:hover { border-color:#1c2b3a; box-shadow:0 2px 6px rgba(20,30,45,.3); }
+  #simPk .pk-chip.pk-cur { border-color:#1a60c0; box-shadow:inset 0 0 0 1px #1a60c0; }
+  #simPk .pk-chip.pk-del { background:#fff; color:#c62828; border:1px dashed #efb9b9; font-weight:600; }
+  #kqTbl td.cell.spk { outline:2px solid #1a60c0; outline-offset:-2px; box-shadow:inset 0 0 0 3px rgba(26,96,192,.3); }
   td.cell:hover { outline:2px solid #2e9e5b; outline-offset:-2px; }
   td.cell select, td.cell .cell-sel { width:100%; border:1px solid #2e9e5b; font-size:12px; padding:1px; }
   td.cell.unknown { outline:2px dashed #f57f17; outline-offset:-3px; }
@@ -320,6 +333,7 @@
     <button id="v-anom" onclick="setView('anom')">异常出勤查询</button>
     <button id="v-sum" onclick="setView('sum')">出勤汇总</button>
     <button id="v-leave" onclick="setView('leave')" title="本月已离职 / 旷离 / 开除 / 调走人员清单（下月不会顺延；可手动标记或导出）">离职人员<span id="lvCnt" style="margin-left:3px;font-size:11.5px;opacity:.85"></span></button>
+    <button id="v-sim" onclick="setView('sim')" title="模拟考勤（意见 #21）：按每日出勤名单预排的当月考勤草表（正式表版式）——白班=Y1、夜班=Y3、同日双班由考勤表识别的代码定（没识别到的红框空格）、没统计到的留空。领导每周对照纸质考勤点格子改（只许管理员），自动记修改明细，可导出；月底的机打姓名手写表来了再以它为准校准">模拟考勤</button>
     <button onclick="addPerson()">＋ 添加人员</button>
     <button onclick="openDelPanel()" style="color:#c62828;border-color:#efb9b9" title="一次删多名人员：在名单里勾选（可以全选、按队伍选、只选带离职 / 调岗标记的人）。删除前自动在云端留一份备份，7 天内可以撤销">－ 删除人员（可多选）</button>
     <button onclick="tmOpen()" title="队伍可以改名、并入另一个队伍、整队删除（删除前自动备份，7 天内可以撤销）。要新建队伍用「＋ 添加人员」">队伍管理</button>
@@ -381,6 +395,7 @@
 
 <div class="modal" id="modal"><div class="box" id="mbox"></div></div>
 <div id="pk" aria-label="快捷选码"></div>
+<div id="simPk" aria-label="快捷改码（模拟考勤）"><div class="pk-cap" id="simPkCap"></div><div class="pk-row" id="simPkRow"></div></div>
 <textarea id="kqClip" aria-hidden="true" tabindex="-1" style="position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0"></textarea>
 
 <script src="/assets/name-complete.js"></script>
@@ -502,6 +517,7 @@ async function load() {
   // 核对 / 备注：拉到的新的一份才替换手里的；还在保存（上面等超时了）时不动，保存完成会自己更新
   if (xr && xr.ok && xr.data && !AN_N) { try { const av = xr.data[AN_KEY]; ANOTES = av && av.v ? JSON.parse(av.v) : {}; } catch (e) { ANOTES = {}; } }
   readClearUndo(xr && xr.data && xr.data[ck]); // 这个月还有没有可撤销的「清空本月考勤」
+  if (VIEW === "sim") await simFetch();        // 换了月份：模拟考勤的推导值按新月份重新拉（行仍用 DATA 的本月名册）
   renderTabs();
   renderLeaveBadge();
   render();
@@ -530,11 +546,14 @@ function setView(v) {
   document.getElementById("v-anom").className = v === "anom" ? "on" : "";
   document.getElementById("v-sum").className = v === "sum" ? "on" : "";
   document.getElementById("v-leave").className = v === "leave" ? "on" : "";
+  document.getElementById("v-sim").className = v === "sim" ? "on" : "";
   document.getElementById("anom-bar").style.display = v === "anom" ? "flex" : "none";
   document.getElementById("anom-cnt").style.display = "none"; // 异常统计卡片只属于异常视图：切回录入 / 汇总时收起（异常视图里显示什么由 renderAnom 决定）
   document.getElementById("kqTools").style.display = v === "in" ? "flex" : "none";
   if (v !== "anom") document.getElementById("content").classList.remove("an-open"); // 「展开整页」只属于异常视图，别带到录入 / 汇总里去
   if (v !== "in" && (RV.queue || RVN)) rvExit();                     // 逐处校准做到一半切去别的视图：收掉对话框和进度，别留着
+  simPkClose();                                                      // 模拟考勤的快捷改码条不属于别的视图
+  if (v === "sim") { SIM = null; simFetch().then(() => { if (VIEW === "sim") render(); }); }   // 进页签（或换月份后回来）重新拉一遍
   renderRv();                                                        // 识别存疑的入口横条只属于录入视图
   renderRoBar();
   render();
@@ -563,6 +582,7 @@ function render() {
   flushEdit();
   anFlush(); // 表格要重画：核对 / 备注 正在输入的那一格先记下来
   closePicker(); // 表格重画后格子的位置 / 内容都变了，快捷选码条先收起
+  if (VIEW === "sim") { renderSim(); return; }   // 模拟考勤用不到 DATA 的考勤格，自己拉 /api/simatt/data（行仍是本月名册，见 renderSim）
   const ps = peopleOf();
   if (VIEW === "in") renderIn(ps); else if (VIEW === "anom") renderAnom(ps); else if (VIEW === "leave") renderLeave(); else renderSum(ps);
   applyRowFilter(); // 渲染后按搜索词隐藏行（搜索框本身不再触发整表重绘）
@@ -3273,6 +3293,248 @@ async function exportKaoqin(){
     alert("导出失败："+e.message);
   }
 }
+
+/* ---------- 模拟考勤（意见 #21，2026-12-15 定位：本页里的当月考勤草表） ----------
+   把每日出勤名单排成正式考勤表的格子：这天名单里有白班的格子 = Y1、有夜班的 = Y3；名单把人报进两个班的（多为同一台机被报了两遍）由真实考勤表（kaoqin_days）的代码仲裁——一格永远只有一个代码，还没识别到的红框空格等识别或手工定，
+   当班没统计到的人留空。行 = 本月名册（与「考勤录入」同一批人：新月份没名单时会自动从上月顺延在职人员）；
+   名单里有、名册还没有的人（SIM.extras）单独一组列在最后。领导每周拿它对照纸质考勤改格子（只许管理员，SIM.canEditSim），
+   改的存 workhour_simatt_v1 另一层（导入名单不盖掉），每次修改都记进 log，「修改明细」能看全、能导出；
+   月底的机打姓名手写表识别率高、最完整，用它来校准系统。模拟考勤不影响考勤录入 / 工时 / 报表的任何数字。 */
+let SIM = null, SIMVIEW = "sheet", SIM_LAST = {}, SIM_DBL = {};
+const SIM_OPTS = [["Y1","Y1","白班 12h"],["Y3","Y3","夜班 12h"],["休","休","休息"],["E","E","事假"],["+","+","病假"],["M","M","年休假"],["A","A","产假"],["B","B","探亲"],["0","0","旷工"],["","清空","当班没统计到"]];
+function simFetch() {
+  return fetch(`/api/simatt/data?m=${MON}`).then((x) => x.json()).then((j) => { SIM = j && j.ok ? j : { ok: false, error: (j && j.error) || "加载失败" }; simLastRebuild(); }).catch((e) => { SIM = { ok: false, error: e.message || "加载失败" }; });
+}
+function simLastRebuild() {
+  SIM_LAST = {};
+  if (SIM && SIM.ok) for (const x of SIM.simatt.log || []) SIM_LAST[x.d + "\u0001" + x.n] = x;   // 按时间顺序过一遍，留着最后一次（格子停上去看原值用）
+  SIM_DBL = {};
+  if (SIM && SIM.ok) for (const x of SIM.doubles || []) if (!SIM.simatt.cells[x.d + "\u0001" + x.n]) SIM_DBL[x.d + "\u0001" + x.n] = x.recs || "";   // 双班还没仲裁出来的格子（红框空格）；领导手工定过的不算
+}
+function simDate(d) { return MON + "-" + String(d).padStart(2, "0"); }
+function simWeekday(dateStr) { const [y, m, dd] = dateStr.split("-").map(Number); return ["周日","周一","周二","周三","周四","周五","周六"][new Date(y, m - 1, dd).getDay()]; }
+function simFmtTs(ts) { const dt = new Date(Number(ts) || 0); return isNaN(dt.getTime()) ? "" : `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")} ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`; }
+// 这格现在显示的值：手工改过的优先，否则用名单推导值（SIM.cells）
+function simValOf(dateStr, n) {
+  const c = SIM.simatt && SIM.simatt.cells[dateStr + "\u0001" + n];
+  if (c) return { v: c.v, man: c };
+  return { v: (SIM.cells && SIM.cells[dateStr + "\u0001" + n]) || "", man: null };
+}
+// 模拟考勤的行 = 本月名册（peopleOf 已按队伍页签和搜索过滤）+ 名单里名册还没有的人（只列在「全部」里）
+function simPeopleRows() {
+  const ps = peopleOf().map((p) => ({ grp: p.grp, banzu: p.banzu || "", name: p.name, gongcheng: p.gongcheng || "", gangwei: p.gangwei || "" }));
+  if (TEAM === "__all") for (const p of (SIM && SIM.extras) || []) ps.push(p);
+  return ps;
+}
+// 出勤 / 休息天数：认识代码按 CODES 的 day 折算（双班还没定的空格不计）；休息 = 当月天数 − 出勤（与录入表同一口径）
+function simCalcOf(getVal, name) {
+  let onduty = 0;
+  for (let d = 1; d <= NDAY; d++) {
+    const v = getVal(simDate(d), name).v;
+    if (!v) continue;
+    const cd = CODES[v];
+    onduty += cd ? cd.day : 1;
+  }
+  return { onduty, rest: Math.max(0, NDAY - onduty) };
+}
+function renderSim() {
+  const el = document.getElementById("content");
+  if (!SIM) { el.innerHTML = `<p class="muted">模拟考勤加载中…</p>`; return; }
+  if (!SIM.ok) { el.innerHTML = `<p class="muted">模拟考勤加载失败：${esc(SIM.error || "数据不可用")}</p>`; return; }
+  const nLog = (SIM.simatt.log || []).length;
+  const bar = `<div class="tabs" style="margin-bottom:10px">
+    <button class="${SIMVIEW === "sheet" ? "on" : ""}" onclick="SIMVIEW='sheet';renderSim()">模拟考勤表</button>
+    <button class="${SIMVIEW === "log" ? "on" : ""}" onclick="SIMVIEW='log';renderSim()">修改明细${nLog ? `（${nLog}）` : ""}</button>
+    <button onclick="simExportCsv()" title="导出本页签的当月草表 CSV（编号 / 姓名 / 班组 / 工程 / 岗位 / 出勤 / 休息 + 每天）">导出本月草表</button>
+    <button onclick="simLogCsv()" title="导出全部修改明细 CSV">导出修改明细</button>
+  </div>`;
+  if (SIMVIEW === "log") { el.innerHTML = bar + simLogHtml(); applyRowFilter(); return; }
+  const ps = simPeopleRows();
+  const rd = refDay();
+  const simCan = !!SIM.canEditSim;
+  const nDataDays = (SIM.dates || []).length;
+  const nDbl = (SIM.doubles || []).length, nRes = SIM.resolvedReal || 0;   // 双班：还没定 / 已按考勤表识别的代码定
+  let head = `<tr><th>编号</th><th>姓名</th><th>班组</th><th>工程</th><th>岗位</th><th>出勤</th><th>休息天数</th>`;
+  for (let d = 1; d <= NDAY; d++) head += `<th class="${isWeekend(d) ? "we" : ""}" ${d > rd ? 'style="color:#9fb3c8"' : ""}>${d}</th>`;
+  head += `</tr>`;
+  const fmt2 = (v) => (v % 1 ? v.toFixed(1) : v);
+  let body = "";
+  const byGrp = {};
+  ps.forEach((p) => (byGrp[p.grp] = byGrp[p.grp] || []).push(p));
+  let seq = 0;
+  for (const [g, arr] of Object.entries(byGrp)) {
+    let gDays = 0, gRest = 0;
+    arr.forEach((p) => {
+      seq++;
+      const c = simCalcOf(simValOf, p.name);
+      gDays += c.onduty; gRest += c.rest;
+      body += `<tr data-g="${esc(p.grp)}" data-n="${esc(p.name)}"><td>${seq}</td><td class="pname">${esc(p.name)}</td><td class="pinfo">${esc(p.banzu || "")}</td><td class="pinfo">${esc(p.gongcheng || "")}</td><td class="pinfo">${esc(p.gangwei || "")}</td><td>${fmt2(c.onduty)}</td><td>${fmt2(c.rest)}</td>`;
+      for (let d = 1; d <= NDAY; d++) {
+        const dateStr = simDate(d), val = simValOf(dateStr, p.name), v = val.v;
+        const cd = v ? CODES[v] : null;
+        const dbl = SIM_DBL[dateStr + "\u0001" + p.name] || "";
+        const last = SIM_LAST[dateStr + "\u0001" + p.name];
+        const tip = dbl ? `名单这天把他报进了两个班（${dbl}）——一格只能有一个代码：等考勤表识别后自动定，或${simCan ? "点一下手工定" : "点格子手工定"}` : (val.man ? `核对纸质考勤后手工改的：${last && last.from !== undefined ? "原 " + esc(last.from || "空") + " → " : ""}现在 ${esc(v || "空")}；${esc(val.man.by || "")} ${simFmtTs(val.man.at)}${simCan ? "；点一下可改或撤销" : ""}` : "");
+        body += `<td class="cell ${cd ? cd.cls : v ? "unknown" : ""} ${isWeekend(d) && !cd ? "we" : ""} ${val.man ? "sam" : ""} ${dbl ? "simdbl" : ""} ${simCan && (dbl || v || val.man) ? "simc" : ""}"${simCan && (dbl || v || val.man) ? ` data-act="scell" data-d="${d}" data-n="${esc(p.name)}" title="${tip}"` : (tip ? ` title="${tip}"` : "")} onclick="${simCan && (dbl || v || val.man) ? "simCellClick(event,this)" : "return false"}">${v ? esc(v) : ""}</td>`;
+      }
+      body += "</tr>";
+    });
+    body += `<tr class="sub"><td colspan="5">${esc(g || "不在考勤名册")} 小计（${arr.length}人）</td><td>${fmt2(gDays)}</td><td>${fmt2(gRest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">按每日出勤名单预排，核对纸质考勤后点格子改</td></tr>`;
+  }
+  const note = `白班 = <b style="color:#1b5e20">Y1</b> · 夜班 = <b style="color:#1a237e">Y3</b> · 空 = 当班没统计到；淡橙的格是核对纸质考勤后手工改的${simCan ? "（停上去看原值，点一下可改或撤销）" : ""}。行 = 本月名册（${ps.length} 人，与「考勤录入」同一批；新月份自动从上月顺延在职人员），名单里有名册还没有的单独一组。这张表只按每日出勤名单预排，不影响考勤录入 / 工时的数字${(nDbl || nRes) ? `；表里有 <b class="simyy">${nDbl + nRes}</b> 格「同日双班」（名单把人报进了两个班）——<b>${nRes}</b> 格已按考勤表识别的代码定好，<b class="simyy">${nDbl}</b> 格还没识别到（红框空格），等考勤表识别后自动补上或点格子手工定；名单本身的重复要去「每日出勤名单 › 数据待核实」改` : ""}${nDataDays ? `。名单数据目前到 ${SIM.dates[SIM.dates.length - 1].slice(5)} 号（${nDataDays} 天）` : ""}。`;
+  el.innerHTML = bar + `<div style="margin-bottom:8px;line-height:1.6;font-size:12.5px;color:#44576b">${note}</div><table class="tbl" id="kqTbl">${head}${body}</table>`;
+  applyRowFilter();
+}
+/* 修改明细：全部 log 倒序（页面最多显示 500 条，导出是全部） */
+function simLogHtml() {
+  const log = ((SIM.simatt && SIM.simatt.log) || []).slice().reverse();
+  const who = new Map(simPeopleRows().map((p) => [p.name, p]));
+  const week = log.filter((x) => x.at >= Date.now() - 7 * 864e5).length;
+  const head = `<p class="muted" style="margin:0 0 8px">共 ${log.length} 处修改 · 涉及 ${new Set(log.map((x) => x.n)).size} 人 · 近 7 天 ${week} 处 · 每次改格子都自动记一条；导出在「导出修改明细」按钮</p>`;
+  if (!log.length) return head + `<p class="muted">还没有修改记录：在「模拟考勤表」里改格子后会记在这里。</p>`;
+  const rows = log.slice(0, 500).map((x) => {
+    const p = who.get(x.n);
+    return `<tr><td>${simFmtTs(x.at)}</td><td>${esc(x.d)}</td><td>${esc(simWeekday(x.d))}</td><td>${esc(x.n)}</td><td>${esc(p ? (p.grp || "不在名册") + (p.banzu ? " · " + p.banzu : "") : "—")}</td><td>${esc(x.from || "空")}${x.t === "reset" ? ` <span class="muted">（撤销）</span>` : ""}</td><td>${esc(x.to || "空")}</td><td>${esc(x.by || "")}</td></tr>`;
+  }).join("");
+  const tail = log.length > 500 ? `<tr><td colspan="8" class="muted">只显示最近 500 条；点「导出修改明细」导出全部 ${log.length} 条</td></tr>` : "";
+  return head + `<table class="tbl"><tr><th>修改时间</th><th>日期</th><th>星期</th><th>姓名</th><th>队伍 / 班组</th><th>原值</th><th>改为</th><th>谁改的</th></tr>${rows}${tail}</table>`;
+}
+/* 点格子 → 浮层菜单：名单推导值、（双班时）两班各自的记录、当前值；手工改过的带「撤销修改」 */
+/* 快捷改码条（#simPk，照「考勤录入」的悬停选码条做）：鼠标停在格子上停一会儿、右键、或点一下格子就弹出，
+   点一个代码立即写进这一格（走 /api/simatt，写进 workhour_simatt_v1 另一层）。没有正式考勤表那套「识别存疑 → 原图校准」——
+   模拟考勤不校准图片；条上只有这张表允许的代码（Y1 / Y3 / 休 / 常见假别 / 清空），手工改过的带「撤销」，双班待定的格子上写明两班记录。 */
+const SPK_DWELL = 350, SPK_LEAVE = 160;
+let SPK = { open: false, td: null, hover: null, tried: true, tDwell: null, tLeave: null, x: -1, y: -1 };
+function simPkCan() { return VIEW === "sim" && !!SIM && SIM.ok && !!SIM.canEditSim; }
+function simPkArm(td) {                                       // 指针停在 td 上：停满 SPK_DWELL 才弹
+  clearTimeout(SPK.tDwell); SPK.tDwell = null;
+  if (!td || !simPkCan()) return;
+  SPK.tDwell = setTimeout(() => { SPK.tDwell = null; SPK.tried = true; simPkOpen(td); }, SPK_DWELL);
+}
+function simPkOpen(td) {
+  simPkStop();
+  if (!td || !td.isConnected || !td.dataset.act || !simPkCan()) return;
+  const d = Number(td.dataset.d), dateStr = simDate(d), n = td.dataset.n;
+  SPK.open = true; SPK.td = td; SPK.tried = true;
+  td.classList.add("spk");
+  const val = simValOf(dateStr, n), dv = (SIM.cells && SIM.cells[dateStr + "\u0001" + n]) || "";
+  const dbl = SIM_DBL[dateStr + "\u0001" + n] || "";
+  document.getElementById("simPkCap").innerHTML = `<b>${esc(n)}</b> · ${dateStr} ${simWeekday(dateStr)} · 名单：${esc(dv || "空")}`
+    + (dbl ? `<br><span style="color:#9c6500">名单这天把他报进了两个班（${esc(dbl)}）——一格只能有一个代码：等考勤表识别后自动定，或现在手工定一个</span>` : "")
+    + (val.man ? `<br>手工：${esc(val.man.v || "空")}（${esc(val.man.by || "")} ${simFmtTs(val.man.at)}）` : "");
+  document.getElementById("simPkRow").innerHTML = SIM_OPTS.map((o) => `<button type="button" class="pk-chip${val.v === o[0] ? " pk-cur" : ""}" title="${esc(o[2])}" data-code="${o[0]}">${esc(o[1])}</button>`).join("")
+    + (val.man ? `<button type="button" class="pk-chip pk-del" title="撤销手工修改（回名单的 ${esc(dv || "空")}）" data-code="__undo">撤销</button>` : "");
+  document.getElementById("simPk").style.display = "block";
+  simPkPlace(td);
+}
+function simPkClose() {
+  clearTimeout(SPK.tLeave); SPK.tLeave = null;
+  if (!SPK.open) return;
+  SPK.open = false;
+  if (SPK.td) SPK.td.classList.remove("spk");
+  SPK.td = null;
+  document.getElementById("simPk").style.display = "none";
+}
+function simPkStop() { clearTimeout(SPK.tDwell); SPK.tDwell = null; simPkClose(); }
+/* 定位：优先格子正上方隔一行（不挡下方 / 右边的格子），放不下放正下方；左右居中，不出表格卡片可见范围（与录入页的代码条同一套） */
+function simPkPlace(td) {
+  const el = document.getElementById("simPk"), r = td.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+  const box = document.getElementById("content"), c = box.getBoundingClientRect();
+  const top = Math.max(c.top, document.querySelector("header").getBoundingClientRect().bottom) + 6;
+  const bottom = Math.min(c.bottom, window.innerHeight) - 6;
+  const left = c.left + box.clientLeft, right = left + box.clientWidth;
+  const gap = Math.max(16, Math.round(r.height));
+  let y;
+  if (r.top - gap - h >= top) y = r.top - gap - h;
+  else if (r.bottom + gap + h <= bottom) y = r.bottom + gap;
+  else y = Math.max(top, Math.min(r.top - top >= bottom - r.bottom ? r.top - gap - h : r.bottom + gap, bottom - h));
+  const x = Math.max(left + 6, Math.min(r.left + r.width / 2 - w / 2, right - w - 6));
+  el.style.left = Math.round(x) + "px"; el.style.top = Math.round(y) + "px";
+}
+function simCellClick(ev, el) { ev.stopPropagation(); simPkOpen(el); }   // 点一下：不等停留直接弹
+/* 保存：成功后用返回的 simatt 原地更新、只重画模拟考勤（不整页重拉，滚动位置不动）；返回 true = 失败（消息已提示） */
+async function simPost(body) {
+  try {
+    const r = await fetch("/api/simatt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!j || !j.ok) { setMsg("保存失败：" + ((j && j.error) || ("HTTP " + r.status))); return true; }
+    SIM.simatt = j.simatt;
+    simLastRebuild();
+    renderSim();
+    setMsg(body.op === "reset" ? `已撤销：${body.n} 回到名单的值` : `已改：${body.n} → ${body.v || "空"}`);
+    return false;
+  } catch (e) { setMsg("保存失败：" + (e.message || "网络错误")); return true; }
+}
+function simSet(dateStr, n, v) { simPkClose(); simPost({ op: "set", d: dateStr, n, v }); }
+function simReset(dateStr, n) { simPkClose(); simPost({ op: "reset", d: dateStr, n }); }
+/* 导出本月草表 CSV（编号 / 队伍 / 班组 / 姓名 / 工程 / 岗位 / 出勤 / 休息 + 1~NDAY） */
+function simExportCsv() {
+  if (!SIM || !SIM.ok) { setMsg("模拟考勤数据还没加载好"); return; }
+  const ps = simPeopleRows();
+  const out = [["编号", "队伍", "班组", "姓名", "工程", "岗位", "出勤", "休息天数"]];
+  for (let d = 1; d <= NDAY; d++) out[0].push(String(d));
+  let seq = 0;
+  for (const p of ps) {
+    const c = simCalcOf(simValOf, p.name);
+    seq++;
+    const row = [seq, p.grp || "不在名册", p.banzu || "", p.name, p.gongcheng || "", p.gangwei || "", c.onduty, c.rest];
+    for (let d = 1; d <= NDAY; d++) row.push(simValOf(simDate(d), p.name).v);
+    out.push(row);
+  }
+  const csv = out.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `考勤_模拟考勤_${MON}.csv`;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  setMsg(`已导出 考勤_模拟考勤_${MON}.csv（${ps.length} 人）`);
+}
+/* 导出全部修改明细 CSV（页面最多显示 500 条，这里是全量） */
+function simLogCsv() {
+  const log = ((SIM && SIM.simatt && SIM.simatt.log) || []).slice().reverse();
+  const who = new Map(simPeopleRows().map((p) => [p.name, p]));
+  const out = [["修改时间", "日期", "星期", "姓名", "队伍", "班组", "原值", "改为", "谁改的", "类型"]];
+  for (const x of log) { const p = who.get(x.n) || {}; out.push([simFmtTs(x.at), x.d, simWeekday(x.d), x.n, p.grp || "", p.banzu || "", x.from || "", x.to || "", x.by || "", x.t === "reset" ? "撤销修改" : "手工修改"]); }
+  const csv = out.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `考勤_模拟考勤修改明细_${MON}.csv`;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  setMsg(`已导出修改明细（${log.length} 条）`);
+}
+// 模拟考勤改格子的浮层：点外面 / Esc 关掉
+// 点代码条上的代码 / 撤销：写进这一格（simSet / simReset 自己会收条、原地重画）
+document.getElementById("simPk").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b || !SPK.td) return;
+  const dateStr = simDate(Number(SPK.td.dataset.d)), n = SPK.td.dataset.n;
+  if (b.dataset.code === "__undo") simReset(dateStr, n);
+  else simSet(dateStr, n, b.dataset.code);
+});
+/* 指针停留：换了一格才重新计；同一格里每动一下重新计时（= 停住不动 SPK_DWELL 才弹）。
+   指针离开「格子 + 改码条」超过 SPK_LEAVE 毫秒就收起。只有模拟考勤的格子带 data-act="scell"，录入页的格子走它自己的代码条（#pk）。 */
+document.addEventListener("mousemove", (e) => {
+  const t = e.target;
+  const td = t && t.closest ? t.closest('#kqTbl td.cell[data-act="scell"]') : null;
+  if (SPK.open) {
+    const inside = td === SPK.td || !!(t.closest && t.closest("#simPk"));
+    if (inside) { clearTimeout(SPK.tLeave); SPK.tLeave = null; }
+    else if (!SPK.tLeave) SPK.tLeave = setTimeout(simPkClose, SPK_LEAVE);
+  }
+  const moved = e.clientX !== SPK.x || e.clientY !== SPK.y;
+  SPK.x = e.clientX; SPK.y = e.clientY;
+  if (!moved) return;
+  if (td !== SPK.hover) { SPK.hover = td; SPK.tried = false; }
+  if (td && !SPK.tried && !(SPK.open && td === SPK.td)) simPkArm(td);
+  else { clearTimeout(SPK.tDwell); SPK.tDwell = null; }
+});
+// 右键格子：不等停留立刻弹（模拟考勤里不用浏览器自己的菜单）
+document.addEventListener("contextmenu", (e) => {
+  const td = e.target && e.target.closest ? e.target.closest('#kqTbl td.cell[data-act="scell"]') : null;
+  if (!td || !simPkCan()) return;
+  e.preventDefault();
+  simPkOpen(td);
+});
 
 load();
 </script>
