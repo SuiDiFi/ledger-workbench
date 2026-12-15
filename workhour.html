@@ -127,9 +127,13 @@
   .ovtag.edit{background:#FDEBD3;color:#9A4E00}
   .ovtag.add{background:#E3EDFF;color:#1D4ED8}
   .ovtag.del{background:#EDEFF2;color:#5A6B85}
-  td.re,.ovtag[data-act]{cursor:pointer}
-  td.re:hover{background:#FFF7E6}
-  td.ovch{background:#FFF1DC}
+  /* 能点开修改框的格子 = 带 data-act="reedit" 的岗位格、姓名格，都要看得出点得动（意见 #22：没改过的姓名格原先没有小手光标、
+     也没有悬停底色，整行只有行尾的「加人」像按钮，管理员要改名单里的错名时找不到入口）。
+     后两条带上 #pane-detail：斑马纹规则 tr:nth-child(even) td / td.nm 的优先级更高，不带的话偶数行里鼠标停上去不变色、
+     改过的格子也不显淡橙（原先就这样） */
+  td.re,td[data-act="reedit"],.ovtag[data-act]{cursor:pointer}
+  #pane-detail td.re:hover,#pane-detail td[data-act="reedit"]:hover{background:#FFF7E6}
+  #pane-detail td.ovch{background:#FFF1DC}
   .ovdel{color:#9aa4b2}
   .rebtn{margin-left:6px;padding:0 7px;font-size:11px;line-height:18px}
   .relegend{flex-wrap:wrap;row-gap:4px}
@@ -1408,7 +1412,9 @@ function dayView(){
     +(nNew?'；<b class="tagnew">新</b> '+nNew+' 处考勤统计里没有这个人（新员工）':'')
     +'；机台后的 <span style="color:#b45309">ⓘ</span> = 这一班记了两个「主手」（常见是一位来学习的助手），点一下看名字，按需改岗位写法</div>';
   // 岗位明细的人工修改：图例（有人改过、或者当前账号能改时才显示）
-  if(RE_CAN||ent.some(e=>e.ov)||RE_TOMBS.some(e=>e.d===date))h+='<div class="note relegend"><span><b class="ovtag edit">改</b> 管理员改过（淡橙的格是被改的）</span><span><b class="ovtag del">删</b> 管理员删掉的（灰色划掉，不计）</span><span>人工修改一直有效，以后导入名单也不会被盖掉'+(RE_CAN?'；点格子或标记可以修改、撤销，每台机一行末尾可以加人':'')+'</span></div>';
+  // 管理员能改时，先把「怎么改」放在最前面说清楚（意见 #22：原来的说法「点格子或标记可以修改」没被看懂，只看到行尾的「加人」）
+  if(RE_CAN||ent.some(e=>e.ov)||RE_TOMBS.some(e=>e.d===date))h+='<div class="note relegend">'+(RE_CAN?'<span style="font-weight:600">要改名单里的名字：鼠标移到<b>姓名</b>或岗位上（底色变黄）、<b>点一下</b>，就能改姓名 / 岗位 / 机台，或删掉这个人；行尾的「加人」是往这一行加人</span>':'')
+    +'<span><b class="ovtag edit">改</b> 管理员改过（淡橙的格是被改的）</span><span><b class="ovtag del">删</b> 管理员删掉的（灰色划掉，不计）</span><span>人工修改一直有效，以后导入名单也不会被盖掉'+(RE_CAN?'；点「改」「删」标记可以撤销':'')+'</span></div>';
   let t='<thead><tr><th>工序</th><th>类别</th><th>岗位</th><th class="nm">姓名</th>';
   for(let i=1;i<maxCols;i++)t+='<th>岗位</th><th class="nm">姓名</th>';
   t+='<th>备注</th></tr></thead><tbody>';
