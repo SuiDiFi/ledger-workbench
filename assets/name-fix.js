@@ -116,6 +116,7 @@
     }
     li.push(pr + "</li>");
     if (p.mgmt) li.push("<li><b>管理岗名单</b>：" + p.mgmt + " 处 → " + Y + "</li>");
+    if (p.simatt) li.push("<li><b>模拟考勤</b>（改过的格子 + 修改明细）：" + p.simatt + " 处 → " + Y + "</li>");
     li.push(p.kaoqin.length
       ? "<li><b>考勤名册</b>：" + p.kaoqin.map(function (k) {
           var from = esc(k.month) + " " + esc(k.grp) + (k.name !== p.raw ? "（" + esc(k.name) + "）" : "") + "，考勤 " + k.cells + " 格";
@@ -127,7 +128,7 @@
     var note = [];
     if (!p.inKq) note.push(Y + " 不在考勤名册里：新进来的 " + X + " 要等 " + Y + " 进了考勤名册才会自动改正；这次只改已经记下的");
     if (p.aliasNow && p.aliasNow !== p.name) note.push(X + " 现在在对照表里是「" + esc(p.aliasNow) + "」，这次会改成 " + Y);
-    if (!p.roster.days && !p.badge && !p.prod.recs && !p.prod.people && !p.kaoqin.length && !p.mgmt) note.push("各处都没有找到 " + X + "：这次只是把它记进对照表");
+    if (!p.roster.days && !p.badge && !p.prod.recs && !p.prod.people && !p.kaoqin.length && !p.mgmt && !p.simatt) note.push("各处都没有找到 " + X + "：这次只是把它记进对照表");
     q("nfxNote").innerHTML = note.map(esc).join("；");
   }
 
