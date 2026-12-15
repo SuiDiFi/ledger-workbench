@@ -3407,8 +3407,11 @@ function kqReviewView(month) {
     // 清单不带原图（一个月几百处时页面不用一次拉几 MB）：打开哪一处，页面再用 /api/kaoqin/review/crop 取那一处的
     items.push({ grp: r.grp, name: r.name, d: r.d, kind: r.kind, src: r.src, suggest: JSON.parse(r.suggest || "[]"), note: r.note || "", hasCrop: !!r.crop, box: r.box ? JSON.parse(r.box) : null, page: r.page || "" });
   }
+  // 人已经确认「名字没错」的不再列（页面上姓名旁的「校」标，点一下收起——/api/kaoqin/review/name action = ack 记一条 how = ack；意见 #23）
+  const acked = new Set(db.prepare("SELECT grp, raw, result FROM kaoqin_cal_log WHERE month = ? AND kind = 'name' AND how = 'ack'").all(month).map((l) => l.grp + "\u0001" + l.raw + "\u0001" + l.result));
   const auto = [], seen = new Set();
   for (const l of db.prepare("SELECT grp, result, raw, at FROM kaoqin_cal_log WHERE month = ? AND kind = 'name' AND how = 'auto' ORDER BY id").all(month)) {
+    if (acked.has(l.grp + "\u0001" + l.raw + "\u0001" + l.result)) continue;
     const k = l.grp + "\u0001" + l.result;
     if (!seen.has(k) && person.get(month, l.grp, l.result)) { seen.add(k); auto.push({ grp: l.grp, raw: l.raw, name: l.result, at: l.at }); }
   }
@@ -6869,7 +6872,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "POST" && pathname === "/api/kaoqin/review/name") {
       /* 姓名存疑的结论：pick = 是已有的某个人（toGrp、toName；这个人本月已有行就并到那一行）；rename = 名字不对，改成 newName；
-         keep = 名字没错。另一个动作 move = 队伍 / 班组变了的人按以前的改回去（toGrp、banzu、gongcheng、gangwei） */
+         keep = 名字没错；ack = 系统自动改过的名字（姓名旁的「校」标）确认没错、标记收起。另一个动作 move = 队伍 / 班组变了的人按以前的改回去（toGrp、banzu、gongcheng、gangwei） */
       const b = await readBody(req);
       const m = b.m, grp = b.grp, name = b.name, action = b.action, who = currentUser.username;
       if (!/^\d{4}-\d{2}$/.test(m) || !grp || !name || !action) return json(res, 400, { ok: false, error: "bad request" });
@@ -6891,6 +6894,16 @@ const server = http.createServer(async (req, res) => {
         kqCalLog({ month: m, kind: "move", grp, name, raw: [grp, before.banzu == null ? "" : before.banzu].join("|"), suggest: [], result: tg + "|" + (after.banzu == null ? "" : after.banzu), how: b.confirm ? "keep" : "manual", by: who });
         writeAudit(currentUser, "kq_review_move", `${m} ${grp}/${name}${before.banzu ? "(" + before.banzu + ")" : ""}` + (b.confirm ? " 队伍班组没错" : ` → ${tg}/${name}`) + (sets.length ? " " + sets.map((s, i) => s.split(" ")[0] + "=" + vals[i]).join(" ") : "") + (out.merged ? "（并入已有的一行）" : ""), ip);
         return json(res, 200, Object.assign({ ok: true }, out));
+      }
+      /* ack = 姓名旁「校」标（系统按历史考勤自动改过的名字）人确认名字没错，这个标记收起（意见 #23：校准过了标记也不消失）。
+         自动改的那条日志留着给写入 AI 读，这里另记一条 how = ack；同一个人反复点不重复记；这个名字没有被自动改过的记录 → 404 */
+      if (action === "ack") {
+        if (!db.prepare("SELECT 1 FROM kaoqin_people WHERE month = ? AND grp = ? AND name = ?").get(m, grp, name)) return json(res, 404, { ok: false, error: "这个人已经不在了（页面可能需要刷新）" });
+        const raws = [...new Set(db.prepare("SELECT raw FROM kaoqin_cal_log WHERE month = ? AND kind = 'name' AND grp = ? AND result = ? AND how = 'auto' ORDER BY id").all(m, grp, name).map((r) => r.raw))];
+        if (!raws.length) return json(res, 404, { ok: false, error: "这个名字没有系统自动改过的记录（页面可能需要刷新）" });
+        const has = db.prepare("SELECT 1 FROM kaoqin_cal_log WHERE month = ? AND kind = 'name' AND grp = ? AND raw = ? AND result = ? AND how = 'ack'");
+        for (const raw of raws) if (!has.get(m, grp, raw, name)) kqCalLog({ month: m, kind: "name", grp, name, raw, suggest: [], result: name, how: "ack", by: who });
+        return json(res, 200, { ok: true, n: raws.length });
       }
       const doubt = db.prepare(`SELECT suggest FROM kaoqin_review WHERE month = ? AND grp = ? AND name = ? AND d = 0 AND kind = 'name'`).get(m, grp, name);
       const sug = doubt ? JSON.parse(doubt.suggest || "[]") : [];

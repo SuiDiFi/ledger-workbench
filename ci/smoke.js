@@ -1351,6 +1351,18 @@ function checkComposed(name, viewFile, engineFile, body) {
       && ps2.persons.length === 1 && ps2.persons[0].name === "缪旭尧" && ps2.persons[0].inMonth)
       ok("队伍 / 班组和以前不一样的人：「队伍班组没错」或改回去之后这个月不再列（都进校准日志）；GET /api/kaoqin/persons 能按字找历史考勤里的人");
     else fail("kq review move", JSON.stringify({ mvOk, mvBack, m3: v3.moves.map((m) => [m.name, m.grp, m.banzu, m.from.grp, m.from.banzu]), m4: v4.moves.map((m) => m.name), qin, my: person(k4, "ci校准甲", "缪旭尧"), log: log2.items.map((x) => [x.kind, x.name, x.raw, x.result, x.how]), ps: ps.persons, ps2: ps2.persons }).slice(0, 900));
+    // 「校」标（系统按历史考勤自动改过的名字）：人确认「名字没错」（action = ack）以后不再列；校准日志另记一条 how = ack、自动改的那条留着给写入 AI 读；
+    // 重复点不重复记；这个名字没有被自动改过的记录 → 404
+    const au0 = await jget("/api/kaoqin/review?m=" + RM);
+    const a1 = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "缪旭尧", action: "ack" });
+    const a2 = await jpost("/api/kaoqin/review/name", { m: RM, grp: "ci校准甲", name: "缪旭尧", action: "ack" });
+    const a404 = await fetch(BASE + "/api/kaoqin/review/name", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, hdr), body: JSON.stringify({ m: RM, grp: "ci校准甲", name: "覃冠霖", action: "ack" }) });
+    const au1 = await jget("/api/kaoqin/review?m=" + RM), logA = await (await tokGet("/api/import/kaoqin/cal-log?month=" + RM)).json();
+    const nAck = logA.items.filter((x) => x.kind === "name" && x.name === "缪旭尧" && x.raw === "缪旭皓" && x.how === "ack").length;
+    const nAuto = logA.items.filter((x) => x.kind === "name" && x.name === "缪旭尧" && x.raw === "缪旭皓" && x.how === "auto").length;
+    if (a1.ok && a2.ok && au0.auto.some((a) => a.name === "缪旭尧" && a.raw === "缪旭皓") && !au1.auto.some((a) => a.name === "缪旭尧") && nAck === 1 && nAuto === 1 && a404.status === 404)
+      ok("「校」标：系统自动改过的名字，人确认名字没错后不再列（页面上点一下收起）；校准日志另记 how = ack、自动改的那条留着；重复点不重复记；没有被自动改过的名字 → 404");
+    else fail("kq review ack", JSON.stringify({ a1, a2, s404: a404.status, before: au0.auto, after: au1.auto, nAck, nAuto }).slice(0, 600));
     // 撤销：整组替换前的存疑记录（连同「维持」的状态）一起恢复；导入之后改过格子的 → 冲突、不动
     const uf = (two) => ({ month: UM, teams: [{ grp: "ci撤销", people: [{ name: "宇文拓", days: two ? { "1": "？", "2": "？" } : { "1": "？" }, review: two ? { "1": rv(["Y3"]), "2": rv(["1"]) } : { "1": rv(["Y3"]) } }] }] });
     await tokPost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-kq-rv-u1", data: uf(false) });
@@ -1376,7 +1388,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     const cc = cli(["cal-log", "--month", RM]);
     const schRv = await (await tokGet("/api/import/schema")).json();
     const docRv = await (await fetch(BASE + "/api-docs.md")).text();
-    if (vwKeep.status === 403 && vwName.status === 403 && noKq.status === 403 && cc.code === 0 && /考勤校准记录：共/.test(cc.out) && /人另外定的/.test(cc.out) && /缪旭皓/.test(cc.out) && /覃冠风/.test(cc.out)
+    if (vwKeep.status === 403 && vwName.status === 403 && noKq.status === 403 && cc.code === 0 && /考勤校准记录：共/.test(cc.out) && /人另外定的/.test(cc.out) && /人确认自动改的名字没错/.test(cc.out) && /缪旭皓/.test(cc.out) && /覃冠风/.test(cc.out)
       && /识别存疑的格子/.test(docRv) && /nameReview/.test(docRv) && /cal-log/.test(docRv) && schRv.modules.kaoqin.example.teams[0].people[0].review["1"].suggest.join() === "Y3,Y1")
       ok("权限与文档：只读账号不能下校准结论（403）；没勾选考勤板块的令牌读不了校准日志；tools/ledger-import.js cal-log 打印校准记录；接口文档 7.1 写明 review / nameReview / cal-log，示例带 review");
       else fail("kq review perms/docs", JSON.stringify({ vwKeep: vwKeep.status, vwName: vwName.status, noKq: noKq.status, cli: cc.code + " " + cc.out.slice(0, 300), ex: schRv.modules.kaoqin.example.teams[0].people[0] }).slice(0, 700));

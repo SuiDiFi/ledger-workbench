@@ -210,7 +210,8 @@
   #kqTbl td.cell.rv.pk { outline-color:#1a60c0; }
   .rvtag, .caltag, .mvtag { display:inline-block; margin-left:4px; padding:0 5px; border-radius:8px; font-size:11px; line-height:16px; vertical-align:1px; cursor:help; }
   .rvtag { background:#FFF1E0; color:#b4530a; font-weight:700; }
-  .caltag { background:#E3F2FD; color:#1565c0; }
+  .caltag { background:#E3F2FD; color:#1565c0; cursor:pointer; }   /* 「校」标能点：名字没错，点一下收起（意见 #23） */
+  .caltag:hover { background:#BBDEFB; }
   .mvtag { background:#F3E5F5; color:#6a1b9a; }
   .dp-team { padding:2px 9px; border:1px solid #d6dde6; background:#fff; border-radius:12px; cursor:pointer; font:inherit; font-size:12.5px; color:#44576b; white-space:nowrap; }
   .dp-team:hover { border-color:#1a60c0; color:#1a60c0; }
@@ -2064,13 +2065,29 @@ function rvCrop(it, cb) {
 const rvCell = (g, n, d) => RV.by.get(rvKey(g, n, d)) || null;     // 这一格的存疑记录（没有 = null）
 const rvName = (g, n) => RV.by.get(rvKey(g, n, "n")) || null;
 const rvMove = (g, n) => RV.moves.find((m) => m.grp === g && m.name === n) || null;
-/* 姓名格上的小标记：新（自动录入的新员工，原来就有）· 存疑（AI 或系统觉得名字可能认错）· 校（系统按历史考勤自动改过名字） */
+/* 姓名格上的小标记：新（自动录入的新员工，原来就有）· 存疑（AI 或系统觉得名字可能认错）· 校（系统按历史考勤自动改过名字——名字没错就点这个标记，点完收起） */
 function rvTags(p) {
   const a = (DATA.auto || []).some((e) => e.name === p.name && e.grp === p.grp);
   const c = RV.auto.find((e) => e.grp === p.grp && e.name === p.name);
   return (a ? '<span class="autotag" title="系统从每日出勤名单自动录入的新员工（考勤表里没有的人）。队伍、班组、岗位是按出勤名单推断的，点格子可以改；不是新员工就点前面的 × 删掉，以后不再自动录入">新</span>' : "")
     + (rvName(p.grp, p.name) ? '<span class="rvtag">存疑</span>' : "")
-    + (c ? `<span class="caltag" title="${esc(`系统按历史考勤把「${c.raw}」自动改成了「${c.name}」（历史里没有前一种写法、只差一个字）。确是新员工就点姓名改回来`)}">校</span>` : "");
+    + (c ? `<span class="caltag" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" onclick="rvCalOk(this,event)" title="${esc(`系统按历史考勤把「${c.raw}」自动改成了「${c.name}」（历史里没有前一种写法、只差一个字）。名字没错就点一下这个标记，点完收起；确是新员工就点姓名改回来`)}">校</span>` : "");
+}
+/* 「校」标（系统按历史考勤自动改过名字）：名字没错，点一下收起这个标记（意见 #23：校准过了标记也不消失）。
+   服务端 /api/kaoqin/review/name（action = ack）在校准日志里另记一条确认，自动改的那条留着给写入 AI 读；
+   页面只拿掉这个人姓名格上的标记，不整表重画（不打断录入） */
+async function rvCalOk(el, ev) {
+  ev.stopPropagation();                                   // 别带着触发姓名格的「改名」
+  if (AN_RO) { alert("当前账号是只读的，不能确认；请管理员点"); return; }
+  const g = el.dataset.g, n = el.dataset.n, mon = MON;
+  const c = RV.auto.find((e) => e.grp === g && e.name === n);
+  if (!c) return;
+  if (!confirm(`系统把「${c.raw}」自动改成了「${c.name}」。\n名字没错，收起这个「校」标记？`)) return;
+  const r = await rvPost("/api/kaoqin/review/name", { m: mon, grp: g, name: n, action: "ack" });
+  if (!r.ok) { alert(r.error || "操作失败，请刷新后再试"); return; }
+  RV.auto = RV.auto.filter((e) => !(e.grp === g && e.name === n));
+  if (MON === mon && VIEW === "in") document.querySelectorAll("#kqTbl td.pname").forEach((td) => { if (td.dataset.g === g && td.dataset.n === n) td.querySelectorAll(".caltag").forEach((x) => x.remove()); });
+  setMsg(`已确认「${n}」名字没错，「校」标记已收起`);
 }
 async function rvPost(p, body) {
   try { return await fetch(p, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify(body) }).then((x) => x.json()); }
