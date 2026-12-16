@@ -3168,6 +3168,9 @@ const SEXTRA=[
   {id:'slz', zh:'slzZh', nsIn:false, name:'塑料纸',   color:'#b45309'}
 ];
 const S_WIRE=SEXTRA.filter(x=>x.nsIn);
+/* 单算物料的备注（异常原因说明）：领导 2026-12-16 在意见 #21 下追加「单算物料这里也需要这个备注异常原因的」。
+   和四类物料一样每种一格，记在日根上：<id> + 'Note'（lgsNote / qgsNote / slzNote，文字）。旧记录没有这个字段 = 没填；只填了备注不算这一天录过数 */
+const sNoteF=x=>x.id+'Note';
 
 /* ---------- 小工具（s 前缀，避免与主系统重名） ---------- */
 const snum=v=>{ const n=Number(v); return isFinite(n)?n:0; };
@@ -3208,7 +3211,7 @@ function sWireText(T){
 const sDayNo=ds=>{ const p=ds.split('-').map(Number); return Date.UTC(p[0],p[1]-1,p[2])/864e5; };
 
 /* ---------- 数据层 ---------- */
-function sTplDay(){ const d={}; SMODS.forEach(m=>d[m.id]={a:null,ns:null,zh:null,note:''}); SEXTRA.forEach(x=>{ d[x.id]=null; if(x.zh) d[x.zh]=null; }); return d; }
+function sTplDay(){ const d={}; SMODS.forEach(m=>d[m.id]={a:null,ns:null,zh:null,note:''}); SEXTRA.forEach(x=>{ d[x.id]=null; d[sNoteF(x)]=''; if(x.zh) d[x.zh]=null; }); return d; }
 function sBlank(){ return {days:{},targets:Object.assign({},SDEF_T)}; }
 function sEnsureIn(db,date){ if(!db.days[date]) db.days[date]=sTplDay(); return db.days[date]; }
 function sSeed(db){
@@ -3426,7 +3429,8 @@ function sEntryHtml(){
       +'<td class="c n" data-sc="xns:'+x.id+'"></td>'
       +'<td class="c n"><input class="cell num" data-sf="'+x.zh+'" data-sm="'+x.id+'" type="number" step="0.1" value="'+(b!==null?sfq(b):'')+'" placeholder="填综合办称重" aria-label="'+x.name+'综合办称重"></td>'
       +'<td class="c n" data-sc="wx:'+x.id+'"></td>'
-      +'<td class="c muted mini">单算</td>'
+      /* 备注列和四类物料一样能填（意见 #21 追加）：值记在日根的 lgsNote / qgsNote / slzNote */
+      +'<td><input class="cell" data-sf="'+sNoteF(x)+'" data-sm="'+x.id+'" value="'+esc(day[sNoteF(x)]||'')+'" placeholder="异常原因说明" style="min-width:88px" aria-label="'+x.name+'备注（异常原因说明）"></td>'
       +'</tr>';
   }).join('');
   return `
@@ -3443,7 +3447,7 @@ function sEntryHtml(){
   <div class="card">
     <div class="card-h"><div class="card-t">每日录入 · ${dfmt(UI.sed)}</div>
       <span class="tip-ic" title="改动即自动保存；差值带色：红 = 超 / 多，绿 = 省 / 少">ⓘ</span>
-      <span class="tip-ic" title="口径：当班产生 = 本班次真实消耗，和消耗指标比 ｜ 处理报废库存 = 这次处理的历史报废（非当班），每类物料单列；带束帘布的「处理报废库存」就是剥胶报废，「剥胶带束回收」在下面一行单填 ｜ 内损表 / 综合办只用于对账（称重差异 = 综合办 − 内损表）｜ 单算物料（剥胶钢丝 / 切换钢丝 / 塑料纸）在合计行下单独核算：当班量记「当班产生」列、综合办称重记「综合办」列；两种钢丝的当班量计入总计的「内报表」（格内标红 +N），塑料纸不报内损表；称重差异 = 综合办 − 内报表（钢丝的内报表 = 当班量，塑料纸不报内损表，综合办称重全额计差异）">ⓘ 口径</span></div>
+      <span class="tip-ic" title="口径：当班产生 = 本班次真实消耗，和消耗指标比 ｜ 处理报废库存 = 这次处理的历史报废（非当班），每类物料单列；带束帘布的「处理报废库存」就是剥胶报废，「剥胶带束回收」在下面一行单填 ｜ 内损表 / 综合办只用于对账（称重差异 = 综合办 − 内损表）｜ 单算物料（剥胶钢丝 / 切换钢丝 / 塑料纸）在合计行下单独核算：当班量记「当班产生」列、综合办称重记「综合办」列；两种钢丝的当班量计入总计的「内报表」（格内标红 +N），塑料纸不报内损表；称重差异 = 综合办 − 内报表（钢丝的内报表 = 当班量，塑料纸不报内损表，综合办称重全额计差异）；备注列四类物料和单算物料都能填异常原因说明，会带进汇报模板的「异常说明」">ⓘ 口径</span></div>
     <div class="tblwrap"><table class="tb s-stick" id="sTbl">
       <thead><tr>
         <th style="width:100px">物料</th>
@@ -3537,6 +3541,8 @@ function onScrapInput(el){
   const m=el.dataset.sm, f=el.dataset.sf, v=el.value.trim();
   if(!m||!f) return;
   const day=sEnsure(UI.sed);
+  /* 单算物料的备注（lgsNote / qgsNote / slzNote）：文字，原样记在日根上；不进任何计算，不用重算格子 */
+  if(SEXTRA.some(x=>sNoteF(x)===f)){ day[f]=v; sSave(); return; }
   /* 单算物料（剥胶钢丝/切换钢丝/塑料纸）：值直接记在日根上，不并入四类物料；
      当班量记 x.id，综合办称重记 x.zh（lgsZh / qgsZh / slzZh），称重差异走 sPaintEntry 的 wx: 格自动算 */
   if(SEXTRA.some(x=>x.id===m)||SEXTRA.some(x=>x.zh===f)){ day[f]= v===''?null:Number(v); sSave();
@@ -4049,7 +4055,9 @@ function sRepText(mode){
     L.push('处理报废库存合计：'+(T.clDays?n1(T.tCl)+' kg':'—')+(T.m.ds.clN?'（其中带束剥胶报废 '+n1(T.m.ds.cl)+' kg）':''));
     if(T.has.lgs||T.has.qgs||T.has.slz) L.push('单算物料：'+sWireText(T)+'（单独核算，不并入四类合计）');
     if(T.has.ns&&T.has.zh) L.push('称重差异（综合办−内损表）：'+n1(T.w)+' kg');
-    const notes=SMODS.map(m=>day[m.id].note).filter(x=>String(x||'').trim());
+    /* 异常说明 = 四类物料的备注 + 单算物料的备注（前面带上物料名；意见 #21 追加） */
+    const notes=SMODS.map(m=>String((day[m.id]||{}).note||'').trim()).filter(Boolean);
+    SEXTRA.forEach(x=>{ const t=String(day[sNoteF(x)]||'').trim(); if(t) notes.push(x.name+'：'+t); });
     if(notes.length) L.push('异常说明：'+notes.join('；'));
   }else{
     const isW=mode==='week';
