@@ -2312,6 +2312,77 @@ function checkComposed(name, viewFile, engineFile, body) {
         if (Object.values(p4).every(Boolean)) ok("识别接口的后台设置：只有管理员能改，key 加密存盘、接口只回头尾；不像 key 的、主识别选到没配 key 的都拦下；「测一下」连不通会报原因；清掉 key 回到环境变量 / 默认");
         else fail("扫描件识别 接口设置", JSON.stringify({ p4, bad1, bad2, bad3, ok1, a1: A(cfg1), a2: A(cfg2), t: test1.items, back: back.error }).slice(0, 800));
       }
+      /* ===== 名单体检（考勤统计 › 名单体检）：只读接口 GET /api/kaoqin/checkup 把这个月的考勤名单、每日出勤名单、考勤表照片的识别结果、
+         上个月名单放在一起对。要登录、只读账号能看、月份不合法按当前月份；考勤表那一类接着上面「名单待改」的任务（已按表改过的 = 已和这张表一致）；
+         再造一个月（2099-05 → 2099-06）把每一类都对出来 ===== */
+      {
+        const no = await fetch(BASE + "/api/kaoqin/checkup?m=" + M);
+        const ckM = await jget("/api/kaoqin/checkup?m=" + M), ckV = await jget("/api/kaoqin/checkup?m=" + M, vwH), ckBad = await jget("/api/kaoqin/checkup?m=abc");
+        const shM = (((ckM.groups || []).find((g) => g.id === "sheet") || { items: [] }).items.find((x) => x.name === "测试乙")) || null;
+        const kqHtml = fs.readFileSync(path.join(ROOT, "kaoqin.html"), "utf8");
+        const notice = ckM.groups && ckM.groups[0] && ckM.groups[0].id;   // 这套冒烟库里当月有没有出勤名单都行：没有时第一类是提示、只给不靠出勤名单也能对的几类
+        const pA = {
+          auth: no.status === 401, viewer: ckV.ok === true && ckV.month === M, badMonth: ckBad.ok === true && ckBad.month === M,
+          shape: ckM.ok === true && ckM.month === M && typeof ckM.sheetJobs === "number" && !!ckM.prev && !!ckM.summary && Array.isArray(ckM.groups) && ckM.groups.length >= 3
+            && ckM.groups.every((g) => g.id && g.title && typeof g.count === "number" && Array.isArray(g.items) && g.cause && g.advice)
+            && (notice === "noroster" ? ckM.roster === null : notice === "nomonth" ? !!ckM.roster && ckM.roster.days === 0 : !/^(noroster|nomonth)$/.test(notice) && !!ckM.roster && ckM.roster.days > 0)
+            && (notice !== "noroster" && notice !== "nomonth" || !ckM.groups.some((g) => ["gone", "gongcheng", "banzu", "newface", "junk"].includes(g.id))),
+          sheet: ckM.sheetJobs >= 1 && !!shM && shM.state === "已和这张表一致" && shM.applied === true && shM.by === "ci_admin" && shM.from === "压出 B" && shM.to === "压出 A",
+          page: /id="v-check"/.test(kqHtml) && /api\/kaoqin\/checkup/.test(kqHtml) && /function renderCheckup\(/.test(kqHtml),
+        };
+        if (Object.values(pA).every(Boolean)) ok("名单体检·接口：要登录、只读账号能看、月份不合法按当前月份；每一类都带 原因 / 建议；上面识别任务里「名单待改」的 测试乙 已按表改过 → 体检里是「已和这张表一致」");
+        else fail("名单体检 接口", JSON.stringify({ pA, ckM: ckM && { ok: ckM.ok, e: ckM.error, month: ckM.month, jobs: ckM.sheetJobs, ids: (ckM.groups || []).map((g) => g.id) }, shM }).slice(0, 900));
+      }
+      {
+        const tk = await jpost("/api/admin/tokens", { name: "ci-checkup", scopes: ["kaoqin", "kaoqinwarn"], expiresInDays: 0 });
+        const tpost = (p, body) => fetch(BASE + p, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, { Authorization: "Bearer " + (tk.token || "") }), body: JSON.stringify(body) }).then((r) => r.json());
+        const CM = "2099-06", PM2 = "2099-05";
+        const person = (name, banzu, gongcheng, gangwei) => ({ name, banzu, gongcheng, gangwei, days: { "1": "Y1" } });
+        // 上个月 9 人；这个月：改工程郎 换了工程（压出 → 帘裁）、新加 丙班同 / 丁班人、另一个队伍里还有一个同名的 查有辙
+        const prevTeam = [person("查有辙", "A", "压出", "主手"), person("乙班一人", "B", "压出", "副手"), person("离职郎", "A", "压出", "主手"), person("空班组", "", "压出", "主手"), person("张凯", "A", "压出", "主手"), person("张凯帆", "A", "压出", "主手"), person("值班人", "A", "值班长", "大组长"), person("改工程郎", "A", "压出", "主手"), person("临时郎", "A", "压出", "主手")];
+        const kqP = await tpost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-checkup-prev", data: { month: PM2, teams: [{ grp: "ci体甲", people: prevTeam }] } });
+        const kqC = await tpost("/api/import/kaoqin", { dryRun: false, batchKey: "ci-checkup-cur", data: { month: CM, teams: [
+          { grp: "ci体甲", people: prevTeam.map((p) => (p.name === "改工程郎" ? person("改工程郎", "A", "帘裁", "主手") : p)).concat([person("丙班同", "B", "压出", "主手"), person("丁班人", "B", "压出", "主手")]) },
+          { grp: "ci体乙", people: [person("查有辙", "C", "压出", "主手")] },
+        ] } });
+        // 出勤名单 3 天：A101 上 A 班的 查有辙 和 B 班的 乙班一人 互为唯一的同事（推得出、都对不上）；A106 上两个 B 班的（推得出、一致）；
+        // A102 上 空班组 没登记班组，张凯 / 张凯帆 推不出；改工程郎 3 天都在压出（名单登记帘裁）；临时郎 只在钢丝圈来过 2 天；值班人 在带束；
+        // 事假刘 像半句话、旷工 不像姓名、新来的 只来 1 天、张凯丰 像两个人、丁班仁 差一个字（自动改成 丁班人）
+        const row = (d, proc, m, role, name) => [d, "周一", "白班", proc, m, role, name];
+        const D = ["2099-06-01", "2099-06-02", "2099-06-03"], every = (proc, m, role, name, ds) => (ds || D).map((d) => row(d, proc, m, role, name));
+        const detail = [].concat(
+          every("压出", "压出A101", "主手", "查有辙"), every("压出", "压出A101", "副手", "乙班一人"),
+          every("压出", "压出A106", "主手", "丙班同", D.slice(1)), every("压出", "压出A106", "副手", "丁班人", D.slice(1)),
+          every("压出", "压出A102", "主手", "空班组"), every("压出", "压出A102", "主手", "张凯"), every("压出", "压出A102", "主手", "张凯帆"),
+          every("压出", "压出A103", "主手", "改工程郎"),
+          every("钢丝圈", "钢丝圈B201", "主手", "临时郎", D.slice(0, 2)), every("压出", "压出A104", "副手", "临时郎", D.slice(2)),
+          every("带束", "带束D101", "主手", "值班人"),
+          every("帘布", "帘布C201", "主手", "事假刘", D.slice(0, 1)), every("帘布", "帘布C201", "副手", "旷工", D.slice(0, 1)), every("钢丝圈", "钢丝圈B202", "主手", "新来的", D.slice(0, 1)),
+          every("压出", "压出A105", "主手", "张凯丰", D.slice(0, 1)), every("压出", "压出A107", "主手", "丁班仁", D.slice(0, 1)),
+        );
+        const kqR = await tpost("/api/import/kaoqinwarn", { dryRun: false, data: { dates: D, detail } });
+        const ck = await jget("/api/kaoqin/checkup?m=" + CM);
+        const G = (id) => (ck.groups || []).find((g) => g.id === id) || { count: -1, items: [] };
+        const has = (id, f) => G(id).items.some(f);
+        const S = ck.summary || {}, P = ck.prev || {}, R = ck.roster || {};
+        const pB = {
+          imports: kqP.ok && kqC.ok && kqR.ok,
+          roster: R.days === 3 && R.from === D[0] && R.to === D[2] && R.people === 13,
+          prev: P.month === PM2 && P.count === 9 && P.untouched === false && P.changed.length === 1 && P.changed[0].name === "改工程郎" && P.changed[0].from === "压出 A" && P.changed[0].to === "帘裁 A" && P.added.length === 3 && P.gone === 0,
+          summary: S.people === 11 && S.inRoster === 10 && S.gone === 1 && S.gcSame === 7 && S.gcDiff === 1 && S.gcTemp === 1 && S.gcLead === 1 && S.bzSame === 2 && S.bzDiff === 2 && S.bzNo === 5 && S.blank === 1 && S.newface === 3 && S.odd === 1,
+          groups: G("sheet").count === 0 && ck.sheetJobs === 0 && has("gongcheng", (x) => x.name === "改工程郎" && x.roster === "压出" && !x.temp) && has("temp", (x) => x.name === "临时郎" && x.temp === true)
+            && has("lead", (x) => x.name === "值班人") && has("banzu", (x) => x.name === "查有辙" && x.reg === "A" && x.roster === "B" && x.matesN === 1 && x.mates[0].sample.join() === "乙班一人")
+            && has("banzu", (x) => x.name === "乙班一人" && x.reg === "B" && x.roster === "A") && G("banzu").count === 2 && G("bzNo").count === 5
+            && has("blank", (x) => x.name === "空班组" && x.banzu === "" && x.roster === "压出 A") && has("gone", (x) => x.name === "离职郎" && x.leave === false)
+            && has("newface", (x) => x.name === "新来的" && x.days === 1) && has("suspect", (x) => x.name === "张凯丰" && x.near.includes("张凯") && x.near.includes("张凯帆"))
+            && has("junk", (x) => x.raw === "事假刘" && x.st === "还当成新名字") && has("junk", (x) => x.raw === "旷工" && x.st === "系统已不当人") && G("junk").count === 2
+            && has("fixed", (x) => x.raw === "丁班仁" && x.name === "丁班人" && x.n === 1) && has("near", (x) => x.a === "张凯" && x.b === "张凯帆") && G("near").count === 1
+            && has("dup", (x) => x.name === "查有辙" && x.a === "ci体甲" && x.b === "ci体乙"),
+        };
+        await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
+        if (Object.values(pB).every(Boolean)) ok("名单体检·逐类：出勤名单 3 天 13 人；和上月比 改 1 人 / 新加 3 人；工程 长期不符 1、临时 1、值班长 1；班组 同机台推得出 4（一致 2、不一致 2）、推不出 5；没填 1、没出现 1；名单里没有的写法 新名字 1、存疑 1、不像姓名 2；已自动改正 1、只差一个字 1 对、同名 1");
+        else fail("名单体检 逐类", JSON.stringify({ pB, kqP: kqP.error, kqC: kqC.error, kqR: kqR && { ok: kqR.ok, e: kqR.error }, S, P, R, groups: (ck.groups || []).map((g) => g.id + ":" + g.count + " " + JSON.stringify(g.items.slice(0, 3))) }).slice(0, 1600));
+      }
     }
   } catch (e) {
     failed++;
