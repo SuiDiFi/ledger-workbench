@@ -422,6 +422,9 @@ async function pop(A, where) {
     for (let i = 0; i < 50 && (await B.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 同上：等标签页真到了登录页
     await B.viewport(1440, 900);
     check("当前版：录入员登录", (await loginIn(B, editorUser, editorPass)) === 200);
+    // 这个标签页一打开（已经登录）旧版工作台就已经加载了，猫可能已经先冒过一次；同一个人一分钟内不重复冒，
+    // 所以先把「刚冒过」的记录清掉，再看重新打开工作台后它能不能按时冒
+    await B.ev(`localStorage.removeItem("ledger.feedbackPet:" + LedgerFeedbackPet.state().user + ":shown")`);
     const t1 = Date.now();
     await B.go(base + "/", 5500);
     const shown1 = await waitNatural(B, 25);

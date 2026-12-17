@@ -19,6 +19,8 @@ const { DatabaseSync } = require("node:sqlite");
 const LEDGER_MODULES = require("./assets/modules.js");
 // 提示文字里提到某个板块时用它（= 左侧栏显示的简称，别处不再手写板块名）
 const modName = (id) => LEDGER_MODULES.byId(id).name;
+// 考勤扫描件识别（上传照片 → 认手写考勤表 → 走导入通道写入）：接口、任务、识别接口的适配都在 lib/ocr.js，下面只挂路由和启动
+const createOcr = require("./lib/ocr");
 
 /* ================= 环境变量配置 ================= */
 const HOST = process.env.HOST || "127.0.0.1";
@@ -959,6 +961,8 @@ const PAGE = {
   "/kaoqin-warn-kpi": ["workhour.html", "text/html; charset=utf-8"],
   // 意见反馈：提想法、报问题（新版外观的独立页面，数据走 /api/feedback/*，见「意见反馈」一节）
   "/feedback": ["feedback.html", "text/html; charset=utf-8"],
+  // 智能助手：考勤扫描件识别的任务面板（上传照片、看进度和结果、认不出月份 / 队伍的在这里选），数据走 /api/ocr/*，见 lib/ocr.js
+  "/assistant": ["assistant.html", "text/html; charset=utf-8"],
 };
 
 // 板块登记表自检：简称的规则（见 assets/modules.js 文件头）+ 业务板块登记的地址都要在上面这张表里。
@@ -5913,6 +5917,13 @@ async function handleFeedbackApi(req, res, url, pathname, user, ip) {
 }
 
 /* ================= HTTP 服务器 ================= */
+// 考勤扫描件识别：只给它现成的东西（数据库、导入通道里的那几个函数、代码表、每日出勤名单），规则不在两边各写一份
+const OCR = createOcr({
+  db, json, readBody, writeAudit, impTransaction, impRun, kqNameIndex, kqTeamsBefore, kqLeavesOf, kqEnrollRun, kqEnrollAudit, impRemirrorAll, kaoqinMod: IMPORT_MODULES.kaoqin,
+  kqRosterSource: loadWorkhourSource, kqInfer: kqInferFields,
+  dataDir: DATA_DIR, pythonExe: resolvePythonExe, knownCodes: KAOQIN_KNOWN_CODES, normCode: kqNormCode, otRe: KAOQIN_OT_RE,
+});
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   const pathname = url.pathname;
@@ -7917,6 +7928,11 @@ const server = http.createServer(async (req, res) => {
       return await handleFeedbackApi(req, res, url, pathname, currentUser, ip);
     }
 
+    /* ---------- 13. 考勤扫描件识别（登录即可看任务；上传 / 回答 / 重试 / 取消要录入员以上，规则在 lib/ocr.js） ---------- */
+    if (pathname === "/api/ocr" || pathname.startsWith("/api/ocr/")) {
+      return await OCR.route(req, res, url, pathname, currentUser, ip);
+    }
+
     json(res, 404, { ok: false, error: "not found" });
   } catch (e) {
     sendErr(res, e);
@@ -7940,6 +7956,7 @@ process.on("SIGINT", () => gracefulShutdown("SIGINT"));
 
 server.listen(PORT, HOST, () => {
   console.log(`车间台账工作台(云端版)已启动: http://${HOST}:${PORT} | version=${VERSION_INFO.commit} | db=${DB_PATH}`);
+  try { OCR.boot(); } catch (e) { console.error("[扫描件识别] 启动失败", e.message); }
 });
 
 /* 启动后按归属把镜像表重建一遍：两个整包键以前是全量互相镜像的，线上镜像表里现在是「谁最后推送谁说了算」的旧状态；

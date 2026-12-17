@@ -101,6 +101,14 @@
       kw: "feedback yijian fankui 意见 反馈 建议 需求 问题 想法 bug",
       files: ["feedback.html"],
     },
+    {
+      // 智能助手：现在只有「考勤识别」——上传手写考勤表的照片，自动认出来写进考勤统计（见 lib/ocr.js）；工作台里的提醒猫也是它的入口
+      id: "assistant", path: "/assistant",
+      name: "智能助手", full: "智能助手",
+      desc: "考勤表照片自动识别并写入考勤统计", icon: "target", biz: true,
+      kw: "assistant zhineng zhushou 智能助手 智能 助手 考勤识别 扫描件 照片 识别 智能体 对话",
+      files: ["assistant.html"],
+    },
     // 半制品产量统计独立板块（只读查看；产量数据在「报废脱节 › 今日填报」录入并单向同步到 prod_stat_v1）。
     // 2026-12-12：压出产量工作台（/yywb，误按备份恢复的那套）并入本板块「产量明细 › 压出产量工作台」只读视图，
     // 旧地址 /yywb 由 server.js 302 到 /prod?view=detail；关键词保留，搜索「压出产量」仍能到这里。

@@ -109,6 +109,8 @@ function checkComposed(name, viewFile, engineFile, body) {
         AUTH_SECRET: "ci-smoke-secret-not-for-production",
         INIT_ADMIN_USER: USER, INIT_ADMIN_PASS: PASS,
         FB_DEV_ACCOUNTS: USER,   // 意见反馈里只有名单里的管理员账号是开发者；冒烟测试的管理员账号要能写确认卡、改状态
+        // 考勤扫描件识别走假模式：不调 Python（CI 的机器上没有 Pillow）、不联网，识别接口按固定的假结果回答（见 lib/ocr.js）
+        OCR_FAKE_IMAGE: "1", OCR_KEY_FAKE: "ci-fake-key",
       }),
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -233,8 +235,8 @@ function checkComposed(name, viewFile, engineFile, body) {
       const readmeMiss = REG.MODULES.filter((m) => m.biz).filter((m) => !readme.includes("| " + (m.step || "–") + " | " + m.name + " | " + m.full + " | `" + m.id + "` | `" + m.path + "`")).map((m) => m.id);
       r = await fetch(BASE + "/assets/modules.js", { redirect: "manual" });
       const modBody = r.status === 200 ? await r.text() : "";
-      if (!problems.length && REG.MODULES.length === 12 && shellsOk && demoOk && !readmeMiss.length && r.status === 200 && /javascript/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && modBody === disk)
-        ok("板块登记表 assets/modules.js（12 个板块；简称不重复、互不包含、首字互不相同；两个工作台的侧栏、演示数据里的名称、README 的简称表都取自它；不登录能取、不缓存、与仓库文件一致）");
+      if (!problems.length && REG.MODULES.length === 13 && shellsOk && demoOk && !readmeMiss.length && r.status === 200 && /javascript/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && modBody === disk)
+        ok("板块登记表 assets/modules.js（13 个板块；简称不重复、互不包含、首字互不相同；两个工作台的侧栏、演示数据里的名称、README 的简称表都取自它；不登录能取、不缓存、与仓库文件一致）");
       else fail("板块登记表", JSON.stringify({ problems, shells, demoPairs: demoPairs.length, demoBiz: demoBiz.length, readmeMiss, status: r.status }).slice(0, 500));
     }
 
@@ -2111,6 +2113,205 @@ function checkComposed(name, viewFile, engineFile, body) {
         && audit8.logs.some((l) => l.action === "workhour_roster_edit"))
         ok("岗位明细人工修改：POST /api/workhour/roster-edit 改姓名 / 改机台岗位 / 加人 / 删人，数据跟着变（改的带原值、删的进 rosterTombs）；" + bads.length + " 种不合法写法 400；只读账号 403、canEditRoster=false；撤销全部回到原样；名单变了以后记 ovlost、按键撤销；记审计");
       else fail("roster edit", JSON.stringify({ e1, r1: r1 && { ov: r1.ov, from: r1.ovFrom }, a1, a2: a2 && { ov: a2.ov, r: a2.r }, m1, r3: r3 && { m: r3.m, r: r3.r }, d1, t1: !!t1, badRes, vw: vw.status, vwCan: vwData.canEditRoster, can: D1.canEditRoster, u1, u2, u3, same, lost, audit: audit8.logs.some((l) => l.action === "workhour_roster_edit") }).slice(0, 1200));
+    }
+    /* ===== 考勤扫描件识别（智能助手 › 考勤识别，lib/ocr.js）：假模式下把整个流程走一遍——上传 → 认不出月份 → 人选 → 认不出队伍 →
+       人选并记住 → 两遍识别 + 名单比对 → 走导入通道增量合并写入，拿不准的格子写成「？」带裁片；同一种表第二次自动带出归属；
+       同一张照片再传指回旧任务；只读账号不能传 ===== */
+    {
+      const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(80, 7)]);
+      const nowD = new Date(), M = nowD.getFullYear() + "-" + String(nowD.getMonth() + 1).padStart(2, "0");
+      const opost = async (p, body, h) => (await fetch(BASE + p, { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, h || hdr), body: JSON.stringify(body) })).json();
+      const waitState = async (id, states, ms) => { for (const t0 = Date.now(); ; ) { const v = await jget("/api/ocr/jobs/" + id); if (states.includes(v.job.state) || Date.now() - t0 > ms) return v.job; await sleep(150); } };
+      const cfg = await jget("/api/ocr/config");
+      const up = await opost("/api/ocr/jobs", { name: "209907_ci假公司_ci假班组.jpg", b64: PNG.toString("base64") });
+      const id = up.job && up.job.id;
+      const s1 = id ? await waitState(id, ["need_month", "failed", "done", "need_team"], 15000) : null;            // 2099 年不在合理范围 → 问月份
+      if (id) await opost("/api/ocr/jobs/" + id + "/answer", { month: M });
+      const s2 = id ? await waitState(id, ["need_team", "failed", "done", "need_month"], 15000) : null;             // 第一次见到这种表 → 问队伍
+      const page = s2 && s2.pageUrl ? await fetch(BASE + s2.pageUrl, { headers: hdr }) : null;
+      const qCrop = s2 && s2.question && s2.question.cropUrl ? await fetch(BASE + s2.question.cropUrl, { headers: hdr }) : null;
+      if (id) await opost("/api/ocr/jobs/" + id + "/answer", { grp: "ci识别队", banzu: "A", gongcheng: "压出", remember: true });
+      const s3 = id ? await waitState(id, ["done", "failed", "need_month", "need_team"], 20000) : null;
+      const kd = await jget("/api/kaoqin/data?m=" + M), team = (kd.teams || []).find((t) => t.grp === "ci识别队");
+      const yi = team && team.people.find((p) => p.name === "测试乙"), jia = team && team.people.find((p) => p.name === "测试甲");
+      const rv = await jget("/api/kaoqin/review?m=" + M);
+      const dup = await opost("/api/ocr/jobs", { name: "another-name.jpg", b64: PNG.toString("base64") });
+      const up2 = await opost("/api/ocr/jobs", { name: "209907_ci假公司_ci假班组_2.jpg", b64: Buffer.concat([PNG, Buffer.from([1])]).toString("base64") });
+      const id2 = up2.job && up2.job.id;
+      const s4a = id2 ? await waitState(id2, ["need_month", "failed", "done", "need_team"], 15000) : null;
+      if (s4a && s4a.state === "need_month") await opost("/api/ocr/jobs/" + id2 + "/answer", { month: M });
+      const s4 = id2 ? await waitState(id2, ["done", "failed", "need_month", "need_team"], 20000) : null;             // 归属记住了：选完月份直接认完
+      const vwRes = await fetch(BASE + "/api/ocr/jobs", { method: "POST", headers: { "Content-Type": "application/json", Cookie: vwH.Cookie }, body: JSON.stringify({ name: "x.jpg", b64: PNG.toString("base64") }) });
+      const edRes = await fetch(BASE + "/api/ocr/jobs", { method: "POST", headers: { "Content-Type": "application/json", Cookie: edH.Cookie }, body: JSON.stringify({ name: "x.jpg", b64: "bm90LWFuLWltYWdl" }) });
+      const cnt = await jget("/api/ocr/count"), list = await jget("/api/ocr/jobs?state=done");
+      const map = await jget("/api/ocr/sheet-map");
+      const r3 = s3 && s3.result;
+      if (cfg.ok && cfg.can && cfg.can.upload && cfg.can.admin && (cfg.providers || []).some((p) => p.configured)
+        && up.ok && s1 && s1.state === "need_month" && s1.question && s1.question.kind === "month" && Array.isArray(s1.question.options)
+        && s2 && s2.state === "need_team" && s2.question && s2.question.kind === "team" && s2.month === M && page && page.status === 200 && qCrop && qCrop.status === 200
+        && s3 && s3.state === "done" && r3 && r3.people === 2 && r3.cells === 7 && r3.doubt === 1 && r3.nameDoubt === 2 && r3.batchId > 0 && s3.batch && s3.batch.id === r3.batchId
+        && s3.people && s3.people.length === 2 && s3.people[1].doubt.join(",") === "5" && s3.grid && s3.grid.rows === 20 && s3.grid.days === 31 && (s3.logs || []).length >= 6)
+        ok("考勤扫描件识别（假模式）：上传 → 认不出月份问人 → 认不出队伍问人 → 两遍识别、名单比对 → 走导入通道增量合并写入（批次可撤销），拿不准的 1 格写成「？」、名单里没有的 2 人按新员工带姓名存疑");
+      else fail("扫描件识别 流程", JSON.stringify({ cfg, up: up && { ok: up.ok, err: up.error }, s1: s1 && { s: s1.state, e: s1.error }, s2: s2 && { s: s2.state, e: s2.error }, s3: s3 && { s: s3.state, e: s3.error }, r3 }).slice(0, 600));
+      if (kd.ok && team && team.people.length === 2 && jia && jia.days["1"] === "Y1" && jia.days["3"] === "Y1" && jia.banzu === "A" && jia.gongcheng === "压出"
+        && yi && yi.days["1"] === "Y1" && yi.days["5"] === "？" && JSON.stringify(rv).includes("测试乙") && JSON.stringify(rv).includes("测试甲"))
+        ok("写入结果：考勤统计里多了 ci识别队 2 人（1–3 号 Y1，新员工带上班组 / 工程），乙的 5 号是带原图的「？」，两人的姓名存疑进了待校准清单");
+      else fail("扫描件识别 写入结果", JSON.stringify({ people: team && team.people.map((p) => [p.name, p.bh, p.banzu, p.gongcheng, p.days]) }).slice(0, 400));
+      if (dup.ok && dup.duplicate === true && dup.job && dup.job.id === id && s4 && s4.state === "done" && s4.team && s4.team.grp === "ci识别队" && !s4.question
+        && vwRes.status === 403 && edRes.status === 400 && cnt.ok && typeof cnt.attention === "number" && list.ok && list.items.length === 2 && !("logs" in list.items[0]))
+        ok("同一张照片再传指回旧任务；同一种表第二次按记住的归属自动认完；只读账号不能传（403）、录入员能传；待办数和列表正常");
+      else fail("扫描件识别 其余", JSON.stringify({ dup: dup && { ok: dup.ok, d: dup.duplicate }, s4: s4 && { s: s4.state, e: s4.error, team: s4.team }, vw: vwRes.status, ed: edRes.status, cnt, n: list.items && list.items.length }).slice(0, 400));
+      const src = fs.readFileSync(path.join(ROOT, "assistant.html"), "utf8"), rd = fs.readFileSync(path.join(ROOT, "README.md"), "utf8"), lib = fs.readFileSync(path.join(ROOT, "lib", "ocr.js"), "utf8");
+      const r404 = await fetch(BASE + "/api/ocr/nothing", { headers: hdr });
+      const parts = {
+        r404: r404.status === 404, py: fs.existsSync(path.join(ROOT, "kq-image.py")), refs: fs.existsSync(path.join(ROOT, "assets", "ocr-ref", "Y1.jpg")),
+        rd: rd.includes("`assistant`") && rd.includes("OCR_KEY_TIANYI"),
+        viaImport: /impRun\("kaoqin", \{ data: \{ month, teams: \[\{ grp: team\.grp, people \}\] \}, mode: "merge"/.test(lib),   // 写入只走导入通道的增量合并
+        noKey: !/OCR_KEY_[A-Z]+ *= *"sk-/.test(lib + src), page: /api\/ocr\/jobs/.test(src) && /v2-theme\.css/.test(src),
+      };
+      if (Object.values(parts).every(Boolean)) ok("智能助手页面、lib/ocr.js、kq-image.py、记号示例图都在；写入只走 impRun 的增量合并；页面和模块里没有写死的密钥；README 有说明");
+      else fail("扫描件识别 文件", JSON.stringify(parts));
+      // 回答里的键是日期还是「第几个」：纯函数单独测（都是 26 张真实照片里出现过的写法）
+      const msk = require(path.join(ROOT, "lib", "ocr.js")).mapStripKeys;
+      const K = (days, m) => { const r = msk(m, days); return JSON.stringify([r.dayOf, r.mixed ? "mixed" : "", r.extra]); };
+      const kCases = [
+        ["[1,2,5] 报成 1、2、3：3 只能是第 3 个", K([1, 2, 5], { 1: "Y1", 2: "Y3", 3: "休" }), JSON.stringify([{ 1: 1, 2: 2, 3: 5 }, "", 0])],
+        ["全是「第几个」：按位置换算", K([5, 9, 13], { 1: "Y1", 2: "Y3", 3: "休" }), JSON.stringify([{ 1: 5, 2: 9, 3: 13 }, "", 0])],
+        ["键全是日期：原样", K([13, 10, 6, 3, 2], { 13: "Y1", 10: "Y1", 6: "休", 3: "Y3", 2: "Y1" }), JSON.stringify([{ 13: 13, 10: 10, 6: 6, 3: 3, 2: 2 }, "", 0])],
+        ["倒着排的一条里键全是日期：原样（不因为能当位置就当分不清）", K([5, 4, 3, 2, 1], { 1: "Y1", 2: "Y3", 3: "休" }), JSON.stringify([{ 1: 1, 2: 2, 3: 3 }, "", 0])],
+        ["混着写且撞车：日期 2–7 报成 1–4", K([2, 3, 4, 5, 6, 7], { 1: "a", 2: "b", 3: "c", 4: "d" }), JSON.stringify([{ 1: 2, 2: 2, 3: 3, 4: 4 }, "mixed", 0])],
+        ["混着写、日期键能当位置指向别的格子：分不清", K([6, 5, 4, 3, 2], { 1: "a", 5: "b", 4: "c", 3: "d", 2: "e" }), JSON.stringify([{ 1: 6, 5: 5, 4: 4, 3: 3, 2: 2 }, "mixed", 0])],
+        ["混着写但说得通：14、13、12、11、5 → 5 是第 5 个 = 10", K([14, 13, 12, 11, 10], { 14: "a", 13: "b", 12: "c", 11: "d", 5: "e" }), JSON.stringify([{ 14: 14, 13: 13, 12: 12, 11: 11, 5: 10 }, "", 0])],
+        ["报了这条里没有的日期：extra", K([1, 2, 5], { 1: "Y1", 2: "Y3", 4: "休" }), JSON.stringify([{ 1: 1, 2: 2 }, "", 1])],
+        ["换算后撞在同一天上：分不清", K([3, 6, 9, 12, 15], { 3: "a", 6: "b", 9: "c", 12: "d", 4: "e" }), JSON.stringify([{ 3: 3, 6: 6, 9: 9, 12: 12, 4: 12 }, "mixed", 0])],
+      ];
+      const kBad = kCases.filter((c) => c[1] !== c[2]);
+      if (typeof msk === "function" && !kBad.length) ok("格子条回答的键（日期 / 第几个）换算：" + kCases.length + " 种写法都对");
+      else fail("mapStripKeys", JSON.stringify(kBad.length ? kBad : "没有导出").slice(0, 500));
+      // 两遍合起来怎么定每一格（lib/ocr.js 的 mergeRow）：规则都是 26 张真实照片里逐格看出来的
+      const mr = require(path.join(ROOT, "lib", "ocr.js")).mergeRow, sg = (cells) => ({ ok: true, cells }), cc = (v, alt, unknown) => ({ v, alt: alt || [], unknown: !!unknown });
+      const R = (segs, ink, o) => JSON.stringify(mr(segs, 3, ink, Object.assign({ faint: 200 }, o || {})));
+      const both = (v) => ({ "3|A|1": sg({ 1: cc(v) }), "3|B|1": sg({ 1: cc(v) }) });
+      const mCases = [
+        ["两遍认成同一个记号 → 直接写", R(Object.assign(both("Y1"), {}), [900]), JSON.stringify({ 1: { v: "Y1" } })],
+        ["两遍不一样 → 存疑，两个写法都列出来", R({ "3|A|1": sg({ 1: cc("Y1") }), "3|B|1": sg({ 1: cc("Y3") }) }, [900]), JSON.stringify({ 1: { doubt: true, s: ["Y1", "Y3"], why: "两遍识别不一样" } })],
+        ["一遍空白一遍有记号、墨点很少（格线毛刺）→ 当空白，不拿来问人", R({ "3|A|1": sg({ 1: cc("") }), "3|B|1": sg({ 1: cc("Y1") }) }, [17]), "{}"],
+        ["一遍空白一遍有记号、墨点不少 → 存疑", R({ "3|A|1": sg({ 1: cc("") }), "3|B|1": sg({ 1: cc("Y1") }) }, [900]), JSON.stringify({ 1: { doubt: true, s: ["Y1"], why: "两遍识别不一样" } })],
+        ["墨点很少但两遍是同一个记号 → 照样写", R(both("Y1"), [17]), JSON.stringify({ 1: { v: "Y1" } })],
+        ["任一遍给了第二可能 → 存疑", R({ "3|A|1": sg({ 1: cc("Y1", ["休"]) }), "3|B|1": sg({ 1: cc("Y1") }) }, [900]), JSON.stringify({ 1: { doubt: true, s: ["Y1", "休"], why: "字迹潦草或涂改" } })],
+        ["这条认得不靠谱（unknown）→ 存疑", R({ "3|A|1": sg({ 1: cc("Y1", [], true) }), "3|B|1": sg({ 1: cc("Y1") }) }, [900]), JSON.stringify({ 1: { doubt: true, s: ["Y1"], why: "代码表里没有这个记号" } })],
+        ["记号在代码表里、系统里近几个月从没出现过（Y2）→ 存疑", R(both("Y2"), [900], { used: ["Y1", "Y3", "休"] }), JSON.stringify({ 1: { doubt: true, s: ["Y2"], why: "系统里近几个月没用过这个记号" } })],
+        ["系统里出现过的记号 → 直接写", R(both("Y2"), [900], { used: ["Y1", "Y2", "Y3", "休"] }), JSON.stringify({ 1: { v: "Y2" } })],
+        ["系统里记录太少、没有可参照的历史（used 为空）→ 不拦", R(both("Y2"), [900]), JSON.stringify({ 1: { v: "Y2" } })],
+        ["模型自己读成「？」→ 存疑、没有候选", R(both("？"), [900]), JSON.stringify({ 1: { doubt: true, s: [], why: "模型读成「？」" } })],
+        ["两遍都当空白的格子不出现；别的行的段不混进来", R({ "13|A|1": sg({ 1: cc("休") }), "3|A|1": sg({ 1: cc(""), 2: cc("Y3") }), "3|B|2": sg({ 1: cc(""), 2: cc("Y3") }) }, [900, 900]), JSON.stringify({ 2: { v: "Y3" } })],
+      ];
+      const mBad = mCases.filter((c) => c[1] !== c[2]);
+      if (typeof mr === "function" && !mBad.length) ok("两遍识别合成每一格的规则（一致才写、墨点少的不算、没出现过的记号存疑）：" + mCases.length + " 种情形都对");
+      else fail("mergeRow", JSON.stringify(mBad.length ? mBad : "没有导出").slice(0, 600));
+      // 归属按「表上的人对名单里的分组」来定：主流程里 ci识别队 已经有 测试甲 / 测试乙（压出 · A 班）。先把 测试乙 在名单里改成 B 班
+      //（模拟名单登记得和表不一样），再传一张新照片：两个分组各命中 1 个人、打平 → 按上次记下的（表上的人相同）对上 压出 · A，不用问人；
+      // 测试乙 进「名单待改」，管理员一键改回 A 班，只读账号不能改
+      {
+        const { DatabaseSync: DS3 } = require("node:sqlite");
+        const raw3 = new DS3(path.join(tmp, "ledger_ci.db"));
+        raw3.prepare("UPDATE kaoqin_people SET banzu = 'B' WHERE month = ? AND grp = 'ci识别队' AND name = '测试乙'").run(M);
+        raw3.close();
+        const up3 = await opost("/api/ocr/jobs", { name: "209907_ci假公司_ci假班组_3.jpg", b64: Buffer.concat([PNG, Buffer.from([2])]).toString("base64") });
+        const id3 = up3.job && up3.job.id;
+        let s5 = id3 ? await waitState(id3, ["need_month", "failed", "done", "need_team"], 15000) : null;
+        if (s5 && s5.state === "need_month") { await opost("/api/ocr/jobs/" + id3 + "/answer", { month: M }); s5 = await waitState(id3, ["done", "failed", "need_month", "need_team"], 20000); }
+        const full3 = s5 ? await jget("/api/ocr/jobs/" + id3) : null, fix3 = (full3 && full3.job && full3.job.rosterFix) || [];
+        const vwFix = await fetch(BASE + "/api/ocr/jobs/" + (id3 || 0) + "/roster-fix", { method: "POST", headers: { "Content-Type": "application/json", Cookie: vwH.Cookie } });
+        const ap0 = await opost("/api/ocr/jobs/" + (id3 || 0) + "/roster-fix", { names: [] });     // 一个都没勾：不改
+        const ap1 = await opost("/api/ocr/jobs/" + (id3 || 0) + "/roster-fix", {});
+        const ap2 = await opost("/api/ocr/jobs/" + (id3 || 0) + "/roster-fix", {});
+        const { DatabaseSync: DS4 } = require("node:sqlite");
+        const raw4 = new DS4(path.join(tmp, "ledger_ci.db"));
+        const bz = (raw4.prepare("SELECT banzu, gongcheng FROM kaoqin_people WHERE month = ? AND grp = 'ci识别队' AND name = '测试乙'").get(M) || {});
+        const sig = raw4.prepare("SELECT key, grp, banzu, gongcheng FROM ocr_sheet_map WHERE key LIKE 'people:%'").all();
+        raw4.close();
+        const t3 = s5 && s5.team;
+        const p3 = {
+          noAsk: s5 && s5.state === "done" && !s5.question, team: t3 && t3.grp === "ci识别队" && t3.gongcheng === "压出" && t3.banzu === "A",
+          fix: fix3.length === 1 && fix3[0].name === "测试乙" && fix3[0].from.banzu === "B" && fix3[0].to.banzu === "A" && fix3[0].to.gongcheng === "压出" && fix3[0].verdict === "ask",
+          vw403: vwFix.status === 403, none400: ap0 && ap0.ok === false, applied: ap1.ok && (ap1.changed || []).join() === "测试乙" && ap1.job && ap1.job.rosterFixApplied && ap1.job.rosterFixApplied.count === 1,
+          again: ap2.ok && (ap2.changed || []).length === 0, db: bz.banzu === "A" && bz.gongcheng === "压出",
+          sig: sig.some((r) => r.key === "people:测试甲,测试乙" && r.grp === "ci识别队" && r.banzu === "A" && r.gongcheng === "压出"),
+        };
+        if (Object.values(p3).every(Boolean)) ok("表的归属按表上的人对名单里的分组：打平时按上次记下的对上（不用问人）；名单里登记的班组和表不一样的进「名单待改」，管理员一键改、改一次就不再改，只读 403");
+        else fail("扫描件识别 归属 / 名单待改", JSON.stringify({ p3, s5: s5 && { s: s5.state, team: s5.team, e: s5.error }, fix3, ap1: ap1 && { ok: ap1.ok, c: ap1.changed, e: ap1.error }, sig }).slice(0, 700));
+      }
+      // 一张表分段写着两个班组的人（上面几行 A 班、空几行、下面几行 B 班）：下面那一段按 B 班算；连着的行里夹着别的班的人不算另一段；票数打平不算
+      {
+        const ocrMod = require(path.join(ROOT, "lib", "ocr.js"));
+        const rs = ocrMod.rowScopes, fv = ocrMod.fixVerdict;
+        const T = { grp: "锦阳", gongcheng: "帘裁", banzu: "A" }, ex = (row, banzu) => ({ row, matched: "exact", gongcheng: "帘裁", banzu });
+        const rows = (a) => a.map((row) => ({ row })), has = (m, a) => a.every((r) => m.has(r) && m.get(r).banzu === "B") && m.size === a.length;
+        const sc = [
+          [rs(rows([1, 2, 3, 4, 5, 6, 15, 16, 17]), [ex(1, "A"), ex(2, "A"), ex(3, "A"), ex(4, "A"), ex(16, "B")], T), [15, 16, 17]],       // 空了 8 行：下面一段是 B 班
+          [rs(rows([1, 4, 5]), [ex(1, "A"), ex(4, "B")], T), [4, 5]],                                                                  // 只空 2 行也算另起一段（段里没对上人的行跟着这一段）
+          [rs(rows([1, 3]), [ex(1, "A"), ex(3, "B")], T), []],                                                                            // 中间只空 1 行：算同一段
+          [rs(rows([1, 2, 3]), [ex(1, "A"), ex(2, "B")], T), []],                                                                         // 打平不算
+          [rs(rows([1, 2, 3, 9, 14]), [ex(1, "A"), ex(2, "A"), ex(3, "A"), ex(9, "B")], T), []],                                     // 末尾单独一行是别的班的人：不算另一段，照常进「名单待改」
+          [rs(rows([1, 2, 3]), [ex(1, "A"), ex(2, "A")], T), []],                                                                         // 另一段还是整张表的分组：不用标
+          [rs(rows([1, 2, 3]), [], T), []],                                                                                               // 一个都对不上：都按整张表的
+        ];
+        const scBad = sc.filter((c) => typeof rs !== "function" || !has(c[0], c[1]));
+        const A = { gongcheng: "帘裁", banzu: "A" }, B = { gongcheng: "帘裁", banzu: "B" }, C = { gongcheng: "压出", banzu: "C" }, r3 = (gongcheng, banzu) => ({ days: 5, gongcheng, banzu }), h = (gongcheng, banzu) => ({ month: "2098-06", gongcheng, banzu });
+        const vc = [
+          [[A, B, null, null], "ask"],                       // 出勤名单里没有他：按考勤表
+          [[A, B, r3("帘裁", "B"), null], "fix"],            // 出勤名单里他和 B 班的人一个机台
+          [[A, B, r3("帘裁", "A"), null], "ask"],            // 班组级的证据不够下「不改」：还是给人勾
+          [[A, B, r3("压出", "A"), null], "ask"],
+          [[{ gongcheng: "压出", banzu: "" }, C, r3("压出", "C"), null], "fix"],          // 名单里没登记班组：补上
+          [[{ gongcheng: "压出", banzu: "A" }, C, r3("压出", ""), null], "ask"],          // 班组判不出
+          [[{ gongcheng: "压出", banzu: "A" }, { gongcheng: "帘裁", banzu: "C" }, r3("压出", ""), null], "keep"],   // 出勤名单说他还在原来的工程：不改
+          [[{ gongcheng: "压出", banzu: "A" }, { gongcheng: "帘裁", banzu: "C" }, r3("帘裁", "C"), null], "fix"],   // 出勤名单说他就在这个工程
+          [[A, B, null, h("帘裁", "B")], "fix"],             // 上个月名单就是这个班组
+          [[A, B, null, h("帘裁", "A")], "ask"],
+        ];
+        const vcBad = vc.filter((c) => typeof fv !== "function" || fv(c[0][0], c[0][1], c[0][2], c[0][3]) !== c[1]);
+        if (!scBad.length && !vcBad.length) ok("表上分段写着两个班组的人：每一段按这一段里对得上的人算分组（" + sc.length + " 种情形）；名单待改拿每日出勤名单当裁判：只认工程级的证据——说他在这个工程 / 上月名单就是这个班组 → 建议改，说还在原工程 → 不改，班组对不上 / 判不出 → 给人勾（" + vc.length + " 种情形）");
+        else fail("扫描件识别 分段 / 名单待改的裁判", JSON.stringify({ scBad, vcBad }).slice(0, 700));
+      }
+      // 表上有一行只读出一个字（只写了个姓）：这一行跳过、写明原因，别的人照常写入，不能让整张表写入失败（真表上出过：写入被「姓名不能为空」拦下）
+      {
+        const up4 = await opost("/api/ocr/jobs", { name: "209907_ci假公司_ci假班组_乱名.jpg", b64: Buffer.concat([PNG, Buffer.from([9])]).toString("base64") });
+        const id4 = up4.job && up4.job.id;
+        let s6 = id4 ? await waitState(id4, ["need_month", "failed", "done", "need_team"], 15000) : null;
+        if (s6 && s6.state === "need_month") { await opost("/api/ocr/jobs/" + id4 + "/answer", { month: M }); s6 = await waitState(id4, ["done", "failed", "need_month", "need_team"], 20000); }
+        const full4 = s6 ? await jget("/api/ocr/jobs/" + id4) : null, j4 = (full4 && full4.job) || full4 || {}, ppl4 = (j4.result && j4.result.peopleList) || j4.people || [];
+        const row3 = ppl4.find((p) => p.row === 3);
+        const p4 = { done: s6 && s6.state === "done", two: ppl4.filter((p) => p.matched !== "none").length === 2, skipped: !!row3 && row3.matched === "none" && !!row3.skip && !row3.name };
+        if (Object.values(p4).every(Boolean)) ok("有一行只读出一个字的：这一行跳过并写明原因，其余的人照常写入");
+        else fail("扫描件识别 只读出一个字的行", JSON.stringify({ p4, s6: s6 && { s: s6.state, e: s6.error }, ppl4 }).slice(0, 600));
+      }
+      // 识别接口的后台设置：只有管理员能改；key 加密存盘、接口只回头尾几个字符；key 不像 key、主识别选到没配 key 的那家都拦下；改了马上生效
+      {
+        const post = (body, h) => opost("/api/ocr/settings", body, h);
+        const cfg0 = await jget("/api/ocr/config"), cfgV0 = await jget("/api/ocr/config", vwH);
+        const bad1 = await post({ providers: { aliyun: { key: "sk-has space" } } }), bad2 = await post({ primary: "volcengine" }), bad3 = await post({ providers: { aliyun: { base: "ftp://x" } } });
+        const v403 = await fetch(BASE + "/api/ocr/settings", { method: "POST", headers: { "Content-Type": "application/json", Cookie: vwH.Cookie }, body: "{}" });
+        const e403 = await fetch(BASE + "/api/ocr/settings", { method: "POST", headers: { "Content-Type": "application/json", Cookie: edH.Cookie }, body: "{}" });
+        const ok1 = await post({ providers: { aliyun: { key: "sk-test-1234567890", model: "qwen-test", base: "http://127.0.0.1:9/v1" } }, primary: "aliyun", verify: "fake" });
+        const cfg1 = await jget("/api/ocr/config"), cfgV1 = await jget("/api/ocr/config", vwH);
+        let stored = ""; try { stored = fs.readFileSync(path.join(tmp, "ocr-settings.json"), "utf8"); } catch (e) { /* 没写盘 */ }
+        const test1 = await opost("/api/ocr/test", { provider: "aliyun" }), testV = await fetch(BASE + "/api/ocr/test", { method: "POST", headers: { "Content-Type": "application/json", Cookie: vwH.Cookie }, body: "{}" });
+        const back = await post({ providers: { aliyun: { key: "__clear__" } }, primary: "fake", verify: "fake" });
+        const cfg2 = await jget("/api/ocr/config");
+        const A = (c) => ((c.admin || {}).providers || []).find((p) => p.id === "aliyun") || {};
+        const p4 = {
+          adminOnly: cfg0.can.settings === true && cfg0.can.admin === true && Array.isArray((cfg0.admin || {}).providers) && cfg0.admin.providers.length >= 5 && cfgV0.can.settings === false && !("admin" in cfgV0),
+          bad: bad1.ok === false && bad2.ok === false && bad3.ok === false && v403.status === 403 && e403.status === 403,
+          saved: ok1.ok === true && cfg1.primary === "aliyun" && cfg1.verify === "fake" && A(cfg1).configured === true && A(cfg1).from === "settings" && A(cfg1).keyHint === "sk-te…7890" && A(cfg1).model === "qwen-test" && cfgV1.primary === "aliyun" && !("admin" in cfgV1),
+          enc: stored.includes("keyEnc") && !stored.includes("sk-test-1234567890"),
+          probe: test1.ok === true && (test1.items || []).length === 1 && test1.items[0].id === "aliyun" && test1.items[0].ok === false && !!test1.items[0].error && testV.status === 403,
+          back: back.ok === true && cfg2.primary === "fake" && cfg2.verify === "fake" && A(cfg2).configured === false && A(cfg2).from === "",
+        };
+        if (Object.values(p4).every(Boolean)) ok("识别接口的后台设置：只有管理员能改，key 加密存盘、接口只回头尾；不像 key 的、主识别选到没配 key 的都拦下；「测一下」连不通会报原因；清掉 key 回到环境变量 / 默认");
+        else fail("扫描件识别 接口设置", JSON.stringify({ p4, bad1, bad2, bad3, ok1, a1: A(cfg1), a2: A(cfg2), t: test1.items, back: back.error }).slice(0, 800));
+      }
     }
   } catch (e) {
     failed++;
