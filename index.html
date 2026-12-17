@@ -1,65 +1,92 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-zcode-design>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+/* 被工作台外壳（含嵌套）内嵌时给根节点打标记：页头里的品牌文字藏起来，外壳的面包屑已经有页面名 */
+try{ if(window.self!==window.top && window.top.document.documentElement.hasAttribute('data-ledger-shell')) document.documentElement.classList.add('ph-in-shell'); }catch(e){}
+</script>
 <title>车间台账工作台</title>
+<link rel="stylesheet" href="/assets/v2-theme.css">
 <style>
-  :root { --bg:#f4f6f9; --card:#fff; --line:#e2e7ee; --tx:#22303f; --tx2:#68798c; --blue:#1f5eff; --green:#188a4c; --red:#d0332e; --orange:#c98a1b; --purple:#7a5bd6; }
+  /* 2026-12-17 换 V2.0 主题（与工作台、管理页同一套取值，浅色 / 深色跟着外观设置）：页头与视图条用主题文件里的 .ph-top / .ph-views，
+     下面只把原来写死的颜色换成主题变量——结构、尺寸、脚本都没动。
+     --green / --red 留给脚本里生成的行内样式（明细查询的正负差）用，指向主题的语义色 */
+  :root { --green: var(--leaf-text); --red: var(--red-text); }
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { font-family:"Microsoft YaHei","PingFang SC",sans-serif; background:var(--bg); color:var(--tx); font-size:15px; }
-  header { background:#1c2b3a; color:#fff; padding:14px 22px; display:flex; align-items:center; gap:14px; }
-  header h1 { font-size:19px; font-weight:600; letter-spacing:1px; }
-  header #conn { font-size:12px; padding:3px 10px; border-radius:10px; background:#31465c; }
-  header #conn.ok { background:#188a4c; }
-  nav { display:flex; gap:4px; background:var(--card); border-bottom:2px solid var(--line); padding:0 14px; overflow-x:auto; }
-  nav button { border:none; background:none; padding:13px 18px; font-size:15px; cursor:pointer; color:var(--tx2); border-bottom:3px solid transparent; white-space:nowrap; font-family:inherit; }
-  nav button.on { color:var(--blue); border-bottom-color:var(--blue); font-weight:600; }
+  body { font-family:var(--font-sans); background:var(--canvas); color:var(--ink); font-size:15px; -webkit-font-smoothing:antialiased; }
+  header { padding-left:14px; padding-right:14px; }
+  header #conn { font-size:12px; padding:3px 10px; border-radius:999px; background:var(--groove-bg); color:var(--ink-muted); box-shadow:var(--groove-inset); }
+  header #conn.ok { background:var(--lime-soft); color:var(--leaf-text); box-shadow:none; }
+  nav { padding:0 14px; }
   main { max-width:1200px; margin:16px auto; padding:0 14px; }
   .panel { display:none; }
   .panel.on { display:block; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:14px; }
-  .card h3 { font-size:15px; margin-bottom:12px; color:var(--tx); }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md); box-shadow:var(--e1), var(--edge); padding:16px 18px; margin-bottom:14px; }
+  .card h3 { font-size:15px; margin-bottom:12px; color:var(--ink); padding-left:11px; border-left:3px solid var(--blue); line-height:1.35; }
   .form { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; align-items:end; }
-  .fld label { display:block; font-size:12px; color:var(--tx2); margin-bottom:4px; }
-  .fld input,.fld select,.fld textarea { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:6px; font-size:15px; font-family:inherit; background:#fbfcfe; }
-  .fld input:focus,.fld select:focus { outline:none; border-color:var(--blue); background:#fff; }
-  .btn { background:var(--blue); color:#fff; border:none; border-radius:6px; padding:10px 22px; font-size:15px; cursor:pointer; font-family:inherit; }
-  .btn:hover { filter:brightness(1.08); }
-  .btn.gray { background:#8a9aad; }
-  .btn.red { background:var(--red); }
+  .fld label { display:block; font-size:12px; color:var(--ink-muted); margin-bottom:4px; }
+  .fld input,.fld select,.fld textarea { width:100%; padding:9px 10px; border:1px solid var(--line-strong); border-radius:9px; font-size:15px; font-family:inherit; background:var(--input-bg); color:var(--ink); box-shadow:var(--edge); }
+  .fld input:focus,.fld select:focus { outline:none; border-color:var(--blue); box-shadow:0 0 0 3px var(--blue-soft); }
+  .btn { background:var(--blue); color:var(--on-blue); border:1px solid transparent; border-radius:10px; padding:9px 21px; font-size:15px; font-weight:600; cursor:pointer; font-family:inherit; box-shadow:var(--e-accent); transition:.15s; }
+  .btn:hover { background:var(--blue-hover); }
+  .btn.gray { background:var(--pill-bg); color:var(--ink-muted); border-color:var(--line-strong); box-shadow:var(--e1), var(--edge-strong); }
+  .btn.gray:hover { color:var(--ink); border-color:rgba(var(--shade),.2); }
+  .btn.red { background:var(--red); color:#fff; box-shadow:var(--e-danger); }
   table { width:100%; border-collapse:collapse; font-size:14px; }
   th,td { padding:7px 9px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
-  th { background:#f0f3f8; color:var(--tx2); font-weight:600; font-size:13px; position:sticky; top:0; }
+  /* 表头吸顶：底下垫一层实色，滚动时行不会透上来 */
+  th { background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid); color:var(--ink-muted); font-weight:600; font-size:13px; position:sticky; top:0; z-index:1; }
   td.num,th.num { text-align:right; font-variant-numeric:tabular-nums; }
-  tr:hover td { background:#f6f9ff; }
-  .tblbox { max-height:420px; overflow:auto; border:1px solid var(--line); border-radius:8px; }
-  .del { color:var(--red); cursor:pointer; background:none; border:none; font-size:13px; font-family:inherit; }
-  .edit { color:var(--blue); cursor:pointer; background:none; border:none; font-size:13px; font-family:inherit; margin-right:6px; }
+  tr:hover td { background:var(--hover-bg); }
+  .tblbox { max-height:420px; overflow:auto; border:1px solid var(--line); border-radius:var(--r-sm); }
+  .del { color:var(--red-text); cursor:pointer; background:none; border:none; font-size:13px; font-family:inherit; }
+  .edit { color:var(--blue-text); cursor:pointer; background:none; border:none; font-size:13px; font-family:inherit; margin-right:6px; }
   .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin-bottom:10px; }
   .toolbar .fld { min-width:140px; }
   .stat { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
-  .stat .box { flex:1; min-width:150px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .stat .box { flex:1; min-width:150px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md); box-shadow:var(--e1), var(--edge); padding:14px 16px; }
   .stat .box b { display:block; font-size:24px; font-variant-numeric:tabular-nums; }
-  .stat .box span { font-size:12px; color:var(--tx2); }
-  .stat .box small { font-size:12px; color:var(--tx2); }
+  .stat .box span { font-size:12px; color:var(--ink-muted); }
+  .stat .box small { font-size:12px; color:var(--ink-muted); }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
   @media (max-width:900px){ .grid2{ grid-template-columns:1fr; } }
-  .toast { position:fixed; bottom:26px; left:50%; transform:translateX(-50%); background:#22303f; color:#fff; padding:10px 22px; border-radius:8px; font-size:14px; display:none; z-index:99; }
+  .toast { position:fixed; bottom:26px; left:50%; transform:translateX(-50%); background:var(--surface-solid); color:var(--ink); padding:10px 22px; border:1px solid var(--line-strong); border-radius:10px; box-shadow:var(--e2); font-size:14px; display:none; z-index:99; }
   .chart { width:100%; overflow-x:auto; }
-  .kbad { display:inline-block; padding:1px 8px; border-radius:9px; font-size:12px; }
-  .k-plan { background:#eef2ff; color:#1f5eff; } .k-stock { background:#e8f6ee; color:#188a4c; } .k-in { background:#fff3e6; color:#c98a1b; }
-  .muted { color:var(--tx2); font-size:13px; }
+  /* 图表是脚本画的，网格线和刻度文字的颜色写成了 SVG 属性：这里用样式盖过来（样式优先于属性），深色下才看得清 */
+  .chart svg line { stroke:var(--line-strong); }
+  .chart svg text { fill:var(--ink-muted); }
+  .kbad { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; }
+  .k-plan { background:var(--blue-soft); color:var(--blue-text); } .k-stock { background:var(--lime-soft); color:var(--leaf-text); } .k-in { background:var(--amber-soft); color:var(--amber-text); }
+  .muted { color:var(--ink-muted); font-size:13px; }
   .mt8 { margin-top:8px; }
-  .tgt { font-size:12px; color:var(--tx2); }
+  .tgt { font-size:12px; color:var(--ink-muted); }
 </style>
 </head>
 <body>
-<header>
-  <h1>车间台账工作台</h1>
-  <span id="conn">连接中…</span>
+<header class="ph-top">
+  <div class="ph-brand">
+    <span class="ph-mark" aria-hidden="true">综</span>
+    <div class="ph-txt"><span class="ph-name">综合录入看板</span><small class="ph-sub">五模块统一录入 · 明细查询 · 月度汇总与趋势</small></div>
+  </div>
+  <div class="ph-acts"><span id="conn">连接中…</span></div>
 </header>
-<nav id="nav"></nav>
+<nav id="nav" class="ph-views" aria-label="录入模块"></nav>
 <main>
 
 <!-- ============ 产量录入 ============ -->
@@ -210,6 +237,7 @@
 <datalist id="dl-reasons"></datalist>
 <datalist id="dl-entrym"></datalist>
 
+<script src="/assets/v2-appearance.js"></script>
 <script src="/assets/name-complete.js"></script>
 <script>
 /* ================= 基础 ================= */

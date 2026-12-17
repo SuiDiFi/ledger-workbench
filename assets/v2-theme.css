@@ -1,8 +1,9 @@
 /* ============================================================
    V2.0 统一主题（新版外观共用）
    ------------------------------------------------------------
-   新版外观的各个页面共用这一份：/console-v2（工作台外壳）、/admin-v2（管理后台）、
-   /wms-v2（收发存），以及之后按同样做法换新的板块。
+   新版外观的各个页面共用这一份：工作台外壳（console-v2.html，地址 /）、管理后台（admin-v2.html）、
+   收发存新版页（wms-v2.html）、已经换肤的业务页（意见反馈、隔离膜台账、智能助手、综合录入、返回胶汇总……），
+   以及之后按同样做法换新的板块。业务页的页头与视图条见文件最后一节。
 
    这里放「设计取值」——颜色、字色、圆角、阴影、材质底色、字体，浅色和深色各一套。
    页面里只写页面自己的布局和样式，取值一律引用这里的变量，不在页面里写死颜色；
@@ -474,3 +475,76 @@ button.nav-group-title .nav-group-chev { transition: rotate .3s var(--ease-premi
   /* 抽屉贴着屏幕左缘：可点的分组标题整个按钮盒子离边也不少于 16px（内容位置不变） */
 button.nav-group-title { width: calc(100% - 4px); margin-left: 4px; padding-left: 6px; }
 }
+
+/* ============================================================
+   业务页的页头与顶部视图条（方向 A）
+   ------------------------------------------------------------
+   2026-12-14 产量统计 / 报废脱节两页先换成这个版式（页内深色侧栏 → 页头 + 顶部视图条）；
+   2026-12-17 起放到这里共用，给之后换肤的业务页用。DOM：
+     <header class="ph-top">
+       <div class="ph-brand"><span class="ph-mark">字</span>
+         <div class="ph-txt"><span class="ph-name">页面全称</span><small class="ph-sub">一句话副题</small></div></div>
+       <div class="ph-acts">…右侧的操作，按钮用 .wv-btn</div>
+     </header>
+     <nav class="ph-views" id="nav">…<button class="on">…</button></nav>
+   被工作台内嵌时给 <html> 加 ph-in-shell（页面 <head> 里一句脚本，见产量页开头），页头里的品牌文字藏起来——外壳的面包屑已经有页面名。
+   产量 / 报废两页自己的 <style> 里还各有一份逐条相同的（它们不依赖加载顺序，留着不动）；新换肤的页面直接用这里的，不要再抄。
+   取值的兜底值给 file:// 直开用（主题文件不在时版式不塌）。
+   ============================================================ */
+.ph-top{
+  position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px 16px;min-height:56px;flex-wrap:wrap;
+  padding:8px 20px;border-bottom:1px solid var(--line,rgba(46,58,62,.11));
+  background:var(--rail-bg,rgba(250,251,250,.92));
+  backdrop-filter:blur(22px) saturate(1.18);-webkit-backdrop-filter:blur(22px) saturate(1.18)
+}
+.ph-brand{display:flex;align-items:center;gap:11px;min-width:0}
+.ph-mark{
+  display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:12px;
+  color:#fff;font-size:15px;font-weight:720;background:var(--dark-surface,#131619);
+  box-shadow:0 1px 3px rgba(14,18,20,.16),0 6px 16px rgba(14,18,20,.16),inset 0 1px 0 rgba(255,255,255,.12)
+}
+.ph-txt{min-width:0;display:flex;flex-direction:column}
+.ph-name{font-size:15px;font-weight:720;letter-spacing:-.02em;line-height:1.25;white-space:nowrap;color:var(--ink,#101418)}
+.ph-sub{font-size:12px;color:var(--ink-soft,#535d61);line-height:1.35;white-space:nowrap}
+html.ph-in-shell .ph-txt{display:none}
+.ph-acts{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:8px;min-width:0;margin-left:auto}
+.wv-btn{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border-radius:10px;
+  border:1px solid var(--line-strong,rgba(46,58,62,.11));
+  background:var(--pill-bg,linear-gradient(145deg,rgba(255,255,255,.93),rgba(246,251,249,.62)));
+  box-shadow:var(--e1,0 1px 2px rgba(46,58,62,.05),0 5px 14px rgba(46,58,62,.04)),inset 0 1px 0 rgba(255,255,255,.92);
+  color:var(--ink-muted,#465054);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;transition:.15s;font-family:inherit
+}
+.wv-btn:hover{border-color:rgba(var(--shade,46,58,62),.2);color:var(--ink,#101418)}
+.ph-views{
+  position:sticky;top:56px;z-index:39;display:flex;align-items:center;gap:2px;min-height:42px;
+  padding:0 20px;border-bottom:1px solid var(--line,rgba(46,58,62,.11));overflow-x:auto;scrollbar-width:none;
+  background:var(--rail-bg,rgba(250,251,250,.92));
+  backdrop-filter:blur(22px) saturate(1.18);-webkit-backdrop-filter:blur(22px) saturate(1.18)
+}
+.ph-views::-webkit-scrollbar{display:none}
+.ph-views .g{
+  flex:none;display:inline-flex;align-items:center;height:24px;margin-left:6px;padding:0 10px 0 0;
+  font-size:11px;font-weight:650;letter-spacing:.08em;color:var(--ink-faint,#616b6f);white-space:nowrap
+}
+.ph-views .g:first-child{margin-left:0}
+.ph-views .g ~ .g{border-left:1px solid var(--line,rgba(46,58,62,.085));padding-left:10px}
+.ph-views button{
+  position:relative;display:inline-flex;align-items:center;gap:6px;flex:none;height:42px;padding:0 12px;
+  border:0;background:none;font-size:13.5px;font-weight:560;color:var(--ink-muted,#465054);white-space:nowrap;
+  cursor:pointer;transition:color .15s;font-family:inherit
+}
+.ph-views button .ic{display:inline-flex}
+.ph-views button .ic svg{width:14px;height:14px;color:var(--ink-soft,#535d61)}
+.ph-views button::after{
+  content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;
+  background:transparent;transition:background .2s
+}
+.ph-views button:hover{color:var(--ink,#101418)}
+.ph-views button.on{color:var(--ink,#101418);font-weight:680}
+.ph-views button.on .ic svg{color:var(--blue,#236de9)}
+.ph-views button.on::after{background:var(--blue,#236de9)}
+.ph-meta{flex:none;margin-left:auto;padding-left:12px;font-size:12px;color:var(--ink-faint,#8898aa);white-space:nowrap}
+/* 工作台里业务页可用宽度 ≈ 窗口 − 268：视图多到要横向滚时，右侧摘要跟着滚会被裁掉，干脆藏掉 */
+@media(max-width:1180px){.ph-meta{display:none}}
+@media(max-width:860px){.ph-views{position:static}}
