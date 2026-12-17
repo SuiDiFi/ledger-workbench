@@ -1629,6 +1629,9 @@ function kqCalMake(idx) {
 }
 /* 考勤状态用词：姓名格里写了这些 = 那台机的人没来 / 没报名字，不是人名（也不进新员工自动录入）。整词相等才算，不做包含 */
 const KQ_STATUS_WORDS = new Set(["旷工", "旷", "请假", "休息", "休班", "加班", "替班", "代班", "顶班", "事假", "病假", "停工", "停产", "放假", "调休", "出差", "培训", "待岗", "辞职", "缺勤", "未到", "离职", "旷离", "开除", "调走"]);
+/* 称呼 / 岗位整词写在姓名格里（报数里「值班长：××」那一行抄进来，姓名格只剩「值班长」）：不是人，更不能当新员工自动录入。
+   线上出勤名单 2026-12 有 2 行名字就是「值班长」，出现满两天就会被自动录进考勤名单。整词相等才算——「孙组长」这种姓 + 岗位的写法照旧留给人看 */
+const KQ_TITLE_WORDS = new Set(["值班长", "值班主任", "大组长", "组长", "班长", "大班长", "助理", "主任", "主管", "工段长", "考勤员", "记录员", "负责人"]);
 function kqCalOne(idx, s, proc, post, dayNames, badWords, postWords) {
   const r = { raw: s, st: "empty", name: "", near: [], why: "" };
   if (!s) return r;
@@ -1641,6 +1644,7 @@ function kqCalOne(idx, s, proc, post, dayNames, badWords, postWords) {
   /* 考勤状态用词（旷工 / 请假 / 休息这一类）出现在姓名格里 = 那台机的人没来或没报名字，不是新员工：
      12-15 线上实例：钢丝圈 D103 主手写了「旷工」，被当成新面孔差点自动录入（意见 #21 演示时用户指出）。 */
   if (KQ_STATUS_WORDS.has(s)) { r.st = "bad"; r.why = "是考勤状态用词，不是姓名"; return r; }
+  if (KQ_TITLE_WORDS.has(s)) { r.st = "bad"; r.why = "是称呼 / 岗位用词，不是姓名"; return r; }
   /* 含工序 / 机台名 / 固定用词的，或者整个就是岗位名、岗位名 + 一个字（主手张）的：不是姓名。
      岗位词不按「包含」判 ——「王主手」这种姓 + 岗位的写法留给人看（会列为新员工） */
   if (badWords.some((w) => w.length >= 2 && (s.includes(w) || w.includes(s))) || (postWords || []).some((w) => w.length >= 2 && (s === w || (s.length === w.length + 1 && s.startsWith(w))))) { r.st = "bad"; r.why = "像是工序 / 岗位用词，不是姓名"; return r; }
