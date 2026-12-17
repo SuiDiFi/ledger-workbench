@@ -14,6 +14,10 @@
    · 「稍后」= 20–30 分钟后再来；「今天不提醒」= 当天不再出现；意见页页头的「喵提醒」开关 = 彻底关掉
    · 这些都记在本机浏览器里、按账号分开（ledger.feedbackPet:<用户名>:off / :day / :shown）
 
+   2026-12-16 起这只猫也是「智能助手」的入口（用户定：悬浮图标就用这只猫）：猫没出场的时候，内容区右下角一直有一个猫头小按钮，
+   点一下在工作台里打开 /assistant（考勤表照片识别）；有识别任务要人处理时带红点数字，正在认的时候外圈转一个小环。
+   猫出场提醒的那段时间猫头收起，气泡右上角另有一个同样的入口。见下面「智能助手的入口」。
+
    能怎么逗它
    · 拖：按住猫拖到内容区任何地方，松手掉到地上弹一下、冒两团灰；拎着来回晃会晕
    · 摸：鼠标在头上或下巴上来回蹭，它会眯眼、冒爱心；点下巴也一样
@@ -70,6 +74,7 @@
   let user = "";                                  // 账号名：开关按它分开记，第一次要用时去问 /api/auth/me
   let counts = { wait: 0, live: 0 };              // 工作台转交来的待办数（原样留着，用来比「是不是变多了」）
   let dueAt = 0, timer = 0;
+  let dock = null;                                 // 智能助手的入口：内容区右下角的猫头小按钮（见下面「智能助手的入口」）
   let showing = false, spot = "", lastSpot = "", shownAt = 0;
   let root = null, unit = null, cat = null, bubble = null, raf = 0, lastT = 0, frozen = false, hovered = false;
   const E = {};                                   // 猫身上各个部位的节点
@@ -198,6 +203,7 @@
     clearFx();
     hovered = false;
     showing = true; lastSpot = spot; shownAt = Date.now();
+    syncDock();                                                         // 猫自己出场了：右下角的猫头先收起
     clearTimeout(timer); timer = 0; dueAt = 0;                         // 走的时候再排下一次
     loop();
   }
@@ -263,6 +269,7 @@
     V.on = false; V.leaving = false; showing = false; V.phase = "";
     if (root) root.classList.remove("is-on", "has-bubble", "is-drag");
     clearFx();
+    syncDock();                                                         // 猫走了：右下角的猫头回来
   }
   function hide() {                                                     // 立刻收掉（待办清零、被关掉）
     releaseDrag();
@@ -880,12 +887,14 @@
         '<div class="fcp-bubble" role="status" aria-live="polite">' +
           '<b class="fcp-title"></b><span class="fcp-line"></span><span class="fcp-item"></span>' +
           '<span class="fcp-acts"><button type="button" class="fcp-go">去看看</button><button type="button" class="fcp-later">稍后</button><button type="button" class="fcp-day">今天不提醒</button></span>' +
+          '<button type="button" class="fcp-ask" title="智能助手" aria-label="打开智能助手"></button>' +   // 气泡角上的智能助手入口（绝对定位，不占气泡的排版）
         '</div>' +
       '</div>';
     (document.body || document.documentElement).appendChild(root);
     unit = root.querySelector(".fcp-unit");
     cat = root.querySelector(".fcp-cat");
     bubble = root.querySelector(".fcp-bubble");
+    root.querySelector(".fcp-ask").innerHTML = '<svg viewBox="0 0 48 40" aria-hidden="true" focusable="false">' + FACE + '</svg>';
     const q = (n) => cat.querySelector(n);
     Object.assign(E, { shadow: root.querySelector(".fcp-shadow"), flip: q(".fcp-flip"), rig: q(".fcp-rig"), body: q(".fcp-body"), head: q(".fcp-head"), face: q(".fcp-face"),
       earL: q(".fcp-ear-l"), earR: q(".fcp-ear-r"), eyeL: q(".fcp-eye-l"), eyeR: q(".fcp-eye-r"), pupL: q(".fcp-pupil-l"), pupR: q(".fcp-pupil-r"),
@@ -900,6 +909,7 @@
       if (typeof HOST.open === "function") HOST.open(u); else location.href = u;
     });
     root.querySelector(".fcp-later").addEventListener("click", () => leave("later"));
+    root.querySelector(".fcp-ask").addEventListener("click", () => { leave("go"); openAssistant(); });
     root.querySelector(".fcp-day").addEventListener("click", () => { try { localStorage.setItem(key("day"), today()); } catch (e) {} leave("day"); });
     root.addEventListener("keydown", (e) => { if (e.key === "Escape") leave("later"); });
     unit.addEventListener("pointerenter", (e) => { if (e.pointerType === "touch") return; hovered = true; S.hoverAt = S.clock; S.stroke = 0; S.lastPt = null; });
@@ -952,7 +962,53 @@
     if (!user || (e.key !== key("off") && e.key !== key("day"))) return;
     if (blocked()) { hide(); return idle(); }
     if (counts.wait + counts.live && !showing && !timer) schedule(T.first);
+    syncDock();                                                         // 「喵提醒」开关切回来了：右下角的猫头跟着回来
   });
+
+  /* ---------- 智能助手的入口（2026-12-16，用户定：悬浮图标就用这只猫） ----------
+     猫自己没出场的时候，内容区右下角一直有一个小小的猫头按钮：点一下在工作台里打开「智能助手」（考勤表照片识别，以后还有别的）。
+     有识别任务要人处理（认不出月份 / 队伍、识别失败）时猫头右上角出红点数字，正在认的时候外圈转一个小环（每分钟看一次 /api/ocr/count）。
+     猫冒出来提醒的那段时间猫头收起，气泡右上角另有一个同样的入口。
+     意见页页头的「喵提醒」关掉 = 猫头也不要（左侧栏里还有「智能助手」）。 */
+  function openAssistant() {
+    if (typeof HOST.open === "function") HOST.open("/assistant"); else location.href = "/assistant";
+  }
+  function syncDock() {
+    if (!dock) return;
+    dock.classList.toggle("is-on", !showing && read("off") !== "1");
+  }
+  async function dockCount() {
+    if (!dock) return;
+    try {
+      const r = await fetch("/api/ocr/count", { cache: "no-store", headers: { Accept: "application/json" } });
+      if (!r.ok) return;
+      const d = await r.json(), n = Number(d && d.attention) || 0;
+      if (n > 0) { dock.dataset.attn = "1"; dock.querySelector(".fcp-dock-badge").textContent = String(Math.min(99, n)); } else delete dock.dataset.attn;
+      if (Number(d && d.running) > 0) dock.dataset.run = "1"; else delete dock.dataset.run;
+    } catch (e) { /* 取不到就当没有，下一轮再看 */ }
+  }
+  function buildDock() {
+    if (dock) return;
+    const st = document.createElement("style");
+    st.id = "fcpDockStyle";
+    st.textContent = DOCK_CSS;
+    document.head.appendChild(st);
+    dock = document.createElement("button");
+    dock.type = "button";
+    dock.className = "fcp-dock";
+    dock.id = "fcpDock";
+    dock.title = "智能助手 · 考勤表照片识别";
+    dock.setAttribute("aria-label", "智能助手");
+    dock.innerHTML = '<svg viewBox="0 0 48 40" aria-hidden="true" focusable="false">' + FACE + '</svg><span class="fcp-dock-badge" aria-hidden="true"></span>';
+    dock.addEventListener("click", openAssistant);
+    (document.body || document.documentElement).appendChild(dock);
+    const set = () => { const d = insets(); dock.style.setProperty("--dir", d.right + "px"); dock.style.setProperty("--dib", d.bottom + "px"); };
+    set();
+    window.addEventListener("resize", set);
+    setInterval(dockCount, 60000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) dockCount(); });
+    dockCount();
+  }
 
   window.LedgerFeedbackPet = {
     count,
@@ -986,9 +1042,11 @@
       clock: Math.round(S.clock), boopIn: Math.round(S.boopUntil - S.clock), pet: +S.pet.toFixed(2), hover: hovered, held: !!drag, vx: Math.round(S.vx), vy: Math.round(S.vy),
       gx: +S.gx.x.toFixed(2), gy: +S.gy.x.toFixed(2), face: +S.face.x.toFixed(2), blink: +S.blinkVal.toFixed(2), blinks: S.blinks, bside: root ? root.dataset.bside : null,
       line: root ? bubble.querySelector(".fcp-line").textContent : "",
+      dock: !!(dock && dock.classList.contains("is-on")), dockAttn: !!(dock && dock.dataset.attn), dockRun: !!(dock && dock.dataset.run),
     }),
   };
   if (typeof HOST.lastCount === "function") { const r = HOST.lastCount(); if (r) count(r); }
+  ensureUser().then(() => { if (read("off") !== "1") buildDock(); });     // 右下角的猫头：知道是谁、没被关掉才出来
 
   /* ---------- 样式 ---------- */
   const CSS = `
@@ -1021,11 +1079,52 @@
 .fcp-later,.fcp-day{background:transparent;color:var(--fcp-soft)}
 .fcp-later:hover,.fcp-day:hover{background:rgba(20,28,50,.07);color:var(--fcp-ink)}
 .fcp-acts button:focus-visible{outline:2px solid var(--fcp-blue);outline-offset:2px}
+.fcp-ask{position:absolute;top:-13px;right:-13px;display:flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;border-radius:50%;border:1px solid var(--fcp-edge);background:var(--fcp-plate);box-shadow:0 4px 12px rgba(15,23,42,.16);cursor:pointer;transition:transform .16s ease}
+.fcp-ask svg{display:block;width:24px;height:20px;overflow:visible}
+.fcp-ask:hover{transform:scale(1.12)}
+.fcp-ask:focus-visible{outline:2px solid var(--fcp-blue);outline-offset:2px}
 @media (max-width:719px){
   .fcp-catbox{transform:scale(.82);transform-origin:50% 100%}
 }
 @media (prefers-reduced-motion:reduce){
   .fcp-bubble{transition:opacity .16s ease}
+}`;
+
+  /* ---------- 右下角的猫头（智能助手的入口）和小气泡角上的那一个：同一张猫脸 ---------- */
+  const FACE =
+    '<g class="fcp-dock-ear fcp-dock-ear-l"><path d="M9 19 L4 2 L20 10 Z" fill="#343b52"/><path d="M10.5 15.5 L8 6.5 L15.5 10.5 Z" fill="#f58aa8"/></g>' +
+    '<g class="fcp-dock-ear fcp-dock-ear-r"><path d="M39 19 L44 2 L28 10 Z" fill="#343b52"/><path d="M37.5 15.5 L40 6.5 L32.5 10.5 Z" fill="#f58aa8"/></g>' +
+    '<ellipse cx="24" cy="25" rx="21" ry="15" fill="#343b52" stroke="rgba(255,255,255,.3)" stroke-width="1.2"/>' +
+    '<ellipse cx="16" cy="24" rx="5.4" ry="6.2" fill="#a9e63c" stroke="#0d1a04" stroke-width="1.2"/><ellipse cx="16" cy="25" rx="2.3" ry="4.2" fill="#0a0c10"/><circle cx="14.6" cy="21.8" r="1.5" fill="#fff"/>' +
+    '<ellipse cx="32" cy="24" rx="5.4" ry="6.2" fill="#a9e63c" stroke="#0d1a04" stroke-width="1.2"/><ellipse cx="32" cy="25" rx="2.3" ry="4.2" fill="#0a0c10"/><circle cx="30.6" cy="21.8" r="1.5" fill="#fff"/>' +
+    '<rect class="fcp-dock-lid fcp-dock-lid-l" x="10" y="17" width="12.2" height="14" fill="#282d40"/>' +
+    '<rect class="fcp-dock-lid fcp-dock-lid-r" x="25.8" y="17" width="12.2" height="14" fill="#282d40"/>' +
+    '<path d="M22.4 31.2 L25.6 31.2 L24 33.2 Z" fill="#ffa3bf"/>' +
+    '<path d="M24 33.2 C24 35.6 22 36.6 20.4 35.4 M24 33.2 C24 35.6 26 36.6 27.6 35.4" fill="none" stroke="#0b0c10" stroke-width="1.2" stroke-linecap="round"/>';
+  const DOCK_CSS = `
+.fcp-dock{position:fixed;right:calc(var(--dir,0px) + 14px);bottom:calc(var(--dib,0px) + 14px);z-index:29;display:none;align-items:center;justify-content:center;width:54px;height:54px;padding:0;border-radius:50%;border:1px solid rgba(20,28,50,.13);background:rgba(255,255,255,.86);box-shadow:0 6px 18px rgba(15,23,42,.16);cursor:pointer;color:inherit;font:inherit;-webkit-tap-highlight-color:transparent;transition:transform .18s ease,box-shadow .18s ease}
+.fcp-dock.is-on{display:flex}
+.fcp-dock:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(15,23,42,.22)}
+.fcp-dock:active{transform:scale(.94)}
+.fcp-dock:focus-visible{outline:2px solid #2563eb;outline-offset:3px}
+.fcp-dock svg{display:block;width:38px;height:32px;overflow:visible}
+.fcp-dock-ear{transform-box:fill-box;transition:transform .22s cubic-bezier(.3,1.6,.5,1)}
+.fcp-dock-ear-l{transform-origin:80% 90%}
+.fcp-dock-ear-r{transform-origin:20% 90%}
+.fcp-dock:hover .fcp-dock-ear-l{transform:rotate(-10deg)}
+.fcp-dock:hover .fcp-dock-ear-r{transform:rotate(10deg)}
+.fcp-dock-lid{transform-box:fill-box;transform-origin:50% 0;transform:scaleY(0);animation:fcp-blink 5.6s ease-in-out infinite}
+.fcp-dock-lid-r{animation-delay:.05s}
+@keyframes fcp-blink{0%,93.5%,100%{transform:scaleY(0)}95.5%,97%{transform:scaleY(1)}}
+.fcp-dock-badge{position:absolute;top:-3px;right:-3px;display:none;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#e5484d;color:#fff;font:700 11px/19px "Microsoft YaHei","PingFang SC",system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px #fff;pointer-events:none}
+.fcp-dock[data-attn] .fcp-dock-badge{display:block}
+.fcp-dock[data-run]::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid rgba(37,99,235,.18);border-top-color:#2563eb;animation:fcp-spin 1.1s linear infinite;pointer-events:none}
+@keyframes fcp-spin{to{transform:rotate(360deg)}}
+[data-theme="dark"] .fcp-dock{background:rgba(36,40,56,.86);border-color:rgba(255,255,255,.16)}
+[data-theme="dark"] .fcp-dock-badge{box-shadow:0 0 0 2px #242838}
+@media (prefers-reduced-motion:reduce){
+  .fcp-dock-lid{animation:none}
+  .fcp-dock[data-run]::after{animation-duration:4s}
 }`;
 
   /* ---------- 猫（自己画的；画布 200 × 182，脚底贴着下边缘）----------

@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+</script>
+<meta name="referrer" content="same-origin">
+<title>智能助手</title>
+<link rel="stylesheet" href="/assets/v2-theme.css">
+<style>
+/* ============================================================
+   智能助手 · 考勤识别（/assistant）
+   ------------------------------------------------------------
+   上传手写考勤表照片 → 看识别任务的进度和结果 → 认不出月份 / 队伍的任务
+   在这里选一下、接着识别。识别完直接写入考勤统计；拿不准的格子带原图，
+   去考勤统计里校准。
+   设计取值（颜色、字色、圆角、阴影、材质、字体、浅色 + 深色）都在 /assets/v2-theme.css，
+   这里只写本页的布局和控件；控件写法与 /feedback、/wms-v2 同一套（玻璃胶囊按钮、
+   凹槽里的分段控件、玻璃面卡片）。数据都在服务端（/api/ocr/*），本页只负责画和收。
+   ============================================================ */
+
+/* ---------- 1. 本页的布局尺寸 ---------- */
+:root {
+  --page-px: 24px;          /* 页面左右留白 */
+  --page-max: 1200px;       /* 内容最宽 */
+  --as-p: 13px;             /* 卡片内边距：跟着外观设置里的「表格密度」走 */
+}
+html[data-density="compact"] { --as-p: 9px; }
+html[data-density="comfy"] { --as-p: 17px; }
+html.as-in-shell { --page-px: 18px; }
+/* 浅色下的红字：主题的 --red-text 压在浅红底上不够 4.5:1，换更深一档；深色下主题的红本来就够 */
+:root { --as-red-ink: #b02a22; }
+:root[data-theme="dark"] { --as-red-ink: var(--red-text); }
+
+/* ---------- 2. 基础 ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body.as {
+  min-width: 320px;
+  color: var(--ink); background: var(--canvas);
+  font-family: var(--font-sans); font-size: 13px; line-height: 1.6;
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility;
+}
+/* 画布：两团静态的极淡漫射光，固定在视口上不随内容滚动 */
+body.as::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(55% 45% at 92% 0%, var(--ambient-a), transparent 70%),
+    radial-gradient(45% 40% at 20% 100%, var(--ambient-b), transparent 70%);
+}
+.as :where(button, input, select, textarea) { font: inherit; color: inherit; }
+.as :where(button) { cursor: pointer; }
+.as :where(button:disabled) { cursor: not-allowed; opacity: .5; }
+.as [hidden] { display: none !important; }
+.as :where(.as-btn, .as-upx, .as-drop, .as-seg > button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.as svg { width: 16px; height: 16px; flex: none; }
+/* 独立打开时，页头有「返回工作台」按钮；桥接脚本在左边缘加的那条书签这里不要 */
+.as #__ledger_floating_home { display: none !important; }
+
+/* ---------- 3. 控件（与 /feedback、/wms-v2 同一套写法） ---------- */
+.as-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 34px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 10px;
+  background: var(--pill-bg); box-shadow: var(--e1), var(--edge-strong);
+  font-size: 13px; font-weight: 620; white-space: nowrap; flex: none; user-select: none; text-decoration: none;
+  transition: background .2s ease, border-color .2s ease, box-shadow .2s ease, color .2s ease;
+}
+.as-btn:hover { border-color: rgba(var(--shade), .2); }
+.as-btn:active { background: var(--press-bg); box-shadow: var(--edge); }
+.as-btn.is-primary { border-color: transparent; background: var(--blue); color: var(--on-blue); box-shadow: var(--e-accent); }
+.as-btn.is-primary:hover { background: var(--blue-hover); }
+.as-btn.is-ghost { border-color: transparent; background: none; box-shadow: none; color: var(--ink-muted); }
+.as-btn.is-ghost:hover { background: var(--hover-bg); color: var(--ink); }
+.as-btn.is-sm { height: 30px; padding: 0 12px; border-radius: 9px; font-size: 12.5px; }
+.as-input {
+  height: 34px; padding: 0 10px; border-radius: 10px; max-width: 100%;
+  border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink);
+  font-size: 13px; font-weight: 620; font-variant-numeric: tabular-nums;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.as-input::placeholder { color: var(--ink-faint); font-weight: 500; }
+.as-input:hover { border-color: rgba(var(--shade), .2); }
+.as-input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); outline: 0; }
+/* 下拉：箭头用边线画，颜色跟着主题走 */
+.as-selwrap { position: relative; display: inline-flex; min-width: 0; }
+.as-select {
+  appearance: none; -webkit-appearance: none; height: 34px; padding: 0 30px 0 10px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink); font-size: 13px; max-width: 100%;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.as-select:hover { border-color: rgba(var(--shade), .2); }
+.as-select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); outline: 0; }
+.as-selwrap::after {
+  content: ""; position: absolute; right: 12px; top: 13px; width: 7px; height: 7px; pointer-events: none;
+  border-right: 1.6px solid var(--ink-soft); border-bottom: 1.6px solid var(--ink-soft); transform: rotate(45deg);
+}
+.as-seg {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 12px; max-width: 100%;
+  border: 1px solid var(--glass-line-soft); background: var(--groove-bg); box-shadow: var(--groove-inset);
+}
+.as-seg > button {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 9px;
+  border: 1px solid transparent; background: none; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); white-space: nowrap;
+  transition: color .15s ease, background .15s ease, box-shadow .2s ease;
+}
+.as-seg > button:hover { color: var(--ink); }
+.as-seg > button.on { color: var(--ink); font-weight: 650; background: var(--pill-bg); border-color: var(--glass-line); box-shadow: var(--e1), var(--edge-strong), var(--pill-inset); }
+.as-cnt {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px;
+  font-family: var(--font-mono); font-size: 12px; font-weight: 650; color: var(--ink-soft); background: rgba(var(--shade), .07);
+}
+.as-cnt.is-hot { color: var(--as-red-ink); background: var(--red-soft); }
+.as-seg > button.on .as-cnt { background: rgba(var(--shade), .1); }
+/* 标签：进行中用紫、要人处理用琥珀、失败用红、已写入用绿 */
+.as-tag {
+  display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px; flex: none;
+  font-size: 12px; font-weight: 650; white-space: nowrap; color: var(--ink-soft); background: rgba(var(--shade), .07);
+}
+.as-tag.is-doing { color: var(--violet-text); background: var(--violet-soft); }
+.as-tag.is-wait { color: var(--amber-text); background: var(--amber-soft); }
+.as-tag.is-bug { color: var(--as-red-ink); background: var(--red-soft); }
+.as-tag.is-live { color: var(--ink); font-weight: 680; background: var(--lime-soft); }
+
+/* ---------- 4. 外壳：页头 → 滚动的主区 ---------- */
+.as-app { display: flex; flex-direction: column; height: 100dvh; }
+.as-top {
+  position: relative; z-index: 20; flex: none;
+  display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+  padding: 12px max(var(--page-px), calc((100% - var(--page-max)) / 2 + var(--page-px)));
+  border-bottom: 1px solid var(--line); background: var(--rail-bg);
+  backdrop-filter: blur(22px) saturate(1.18); -webkit-backdrop-filter: blur(22px) saturate(1.18);
+}
+.as-brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.as-brand-mark {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 34px; height: 34px; border-radius: var(--r-sm); color: var(--plate-ink); background: var(--plate-bg);
+  box-shadow: var(--e1), inset 0 1px 0 var(--plate-line);
+}
+.as-brand-mark svg { width: 17px; height: 17px; }
+.as-brand-txt { display: flex; flex-direction: column; min-width: 0; }
+.as-brand-txt b { font-size: 15px; font-weight: 720; line-height: 1.25; letter-spacing: -.01em; white-space: nowrap; }
+.as-brand-txt small { font-size: 12px; line-height: 1.4; color: var(--ink-soft); white-space: normal; }
+/* 外壳的侧栏里已经有名字，内嵌时只留图标（与 /feedback 一致） */
+html.as-in-shell .as-brand-txt { display: none; }
+.as-back { display: inline-flex; }
+html.as-in-shell .as-back { display: none; }
+.as-sp { flex: 1 1 0; min-width: 0; }
+.as-main {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 16px max(var(--page-px), calc((100% - var(--page-max)) / 2 + var(--page-px))) 28px;
+  scrollbar-width: thin; scrollbar-color: rgba(var(--shade), .2) transparent;
+}
+.as-main::-webkit-scrollbar { width: 8px; }
+.as-main::-webkit-scrollbar-thumb { border-radius: 999px; background: rgba(var(--shade), .16); border: 2px solid transparent; background-clip: padding-box; }
+
+/* ---------- 5. 顶上的横幅、上传卡片、接口状态 ---------- */
+.as-banner {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 14px;
+  border-radius: var(--r-sm); font-size: 13px; font-weight: 650; color: var(--amber-text); background: var(--amber-soft);
+}
+.as-card {
+  margin-bottom: 14px; padding: var(--as-p) 16px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--e1), var(--edge);
+}
+.as-drop {
+  display: flex; align-items: center; justify-content: center; gap: 14px; padding: 22px 16px;
+  border: 1.5px dashed var(--tick-strong); border-radius: var(--r-sm); background: var(--hover-bg);
+  color: var(--ink-soft); cursor: pointer; text-align: left;
+  transition: border-color .15s ease, background .15s ease;
+}
+.as-drop:hover { border-color: rgba(var(--shade), .3); }
+.as-drop.over { border-color: var(--blue); background: var(--blue-soft); }
+.as-drop.disabled { opacity: .55; pointer-events: none; }
+.as-drop-ico { color: var(--ink-faint); }
+.as-drop-ico svg { width: 22px; height: 22px; }
+.as-drop-main b { display: block; font-size: 13.5px; font-weight: 680; color: var(--ink); }
+.as-drop-main small { display: block; margin-top: 3px; font-size: 12px; color: var(--ink-faint); }
+.as-uprows { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.as-uprows:empty { display: none; }
+.as-uprow { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 9px; background: var(--hover-bg); font-size: 12.5px; }
+.as-uprow.is-error { background: var(--red-soft); }
+.as-upname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 620; }
+.as-upsize { flex: none; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.as-upstate { flex: none; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.as-upstate.is-err { color: var(--as-red-ink); font-weight: 650; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-upx {
+  flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 50%; color: var(--ink-soft); background: var(--press-bg);
+}
+.as-upx:hover { color: var(--ink); }
+.as-upx svg { width: 11px; height: 11px; }
+.as-note { margin: 10px 2px 0; font-size: 12px; color: var(--ink-faint); }
+.as-ronote { padding: 14px 4px; text-align: center; font-size: 13px; color: var(--ink-soft); }
+/* 接口状态：一行小标签（非管理员的只读一份；管理员用下面的「识别接口」设置卡） */
+.as-provs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.as-prov {
+  display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 999px;
+  font-size: 12px; color: var(--ink-soft); background: rgba(var(--shade), .06); border: 1px solid var(--line-strong);
+}
+.as-prov b { font-weight: 680; color: var(--ink); }
+.as-prov-model { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-faint); }
+.as-prov i { font-style: normal; font-weight: 650; }
+.as-prov.is-on i { color: var(--leaf-text); }
+.as-prov.is-off { opacity: .62; }
+.as-prov.is-off i { color: var(--ink-faint); }
+.as-prov em { font-style: normal; font-weight: 620; color: var(--blue-text); }
+/* 识别接口设置卡（管理员）：每家一行，填 key / 模型 / 地址，选主识别、第二遍，测一下；
+   平时折起来只留一行摘要，不挡下面的任务。只用主题变量，不新造颜色。 */
+.as-setcard { padding: 0; }
+.as-setcard > details { padding: var(--as-p) 16px; }
+.as-setcard > details > summary {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  cursor: pointer; list-style: none; user-select: none;
+}
+.as-setcard > details > summary::-webkit-details-marker { display: none; }
+.as-setsum { flex: none; font-size: 13.5px; font-weight: 680; }
+.as-setsuminfo { flex: 1; min-width: 180px; font-size: 12px; color: var(--ink-faint); overflow-wrap: anywhere; }
+.as-setchev { flex: none; width: 8px; height: 8px; border-right: 1.7px solid var(--ink-soft); border-bottom: 1.7px solid var(--ink-soft); transform: rotate(45deg); transition: transform .15s ease; }
+.as-setcard > details[open] > summary .as-setchev { transform: rotate(-135deg); }
+.as-setrows { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.as-setrow {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--hover-bg);
+}
+.as-setline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.as-setname { flex: none; font-size: 13px; font-weight: 680; }
+.as-setstat { font-size: 12px; color: var(--ink-faint); overflow-wrap: anywhere; }
+.as-setstat.is-on { color: var(--leaf-text); font-weight: 620; }
+.as-setroles { margin-left: auto; }
+.as-setfields { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.as-setfield { display: flex; align-items: center; gap: 6px; flex: 1 1 190px; min-width: 0; }
+.as-setfield.is-base { flex: 1 1 100%; }
+.as-setlab { flex: none; min-width: 56px; font-size: 12px; color: var(--ink-faint); }
+.as-setfield .as-input { flex: 1 1 110px; width: auto; min-width: 0; }
+.as-setadv summary { width: fit-content; cursor: pointer; list-style: none; user-select: none; font-size: 12.5px; font-weight: 620; color: var(--ink-soft); }
+.as-setadv summary::-webkit-details-marker { display: none; }
+.as-setadv summary::before { content: "▸"; margin-right: 5px; font-size: 11px; color: var(--ink-faint); }
+.as-setadv[open] summary { color: var(--ink); }
+.as-setadv[open] summary::before { content: "▾"; }
+.as-setadv .as-setfield { margin-top: 8px; }
+.as-setresult { font-size: 12.5px; line-height: 1.55; color: var(--ink-soft); overflow-wrap: anywhere; }
+.as-setresult.is-err { color: var(--as-red-ink); font-weight: 650; }
+.as-seterr {
+  margin-top: 10px; padding: 8px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 650;
+  color: var(--as-red-ink); background: var(--red-soft); overflow-wrap: anywhere;
+}
+.as-setfoot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.as-setfoothint { flex: 1; min-width: 150px; font-size: 12px; color: var(--ink-faint); }
+
+/* ---------- 6. 任务列表 ---------- */
+.as-listbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.as-listbar .as-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.as-listbar .as-seg::-webkit-scrollbar { display: none; }
+#list { display: flex; flex-direction: column; gap: 10px; }
+.as-job {
+  border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--e1), var(--edge);
+  transition: border-color .15s ease, box-shadow .2s ease;
+}
+.as-job:hover { border-color: rgba(var(--shade), .2); }
+.as-jobline { display: flex; gap: 12px; padding: 12px 14px; cursor: pointer; }
+.as-thumb {
+  flex: none; width: 80px; height: 56px; border-radius: 9px; border: 1px solid var(--line-strong);
+  background: var(--groove-bg); object-fit: cover;
+}
+.as-jobmain { flex: 1; min-width: 0; }
+.as-row1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.as-fname { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 680; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-row2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; font-size: 12px; color: var(--ink-faint); }
+.as-sep { display: inline-block; width: 3px; height: 3px; border-radius: 50%; background: var(--tick-strong); }
+.as-prog { display: flex; align-items: center; gap: 10px; margin-top: 9px; }
+.as-progbar { flex: 1; min-width: 60px; height: 6px; border-radius: 999px; background: var(--groove-bg); box-shadow: var(--groove-inset); overflow: hidden; }
+.as-progbar i { display: block; height: 100%; border-radius: 999px; background: var(--blue); transition: width .4s var(--ease-settle); }
+.as-progtxt { flex: none; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.as-res { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 9px; font-size: 12.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.as-err { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 9px; font-size: 12.5px; color: var(--as-red-ink); }
+.as-errmsg { flex: 1; min-width: 140px; overflow-wrap: anywhere; font-weight: 650; }
+
+/* ---------- 7. 问题卡（认不出月份 / 队伍） ---------- */
+.as-qcard {
+  margin: 2px 14px 14px 106px; padding: 12px 14px; border-radius: var(--r-sm);
+  border: 1px solid color-mix(in srgb, var(--amber-text) 26%, var(--line-strong));
+  background: color-mix(in srgb, var(--amber-soft) 42%, var(--surface-solid));
+}
+.as-qtext { font-size: 13px; font-weight: 650; color: var(--ink); }
+.as-qcrop {
+  display: block; width: 100%; max-height: 170px; object-fit: contain; margin-top: 9px;
+  border: 1px solid var(--line-strong); border-radius: 8px; background: var(--groove-bg);
+}
+.as-qopts { display: flex; flex-wrap: wrap; margin-top: 10px; }
+.as-qguess { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.as-qform { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.as-qform .as-input { width: 130px; }
+.as-qhint { margin-top: 7px; font-size: 12px; line-height: 1.55; color: var(--ink-faint); }
+.as-qremember { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); cursor: pointer; }
+.as-qremember input { margin: 0; accent-color: var(--blue); }
+.as-qfoot { display: flex; justify-content: flex-end; margin-top: 10px; }
+
+/* ---------- 8. 任务详情（点行展开） ---------- */
+.as-detail { margin: 0 14px 14px; padding-top: 12px; border-top: 1px dashed var(--line-strong); }
+.as-dloading { padding: 10px 2px; font-size: 12.5px; color: var(--ink-faint); }
+.as-dgrid { display: grid; grid-template-columns: minmax(0, 58fr) minmax(250px, 42fr); gap: 14px; }
+.as-dimg {
+  min-width: 0; overflow: auto; max-height: 560px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--groove-bg);
+  scrollbar-width: thin; scrollbar-color: rgba(var(--shade), .2) transparent;
+}
+.as-page { position: relative; }
+.as-page > img { display: block; width: 100%; }
+/* 红色网格线：按服务端给的格子坐标按百分比画，图缩放线跟着缩 */
+.as-gl { position: absolute; z-index: 2; pointer-events: none; }
+.as-gl-h { left: 0; right: 0; height: 1px; background: color-mix(in srgb, var(--red) 42%, transparent); }
+.as-gl-v { top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--red) 42%, transparent); }
+.as-rowlab {
+  position: absolute; z-index: 3; transform: translate(-135%, -50%); pointer-events: none;
+  padding: 0 3px; border-radius: 4px; font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+  color: var(--as-red-ink); background: color-mix(in srgb, var(--surface-solid) 78%, transparent);
+}
+.as-dcell {
+  position: absolute; z-index: 1; border-radius: 2px; pointer-events: none;
+  background: color-mix(in srgb, var(--amber-text) 30%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-text) 45%, transparent);
+}
+.as-dside { min-width: 0; overflow: auto; max-height: 560px; scrollbar-width: thin; scrollbar-color: rgba(var(--shade), .2) transparent; }
+.as-people { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.as-people th {
+  position: sticky; top: 0; z-index: 1; text-align: left; padding: 4px 8px;
+  font-size: 11.5px; font-weight: 650; color: var(--ink-faint); background: var(--surface-solid);
+  border-bottom: 1px solid var(--line-strong); white-space: nowrap;
+}
+.as-people td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.as-people .num { text-align: right; }
+.as-people td.is-none { color: var(--as-red-ink); font-weight: 650; }
+.as-arrow { color: var(--ink-faint); }
+.as-dtag {
+  display: inline-flex; align-items: center; margin: 0 2px; padding: 0 6px; height: 17px; border-radius: 6px;
+  font-size: 11px; font-weight: 700; color: var(--amber-text); background: var(--amber-soft);
+}
+.as-dtag.is-name { color: var(--as-red-ink); background: var(--red-soft); }
+.as-doubts { white-space: nowrap; }
+.as-dempty2 { padding: 14px 4px; font-size: 12.5px; color: var(--ink-faint); }
+.as-logs { margin-top: 10px; }
+.as-logs summary { cursor: pointer; width: fit-content; font-size: 12.5px; font-weight: 620; color: var(--ink-soft); }
+.as-logs pre {
+  margin: 8px 0 0; padding: 10px 12px; border-radius: 9px; background: var(--groove-bg);
+  font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6; color: var(--ink-soft);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto;
+}
+
+/* 名单待改：任务详情里的一张小表——名单里登记的 工程 / 班组和这张表不一样的人，三份证据并排（这张表 / 每日出勤名单 / 上月名单），勾着改 */
+.as-fix { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line-strong); }
+.as-fixhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; font-size: 12.5px; font-weight: 680; }
+.as-fixhead .as-btn { margin-left: auto; }
+.as-fixdone { font-size: 12px; font-weight: 620; color: var(--ink-faint); }
+.as-fixtable { font-size: 12.5px; }
+.as-fixtable th, .as-fixtable td { padding: 5px 8px; white-space: nowrap; }
+.as-fixtable th:first-child, .as-fixtable td:first-child { padding-left: 0; }
+.as-fixtable td:last-child { white-space: normal; min-width: 52px; }
+.as-fixname { font-weight: 680; }
+.as-fixdim { font-weight: 400; color: var(--ink-faint); }
+.as-fix input[type="checkbox"] { margin: 0; accent-color: var(--blue); }
+.as-fixcnt { font-weight: 680; color: var(--amber-text); }
+.as-dtag.is-fix { color: var(--leaf-text); background: rgba(var(--shade), .06); }
+.as-dtag.is-keep { color: var(--ink-soft); background: rgba(var(--shade), .06); }
+.as-fixhint { margin-top: 6px; font-size: 12px; line-height: 1.55; color: var(--ink-faint); }
+
+/* ---------- 9. 空态、提示 ---------- */
+.as-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 48px 20px; text-align: center; color: var(--ink-soft); font-size: 13px; }
+.as-empty svg { width: 28px; height: 28px; color: var(--ink-faint); }
+.as-empty p { margin: 0; }
+.as-toast {
+  position: fixed; left: 50%; bottom: 30px; z-index: 80; max-width: min(92vw, 560px); padding: 9px 16px; border-radius: 999px;
+  background: var(--plate-bg); color: var(--plate-ink); font-size: 13px; line-height: 1.5; box-shadow: var(--e2);
+  opacity: 0; pointer-events: none; transform: translate(-50%, 10px); transition: opacity .2s ease, transform .2s ease;
+}
+.as-toast.on { opacity: 1; transform: translate(-50%, 0); }
+.as-toast.is-err { background: var(--surface-solid); color: var(--as-red-ink); box-shadow: var(--e1), var(--float-inset), inset 0 0 0 1px color-mix(in srgb, var(--red-text) 30%, transparent); }
+
+/* ---------- 10. 窄屏：详情从左右改上下 ---------- */
+@media (max-width: 899px) {
+  .as-dgrid { grid-template-columns: minmax(0, 1fr); }
+  .as-dimg { max-height: 420px; }
+  .as-dside { max-height: none; overflow: visible; }
+  .as-qcard { margin-left: 14px; }
+  .as-fixtable th, .as-fixtable td { white-space: normal; }   /* 窄屏放不下一行：名单待改的格子允许折行 */
+}
+@media (max-width: 719px) {
+  :root { --page-px: 16px; }
+  .as-jobline { padding: 10px 12px; }
+  .as-thumb { width: 64px; height: 48px; }
+  .as-qcard, .as-detail { margin-left: 12px; margin-right: 12px; }
+  .as-qform .as-input { width: 110px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .as *, .as *::before, .as *::after { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body class="as">
+<div class="as-app">
+  <header class="as-top">
+    <div class="as-brand">
+      <span class="as-brand-mark" id="brandMark" aria-hidden="true"></span>
+      <span class="as-brand-txt"><b>智能助手</b><small>考勤表照片自动识别并写入考勤统计；拿不准的格子带原图，去考勤统计里校准</small></span>
+    </div>
+    <a class="as-btn is-ghost as-back" id="backHome" href="/">返回工作台</a>
+    <span class="as-sp"></span>
+    <div class="as-seg" id="pageTabs" role="tablist" aria-label="助手功能">
+      <button type="button" role="tab" class="on" aria-selected="true">考勤识别</button>
+      <button type="button" role="tab" aria-selected="false" disabled title="以后开放">对话</button>
+    </div>
+  </header>
+  <main class="as-main" id="main">
+    <div class="as-banner" id="banner" hidden></div>
+    <section class="as-card" id="uploadCard">
+      <div class="as-drop" id="dropZone" tabindex="0" role="button" aria-label="选择考勤表照片">
+        <span class="as-drop-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15.5-3.9-3.9a1.6 1.6 0 0 0-2.2 0L6 20.5"/></svg></span>
+        <span class="as-drop-main"><b>把考勤表照片拖到这里，或点这里选择</b><small id="dropHint">JPG / PNG，单张不超过 12 MB，可以一次选多张</small></span>
+      </div>
+      <div class="as-uprows" id="upRows"></div>
+      <p class="as-note">识别完直接写入考勤统计。认不出月份或队伍的任务会停在这里等你选。</p>
+    </section>
+    <section class="as-provs" id="provRow" hidden></section>
+    <section class="as-card as-setcard" id="provCard" hidden>
+      <details id="provDetail">
+        <summary>
+          <span class="as-setsum">识别接口</span>
+          <span class="as-setsuminfo" id="provSummary"></span>
+          <span class="as-setchev" aria-hidden="true"></span>
+        </summary>
+        <div class="as-setrows" id="provRows"></div>
+        <div class="as-seterr" id="provErr" hidden></div>
+        <div class="as-setfoot">
+          <span class="as-setfoothint">key 只存在服务器上，页面和日志里都不留；填过的格子留空就是不改。</span>
+          <button type="button" class="as-btn is-primary is-sm" id="provSave">保存</button>
+        </div>
+      </details>
+    </section>
+    <div class="as-listbar"><div class="as-seg" id="filters" role="tablist" aria-label="按状态筛选"></div></div>
+    <div id="list"><div class="as-empty"><p>读取中…</p></div></div>
+  </main>
+</div>
+<div class="as-toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="filePick" accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple hidden>
+<script src="/assets/v2-appearance.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  /* ===== 智能助手 · 考勤识别 =====
+     数据都在服务端（/api/ocr/*），这里只做四件事：
+       1. 收照片：选 / 拖进来，逐张上传（一次一个请求），失败的原地红字；
+       2. 任务列表：按状态筛选，进行中的每 1.5 秒刷新、空闲时 15 秒，切回前台立刻刷；
+       3. 问题卡：认不出月份 / 队伍的任务停在这里等人选，选完接着识别；
+       4. 任务详情：点行展开，左边整页图 + 红色网格线 + 存疑格子涂橙，右边人员表和日志。
+     用户能看到什么由服务端的 config 说了算（can.upload / can.answer / can.admin）。 */
+
+  const IN_SHELL = (function () {
+    try { return window.self !== window.top && window.top.location.origin === window.location.origin; }
+    catch (e) { return false; }
+  })();
+  if (IN_SHELL) document.documentElement.classList.add("as-in-shell");
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.prototype.slice.call((root || document).querySelectorAll(sel));
+  const el = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const PATHS = {
+    scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8.5h10"/><path d="M7 12h10"/><path d="M7 15.5h6"/>',
+    back: '<path d="m15 18-6-6 6-6"/>',
+    close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  };
+  const ico = (name) => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (PATHS[name] || "") + "</svg>";
+
+  const STATE_LABEL = { queued: "排队中", running: "识别中", need_month: "认不出月份", need_team: "认不出队伍", failed: "识别失败", canceled: "已取消", done: "已写入" };
+  const STATE_CLS = { queued: "", running: "is-doing", need_month: "is-wait", need_team: "is-wait", failed: "is-bug", canceled: "", done: "is-live" };
+  const MATCH_LABEL = { exact: "名单里有", fuzzy: "认字对上", "new": "新员工", none: "没对上" };
+  const FILTERS = [["all", "全部"], ["running", "进行中"], ["attention", "待我处理"], ["done", "已写入"], ["other", "其它"]];
+
+  const S = {
+    me: null, cfg: null, jobs: [], filter: "all", expanded: new Set(),
+    full: new Map(),           // id -> { job, marker }：展开详情用的完整任务
+    uploads: [], queue: [], uploading: false, upSeq: 0,
+    fixOff: new Map(),         // id -> 没勾的姓名（名单待改里手动取消勾选的；详情重画时保持）
+    busy: false, again: false, pollTimer: 0, errStreak: 0, recentAct: 0,
+  };
+  const rowEls = new Map();      // id -> { el, sig }：列表行按「内容签名」增量重画，问题卡展开时别的行刷新动不了它
+  const detailSig = new Map();   // id -> 最后一画详情的签名
+  const fullBusy = new Set();
+
+  /* ---------- 小工具 ---------- */
+  async function api(path, body, method) {
+    const opt = { method: method || (body === undefined ? "GET" : "POST"), headers: {} };
+    if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+    const r = await fetch(path, opt);
+    let d = null;
+    try { d = await r.json(); } catch (e) {}
+    if (!r.ok || !d || d.ok === false) throw new Error((d && d.error) || "请求没有成功（" + r.status + "）");
+    return d;
+  }
+  let toastT = 0;
+  function toast(msg, isErr, ms) {
+    const t = el("toast");
+    t.textContent = msg || "";
+    t.classList.toggle("is-err", Boolean(isErr));
+    t.classList.add("on");
+    clearTimeout(toastT);
+    toastT = setTimeout(() => t.classList.remove("on"), ms || (isErr ? 4200 : 2400));
+  }
+  const p2 = (n) => String(n).padStart(2, "0");
+  function fmtDT(ts) {
+    const d = new Date(Number(ts) || 0), n = new Date();
+    const md = p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
+    return d.getFullYear() === n.getFullYear() ? md : d.getFullYear() + "-" + md;
+  }
+  function fmtFull(ts) {
+    const d = new Date(Number(ts) || 0);
+    return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
+  }
+  function fmtSize(n) { return n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB"; }
+  const fmtTeam = (t) => (t ? [t.grp, t.gongcheng, t.banzu].filter(Boolean).join(" ") : "");   // 队伍 · 工程 · 班组，和名单里的写法一个顺序
+  const canUpload = () => Boolean(S.cfg && S.cfg.can && S.cfg.can.upload);
+  const canAnswer = () => Boolean(S.cfg && S.cfg.can && S.cfg.can.answer);
+  const isAdmin = () => Boolean(S.cfg && S.cfg.can && S.cfg.can.admin);
+  const maxMb = () => (S.cfg && S.cfg.maxMb) || 12;
+
+  /* ---------- 启动 ---------- */
+  async function boot() {
+    try {
+      const a = await api("/api/auth/me"), b = await api("/api/ocr/config");
+      S.me = a.user; S.cfg = b;
+    } catch (e) {
+      el("list").innerHTML = '<div class="as-empty">' + ico("alert") + "<p>" + esc(e.message || "读取失败") + '</p><button type="button" class="as-btn" id="bootRetry">重试</button></div>';
+      return;
+    }
+    paintStatic();
+    bind();
+    renderFilters();
+    tick(true);
+  }
+  function paintBanner() {
+    const provs = (S.cfg && S.cfg.providers) || [];
+    const none = !provs.some((p) => p.configured);
+    el("banner").hidden = !none;
+    if (none) el("banner").innerHTML = ico("alert") + "<span>还没有配置识别接口，请联系管理员</span>";
+    const dz = el("dropZone");
+    if (dz) dz.classList.toggle("disabled", none && canUpload());
+  }
+  function paintStatic() {
+    el("brandMark").innerHTML = ico("scan");
+    el("backHome").innerHTML = ico("back") + "返回工作台";
+    paintBanner();
+    const provs = (S.cfg && S.cfg.providers) || [];
+    // 接口状态：非管理员给一行只读的小标签；管理员换成「识别接口」设置卡（同样的信息，还能改）
+    if (!isAdmin()) {
+      el("provRow").hidden = !provs.length;
+      el("provRow").innerHTML = provs.map((p) => {
+        const roleTxt = [p.role === "primary" ? "主识别" : "", p.role === "verify" ? "复核" : ""].filter(Boolean).join(" · ");
+        return '<span class="as-prov' + (p.configured ? " is-on" : " is-off") + '"><b>' + esc(p.name) + "</b>" +
+          (p.model ? '<span class="as-prov-model">' + esc(p.model) + "</span>" : "") +
+          "<i>" + (p.configured ? "已配置" : "未配置") + "</i>" + (roleTxt ? "<em>" + roleTxt + "</em>" : "") + "</span>";
+      }).join("");
+      el("provCard").hidden = true;
+    } else {
+      el("provRow").hidden = true;
+      provPaint();
+    }
+    if (!canUpload()) {
+      el("uploadCard").innerHTML = '<div class="as-ronote">只读账号只能看识别任务</div>';
+      return;
+    }
+    el("dropHint").textContent = "JPG / PNG / WebP，单张不超过 " + maxMb() + " MB，可以一次选多张";
+  }
+  function bind() {
+    const dz = el("dropZone");
+    if (dz) {
+      dz.addEventListener("click", () => { if (!dz.classList.contains("disabled")) el("filePick").click(); });
+      dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); dz.click(); } });
+      ["dragenter", "dragover"].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); if (!dz.classList.contains("disabled")) dz.classList.add("over"); }));
+      ["dragleave", "drop"].forEach((t) => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.remove("over"); }));
+      dz.addEventListener("drop", (e) => { if (!dz.classList.contains("disabled")) queueFiles(e.dataTransfer && e.dataTransfer.files); });
+    }
+    el("filePick").addEventListener("change", (e) => { queueFiles(e.target.files); e.target.value = ""; });
+    const upBox = el("upRows");
+    if (upBox) upBox.addEventListener("click", (e) => {
+      const x = e.target.closest("[data-upx]");
+      if (!x) return;
+      const key = Number(x.dataset.upx);
+      const row = S.uploads.find((r) => r.key === key);
+      if (row && row.rmT) clearTimeout(row.rmT);
+      S.uploads = S.uploads.filter((r) => r.key !== key);
+      renderUploads();
+    });
+    el("filters").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-filter]");
+      if (!b || b.dataset.filter === S.filter) return;
+      S.filter = b.dataset.filter;
+      renderFilters();
+      renderList();
+    });
+    el("list").addEventListener("click", (e) => {
+      if (!S.cfg && e.target.closest("#bootRetry")) { boot(); return; }
+      const g = e.target.closest("[data-guess]");
+      if (g) { e.stopPropagation(); fillGuess(g); return; }
+      const mo = e.target.closest("[data-month]");
+      if (mo) {
+        e.stopPropagation();
+        $$("[data-month]", mo.closest(".as-qopts")).forEach((b) => b.classList.toggle("on", b === mo));
+        return;
+      }
+      const a = e.target.closest("[data-act]");
+      if (a && !a.disabled) { e.stopPropagation(); act(a); return; }
+      if (e.target.closest("a, button, input, select, label")) return;
+      if (e.target.closest(".as-qcard, .as-detail")) return;
+      const line = e.target.closest(".as-jobline");
+      if (line) toggleExpand(Number(line.closest(".as-job").dataset.id));
+    });
+    el("list").addEventListener("change", (e) => {
+      const fx = e.target.closest("[data-fixname]");
+      if (fx) {   // 名单待改里取消勾选 / 重新勾上的记下来，详情重画时保持
+        const id2 = Number((fx.closest(".as-job") || {}).dataset ? fx.closest(".as-job").dataset.id : 0);
+        const off = S.fixOff.get(id2) || new Set();
+        if (fx.checked) off.delete(fx.value); else off.add(fx.value);
+        if (off.size) S.fixOff.set(id2, off); else S.fixOff.delete(id2);
+        return;
+      }
+      const sel = e.target.closest("[data-grp]");
+      if (!sel) return;
+      const btn = sel.closest("[data-qcard]") && sel.closest("[data-qcard]").querySelector('[data-act="answer"]');
+      if (btn) btn.disabled = !sel.value;
+    });
+    const pbox = el("provRows");
+    if (pbox) {
+      pbox.addEventListener("input", (e) => {
+        const row = e.target.closest("[data-pid]");
+        if (!row) return;
+        const pid = row.dataset.pid;
+        if (e.target.hasAttribute("data-key")) {
+          // 填了新 key 就把「待清除」撤掉：一次保存里 key 和清除不能同时算数
+          if (e.target.value && PROV.clear.has(pid)) { PROV.clear.delete(pid); provPaint(); }
+          return;
+        }
+        if (e.target.hasAttribute("data-model")) PROV.dirty.add(pid + ":model");
+        if (e.target.hasAttribute("data-base")) PROV.dirty.add(pid + ":base");
+      });
+      pbox.addEventListener("click", (e) => {
+        const row = e.target.closest("[data-pid]");
+        if (!row) return;
+        const pid = row.dataset.pid;
+        const role = e.target.closest("[data-role]");
+        if (role) { provSetRole(pid, role.dataset.role); return; }
+        if (e.target.closest("[data-clear]")) { provClearClick(pid); return; }
+        const test = e.target.closest("[data-test]");
+        if (test) provTest(test, pid);
+      });
+      el("provDetail").addEventListener("toggle", () => {
+        // 展开时拉一次最新的 config 再重画；输入中的格子有 dirty 记账，不会被冲掉
+        if (el("provDetail").open && !PROV.saving) provRefresh();
+      });
+    }
+    el("provSave").addEventListener("click", provSave);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && S.cfg) { clearTimeout(S.pollTimer); tick(true); } });
+  }
+
+  /* ---------- 筛选 ---------- */
+  function counts() {
+    const c = { all: S.jobs.length, running: 0, attention: 0, done: 0, other: 0 };
+    S.jobs.forEach((j) => {
+      if (j.state === "queued" || j.state === "running") c.running++;
+      else if (j.state === "need_month" || j.state === "need_team" || j.state === "failed") c.attention++;
+      else if (j.state === "done") c.done++;
+      else c.other++;
+    });
+    return c;
+  }
+  function inFilter(j, f) {
+    if (f === "all") return true;
+    if (f === "running") return j.state === "queued" || j.state === "running";
+    if (f === "attention") return j.state === "need_month" || j.state === "need_team" || j.state === "failed";
+    if (f === "done") return j.state === "done";
+    return !(j.state === "queued" || j.state === "running" || j.state === "need_month" || j.state === "need_team" || j.state === "failed" || j.state === "done");
+  }
+  function renderFilters() {
+    const c = counts();
+    if (!FILTERS.some((f) => f[0] === S.filter)) S.filter = "all";
+    el("filters").innerHTML = FILTERS.map((f) =>
+      '<button type="button" role="tab"' + (f[0] === S.filter ? ' class="on" aria-selected="true"' : ' aria-selected="false"') + ' data-filter="' + f[0] + '">' + f[1] +
+      (c[f[0]] ? '<span class="as-cnt' + (f[0] === "attention" ? " is-hot" : "") + '">' + c[f[0]] + "</span>" : "") + "</button>").join("");
+  }
+
+  /* ---------- 上传：选 / 拖进来 → 排队逐个传（一次一个请求） ---------- */
+  function addUpload(name, size, file, extra) {
+    const row = Object.assign({ key: ++S.upSeq, name, size, file: file || null, state: "wait", msg: "", jobId: 0, rmT: 0 }, extra || {});
+    S.uploads.push(row);
+    renderUploads();
+    S.queue.push(row);
+    pump();
+    return row;
+  }
+  function addUploadErr(name, size, msg) {
+    S.uploads.push({ key: ++S.upSeq, name, size, file: null, state: "error", msg, jobId: 0, rmT: 0 });
+    renderUploads();
+  }
+  function queueFiles(list) {
+    const files = Array.prototype.slice.call(list || []);
+    if (!files.length) return;
+    if (!canUpload()) { toast("只读账号不能上传", true); return; }
+    files.forEach((f) => {
+      const okType = /^image\/(jpeg|png|webp)$/i.test(f.type || "") || /\.(jpe?g|png|webp)$/i.test(f.name || "");
+      if (!okType) { addUploadErr(f.name, f.size, "只收 JPG / PNG 图片"); return; }
+      if (f.size > maxMb() * 1048576) { addUploadErr(f.name, f.size, "超过 " + maxMb() + " MB，请压缩后再传"); return; }
+      addUpload(f.name, f.size, f);
+    });
+  }
+  function fileB64(file) {
+    return new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => { const s = String(fr.result || ""); res(s.slice(s.indexOf(",") + 1)); };
+      fr.onerror = () => rej(new Error("读不出这个文件"));
+      fr.readAsDataURL(file);
+    });
+  }
+  async function pump() {
+    if (S.uploading) return;
+    const row = S.queue.shift();
+    if (!row) return;
+    S.uploading = true;
+    row.state = "uploading";
+    renderUploads();
+    try {
+      const b64 = row.b64 || (row.file ? await fileB64(row.file) : "");
+      if (!b64) throw new Error("读不出这个文件");
+      const r = await api("/api/ocr/jobs", { name: row.name, b64, scenario: row.scenario });
+      row.state = "ok";
+      row.jobId = r.job && r.job.id;
+      row.msg = "已建任务 #" + row.jobId;
+      row.rmT = setTimeout(() => { S.uploads = S.uploads.filter((x) => x !== row); renderUploads(); }, 5200);
+    } catch (e) {
+      row.state = "error";
+      row.msg = (e && e.message) || "上传失败";
+    }
+    S.uploading = false;
+    renderUploads();
+    tick(true);
+    pump();
+  }
+  function renderUploads() {
+    const box = el("upRows");
+    if (!box) return;
+    box.innerHTML = S.uploads.map((r) =>
+      '<div class="as-uprow' + (r.state === "error" ? " is-error" : "") + '">' +
+      '<span class="as-upname" title="' + esc(r.name) + '">' + esc(r.name) + "</span>" +
+      '<span class="as-upsize">' + fmtSize(r.size) + "</span>" +
+      '<span class="as-upstate' + (r.state === "error" ? " is-err" : "") + '" title="' + esc(r.state === "error" ? r.msg : "") + '">' +
+      (r.state === "wait" ? "排队上传" : r.state === "uploading" ? "上传中…" : esc(r.msg)) + "</span>" +
+      (r.state === "error" ? '<button type="button" class="as-upx" data-upx="' + r.key + '" aria-label="去掉这条">' + ico("close") + "</button>" : "") +
+      "</div>").join("");
+  }
+  // 检查脚本（和以后可能的自动化）直接建任务用：不走文件选框
+  function createJob(name, b64, scenario) {
+    if (!S.cfg) return Promise.reject(new Error("页面还没初始化完成"));
+    if (!canUpload()) return Promise.reject(new Error("只读账号不能上传"));
+    const row = addUpload(String(name), Math.round(String(b64 || "").length * 0.75), null, { b64: String(b64 || ""), scenario: String(scenario || "") });
+    return new Promise((res, rej) => {
+      const wait = setInterval(() => {
+        if (row.state === "ok") { clearInterval(wait); res(row.jobId); }
+        else if (row.state === "error") { clearInterval(wait); rej(new Error(row.msg)); }
+      }, 100);
+    });
+  }
+
+  /* ---------- 任务列表：按「内容签名」增量重画 ---------- */
+  function jobSig(j) {
+    return [j.state, j.step || "", j.progress ? j.progress.text : "", j.month || "",
+      j.team ? [j.team.grp, j.team.banzu, j.team.gongcheng].join("|") : "", j.error || "",
+      j.result ? [j.result.people, j.result.cells, j.result.doubt, j.result.nameDoubt, j.result.batchId].join("/") : "",
+      j.question ? j.question.kind + "|" + j.question.head + "|" + (j.question.options || []).join(",") : "",
+      j.sheet || "", j.rosterFixApplied ? 1 : 0,
+      S.expanded.has(j.id) ? 1 : 0].join("~");
+  }
+  function stateTag(j) {
+    return '<span class="as-tag ' + (STATE_CLS[j.state] || "") + '">' + esc(STATE_LABEL[j.state] || j.state) + "</span>";
+  }
+  function metaLine(j) {
+    const bits = [];
+    bits.push(j.month ? esc(j.month) : "<span>月份待定</span>");
+    bits.push(j.team ? esc(fmtTeam(j.team)) : "<span>队伍待定</span>");
+    if (j.by) bits.push(esc(j.by) + " 传的");
+    bits.push('<span title="' + esc(fmtFull(j.at)) + '">' + esc(fmtDT(j.at)) + "</span>");
+    return bits.join('<i class="as-sep" aria-hidden="true"></i>');
+  }
+  function qcardHTML(j, q) {
+    if (!canAnswer()) {
+      return '<div class="as-qcard"><div class="as-qtext">' + esc(q.text) + '</div><div class="as-qhint">只读账号不能操作，请让有权限的同事来选。</div></div>';
+    }
+    let body = "";
+    if (q.kind === "month") {
+      body = '<div class="as-seg as-qopts" data-qopts>' + (q.options || []).map((m, i) =>
+        '<button type="button" data-month="' + esc(m) + '"' + (i === 0 ? ' class="on"' : "") + ">" + esc(m) + "</button>").join("") + "</div>";
+    } else if (q.kind === "team") {
+      const guesses = q.guess || [];
+      // 表头上认出来的字（公司 · 车间 · 班组）：认不出队伍时给人做参考
+      const headTxt = q.head ? '<div class="as-qhint" style="margin-top:0">表头上读到：<b>' + esc(q.head) + "</b></div>" : "";
+      body = (q.cropUrl ? '<img class="as-qcrop" src="' + esc(q.cropUrl) + '" alt="表头截图" loading="lazy">' : "") + headTxt +
+        (guesses.length ? '<div class="as-qguess"><span class="as-qhint" style="margin-top:0">猜的队伍：</span>' + guesses.map((g, i) =>
+          '<button type="button" class="as-btn is-sm" data-guess="' + i + '" title="' + esc(g.why || "") + '">' + esc([g.grp, g.banzu, g.gongcheng].filter(Boolean).join(" ")) + "</button>").join("") + "</div>" : "") +
+        '<div class="as-qform"><span class="as-selwrap"><select class="as-select" data-grp><option value="">选队伍</option>' +
+        (q.options || []).map((o) => '<option value="' + esc(o) + '">' + esc(o) + "</option>").join("") + "</select></span>" +
+        '<input class="as-input" data-banzu placeholder="班组（可不填）" maxlength="20">' +
+        '<input class="as-input" data-gongcheng placeholder="工程（可不填）" maxlength="20">' +
+        '<input class="as-input" data-gangwei placeholder="岗位（可不填）" maxlength="20"></div>' +
+        '<div class="as-qhint">班组 / 工程 / 岗位只用于这张表里名单上没有的新员工，名单里有的人不用填。</div>' +
+        '<label class="as-qremember"><input type="checkbox" data-remember checked>记住：以后这张表自动归到这个队伍</label>';
+    }
+    return '<div class="as-qcard" data-qcard data-kind="' + esc(q.kind) + '">' + '<div class="as-qtext">' + esc(q.text) + "</div>" + body +
+      '<div class="as-qfoot"><button type="button" class="as-btn is-primary is-sm" data-act="answer"' + (q.kind === "team" ? " disabled" : "") + ">确定</button></div></div>";
+  }
+  function rowHTML(j) {
+    const can = canAnswer();
+    let extra = "";
+    if ((j.state === "queued" || j.state === "running") && j.progress) {
+      const pct = j.progress.total ? Math.round((j.progress.done || 0) / j.progress.total * 100) : 0;
+      extra += '<div class="as-prog"><span class="as-progbar"><i style="width:' + pct + '%"></i></span><span class="as-progtxt">' + esc(j.progress.text || "") + "</span>" +
+        (can ? '<button type="button" class="as-btn is-sm" data-act="cancel">取消</button>' : "") + "</div>";
+    }
+    if (j.state === "done" && j.result) {
+      const r = j.result;
+      let res = esc(r.people) + " 人 · 写入 " + esc(r.cells) + " 格 · 存疑 " + esc(r.doubt);
+      if (r.nameDoubt) res += " · 姓名存疑 " + esc(r.nameDoubt);
+      if (r.skipped) res += " · 跳过 " + esc(r.skipped);
+      if (r.rosterFix) res += " · " + (j.rosterFixApplied ? "名单已按这张表改" : '<b class="as-fixcnt">名单待改 ' + esc(r.rosterFix) + " 人</b>");
+      if (r.batchId) res += " · 批次 #" + esc(r.batchId);
+      extra += '<div class="as-res"><span>' + res + '</span><a class="as-btn is-sm" href="/kaoqin">去考勤统计校准</a></div>';
+    }
+    if (j.state === "failed" && j.error) {
+      extra += '<div class="as-err"><span class="as-errmsg">' + esc(j.error) + "</span>" + (can ? '<button type="button" class="as-btn is-sm" data-act="retry">重试</button>' : "") + "</div>";
+    }
+    return '<div class="as-jobline" role="button" aria-expanded="' + (S.expanded.has(j.id) ? "true" : "false") + '">' +
+      '<img class="as-thumb" loading="lazy" alt="" src="/api/ocr/jobs/' + j.id + '/thumb">' +
+      '<div class="as-jobmain"><div class="as-row1"><span class="as-fname" title="' + esc(j.file) + '">' + esc(j.file) + "</span>" + stateTag(j) + "</div>" +
+      '<div class="as-row2">' + metaLine(j) + "</div>" + extra + "</div></div>" +
+      (j.question ? qcardHTML(j, j.question) : "");
+  }
+  function buildRow(j) {
+    const art = document.createElement("article");
+    art.className = "as-job";
+    art.dataset.id = j.id;
+    art.innerHTML = rowHTML(j);
+    renderDetailInto(art, j.id);
+    return art;
+  }
+  function renderList() {
+    const box = el("list");
+    const shown = S.jobs.filter((j) => inFilter(j, S.filter));
+    const wantIds = shown.map((j) => j.id);
+    const want = new Set(wantIds);
+    rowEls.forEach((rec, id) => {
+      if (!want.has(id)) { rec.el.remove(); rowEls.delete(id); detailSig.delete(id); }
+    });
+    shown.forEach((j) => {
+      const sig = jobSig(j);
+      const rec = rowEls.get(j.id);
+      if (rec && rec.sig === sig) return;
+      const fresh = buildRow(j);
+      if (rec) rec.el.replaceWith(fresh);
+      else box.appendChild(fresh);   // 新行先挂到末尾，下面再归位
+      rowEls.set(j.id, { el: fresh, sig });
+    });
+    // 归位：已有的行相对顺序没变就只把缺的插到位（整段搬动会把详情里的滚动位置丢掉）
+    const domOrder = $$(":scope > article.as-job", box);
+    const pos = new Map(domOrder.map((n, i) => [Number(n.dataset.id), i]));
+    let last = -1, inOrder = true;
+    wantIds.forEach((id) => { const p = pos.get(id); if (p != null) { if (p < last) inOrder = false; last = p; } });
+    if (!inOrder) {
+      wantIds.forEach((id) => { const rec = rowEls.get(id); if (rec) box.appendChild(rec.el); });
+    } else {
+      let prev = null;
+      wantIds.forEach((id) => {
+        const rec = rowEls.get(id);
+        if (!rec) return;
+        if (rec.el.previousElementSibling !== prev) {
+          if (prev) prev.insertAdjacentElement("afterend", rec.el);
+          else box.prepend(rec.el);
+        }
+        prev = rec.el;
+      });
+    }
+    const empty = box.querySelector(".as-empty");
+    if (!shown.length) {
+      const html = "<div class=\"as-empty\">" + ico(S.jobs.length ? "search" : "inbox") + "<p>" + esc(S.jobs.length ? "没有符合筛选的任务" : "还没有识别任务。先在上面传一张考勤表照片。") + "</p></div>";
+      if (empty) empty.outerHTML = html;   // 「读取中…」的占位也是这个块：有任务数变化时要换成真正的空态话术
+      else box.insertAdjacentHTML("beforeend", html);
+    } else if (empty) empty.remove();
+    updateDetails();
+  }
+  // 别的途径拿到一条任务（回答 / 取消 / 重试的返回值）→ 直接就地更新那一行
+  function applyJob(j, override) {
+    const jj = override ? Object.assign({}, j, override) : j;
+    const i = S.jobs.findIndex((x) => x.id === jj.id);
+    if (i >= 0) S.jobs[i] = Object.assign({}, S.jobs[i], jj);
+    else S.jobs.unshift(jj);
+    renderFilters();
+    renderList();
+  }
+
+  /* ---------- 问题卡 / 行内按钮 ---------- */
+  function fillGuess(btn) {
+    const art = btn.closest(".as-job");
+    const card = btn.closest("[data-qcard]");
+    const j = art && S.jobs.find((x) => x.id === Number(art.dataset.id));
+    const g = j && j.question && j.question.guess && j.question.guess[Number(btn.dataset.guess)];
+    const sel = card && card.querySelector("[data-grp]");
+    if (!g || !sel || !g.grp) return;
+    if (!Array.prototype.some.call(sel.options, (o) => o.value === g.grp)) {
+      sel.insertAdjacentHTML("afterbegin", '<option value="' + esc(g.grp) + '">' + esc(g.grp) + "</option>");
+    }
+    sel.value = g.grp;
+    const setv = (k, v) => { const inp = card.querySelector("[data-" + k + "]"); if (inp) inp.value = v || ""; };
+    setv("banzu", g.banzu);
+    setv("gongcheng", g.gongcheng);
+    const abtn = card.querySelector('[data-act="answer"]');
+    if (abtn) abtn.disabled = false;
+  }
+  async function act(btn) {
+    const art = btn.closest(".as-job");
+    const card = btn.closest("[data-qcard]");
+    const id = art ? Number(art.dataset.id) : 0;
+    const j = S.jobs.find((x) => x.id === id);
+    if (!j) return;
+    const name = btn.dataset.act;
+    if (name === "cancel" || name === "retry") {
+      btn.disabled = true;
+      try {
+        const r = await api("/api/ocr/jobs/" + id + "/" + name, {});
+        S.recentAct = Date.now();
+        applyJob(r.job, name === "retry" ? { state: "running", error: null, progress: { done: 1, total: 6, text: "继续识别…" } } : null);
+        schedulePoll();   // 不立刻整表刷新：服务端要一小会儿才把状态转过去，立刻拉回来的还是旧状态
+        toast(name === "cancel" ? "已取消" : "已重新开始识别");
+      } catch (e) { btn.disabled = false; toast(e.message, true); }
+      return;
+    }
+    if (name === "answer" && card) {
+      let body = null;
+      if (card.dataset.kind === "month") {
+        const on = card.querySelector("[data-month].on");
+        if (!on) { toast("先选一个月份", true); return; }
+        body = { month: on.dataset.month };
+      } else {
+        const sel = card.querySelector("[data-grp]");
+        if (!sel || !sel.value) { toast("先选一下队伍", true); return; }
+        const val = (k) => { const inp = card.querySelector("[data-" + k + "]"); return inp ? String(inp.value || "").trim() : ""; };
+        const rb = card.querySelector("[data-remember]");
+        body = { grp: sel.value, banzu: val("banzu"), gongcheng: val("gongcheng"), gangwei: val("gangwei"), remember: rb ? rb.checked : true };
+      }
+      btn.disabled = true;
+      btn.textContent = "提交中…";
+      try {
+        const r = await api("/api/ocr/jobs/" + id + "/answer", body);
+        S.recentAct = Date.now();
+        applyJob(r.job, { state: "running", question: null, error: null, progress: { done: 1, total: 6, text: "继续识别…" } });
+        schedulePoll();   // 不立刻整表刷新：立刻拉回来的还是「等人选」的旧状态，会把刚收起的卡片又画回去
+        toast("选好了，接着识别");
+      } catch (e) { btn.disabled = false; btn.textContent = "确定"; toast(e.message, true); }
+    }
+    if (name === "roster-fix" && !btn.disabled) {
+      // 只改勾了的；成功后详情换成服务端返回的（带「谁改了几人」），行上的「名单待改」也跟着变
+      const box = btn.closest("[data-fix]");
+      const names = box ? $$("[data-fixname]", box).filter((c) => c.checked).map((c) => c.value) : [];
+      if (!names.length) { toast("先勾要改的人", true); return; }
+      btn.disabled = true;
+      btn.textContent = "改名单中…";
+      try {
+        const r = await api("/api/ocr/jobs/" + id + "/roster-fix", { names });
+        S.fixOff.delete(id);
+        const rec = S.full.get(id);
+        if (rec && r.job) { rec.job = r.job; rec.marker = [r.job.state, r.job.step || "", r.job.progress ? r.job.progress.text : "", r.job.doneAt || 0].join("~"); }
+        const lj = S.jobs.find((x) => x.id === id);
+        if (lj) lj.rosterFixApplied = true;
+        detailSig.delete(id);
+        updateDetails();
+        renderList();
+        toast((r.changed || []).length ? "已按这张表改了 " + r.changed.length + " 人的名单" : "名单已经改过了，这次没有改动");
+      } catch (e) { btn.disabled = false; btn.textContent = "按这张表改名单"; toast(e.message, true); }
+    }
+  }
+
+  /* ---------- 任务详情 ---------- */
+  function toggleExpand(id) {
+    if (S.expanded.has(id)) S.expanded.delete(id);
+    else S.expanded.add(id);
+    renderList();
+    if (S.expanded.has(id)) loadFull(id);
+  }
+  async function loadFull(id) {
+    if (fullBusy.has(id)) return;
+    const lj = S.jobs.find((x) => x.id === id);
+    const marker = lj ? [lj.state, lj.step || "", lj.progress ? lj.progress.text : "", lj.doneAt || 0].join("~") : "";
+    const rec = S.full.get(id);
+    if (rec && rec.marker === marker) return;
+    fullBusy.add(id);
+    try {
+      const r = await api("/api/ocr/jobs/" + id);
+      S.full.set(id, { job: r.job, marker });
+      updateDetails();
+    } catch (e) { /* 详情拉不到就先不动，下一轮再试 */ }
+    finally { fullBusy.delete(id); }
+  }
+  function detailSigOf(fj) {
+    const r = fj.result;
+    const ppl = (r && r.peopleList) || fj.people || [];
+    const fix = fj.rosterFix || [], off = S.fixOff.get(fj.id);
+    return [fj.state, fj.step || "", fj.progress ? fj.progress.text : "", (fj.logs || []).length,
+      r ? [r.people, r.cells, r.doubt, r.nameDoubt, ppl.length, ppl.map((p) => p.row + ":" + (p.doubt || []).join("+") + ":" + (p.name || "") + ":" + (p.raw || "")).join(";")] : "",
+      fix.length + ":" + fix.map((x) => x.name + "=" + (x.verdict || "")).join(","), fj.rosterFixApplied ? fj.rosterFixApplied.at : 0, off ? [...off].join(",") : ""].join("~");
+  }
+  function updateDetails() {
+    S.expanded.forEach((id) => {
+      const rec = rowEls.get(id);
+      if (!rec) return;
+      const f = S.full.get(id);
+      renderDetailInto(rec.el, id, f ? f.job : null);
+    });
+  }
+  function renderDetailInto(art, id, fj) {
+    let d = art.querySelector(".as-detail");
+    if (!S.expanded.has(id)) {
+      if (d) { d.remove(); detailSig.delete(id); }
+      return;
+    }
+    const sig = fj ? detailSigOf(fj) : "loading";
+    if (d && detailSig.get(id) === sig) return;
+    const imgBox = d && d.querySelector("[data-dimg]");
+    const st = imgBox ? imgBox.scrollTop : 0;
+    const fresh = document.createElement("div");
+    fresh.className = "as-detail";
+    fresh.innerHTML = fj ? detailHTML(fj) : '<div class="as-dloading">读取中…</div>';
+    if (d) d.replaceWith(fresh);
+    else art.appendChild(fresh);
+    detailSig.set(id, sig);
+    const nb = fresh.querySelector("[data-dimg]");
+    if (nb) nb.scrollTop = st;
+  }
+  // 网格线 / 行号 / 存疑格子：全部按 grid 里的坐标折成百分比，图缩放它们跟着缩
+  function overlayHTML(g, people) {
+    let h = "";
+    const px = (v) => (v / g.w * 100).toFixed(4) + "%";
+    const py = (v) => (v / g.h * 100).toFixed(4) + "%";
+    for (let r = 0; r <= g.rows; r++) h += '<i class="as-gl as-gl-h" data-hline style="top:' + py(g.gy + r * g.rh) + '"></i>';
+    for (let d = 0; d <= g.days; d++) h += '<i class="as-gl as-gl-v" data-vline style="left:' + px(g.gx + d * g.cw) + '"></i>';
+    (people || []).forEach((p) => {
+      if (!p.row || p.row < 1 || p.row > g.rows) return;
+      const top = g.gy + (p.row - 1) * g.rh;
+      h += '<span class="as-rowlab" style="top:' + py(top + g.rh / 2) + '">' + esc(p.row) + "</span>";
+      (p.doubt || []).forEach((day) => {
+        if (day < 1 || day > g.days) return;
+        h += '<b class="as-dcell" style="left:' + px(g.gx + (day - 1) * g.cw) + ";top:" + py(top) + ";width:" + px(g.cw) + ";height:" + py(g.rh) + '"></b>';
+      });
+    });
+    return h;
+  }
+  function detailHTML(fj) {
+    const people = (fj.result && fj.result.peopleList) || fj.people || [];
+    const g = fj.grid;
+    const imgSrc = g ? (fj.pageUrl || (fj.thumbUrl || "/api/ocr/jobs/" + fj.id + "/thumb")) : (fj.thumbUrl || "/api/ocr/jobs/" + fj.id + "/thumb");
+    const left = '<div class="as-dimg" data-dimg><div class="as-page"><img src="' + esc(imgSrc) + '" alt="整页图">' + (g ? overlayHTML(g, people) : "") + "</div></div>";
+    let right;
+    if (people.length) {
+      right = '<table class="as-people"><thead><tr><th>行号</th><th>姓名</th><th>匹配方式</th><th class="num">写入格数</th><th>存疑天数</th></tr></thead><tbody>' +
+        people.map((p) => {
+          const nm = (p.raw && p.name && p.raw !== p.name) ? esc(p.raw) + ' <span class="as-arrow">→</span> ' + esc(p.name) : esc(p.name);
+          return "<tr><td>" + esc(p.row) + "</td><td>" + nm + (p.nameDoubt ? ' <span class="as-dtag is-name">名字?</span>' : "") + "</td>" +
+            '<td class="' + (p.matched === "none" ? "is-none" : "") + '">' + esc(MATCH_LABEL[p.matched] || p.matched || "—") + "</td>" +
+            '<td class="num">' + esc(p.cells == null ? "—" : p.cells) + "</td>" +
+            '<td class="as-doubts">' + (p.doubt || []).map((d2) => '<span class="as-dtag">' + esc(d2) + "</span>").join("") + "</td></tr>";
+        }).join("") + "</tbody></table>";
+    } else {
+      right = '<div class="as-dempty2">' + esc(fj.state === "done" ? "没读到人员名单。" : "识别还没跑到人员名单这一步。") + "</div>";
+    }
+    const logs = '<details class="as-logs"><summary>识别日志（' + ((fj.logs || []).length) + " 条）</summary><pre>" + esc((fj.logs || []).join("\n")) + "</pre></details>";
+    // 名单待改的清单放在整页图和人员表的下面、占满一行：七列挤在右边那一栏里每格都会折成三四行
+    return '<div class="as-dgrid">' + left + '<div class="as-dside">' + right + logs + "</div></div>" + fixHTML(fj);
+  }
+
+  /* ---------- 名单待改：三份证据并排，勾着改 ---------- */
+  /* 服务端给每个人一个结论（lib/ocr.js 的 fixVerdict）：fix 建议改、keep 不改、ask 按表（班组对不上、判不出）。
+     只认工程级的证据，所以 keep 很少；ask 的默认勾上，让人看一眼证据再点。 */
+  const FIX_LABEL = { fix: "建议改", keep: "不改", ask: "按表" };
+  const partTxt = (p) => (p && (p.gongcheng || p.banzu)) ? [p.gongcheng, p.banzu].filter(Boolean).join(" · ") : "—";
+  function fixHTML(fj) {
+    const list = fj.rosterFix || [];
+    if (!list.length) return "";
+    const id = fj.id, ap = fj.rosterFixApplied;
+    const off = S.fixOff.get(id) || new Set();
+    const can = canAnswer() && fj.state === "done" && !ap;
+    const rows = list.map((x) => {
+      const v = FIX_LABEL[x.verdict] ? x.verdict : "ask";
+      const locked = v === "keep" || !!ap || !canAnswer();       // 「不改」的、已经改过的、只读账号：不让勾
+      const checked = !locked && !off.has(x.name);
+      const ro = !x.roster ? "里没有他" : x.roster.days + " 天" + (x.roster.gongcheng || x.roster.banzu ? "，" + partTxt(x.roster) : "") + (!x.roster.banzu ? "（班组判不出）" : "");
+      return '<tr data-fixrow="' + esc(x.name) + '"><td>' + (ap ? "" : '<input type="checkbox" data-fixname value="' + esc(x.name) + '" aria-label="改 ' + esc(x.name) + ' 的名单"' + (checked ? " checked" : "") + (locked ? " disabled" : "") + ">") + "</td>" +
+        '<td><span class="as-fixname">' + esc(x.name) + '</span> <span class="as-fixdim">第 ' + esc(x.row) + " 行</span></td>" +
+        "<td>" + esc(partTxt(x.from)) + "</td><td>" + esc(partTxt(x.to)) + "</td>" +
+        "<td>" + esc(ro) + "</td><td>" + esc(x.hist ? partTxt(x.hist) + "（" + esc(String(x.hist.month || "").slice(5)) + " 月）" : "没有") + "</td>" +
+        '<td><span class="as-dtag ' + (v === "keep" ? "is-keep" : v === "fix" ? "is-fix" : "") + '" title="' + (v === "fix" ? "每日出勤名单 / 上月名单也说他在这边" : v === "keep" ? "每日出勤名单说他还在原来的工程" : "班组对不上、出勤名单判不出：按考勤表") + '">' + FIX_LABEL[v] + "</span></td></tr>";
+    }).join("");
+    const head = '<div class="as-fixhead"><span>名单待改 <b>' + list.length + "</b> 人</span>" +
+      (ap ? '<span class="as-fixdone">' + esc(ap.by || "") + " 已按这张表改了 " + esc(ap.count || 0) + " 人</span>"
+        : can ? '<button type="button" class="as-btn is-sm is-primary" data-act="roster-fix">按这张表改名单</button>' : "") + "</div>";
+    const hint = ap ? "" : '<div class="as-fixhint">名单里登记的 工程 / 班组和这张表不一样。勾着的改成「这张表」这一列（只改这个月、这个队伍里的这几个人，可以撤销）；「不改」的是每日出勤名单说他还在原来的工程，不动。' + (can ? "" : "只有录入员以上能改。") + "</div>";
+    return '<div class="as-fix" data-fix>' + head + '<table class="as-people as-fixtable"><thead><tr><th></th><th>姓名</th><th>名单里登记</th><th>这张表</th><th>每日出勤名单</th><th>上月名单</th><th>结论</th></tr></thead><tbody>' + rows + "</tbody></table>" + hint + "</div>";
+  }
+
+  /* ---------- 识别接口设置卡（管理员） ---------- */
+  /* 数据跟着 /api/ocr/config 走：启动拉一次，卡展开、保存后再拉。任务列表的 1.5 秒轮询
+     不动这张卡；用户动过的输入框记在 PROV.dirty 里，重画时不覆盖（保存成功才用服务端的值覆盖）。 */
+  const PROV = { dirty: new Set(), clear: new Set(), confirm: new Set(), confirmT: new Map(), roles: null, saving: false };
+  const provRowEl = (pid) => el("provRows").querySelector('[data-pid="' + pid + '"]');
+  const effRoles = () => PROV.roles || { primary: (S.cfg && S.cfg.primary) || "", verify: (S.cfg && S.cfg.verify) || "" };
+  function provStatTxt(p) {
+    if (!p.configured) return "未配置";
+    const hint = p.keyHint ? " " + p.keyHint : "";
+    if (p.from === "settings") return "已配置（后台填的" + hint + "）";
+    if (p.from === "env") return "已配置（环境变量里的" + hint + "）";
+    return "已配置" + (hint ? "（" + hint.trim() + "）" : "");
+  }
+  function provKeyPh(p) {
+    if (PROV.clear.has(p.id)) return "保存后清除；填了新 key 就不清了";
+    if (!p.configured) return "填 key";
+    if (p.from === "settings") return "已填 " + (p.keyHint || "key") + "（后台填的，留空不改）";
+    if (p.from === "env") return "服务器环境变量里有，留空不改";
+    return "已配置，留空不改";
+  }
+  function provSummaryText() {
+    const list = ((S.cfg && S.cfg.admin) || {}).providers || [];
+    const nm = (id) => {
+      const p = list.find((x) => x.id === id) || ((S.cfg && S.cfg.providers) || []).find((x) => x.id === id);
+      return p ? p.name : id;
+    };
+    const r = effRoles();
+    const roleTxt = r.primary && r.primary === r.verify
+      ? "主识别、第二遍都是「" + nm(r.primary) + "」"
+      : "主识别 " + (r.primary ? "「" + nm(r.primary) + "」" : "还没选") + " · 第二遍 " + (r.verify ? "「" + nm(r.verify) + "」" : "还没选");
+    return roleTxt + " · 已配好 " + list.filter((p) => p.configured).length + "/" + list.length;
+  }
+  function provRowHTML(p) {
+    return '<div class="as-setrow" data-pid="' + esc(p.id) + '">' +
+      '<div class="as-setline">' +
+        '<span class="as-setname">' + esc(p.name) + "</span>" +
+        '<span class="as-setstat" data-stat></span>' +
+        '<span class="as-seg as-setroles" role="group" aria-label="这家接口用来做什么">' +
+          '<button type="button" data-role="primary" title="把「' + esc(p.name) + '」设为主识别">主识别</button>' +
+          '<button type="button" data-role="verify" title="把「' + esc(p.name) + '」设为第二遍">第二遍</button>' +
+          '<button type="button" data-role="none" title="这家先不用">不用</button>' +
+        "</span>" +
+        '<button type="button" class="as-btn is-sm" data-test>测一下</button>' +
+      "</div>" +
+      '<div class="as-setfields">' +
+        '<label class="as-setfield"><span class="as-setlab">key</span>' +
+          '<input class="as-input" type="password" data-key autocomplete="off" placeholder="填 key"></label>' +
+        '<button type="button" class="as-btn is-sm" data-clear hidden>清除</button>' +
+        '<label class="as-setfield"><span class="as-setlab">模型</span>' +
+          '<input class="as-input" data-model placeholder="模型名"></label>' +
+      "</div>" +
+      '<details class="as-setadv"><summary>高级 · 接口地址</summary>' +
+        '<label class="as-setfield is-base"><span class="as-setlab">接口地址</span>' +
+          '<input class="as-input" data-base placeholder="https://…"></label>' +
+      "</details>" +
+      '<div class="as-setresult" data-result hidden></div>' +
+      "</div>";
+  }
+  function provPaint() {
+    const ad = S.cfg && S.cfg.admin;
+    const card = el("provCard");
+    if (!isAdmin() || !ad || !(ad.providers || []).length) { card.hidden = true; return; }
+    card.hidden = false;
+    el("provSummary").textContent = provSummaryText();
+    const box = el("provRows"), list = ad.providers;
+    // 行结构只建一次；行数或行号变了才整个重画（接口列表中途不会变，这是兜底）
+    if (!box.childElementCount || box.querySelectorAll("[data-pid]").length !== list.length ||
+        !list.every((p) => provRowEl(p.id))) {
+      box.innerHTML = list.map(provRowHTML).join("");
+    }
+    const r = effRoles();
+    list.forEach((p) => {
+      const row = provRowEl(p.id);
+      const stat = row.querySelector("[data-stat]");
+      stat.textContent = provStatTxt(p);
+      stat.classList.toggle("is-on", Boolean(p.configured));
+      const keyIn = row.querySelector("[data-key]");
+      keyIn.placeholder = provKeyPh(p);   // key 的值永远不由页面回填：框里有字就是用户填的
+      const clr = row.querySelector("[data-clear]");
+      clr.hidden = !(p.from === "settings" || PROV.clear.has(p.id));
+      clr.textContent = PROV.clear.has(p.id) ? "撤销清除" : PROV.confirm.has(p.id) ? "确认清除" : "清除";
+      const model = row.querySelector("[data-model]");
+      if (!PROV.dirty.has(p.id + ":model") && model.value !== String(p.model || "")) model.value = String(p.model || "");
+      const base = row.querySelector("[data-base]");
+      if (!PROV.dirty.has(p.id + ":base") && base.value !== String(p.base || "")) base.value = String(p.base || "");
+      row.querySelector('[data-role="primary"]').classList.toggle("on", r.primary === p.id);
+      row.querySelector('[data-role="verify"]').classList.toggle("on", r.verify === p.id);
+      row.querySelector('[data-role="none"]').classList.toggle("on", r.primary !== p.id && r.verify !== p.id);
+    });
+  }
+  function provErr(msg) {
+    const b = el("provErr");
+    b.hidden = !msg;
+    b.textContent = msg || "";
+  }
+  function provSetRole(pid, kind) {
+    if (!PROV.roles) PROV.roles = { primary: S.cfg.primary || "", verify: S.cfg.verify || "" };
+    if (kind === "none") {
+      if (PROV.roles.primary === pid) PROV.roles.primary = "";
+      if (PROV.roles.verify === pid) PROV.roles.verify = "";
+    } else if (kind === "primary") PROV.roles.primary = pid;
+    else if (kind === "verify") PROV.roles.verify = pid;
+    provPaint();
+  }
+  function provClearClick(pid) {
+    // 两段式：先「确认清除」再真挂起；挂起后再点一下就撤销（不用弹窗）
+    clearTimeout(PROV.confirmT.get(pid) || 0);
+    if (PROV.clear.has(pid)) PROV.clear.delete(pid);
+    else if (PROV.confirm.has(pid)) { PROV.confirm.delete(pid); PROV.clear.add(pid); }
+    else {
+      PROV.confirm.add(pid);
+      PROV.confirmT.set(pid, setTimeout(() => { PROV.confirm.delete(pid); provPaint(); }, 5000));
+    }
+    provPaint();
+  }
+  async function provTest(btn, pid) {
+    const row = provRowEl(pid);
+    const out = row ? row.querySelector("[data-result]") : null;
+    const show = (msg, isErr) => { if (!out) return; out.hidden = false; out.classList.toggle("is-err", Boolean(isErr)); out.textContent = msg; };
+    btn.disabled = true;
+    btn.textContent = "测试中…";
+    show("测试中…", false);
+    try {
+      const r = await api("/api/ocr/test", { provider: pid });
+      const it = (r.items || [])[0];
+      if (!it) show("还没填 key", true);
+      else if (it.ok) {
+        const sec = (Number(it.ms) / 1000).toFixed(1);
+        const say = String(it.say || "");
+        show(it.expects && say.indexOf(it.expects) >= 0 ? "通 · " + sec + " 秒 · 认出：" + it.expects : "通 · " + sec + " 秒 · 回答：" + say, false);
+      } else show(it.error || "没测通", true);
+    } catch (e) { show(e.message || "没测通", true); }
+    finally { btn.disabled = false; btn.textContent = "测一下"; }
+  }
+  async function provSave() {
+    if (PROV.saving || !isAdmin()) return;
+    provErr("");
+    // 主识别、第二遍各要有一家：用户动过角色又没选齐的，就地拦下不发请求
+    const roles = effRoles();
+    if (PROV.roles) {
+      if (!roles.primary) { provErr("主识别要有一家：给哪一家点「主识别」。"); return; }
+      if (!roles.verify) { provErr("第二遍也要有一家：给哪一家点「第二遍」（可以和主识别同一家）。"); return; }
+    }
+    const body = { providers: {} };
+    for (const p of (((S.cfg && S.cfg.admin) || {}).providers || [])) {
+      const row = provRowEl(p.id);
+      if (!row) continue;
+      const ch = {};
+      const key = String(row.querySelector("[data-key]").value || "").trim();
+      if (key) ch.key = key;
+      else if (PROV.clear.has(p.id)) ch.key = "__clear__";
+      const model = String(row.querySelector("[data-model]").value || "").trim();
+      if (PROV.dirty.has(p.id + ":model") && model && model !== p.model) ch.model = model;
+      const base = String(row.querySelector("[data-base]").value || "").trim();
+      if (PROV.dirty.has(p.id + ":base") && base && base !== p.base) ch.base = base;
+      if (Object.keys(ch).length) body.providers[p.id] = ch;
+    }
+    if (PROV.roles && roles.primary !== S.cfg.primary) body.primary = roles.primary;
+    if (PROV.roles && roles.verify !== S.cfg.verify) body.verify = roles.verify;
+    if (!Object.keys(body.providers).length && body.primary === undefined && body.verify === undefined) { toast("没有要保存的改动"); return; }
+    const btn = el("provSave");
+    PROV.saving = true;
+    btn.disabled = true;
+    btn.textContent = "保存中…";
+    try {
+      const r = await api("/api/ocr/settings", body);
+      S.cfg.primary = r.primary;
+      S.cfg.verify = r.verify;
+      if (r.config) S.cfg.admin = r.config;
+      provSyncProviders();
+      // key 框清空：保存过的 key 不在页面上留明文（placeholder 随下面的重画更新）
+      $$("[data-key]", el("provRows")).forEach((x) => { x.value = ""; });
+      PROV.dirty.clear();
+      PROV.clear.clear();
+      PROV.confirm.clear();
+      PROV.roles = null;
+      provPaint();
+      paintBanner();
+      toast("已保存", false, 3000);
+    } catch (e) {
+      provErr(e.message || "保存没有成功");
+    } finally {
+      PROV.saving = false;
+      btn.disabled = false;
+      btn.textContent = "保存";
+    }
+  }
+  // 保存成功后，顶层那份 providers（只读状态行和「还没配置」横幅用的）本地同步一下，不用再拉一遍
+  function provSyncProviders() {
+    const ad = ((S.cfg && S.cfg.admin) || {}).providers || [];
+    const get = (id) => ad.find((x) => x.id === id);
+    (S.cfg.providers || []).forEach((p) => {
+      const a = get(p.id);
+      if (a) { p.model = a.model; p.configured = a.configured; }
+      p.role = p.id === S.cfg.primary && p.id === S.cfg.verify ? "primary+verify"
+        : p.id === S.cfg.primary ? "primary" : p.id === S.cfg.verify ? "verify" : "";
+    });
+  }
+  async function provRefresh() {
+    try {
+      const b = await api("/api/ocr/config");
+      if (!S.cfg) return;
+      S.cfg.primary = b.primary;
+      S.cfg.verify = b.verify;
+      if (b.admin) S.cfg.admin = b.admin;
+      S.cfg.providers = b.providers || S.cfg.providers;
+      provPaint();
+    } catch (e) { /* 拉不到就照现在的画 */ }
+  }
+
+  /* ---------- 刷新：进行中 1.5 秒一次，空闲 15 秒，切回前台立刻一次 ---------- */
+  function schedulePoll() {
+    clearTimeout(S.pollTimer);
+    const active = S.jobs.some((j) => j.state === "queued" || j.state === "running") || S.uploading || S.queue.length > 0 || Date.now() - S.recentAct < 4000;   // 刚选完 / 重试过：先按快的节奏跟几秒
+    S.pollTimer = setTimeout(() => { if (document.hidden) { schedulePoll(); return; } tick(true); }, active ? 1500 : 15000);
+  }
+  async function tick(silent) {
+    if (!S.cfg) return;
+    if (S.busy) { S.again = true; return; }
+    S.busy = true;
+    try {
+      const r = await api("/api/ocr/jobs");
+      S.jobs = r.items || [];
+      renderFilters();
+      renderList();
+      S.expanded.forEach((id) => loadFull(id));
+      S.errStreak = 0;
+    } catch (e) {
+      S.errStreak++;
+      if (!silent || S.errStreak >= 3) toast((e && e.message) || "刷新失败，稍后再试", true);
+    } finally {
+      S.busy = false;
+      schedulePoll();
+      if (S.again) { S.again = false; tick(true); }
+    }
+  }
+
+  window.__assistant = {
+    create(name, b64, scenario) { return createJob(name, b64, scenario); },
+    ready() { return Boolean(S.cfg); },
+    jobs() { return S.jobs; },
+  };
+
+  boot();
+})();
+</script>
+</body>
+</html>
