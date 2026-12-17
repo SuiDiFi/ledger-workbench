@@ -1,62 +1,84 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-zcode-design>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+/* 被工作台外壳（含嵌套）内嵌时给根节点打标记：页头里的品牌文字藏起来，外壳的面包屑已经有页面名 */
+try{ if(window.self!==window.top && window.top.document.documentElement.hasAttribute('data-ledger-shell')) document.documentElement.classList.add('ph-in-shell'); }catch(e){}
+</script>
 <title>回丝与返回胶库存汇总</title>
+<link rel="stylesheet" href="/assets/v2-theme.css">
 <style>
-:root{--navy:#101b2d;--blue:#2e6fbd;--line:#d7dee8;--head:#eaf1fa;--zebra:#f7f9fc;--warn:#c0392b;--green:#1e8449}
+/* 2026-12-17 换 V2.0 主题（与工作台、管理页同一套取值，浅色 / 深色跟着外观设置）：页头与视图条用主题文件里的 .ph-top / .ph-views，
+   下面只把原来写死的颜色换成主题变量——格子的尺寸、表格的结构、脚本都没动。
+   吸顶的格子（表头、首列、合计行）底下都垫了一层实色：滚动时别的内容不会透上来 */
 *{box-sizing:border-box}
-body{margin:0;font:13px/1.5 "Microsoft YaHei",Arial,sans-serif;color:#1c2733;background:#f2f5f9}
-header{background:var(--navy);color:#fff;padding:12px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-header h1{font-size:18px;margin:0;letter-spacing:1px}
-header select,header button,header input{font:inherit;padding:6px 10px;border:1px solid #44546a;border-radius:5px;background:#22314a;color:#fff}
-header button{cursor:pointer;background:var(--blue);border-color:var(--blue)}
-header button:hover{filter:brightness(1.12)}
-header button.ghost{background:#22314a;border-color:#44546a}
-#status{font-size:12px;color:#9fd4b0;min-width:120px}
-#status.err{color:#ff9c91}
-.wrap{padding:14px 18px}
-.tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
-.tabs button{font:inherit;padding:7px 16px;border:1px solid var(--line);background:#fff;border-radius:6px;cursor:pointer}
-.tabs button.on{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:bold}
+body{margin:0;font:13px/1.5 var(--font-sans);color:var(--ink);background:var(--canvas);-webkit-font-smoothing:antialiased}
+header{padding-left:14px;padding-right:14px}
+header select,header input{font:inherit;height:32px;padding:0 10px;border:1px solid var(--line-strong);border-radius:9px;background:var(--input-bg);color:var(--ink);box-shadow:var(--edge)}
+header button{cursor:pointer;font:inherit;height:32px;padding:0 14px;border:1px solid var(--line-strong);border-radius:10px;background:var(--pill-bg);color:var(--ink-muted);font-weight:600;box-shadow:var(--e1),var(--edge-strong);transition:.15s}
+header button:hover{color:var(--ink);border-color:rgba(var(--shade),.2)}
+#status{font-size:12px;color:var(--leaf-text);min-width:120px}
+#status.err{color:var(--red-text)}
+.wrap{padding:14px 14px 0}
+.ph-views{padding:0 14px}
 .bar{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
-.bar .hint{color:#66788c;font-size:12px}
-table{border-collapse:separate;border-spacing:0;background:#fff;width:max-content;min-width:100%;box-shadow:0 1px 4px #0001;border-radius:5px;overflow:hidden}
+.bar .hint{color:var(--ink-muted);font-size:12px}
+table{border-collapse:separate;border-spacing:0;background:var(--surface-solid);width:max-content;min-width:100%;box-shadow:var(--e1),var(--edge);border-radius:var(--r-sm);overflow:hidden}
 th,td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:0;height:30px;min-width:62px;text-align:center;white-space:nowrap}
-thead th{position:sticky;top:0;z-index:3;background:var(--head);color:#1b3a5c;font-weight:bold;padding:5px 6px;font-size:12px;line-height:1.25;height:auto;min-width:70px}
-thead th.sub{background:#e4f0e7;color:#14653a}
-tbody tr:nth-child(even) td{background:var(--zebra)}
-tbody th,tbody td:first-child,tbody td.namecell{position:sticky;left:0;z-index:2;background:#fff;min-width:122px;text-align:left;padding-left:8px;font-weight:bold;color:#243b55}
-tbody tr:nth-child(even) th,tbody tr:nth-child(even) td.namecell{background:var(--zebra)}
-tbody td.namecell input{font-weight:bold;color:#243b55}
-td input{width:100%;height:100%;border:0;background:transparent;text-align:center;font:inherit;color:#17202a;padding:2px 4px;outline:none}
-td input:focus{background:#fff8d6;box-shadow:inset 0 0 0 2px var(--blue)}
-td input.ratio{color:#8a5a00}
-tfoot td{background:#fdf3e2!important;font-weight:bold;color:#8a4b08;position:sticky;bottom:0;z-index:2}
-tfoot td.total{background:#e8f3e9!important;color:var(--green)}
-.del{border:0;background:transparent;color:#c0392b;cursor:pointer;font-size:14px;padding:0 6px;opacity:.35}
+thead th{position:sticky;top:0;z-index:3;background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid);color:var(--ink);font-weight:bold;padding:5px 6px;font-size:12px;line-height:1.25;height:auto;min-width:70px}
+thead th.sub{background:linear-gradient(var(--lime-soft),var(--lime-soft)),var(--surface-solid);color:var(--leaf-text)}
+tbody tr:nth-child(even) td{background:var(--hover-bg)}
+tbody th,tbody td:first-child,tbody td.namecell{position:sticky;left:0;z-index:2;background:var(--surface-solid);min-width:122px;text-align:left;padding-left:8px;font-weight:bold;color:var(--ink)}
+tbody tr:nth-child(even) th,tbody tr:nth-child(even) td.namecell{background:linear-gradient(var(--hover-bg),var(--hover-bg)),var(--surface-solid)}
+tbody td.namecell input{font-weight:bold;color:var(--ink)}
+td input{width:100%;height:100%;border:0;background:transparent;text-align:center;font:inherit;color:var(--ink);padding:2px 4px;outline:none}
+td input:focus{background:var(--blue-soft);box-shadow:inset 0 0 0 2px var(--blue)}
+td input.ratio{color:var(--amber-text)}
+tfoot td{background:linear-gradient(var(--amber-soft),var(--amber-soft)),var(--surface-solid)!important;font-weight:bold;color:var(--amber-text);position:sticky;bottom:0;z-index:2}
+tfoot td.total{background:linear-gradient(var(--lime-soft),var(--lime-soft)),var(--surface-solid)!important;color:var(--leaf-text)}
+.del{border:0;background:transparent;color:var(--red-text);cursor:pointer;font-size:14px;padding:0 6px;opacity:.35}
 tr:hover .del{opacity:1}
-.scroll{overflow:auto;max-height:calc(100vh - 240px);border:1px solid var(--line);border-radius:5px;background:#fff}
-.note{width:100%;min-height:260px;padding:10px;font:13px/1.7 Consolas,"Microsoft YaHei";border:1px solid var(--line);border-radius:5px}
-footer{color:#7b8794;font-size:12px;padding:6px 18px 18px}
+.scroll{overflow:auto;max-height:calc(100vh - 240px);border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-solid)}
+.note{width:100%;min-height:260px;padding:10px;font:13px/1.7 Consolas,"Microsoft YaHei";border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--input-bg);color:var(--ink)}
+footer{color:var(--ink-faint);font-size:12px;padding:6px 14px 18px}
 </style>
 </head>
 <body>
-<header>
-  <h1>回丝与返回胶库存汇总</h1>
-  <select id="month" title="月份"></select>
-  <button id="addMonth" class="ghost" title="按当前月份结构新建一个空白月份">＋ 新增月份</button>
-  <span id="status"></span>
-  <button id="export" class="ghost" title="导出当前表为 CSV">导出 CSV</button>
-</header>
-<div class="wrap">
-  <div class="tabs" id="tabs">
-    <button data-t="summary" class="on">架数汇总</button>
-    <button data-t="huisi">回丝明细</button>
-    <button data-t="back">返回胶明细</button>
-    <button data-t="notes">备注记录</button>
+<header class="ph-top">
+  <div class="ph-brand">
+    <span class="ph-mark" aria-hidden="true">返</span>
+    <div class="ph-txt"><span class="ph-name">回丝与返回胶汇总</span><small class="ph-sub">架数汇总 · 回丝明细 · 返回胶明细 · 备注记录</small></div>
   </div>
+  <div class="ph-acts">
+    <select id="month" title="月份"></select>
+    <button id="addMonth" class="ghost" title="按当前月份结构新建一个空白月份">＋ 新增月份</button>
+    <span id="status"></span>
+    <button id="export" class="ghost" title="导出当前表为 CSV">导出 CSV</button>
+  </div>
+</header>
+<div class="ph-views" id="tabs">
+  <button data-t="summary" class="on">架数汇总</button>
+  <button data-t="huisi">回丝明细</button>
+  <button data-t="back">返回胶明细</button>
+  <button data-t="notes">备注记录</button>
+</div>
+<div class="wrap">
   <div class="bar">
     <span class="hint">直接改格子即可自动保存 · 多设备实时共用云端数据 · <b>11月回丝明细 Y 列起分「半制品 / 成型」</b></span>
   </div>
@@ -3699,6 +3721,7 @@ footer{color:#7b8794;font-size:12px;padding:6px 18px 18px}
  },
  "notes": "胶名 | 日期 | 架数 | 46281 | 10/16待处理返回胶 | 11/4返回胶\nRE-A061 | 46215 | 2 | 返回胶 | 全钢 | 117架 | 99吨 | 不在做 | 不可掺用 | 实验剩余 | 待用 | 不可掺用 | 实验剩余\n半钢 | 20架 | 17吨 | RE-A827 | 8架 | RE-A061 | 11架 | RE-J175 | 2架 | RE-J368 | 10架 | RE-EA815 | 2架\n合计 | 137架 | 116吨 | RE-EA017 | 29架 | RE-J368 | 10架 | RE-A857 | 1架\nRE-A061 | 46205 | 1 | 回丝 | A007 | 105架 | 89吨 | RE-EA018 | 18架 | RE-A869 | 2架\nRE-A061 | 46199 | 1 | J368 | 106架 | 90吨 | 合计 | 55架 | 21架 | 5架 | 合计 | 55架 | 21架 | 5架\nRE-A061 | 46220 | 4 | 其他 | 91架 | 59吨 | 共计 | 81架 | 68吨 | 共计 | 81架 | 68吨\nRE-A061 | 46197 | 1 | 合计 | 302架 | 238吨\nRE-A061 | 46198 | 1 | 共计 | 439架 | 354吨\n46310 | 待处理返回胶 | 待处理返回胶\n返回胶 | 全钢 | 113架 | 96吨 | 掺用883 | 实验剩余 | 掺用883 | 实验剩余\n半钢 | 17架 | 14吨 | RE-A827 | 8 | RE-J175 | 1架 | RE-A827 | 8 | RE-J175 | 1架\n合计 | 130架 | 110吨 | RE-EA017 | 28 | RE-EA017 | 28\n回丝 | A007 | 58架 | 49吨 | RE-EA018 | 40 | RE-EA018 | 40\nJ368 | 85架 | 72吨 | 合计 | 76架 | 合计 | 1架 | 合计 | 76架 | 合计 | 1架\n其他 | 26架 | 17吨\n合计 | 169架 | 138吨\n共计 | 299架 | 248吨\n9.16-10.15日 | 处理 | 106吨 | 9.16-10.15日 | 处理 | 4吨 | 9.16-10.15日 | 处理 | 4吨"
 }</script>
+<script src="/assets/v2-appearance.js"></script>
 <script>
 const KEY = "huisi_fhj_v1";
 let DB = JSON.parse(document.getElementById("seed").textContent);
