@@ -3422,14 +3422,16 @@ function renderSim() {
         const cd = v ? CODES[v] : null;
         const dbl = SIM_DBL[dateStr + "\u0001" + p.name] || "";
         const last = SIM_LAST[dateStr + "\u0001" + p.name];
-        const tip = dbl ? `名单这天把他报进了两个班（${dbl}）——一格只能有一个代码：等考勤表识别后自动定，或${simCan ? "点一下手工定" : "点格子手工定"}` : (val.man ? `核对纸质考勤后手工改的：${last && last.from !== undefined ? "原 " + esc(last.from || "空") + " → " : ""}现在 ${esc(v || "空")}；${esc(val.man.by || "")} ${simFmtTs(val.man.at)}${simCan ? "；点一下可改或撤销" : ""}` : "");
-        body += `<td class="cell ${cd ? cd.cls : v ? "unknown" : ""} ${isWeekend(d) && !cd ? "we" : ""} ${val.man ? "sam" : ""} ${dbl ? "simdbl" : ""} ${simCan && (dbl || v || val.man) ? "simc" : ""}"${simCan && (dbl || v || val.man) ? ` data-act="scell" data-d="${d}" data-n="${esc(p.name)}" title="${tip}"` : (tip ? ` title="${tip}"` : "")} onclick="${simCan && (dbl || v || val.man) ? "simCellClick(event,this)" : "return false"}">${v ? esc(v) : ""}</td>`;
+        // 每个格子都可点（有代码的、空格子、名单还没到的日子都一样）——以前只给有代码的格子可点，空格子停上去 / 点 / 右键都没反应，
+        // 领导想往空格子里填 休 / 事假 / 夜班 填不了（意见 #21 留言「这里没法修改啊」，2026-12-17）；确认卡写的是「名单还没到的日子也能先填」，服务端一直支持
+        const tip = dbl ? `名单这天把他报进了两个班（${dbl}）——一格只能有一个代码：等考勤表识别后自动定，或${simCan ? "点一下手工定" : "点格子手工定"}` : (val.man ? `核对纸质考勤后手工改的：${last && last.from !== undefined ? "原 " + esc(last.from || "空") + " → " : ""}现在 ${esc(v || "空")}；${esc(val.man.by || "")} ${simFmtTs(val.man.at)}${simCan ? "；点一下可改或撤销" : ""}` : (simCan ? (v ? "名单预排的值；核对纸质考勤后，鼠标停一下或点一下可以改" : "名单这天没统计到他；核对纸质考勤后，鼠标停一下或点一下可以填") : ""));
+        body += `<td class="cell ${cd ? cd.cls : v ? "unknown" : ""} ${isWeekend(d) && !cd ? "we" : ""} ${val.man ? "sam" : ""} ${dbl ? "simdbl" : ""} ${simCan ? "simc" : ""}"${simCan ? ` data-act="scell" data-d="${d}" data-n="${esc(p.name)}" title="${tip}"` : (tip ? ` title="${tip}"` : "")} onclick="${simCan ? "simCellClick(event,this)" : "return false"}">${v ? esc(v) : ""}</td>`;
       }
       body += "</tr>";
     });
     body += `<tr class="sub"><td colspan="5">${esc(g || "不在考勤名册")} 小计（${arr.length}人）</td><td>${fmt2(gDays)}</td><td>${fmt2(gRest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">按每日出勤名单预排，核对纸质考勤后点格子改</td></tr>`;
   }
-  const note = `白班 = <b style="color:#1b5e20">Y1</b> · 夜班 = <b style="color:#1a237e">Y3</b> · 空 = 当班没统计到；淡橙的格是核对纸质考勤后手工改的${simCan ? "（停上去看原值，点一下可改或撤销）" : ""}。行 = 本月名册（${ps.length} 人，与「考勤录入」同一批；新月份自动从上月顺延在职人员），名单里有名册还没有的单独一组。这张表只按每日出勤名单预排，不影响考勤录入 / 工时的数字${(nDbl || nRes) ? `；表里有 <b class="simyy">${nDbl + nRes}</b> 格「同日双班」（名单把人报进了两个班）——<b>${nRes}</b> 格已按考勤表识别的代码定好，<b class="simyy">${nDbl}</b> 格还没识别到（红框空格），等考勤表识别后自动补上或点格子手工定；名单本身的重复要去「每日出勤名单 › 数据待核实」改` : ""}${nDataDays ? `。名单数据目前到 ${SIM.dates[SIM.dates.length - 1].slice(5)} 号（${nDataDays} 天）` : ""}。`;
+  const note = `白班 = <b style="color:#1b5e20">Y1</b> · 夜班 = <b style="color:#1a237e">Y3</b> · 空 = 当班没统计到；淡橙的格是核对纸质考勤后手工改的${simCan ? "（停上去看原值，点一下可改或撤销）。每个格子都能改，空格子也能填：鼠标停一下、右键或点一下格子，旁边弹出代码条，点一个代码就存上" : ""}。行 = 本月名册（${ps.length} 人，与「考勤录入」同一批；新月份自动从上月顺延在职人员），名单里有名册还没有的单独一组。这张表只按每日出勤名单预排，不影响考勤录入 / 工时的数字${(nDbl || nRes) ? `；表里有 <b class="simyy">${nDbl + nRes}</b> 格「同日双班」（名单把人报进了两个班）——<b>${nRes}</b> 格已按考勤表识别的代码定好，<b class="simyy">${nDbl}</b> 格还没识别到（红框空格），等考勤表识别后自动补上或点格子手工定；名单本身的重复要去「每日出勤名单 › 数据待核实」改` : ""}${nDataDays ? `。名单数据目前到 ${SIM.dates[SIM.dates.length - 1].slice(5)} 号（${nDataDays} 天）` : ""}。`;
   el.innerHTML = bar + `<div style="margin-bottom:8px;line-height:1.6;font-size:12.5px;color:#44576b">${note}</div><table class="tbl" id="kqTbl">${head}${body}</table>`;
   applyRowFilter();
 }
@@ -3561,7 +3563,8 @@ function chkExportCsv() {
 /* 点格子 → 浮层菜单：名单推导值、（双班时）两班各自的记录、当前值；手工改过的带「撤销修改」 */
 /* 快捷改码条（#simPk，照「考勤录入」的悬停选码条做）：鼠标停在格子上停一会儿、右键、或点一下格子就弹出，
    点一个代码立即写进这一格（走 /api/simatt，写进 workhour_simatt_v1 另一层）。没有正式考勤表那套「识别存疑 → 原图校准」——
-   模拟考勤不校准图片；条上只有这张表允许的代码（Y1 / Y3 / 休 / 常见假别 / 清空），手工改过的带「撤销」，双班待定的格子上写明两班记录。 */
+   模拟考勤不校准图片；条上只有这张表允许的代码（Y1 / Y3 / 休 / 常见假别 / 清空），手工改过的带「撤销」，双班待定的格子上写明两班记录。
+   表里每个格子都带 data-act="scell"（空格子、名单还没到的日子也能点，见 renderSim）；空格子的条上不给「清空」（本来就是空的，点了只会报「没有改动」）。 */
 const SPK_DWELL = 350, SPK_LEAVE = 160;
 let SPK = { open: false, td: null, hover: null, tried: true, tDwell: null, tLeave: null, x: -1, y: -1 };
 function simPkCan() { return VIEW === "sim" && !!SIM && SIM.ok && !!SIM.canEditSim; }
@@ -3581,7 +3584,7 @@ function simPkOpen(td) {
   document.getElementById("simPkCap").innerHTML = `<b>${esc(n)}</b> · ${dateStr} ${simWeekday(dateStr)} · 名单：${esc(dv || "空")}`
     + (dbl ? `<br><span style="color:#9c6500">名单这天把他报进了两个班（${esc(dbl)}）——一格只能有一个代码：等考勤表识别后自动定，或现在手工定一个</span>` : "")
     + (val.man ? `<br>手工：${esc(val.man.v || "空")}（${esc(val.man.by || "")} ${simFmtTs(val.man.at)}）` : "");
-  document.getElementById("simPkRow").innerHTML = SIM_OPTS.map((o) => `<button type="button" class="pk-chip${val.v === o[0] ? " pk-cur" : ""}" title="${esc(o[2])}" data-code="${o[0]}">${esc(o[1])}</button>`).join("")
+  document.getElementById("simPkRow").innerHTML = SIM_OPTS.filter((o) => o[0] !== "" || !!val.v).map((o) => `<button type="button" class="pk-chip${val.v === o[0] ? " pk-cur" : ""}" title="${esc(o[2])}" data-code="${o[0]}">${esc(o[1])}</button>`).join("")
     + (val.man ? `<button type="button" class="pk-chip pk-del" title="撤销手工修改（回名单的 ${esc(dv || "空")}）" data-code="__undo">撤销</button>` : "");
   document.getElementById("simPk").style.display = "block";
   simPkPlace(td);
