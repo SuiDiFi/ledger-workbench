@@ -202,6 +202,32 @@
   .kq-pend { margin:10px 0; padding:8px 12px; background:#F5F8FF; border:1px solid #dbe3ee; border-radius:8px; font-size:13px; line-height:1.7; }
   .kq-pend-list { display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px; }
   .kq-pend-it { display:inline-flex; align-items:center; gap:4px; margin:0 10px 2px 0; cursor:pointer; }
+  /* 名单体检（只读）：考勤名单 × 每日出勤名单 × 考勤表照片的识别结果 × 上个月名单，一类一类列出对不上的地方和原因 */
+  .ck-bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; font-size:13px; color:#44576b; }
+  .ck-bar button { padding:5px 12px; border:1px solid #c5d0dd; background:#fff; border-radius:6px; cursor:pointer; font:inherit; }
+  .ck-bar button:hover { border-color:#1c2b3a; }
+  .ck-src { margin-bottom:10px; padding:8px 12px; background:#f6f9fc; border:1px solid #e2e7ee; border-radius:8px; font-size:12.5px; line-height:1.75; color:#44576b; }
+  .ck-src b { color:#22303f; }
+  .ck-cards { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  .ck-card { min-width:108px; padding:6px 12px 7px; border:1px solid #e2e7ee; border-radius:8px; background:#fff; }
+  .ck-card b { display:block; font-size:20px; line-height:24px; color:#22303f; }
+  .ck-card span { font-size:12px; color:#8a9aad; }
+  .ck-card.bad b { color:#c62828; } .ck-card.warn b { color:#b26a00; } .ck-card.ok b { color:#1b5e20; }
+  .ck-sec { margin:14px 0 8px; padding:6px 10px; background:#1c2b3a; color:#fff; border-radius:6px; font-size:14px; font-weight:600; }
+  .ck-g { margin-bottom:10px; border:1px solid #e2e7ee; border-radius:8px; overflow:hidden; scroll-margin-top:8px; }
+  .ck-h { display:flex; gap:8px 12px; align-items:baseline; flex-wrap:wrap; padding:8px 12px; background:#f6f9fc; border-bottom:1px solid #e6ecf3; }
+  .ck-h .t { font-weight:600; color:#22303f; }
+  .ck-n { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; line-height:18px; font-weight:600; background:#fdecea; color:#c62828; white-space:nowrap; }
+  .ck-n.zero { background:#eaf6ee; color:#1b5e20; } .ck-n.info { background:#eef3f9; color:#44576b; }
+  .ck-why { padding:0 6px; border-radius:8px; background:#EDE7F6; color:#5b21b6; font-size:12px; line-height:18px; white-space:nowrap; }
+  .ck-ca { padding:6px 12px 7px; font-size:12.5px; line-height:1.7; color:#44576b; background:#fffdf7; border-bottom:1px solid #f1e9d6; }
+  .ck-ca b { color:#8a5a00; }
+  .ck-tbl { width:100%; }
+  .ck-tbl td { background:#fff; }
+  .ck-tbl td.l { text-align:left; }
+  .ck-more { padding:6px 12px; font-size:12px; color:#8a9aad; }
+  .ck-ok { color:#1b5e20; font-weight:600; } .ck-bad { color:#c62828; font-weight:600; } .ck-warn { color:#b26a00; font-weight:600; } .ck-mut { color:#8a9aad; font-weight:400; }
+  .ck-link { color:#1a60c0; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
   /* 识别存疑（AI 导入考勤时拿不准、带着原图裁片的「？」格和姓名）：格子加橙色实线框 + 右上角橙色小角，点一下立刻弹出原图和候选值。
      选中 / 代码条指着它时外框照常变绿蓝（角标还在），框选的淡蓝底色照留 */
   #kqTbl td.cell.rv { outline:2px solid #e65100; outline-offset:-3px; cursor:zoom-in; background-image:linear-gradient(225deg, #e65100 0 7px, transparent 7px); background-repeat:no-repeat; background-position:right top; }
@@ -335,6 +361,7 @@
     <button id="v-sum" onclick="setView('sum')">出勤汇总</button>
     <button id="v-leave" onclick="setView('leave')" title="本月已离职 / 旷离 / 开除 / 调走人员清单（下月不会顺延；可手动标记或导出）">离职人员<span id="lvCnt" style="margin-left:3px;font-size:11.5px;opacity:.85"></span></button>
     <button id="v-sim" onclick="setView('sim')" title="模拟考勤（意见 #21）：按每日出勤名单预排的当月考勤草表（正式表版式）——白班=Y1、夜班=Y3、同日双班由考勤表识别的代码定（没识别到的红框空格）、没统计到的留空。领导每周对照纸质考勤点格子改（只许管理员），自动记修改明细，可导出；月底的机打姓名手写表来了再以它为准校准">模拟考勤</button>
+    <button id="v-check" onclick="setView('check')" title="名单体检：把这个月的考勤名单、每日出勤名单、考勤表照片的识别结果、上个月的名单放在一起对，一类一类列出对不上的地方，写明是什么原因、该怎么处理。只读，不改任何数据">名单体检</button>
     <button onclick="addPerson()">＋ 添加人员</button>
     <button onclick="openDelPanel()" style="color:#c62828;border-color:#efb9b9" title="一次删多名人员：在名单里勾选（可以全选、按队伍选、只选带离职 / 调岗标记的人）。删除前自动在云端留一份备份，7 天内可以撤销">－ 删除人员（可多选）</button>
     <button onclick="tmOpen()" title="队伍可以改名、并入另一个队伍、整队删除（删除前自动备份，7 天内可以撤销）。要新建队伍用「＋ 添加人员」">队伍管理</button>
@@ -519,6 +546,7 @@ async function load() {
   if (xr && xr.ok && xr.data && !AN_N) { try { const av = xr.data[AN_KEY]; ANOTES = av && av.v ? JSON.parse(av.v) : {}; } catch (e) { ANOTES = {}; } }
   readClearUndo(xr && xr.data && xr.data[ck]); // 这个月还有没有可撤销的「清空本月考勤」
   if (VIEW === "sim") await simFetch();        // 换了月份：模拟考勤的推导值按新月份重新拉（行仍用 DATA 的本月名册）
+  if (VIEW === "check") await chkFetch();     // 名单体检同理
   renderTabs();
   renderLeaveBadge();
   render();
@@ -548,6 +576,7 @@ function setView(v) {
   document.getElementById("v-sum").className = v === "sum" ? "on" : "";
   document.getElementById("v-leave").className = v === "leave" ? "on" : "";
   document.getElementById("v-sim").className = v === "sim" ? "on" : "";
+  document.getElementById("v-check").className = v === "check" ? "on" : "";
   document.getElementById("anom-bar").style.display = v === "anom" ? "flex" : "none";
   document.getElementById("anom-cnt").style.display = "none"; // 异常统计卡片只属于异常视图：切回录入 / 汇总时收起（异常视图里显示什么由 renderAnom 决定）
   document.getElementById("kqTools").style.display = v === "in" ? "flex" : "none";
@@ -555,6 +584,7 @@ function setView(v) {
   if (v !== "in" && (RV.queue || RVN)) rvExit();                     // 逐处校准做到一半切去别的视图：收掉对话框和进度，别留着
   simPkClose();                                                      // 模拟考勤的快捷改码条不属于别的视图
   if (v === "sim") { SIM = null; simFetch().then(() => { if (VIEW === "sim") render(); }); }   // 进页签（或换月份后回来）重新拉一遍
+  if (v === "check") { CHK = null; chkFetch().then(() => { if (VIEW === "check") render(); }); } // 名单体检同理
   renderRv();                                                        // 识别存疑的入口横条只属于录入视图
   renderRoBar();
   render();
@@ -584,12 +614,13 @@ function render() {
   anFlush(); // 表格要重画：核对 / 备注 正在输入的那一格先记下来
   closePicker(); // 表格重画后格子的位置 / 内容都变了，快捷选码条先收起
   if (VIEW === "sim") { renderSim(); return; }   // 模拟考勤用不到 DATA 的考勤格，自己拉 /api/simatt/data（行仍是本月名册，见 renderSim）
+  if (VIEW === "check") { renderCheckup(); return; }   // 名单体检自己拉 /api/kaoqin/checkup（见 renderCheckup）
   const ps = peopleOf();
   if (VIEW === "in") renderIn(ps); else if (VIEW === "anom") renderAnom(ps); else if (VIEW === "leave") renderLeave(); else renderSum(ps);
   applyRowFilter(); // 渲染后按搜索词隐藏行（搜索框本身不再触发整表重绘）
 }
 /* 搜索只隐藏/显示行，不重建 DOM——避免打断正在编辑的单元格（输入 Y1 后去搜索框导致该格被空值提交） */
-function filterRowsOnly() { if (VIEW === "anom" || VIEW === "leave") { render(); return; } applyRowFilter(); } // 异常表每行是两个输入框，没法逐行隐藏：按搜索词重画
+function filterRowsOnly() { if (VIEW === "anom" || VIEW === "leave" || VIEW === "check") { render(); return; } applyRowFilter(); } // 异常表每行是两个输入框，没法逐行隐藏：按搜索词重画；名单体检按队伍 / 搜索词筛条目
 function applyRowFilter() {
   const kw = (document.getElementById("kw").value || "").trim();
   document.querySelectorAll("#kqTbl tr[data-g][data-n]").forEach((tr) => {
@@ -3415,6 +3446,117 @@ function simLogHtml() {
   }).join("");
   const tail = log.length > 500 ? `<tr><td colspan="8" class="muted">只显示最近 500 条；点「导出修改明细」导出全部 ${log.length} 条</td></tr>` : "";
   return head + `<table class="tbl"><tr><th>修改时间</th><th>日期</th><th>星期</th><th>姓名</th><th>队伍 / 班组</th><th>原值</th><th>改为</th><th>谁改的</th></tr>${rows}${tail}</table>`;
+}
+/* ---------- 名单体检（只读）：考勤名单 × 每日出勤名单 × 考勤表照片的识别结果 × 上个月名单 ----------
+   服务端 GET /api/kaoqin/checkup（判法见 kqCheckupBuild）一类一类给回对不上的地方；这里先写结论和数字，再按「原因」汇总，最后逐类明细。
+   队伍页签和搜索框照常筛条目（没有队伍的类别——写法、姓名对——只在搜索框里筛）；顶上的结论和数字始终是整个月的 */
+let CHK = null;
+function chkFetch() {
+  return fetch(`/api/kaoqin/checkup?m=${MON}`).then((x) => x.json()).then((j) => { CHK = j && j.ok ? j : { ok: false, error: (j && j.error) || "加载失败" }; }).catch((e) => { CHK = { ok: false, error: e.message || "加载失败" }; });
+}
+const CK_VERDICT = { fix: "建议改", keep: "不改（出勤名单说他还在原工程）", ask: "按考勤表" };
+const ckStCls = (x) => (x.state === "还没改" ? "ck-bad" : x.state === "已和这张表一致" ? "ck-ok" : "ck-warn");
+// 每类明细的列：[表头, 取文字, 给这一格上色的函数（可省）]。导出 CSV 用同一份取文字
+const CK_GC = [["队伍", (x) => x.grp], ["姓名", (x) => x.name], ["岗位", (x) => x.gangwei || ""], ["名单登记", (x) => x.reg], ["出勤名单上的工程", (x) => x.roster, () => "ck-warn"], ["出勤天数", (x) => x.days], ["各工程的出勤天数", (x) => x.procs.map((p) => p.gc + " " + p.n + " 天").join("、")]];
+const CK_COLS = {
+  sheet: [["考勤表照片", (x) => x.file], ["队伍", (x) => x.grp], ["表上的分组", (x) => x.sheet], ["姓名", (x) => x.name + "（第 " + x.row + " 行）"], ["名单登记", (x) => x.from], ["这张表上", (x) => x.to], ["每日出勤名单", (x) => x.roster], ["对照的结论", (x) => CK_VERDICT[x.verdict] || ""], ["现在", (x) => x.state + (x.applied && x.state === "已和这张表一致" ? "（" + x.by + " 按这张表改的）" : "") + (x.undone ? "；这次识别的写入已撤销" : ""), ckStCls]],
+  gongcheng: CK_GC, temp: CK_GC, lead: CK_GC,
+  banzu: [["队伍", (x) => x.grp], ["姓名", (x) => x.name], ["工程", (x) => x.gongcheng], ["名单登记的班组", (x) => x.reg], ["同机台同事都是", (x) => x.roster + " 班", () => "ck-warn"], ["出勤天数", (x) => x.days], ["依据：和他同机台同班的同事", (x) => x.matesN + " 人 —— " + x.mates.map((m) => (m.banzu || "没登记") + " 班 " + m.n + " 人（" + m.sample.join("、") + "）").join("；")]],
+  blank: [["队伍", (x) => x.grp], ["姓名", (x) => x.name], ["名单里登记的工程", (x) => x.gongcheng || "（空）", () => "ck-warn"], ["名单里登记的班组", (x) => x.banzu || "（空）", () => "ck-warn"], ["按出勤名单看是", (x) => x.roster || "看不出来"], ["出勤天数", (x) => x.days]],
+  gone: [["队伍", (x) => x.grp], ["姓名", (x) => x.name], ["名单登记", (x) => x.reg], ["岗位", (x) => x.gangwei], ["考勤表里已填的天数", (x) => x.filled + " / " + x.cells], ["说明", (x) => x.leave ? "已经登记了离职 / 调走" : "没有离职登记，也没有出勤记录"]],
+  newface: [["姓名", (x) => x.name], ["出勤天数", (x) => x.days], ["按出勤名单看是", (x) => x.reg || "看不出来"], ["像名单里的（只差一个字）", (x) => x.near.join("、")], ["系统怎么处理的", (x) => ({ wait: "等这个月的考勤表建好后自动录入", off: "被删过，不再自动录入", on: "已自动录入" }[x.state] || (x.days < 2 ? "只出现 1 天，先不录入" : "还没录入"))]],
+  suspect: [["出勤名单里的写法", (x) => x.name, () => "ck-warn"], ["出勤天数", (x) => x.days], ["像名单里的", (x) => x.near.join("、")], ["按出勤名单看是", (x) => x.reg || "看不出来"]],
+  junk: [["出勤名单里的写法", (x) => x.raw], ["出现天数", (x) => x.n], ["系统怎么处理的", (x) => x.st, (x) => (x.st === "还当成新名字" ? "ck-warn" : "")]],
+  fixed: [["出勤名单里的写法", (x) => x.raw], ["自动改成", (x) => x.name], ["出现次数", (x) => x.n]],
+  near: [["队伍", (x) => x.grp], ["姓名", (x) => x.a], ["只差一个字的姓名", (x) => x.b]],
+  dup: [["姓名", (x) => x.name], ["队伍", (x) => x.a], ["另一个队伍", (x) => x.b]],
+};
+const CK_INFO = new Set(["temp", "lead", "junk", "fixed", "near", "dup"]);   // 这些类是「说明情况」，不是要改的
+const CK_CAUSES = [
+  { t: "名单没跟着人员调动改", d: "新月份的名单是从上个月带过来的。人换了工程 / 班组，名单里还是原来的。", ids: ["sheet", "gongcheng", "banzu"] },
+  { t: "每日出勤名单没有「班组」列", d: "出勤名单只能看出工序和白班 / 夜班，看不出 A / B / C 班，班组这一项系统没法自动核对，只能拿考勤表照片对。", ids: ["bzNo"] },
+  { t: "名单里有离职 / 调走的人", d: "人走了，名单里还留着，所以各处的「人数」对不上。", ids: ["gone"] },
+  { t: "新进的人还没进名单", d: "出勤名单上天天有，考勤名单里还没有。", ids: ["newface"] },
+  { t: "名字写错、认不出", d: "每日出勤名单里的名字是从每天的报数里抄进来的，有错字，也有不是姓名的词。", ids: ["suspect", "junk"] },
+  { t: "名单没填全", d: "名单里有人的 工程 或 班组 是空的。", ids: ["blank"] },
+  { t: "正常情况，不用处理", d: "临时帮忙、值班长 / 助理、系统已自动改正的写法、只差一个字的姓名、同名同姓。", ids: ["temp", "lead", "fixed", "near", "dup"] },
+];
+function chkScope(g) {
+  const kw = document.getElementById("kw").value.trim(), cols = CK_COLS[g.id] || [];
+  return g.items.filter((x) => (TEAM === "__all" || !x.grp || x.grp === TEAM) && (!kw || cols.some((c) => String(c[1](x) || "").includes(kw))));
+}
+const chkN = (g) => (CK_COLS[g.id] ? chkScope(g).length : g.count);   // 没有明细表的类别（只有一个数）不受筛选影响
+function renderCheckup() {
+  const el = document.getElementById("content");
+  if (!CHK) { el.innerHTML = `<p class="muted">名单体检加载中…</p>`; return; }
+  if (!CHK.ok) { el.innerHTML = `<p class="muted">名单体检加载失败：${esc(CHK.error || "数据不可用")}</p>`; return; }
+  const c = CHK, kw = document.getElementById("kw").value.trim(), scoped = TEAM !== "__all" || !!kw;
+  const bar = `<div class="ck-bar"><button type="button" onclick="chkExportCsv()" title="把当前页签 / 搜索词下的各类明细导出成 CSV（Excel 可以直接打开）">⬇ 导出体检报告</button><span>${esc(c.month)} · 只读，不改任何数据${scoped ? ` · 明细现在只看：${esc(TEAM === "__all" ? "" : TEAM)} ${esc(kw)}（顶上的结论和数字是整个月的）` : ""}</span></div>`;
+  const s = c.summary;
+  if (!s || !s.people) { el.innerHTML = bar + emptyHtml(); return; }
+  const r = c.roster, p = c.prev, noR = !r || !r.days, G = {};   // noR：这个月没有出勤名单，靠它才能对的几类服务端没给
+  for (const g of c.groups) G[g.id] = g;
+  const d5 = (x) => esc(String(x || "").slice(5));
+  const src = `<div class="ck-src">对照了这几处：考勤名单（考勤统计，<b>${s.people}</b> 人）${r && r.days ? ` · 每日出勤名单（${esc(r.where)}，${d5(r.from)} ~ ${d5(r.to)}，<b>${r.days}</b> 天，<b>${r.people}</b> 人）` : ""} · 考勤表照片的识别结果（智能助手，认完 <b>${c.sheetJobs}</b> 张）${p.month ? ` · 上个月的名单（${d5(p.month)} 月，<b>${p.count}</b> 人）` : ""}</div>`;
+  const sh = G.sheet, pend = sh ? sh.items.filter((x) => x.state === "还没改").length : 0, nf = s.newface, nJunk = (G.junk ? G.junk.items.filter((x) => x.st === "还当成新名字").length : 0), nSus = G.suspect ? G.suspect.count : 0;
+  const concl = [];
+  if (p.month) concl.push(p.untouched
+    ? `这个月的考勤名单 ${s.people} 人，是 ${d5(p.month)} 月的名单带过来的，<b>工程 / 班组一个人都没改过</b>${p.post ? `（只改过 ${p.post} 人的岗位）` : ""}${p.added.length || p.gone ? `；新加 ${p.added.length} 人${p.added.length ? "（" + p.added.slice(0, 6).map(esc).join("、") + (p.added.length > 6 ? "…" : "") + "）" : ""}、去掉 ${p.gone} 人` : ""}。新月份没有单独录名单，是系统按规则从上个月顺延的——月初以后的人员调动没有反映到名单里。`
+    : `这个月的考勤名单 ${s.people} 人，是在 ${d5(p.month)} 月的基础上带过来的，改过 工程 / 班组 ${p.changed.length} 人（${p.changed.slice(0, 8).map((x) => esc(x.name) + "：" + esc(x.from) + " → " + esc(x.to)).join("，")}${p.changed.length > 8 ? "…" : ""}）。`);
+  if (noR) concl.push(`<b>这个月的每日出勤名单还没有记录</b>：名单里的人有没有来、在哪个工程、哪个班组，这个月没法从这里核对（下面只列不靠出勤名单也能对的几类）。`);
+  else {
+    const nDiff = s.gcDiff + s.gcTemp;
+    concl.push(`名单里的人有 <b>${s.inRoster}</b> 人在出勤名单上出现，另有 <b class="${s.gone ? "ck-bad" : ""}">${s.gone}</b> 人一次都没出现。按出勤名单上的工序看，工程和名单登记${nDiff ? `一致 <b>${s.gcSame}</b> 人、不一致 <b>${nDiff}</b> 人：其中 ${s.gcTemp} 人只在别的工程来过一两天（临时帮忙，不用改），<b class="${s.gcDiff ? "ck-bad" : ""}">${s.gcDiff}</b> 人长期在别的工程——名单该改` : `<b>全部一致</b>（${s.gcSame} 人）`}${s.gcLead ? `；值班长 / 助理 ${s.gcLead} 人本来跟着几个工程跑，属正常` : ""}。`);
+    concl.push(`班组这一项目前核对不全：出勤名单没有班组列，只能靠「同机台同班的同事」推。推得出 ${s.bzSame + s.bzDiff} 人（一致 ${s.bzSame}、不一致 <b class="${s.bzDiff ? "ck-bad" : ""}">${s.bzDiff}</b>），其余 <b>${s.bzNo}</b> 人推不出，只能拿考勤表照片对。`);
+  }
+  concl.push(c.sheetJobs
+    ? (sh && sh.count ? `这个月认完的考勤表照片 ${c.sheetJobs} 张，上面有 <b class="${pend ? "ck-bad" : ""}">${sh.count}</b> 人的分组和名单登记不一样（还没改 ${pend} 人）。名单照着考勤表改过来，这一项就一致了。` : `这个月认完的考勤表照片 ${c.sheetJobs} 张，每张表上的人、分组都和名单登记对得上。`)
+    : `这个月还没有认过考勤表照片，考勤表这一项没有对照。`);
+  if (!noR) concl.push(nf
+    ? `出勤名单上还有 <b>${nf}</b> 个考勤名单里没有的写法：${nJunk ? `${nJunk} 个不像姓名、` : ""}${nSus ? `${nSus} 个写法存疑（像是名单里的人写错了）、` : ""}${nf - nJunk - nSus} 个可能是新进的人。`
+    : `出勤名单上的写法考勤名单里都有。`);
+  const cards = (noR
+    ? [[s.people, "考勤名单人数", ""], [pend, "考勤表 ≠ 名单，还没改", pend ? "bad" : "ok"]]
+    : [[s.people, "考勤名单人数", ""], [s.inRoster, "出勤名单上出现", "ok"], [s.gcSame, "工程一致", "ok"], [s.gcDiff, "工程对不上（长期）", s.gcDiff ? "bad" : "ok"], [s.bzDiff, "班组对不上（能推的里）", s.bzDiff ? "bad" : "ok"], [s.bzNo, "班组推不出", s.bzNo ? "warn" : "ok"], [pend, "考勤表 ≠ 名单，还没改", pend ? "bad" : "ok"], [s.gone, "名单有、出勤名单没有", s.gone ? "warn" : "ok"], [nf, "出勤名单有、名单没有", nf ? "warn" : "ok"]])
+    .map((x) => `<div class="ck-card ${x[2]}"><b>${x[0]}</b><span>${x[1]}</span></div>`).join("");
+  const causes = CK_CAUSES.map((cz) => {
+    const gs = cz.ids.filter((id) => G[id]);
+    if (!gs.length) return "";
+    const n = gs.reduce((t, id) => t + chkN(G[id]), 0), info = CK_INFO.has(cz.ids[0]) || cz.t.startsWith("正常");
+    return `<tr><td class="l"><b>${esc(cz.t)}</b></td><td class="l" style="white-space:normal;min-width:260px;color:#44576b">${esc(cz.d)}</td><td class="${n && !info ? "ck-bad" : "ck-mut"}">${n}</td><td class="l">${gs.map((id) => `<span class="ck-link" onclick="document.getElementById('ck-${id}').scrollIntoView({block:'start',behavior:'smooth'})">${esc(G[id].title)}（${chkN(G[id])}）</span>`).join("<br>")}</td></tr>`;
+  }).join("");
+  // 明细按服务端排好的顺序（要改的在前、正常情况在后、提示最前）
+  const detail = c.groups.map((g) => {
+    const id = g.id, its = chkScope(g), cols = CK_COLS[id] || [], info = CK_INFO.has(id), notice = id === "noroster" || id === "nomonth", cls = notice ? "info" : g.count ? (info ? "info" : "") : "zero";
+    const why = CK_CAUSES.find((cz) => cz.ids.includes(id) && !cz.t.startsWith("正常"));
+    const head = `<div class="ck-h"><span class="ck-n ${cls}">${notice ? "提示" : g.count ? g.count + " 处" : "没有"}</span><span class="t">${esc(g.title)}</span>${why && !info ? `<span class="ck-why">${esc(why.t)}</span>` : ""}${!notice && scoped && chkN(g) !== g.count ? `<span class="ck-mut">当前筛选下 ${chkN(g)} 处</span>` : ""}</div>`;
+    const table = cols.length && its.length ? `<table class="ck-tbl"><tr>${cols.map((c2) => `<th class="${c2[0].length > 8 ? "l" : ""}">${esc(c2[0])}</th>`).join("")}</tr>${its.map((x) => `<tr>${cols.map((c2) => `<td class="${c2[2] ? c2[2](x) : ""}">${esc(c2[1](x))}</td>`).join("")}</tr>`).join("")}</table>` : "";
+    const more = its.length < g.count ? `<div class="ck-more">只列出前面 ${its.length} 条，一共 ${g.count} 条；要全部的用「导出体检报告」</div>` : "";
+    return `<div class="ck-g" id="ck-${id}">${head}<div class="ck-ca"><b>${notice ? "说明" : "原因"}：</b>${esc(g.cause)}<br><b>怎么处理：</b>${esc(g.advice)}</div>${table}${more}</div>`;
+  }).join("");
+  el.innerHTML = bar + src + `<div class="ck-src">${concl.map((x) => `<div>${x}</div>`).join("")}</div>` + `<div class="ck-cards">${cards}</div>` + (c.groups.length ? `<div class="ck-sec">一、原因汇总</div><table class="ck-tbl"><tr><th class="l">原因</th><th class="l">说明</th><th>几处</th><th class="l">表现在哪些地方（点开看明细）</th></tr>${causes}</table><div class="ck-sec">二、逐类明细</div>` : "") + detail;
+}
+function chkExportCsv() {
+  const c = CHK;
+  if (!c || !c.ok || !c.summary || !c.summary.people) { alert("这个月还没有可导出的体检结果"); return; }
+  const q = (v) => { const s = String(v ?? ""); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const lines = [["名单体检", c.month].map(q).join(",")];
+  lines.push(["原因", "类别", "几处", "当前筛选下"].map(q).join(","));
+  for (const cz of CK_CAUSES) for (const id of cz.ids) { const g = c.groups.find((x) => x.id === id); if (g) lines.push([cz.t, g.title, g.count, chkScope(g).length].map(q).join(",")); }
+  for (const g of c.groups) {
+    const cols = CK_COLS[g.id], its = chkScope(g);
+    if (!cols || !its.length) continue;
+    lines.push("");
+    lines.push([g.title + "（" + g.count + (chkN(g) !== g.count ? "，当前筛选下 " + chkN(g) : "") + "）"].map(q).join(","));
+    lines.push(cols.map((x) => q(x[0])).join(","));
+    for (const it of its) lines.push(cols.map((x) => q(x[1](it))).join(","));
+  }
+  const now = new Date(), pad = (n) => String(n).padStart(2, "0");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = `名单体检_${c.month}_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 /* 点格子 → 浮层菜单：名单推导值、（双班时）两班各自的记录、当前值；手工改过的带「撤销修改」 */
 /* 快捷改码条（#simPk，照「考勤录入」的悬停选码条做）：鼠标停在格子上停一会儿、右键、或点一下格子就弹出，

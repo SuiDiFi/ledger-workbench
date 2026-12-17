@@ -1758,6 +1758,202 @@ function kqEnrollPut(r) {
       gangwei = EXCLUDED.gangwei, first_seen = EXCLUDED.first_seen, last_seen = EXCLUDED.last_seen, n = EXCLUDED.n, note = EXCLUDED.note, updated_at = EXCLUDED.updated_at`)
     .run(r.month, r.name, r.state, r.grp || "", r.banzu || "", r.gongcheng || "", r.gangwei || "", r.first_seen || "", r.last_seen || "", Number(r.n) || 0, String(r.note || "").slice(0, 200), Date.now());
 }
+/* ---------- 名单体检（考勤统计 › 名单体检，只读）----------
+   用户 2026-12-17：「各板块互相校准」先做成一个页面，让领导看清名单对不一致是哪些原因造成的。
+   把这个月的考勤名单（kaoqin_people）、每日出勤名单（kaoqinwarn_data_v1）、考勤表照片的识别结果（ocr_jobs）、上个月的名单放在一起对，
+   一类一类列出对不上的地方，每类写明原因和建议。不改任何数据。
+   判法（和识别流水线是同一套规则：kqCalOne / kqInferFields / lib/ocr.js 的 rosterFix）：
+   - 姓名：出勤名单读出来的时候已经按考勤名单校准过一遍，nst 记着结论：ok / alias / fix（写错、已自动改正）/ suspect（疑似写错、没敢改）/
+     bad（不像姓名）/ new（名单里没有）
+   - 工程：出勤名单的工序列（带束 → 钢裁、帘布 → 帘裁 …，见 KQ_PROC_GC）和名单里登记的工程比；登记成 值班长 / 助理 的人跟着几个工程跑，
+     单独列、不算错；只在别的工程来过一两天的算临时帮忙
+   - 班组：出勤名单没有班组列（班次只写 白班 / 夜班），只能拿「这个月同机台同班、在考勤名单里、登记的班组一致」的同事来推；
+     推得出的没几个人，推不出的单列一个数，不硬判
+   这个月没有出勤名单时，要靠它才能对的几类（有没有出现、工程、班组、名单里没有的写法）不列，只留不靠它也能对的几类（考勤表照片、上月名单、只差一个字、同名）
+   返回 { ok, month, roster, prev, sheetJobs, summary, groups:[{ id, title, count, cause, advice, items }] }
+   （roster = 这个月出勤名单的概况，没有出勤名单时为 null；sheetJobs = 这个月认完的考勤表照片张数；
+     count = 这一类实际有几处；items 条数多时只给前面一部分；groups 已按「要改的在前、正常情况在后」排好） */
+async function kqCheckupBuild(month) {
+  const S = (v) => String(v == null ? "" : v).trim();
+  const baseOf = (n) => kqSplitName(n).base;
+  const gcOf = (g) => kqGcNorm(S(g));
+  const label = (g, b) => [g, b].filter(Boolean).join(" ");
+  const top = (m, n) => [...m.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, n);
+  const topGc = (m, n) => [...m.entries()].sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1)).slice(0, n);   // 值是日期集合的：按几天排
+  const rows = db.prepare("SELECT grp, name, bh, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ? ORDER BY rowid").all(month);
+  const reg = new Map(), dup = [];
+  for (const p of rows) {
+    const b = baseOf(p.name);
+    if (!b) continue;
+    if (reg.has(b)) dup.push({ name: b, a: S(reg.get(b).grp), b: S(p.grp) });
+    else reg.set(b, { name: b, grp: S(p.grp), banzu: S(p.banzu), gongcheng: S(p.gongcheng), gangwei: S(p.gangwei) });
+  }
+  const groups = [], add = (id, title, cause, advice, items, total) => groups.push({ id, title, count: total == null ? items.length : total, cause, advice, items });
+  const summary = { people: reg.size, inRoster: 0, gone: 0, gcSame: 0, gcDiff: 0, gcTemp: 0, gcLead: 0, gcNo: 0, bzSame: 0, bzDiff: 0, bzNo: 0, blank: 0, odd: 0, newface: 0 };
+
+  /* 1. 这个月的名单和上个月比：是不是原样带过来的、带过来以后改过谁、加了谁、少了谁 */
+  const keyOf = (p) => p.grp + "\u0001" + p.name;
+  const prevM = (db.prepare("SELECT MAX(month) AS m FROM kaoqin_people WHERE month < ?").get(month) || {}).m || "";
+  const prevRows = prevM ? db.prepare("SELECT grp, name, banzu, gongcheng, gangwei FROM kaoqin_people WHERE month = ?").all(prevM) : [];
+  const prevMap = new Map(prevRows.map((p) => [keyOf(p), p])), curKeys = new Set(rows.map(keyOf));
+  const prev = { month: prevM, count: prevRows.length, same: 0, changed: [], post: 0, added: [], gone: 0, untouched: false };
+  for (const p of rows) {
+    const q = prevMap.get(keyOf(p));
+    if (!q) { prev.added.push(baseOf(p.name)); continue; }
+    if (S(q.banzu) === S(p.banzu) && S(q.gongcheng) === S(p.gongcheng)) {
+      prev.same++;
+      if (S(q.gangwei) !== S(p.gangwei)) prev.post++;   // 只改了岗位的不算「名单没改」
+    } else prev.changed.push({ name: baseOf(p.name), grp: S(p.grp), from: label(S(q.gongcheng), S(q.banzu)), to: label(S(p.gongcheng), S(p.banzu)) });
+  }
+  prev.gone = prevRows.filter((q) => !curKeys.has(keyOf(q))).length;
+  prev.untouched = !!prevM && rows.length > 0 && !prev.changed.length;   // 工程 / 班组 一个都没改过
+
+  /* 2. 每日出勤名单：这个月有几天、每个人来了几天在哪个工程；不像姓名的写法、写错已改正的、写法存疑的单列。
+     这个月没有出勤名单时，要靠它才能对的几类（有没有出现、工程、班组、名单里没有的写法）不列，只留不靠它也能对的几类 */
+  const src = await loadWorkhourSource().catch(() => null);
+  let idx = src && src.cal ? src.cal.idx : null;
+  if (!idx) { try { idx = await kqNameIndex(); } catch (e) { idx = null; } }
+  const out = { ok: true, month, roster: null, prev, summary, groups };
+  let days = [];
+  if (!src || !idx) {
+    add("noroster", "还没有每日出勤名单", "工时核对页还没有每日出勤名单，考勤名单没有别的地方可以对照，只能和上个月的名单、考勤表照片比。", "每日出勤名单导入以后再看这一页。", []);
+  } else {
+    days = src.days.filter((d) => S(d.date).startsWith(month + "-")).sort((a, b) => (a.date < b.date ? -1 : 1));
+    const dates = [...new Set(days.map((d) => d.date))];
+    out.roster = { from: dates[0] || "", to: dates[dates.length - 1] || "", days: dates.length, rows: 0, people: 0, where: src.source === "kpi_raw" ? "工时核对 › 数据录入" : "工时核对 › 每日出勤名单" };
+    if (!days.length) add("nomonth", "这个月还没有出勤名单", "每日出勤名单里还没有 " + month + " 的记录，名单里的人有没有来、在哪个工程、哪个班组，这个月都没法从这里核对。", "名单到了再看这一页。", []);
+  }
+  const gone = [], gcDiff = [], leadDiff = [], bzDiff = [], blank = [], newface = [], suspect = [], odd = [];
+  const bad = new Map(), fixed = new Map();
+  if (days.length) {
+    const per = new Map(), crew = new Map();
+    for (const d of days) for (const e of d.entries || []) {
+      const raw = S(e.raw != null ? e.raw : e.name), nm = S(e.name), st = S(e.nst) || (nm ? "ok" : "empty"), proc = S(d.process), gc = KQ_PROC_GC[proc] || proc;
+      out.roster.rows++;
+      if (!nm || st === "bad") { if (raw) bad.set(raw, (bad.get(raw) || 0) + 1); continue; }
+      let o = per.get(nm);
+      if (!o) per.set(nm, (o = { name: nm, days: new Set(), gc: new Map() }));
+      o.days.add(d.date);
+      if (gc) { if (!o.gc.has(gc)) o.gc.set(gc, new Set()); o.gc.get(gc).add(d.date); }
+      if (st === "fix") { const k = raw + "\u0001" + nm; fixed.set(k, (fixed.get(k) || 0) + 1); }
+      if (st === "suspect") { o.suspect = raw; if (e.near && e.near.length) o.near = e.near; }
+      if (S(e.machine)) {   // 同机台同班的这一批人（校准后的姓名）：推班组用
+        const k = [d.date, d.shift, proc, normKqMachine(proc, e.machine)].join("\u0001");
+        if (!crew.has(k)) crew.set(k, []);
+        crew.get(k).push(nm);
+      }
+    }
+    out.roster.people = per.size;
+
+    /* 3. 考勤名单里的每个人：出勤名单里有没有他、工序和登记的工程对不对、班组推不推得出 */
+    const cellOf = new Map();
+    for (const r of db.prepare("SELECT grp, name, COUNT(DISTINCT d) AS n, SUM(CASE WHEN code IS NOT NULL AND code NOT IN ('', '？') THEN 1 ELSE 0 END) AS filled FROM kaoqin_days WHERE month = ? GROUP BY grp, name").all(month)) cellOf.set(r.grp + "\u0001" + baseOf(r.name), { cells: r.n, filled: r.filled });
+    const leaveKeys = new Set(kqLeavesOf(month).map((x) => x.grp + "\u0001" + baseOf(x.name)));
+    // 这个月里和他同机台同班、在考勤名单里的同事，登记的班组各几个人。班组只从这里推：同事全都登记在同一个班组才算推得出
+    // （和 kqInferFields 同一个思路，但只看这个月、只看这个月名单里的登记——页面上摆出来的依据和结论是同一批人）
+    const matesOf = (nm) => {
+      const dist = new Map();
+      for (const d of days) for (const e of d.entries || []) {
+        if (e.name !== nm || !S(e.machine)) continue;
+        const proc = S(d.process);
+        for (const m of crew.get([d.date, d.shift, proc, normKqMachine(proc, e.machine)].join("\u0001")) || []) {
+          if (m === nm || !reg.has(m)) continue;
+          const b = reg.get(m).banzu;
+          if (!dist.has(b)) dist.set(b, []);
+          if (!dist.get(b).includes(m)) dist.get(b).push(m);
+        }
+      }
+      return [...dist.entries()].sort((a, b) => b[1].length - a[1].length).map(([b, a]) => ({ banzu: b, n: a.length, sample: a.slice(0, 4) }));
+    };
+    for (const p of reg.values()) {
+      const kk = p.grp + "\u0001" + p.name, o = per.get(p.name), inf = kqInferFields(src, idx, p.name);
+      if (!p.gongcheng || !p.banzu) {   // 没填 工程 / 班组 的：在不在出勤名单里都列出来
+        summary.blank++;
+        blank.push({ name: p.name, grp: p.grp, gongcheng: p.gongcheng, banzu: p.banzu, roster: o ? label(inf.gongcheng, inf.banzu) : "", days: o ? o.days.size : 0 });
+      }
+      if (!o) {
+        summary.gone++;
+        const c = cellOf.get(kk) || { cells: 0, filled: 0 };
+        gone.push({ name: p.name, grp: p.grp, reg: label(p.gongcheng, p.banzu), gangwei: p.gangwei, cells: c.cells, filled: c.filled, leave: leaveKeys.has(kk) });
+        continue;
+      }
+      summary.inRoster++;
+      const g = gcOf(p.gongcheng), dn = o.days.size;
+      const other = topGc(o.gc, 99).filter(([x]) => gcOf(x) !== g), otherDays = other.reduce((s, [x, ds]) => s + ds.size, 0);
+      const item = { name: p.name, grp: p.grp, reg: label(p.gongcheng, p.banzu), gangwei: p.gangwei, roster: inf.gongcheng, days: dn, procs: topGc(o.gc, 4).map(([x, ds]) => ({ gc: x, n: ds.size })) };
+      if (!inf.gongcheng) { summary.gcNo++; }
+      else if (gcOf(inf.gongcheng) === g) summary.gcSame++;
+      else if (g === "值班长" || g === "助理") { summary.gcLead++; leadDiff.push(item); }
+      else { item.temp = otherDays <= 2; if (item.temp) summary.gcTemp++; else summary.gcDiff++; gcDiff.push(item); }
+      if (p.banzu) {
+        const mates = matesOf(p.name), one = mates.length === 1 ? mates[0] : null;   // 同事登记的班组不止一种 = 推不出
+        if (one && one.banzu && one.banzu !== p.banzu) { summary.bzDiff++; bzDiff.push({ name: p.name, grp: p.grp, gongcheng: p.gongcheng, reg: p.banzu, roster: one.banzu, days: dn, mates, matesN: one.n }); }
+        else if (one && one.banzu === p.banzu) summary.bzSame++;
+        else summary.bzNo++;
+      }
+    }
+    bzDiff.sort((a, b) => b.matesN - a.matesN || (a.name < b.name ? -1 : 1));   // 参照的同事多的排前面（证据硬）
+
+    /* 4. 出勤名单里有、考勤名单里没有的写法：新进的人，还是写错的名字、不像姓名的半句话。
+       「像半句话」在这里按字面认（考勤状态用词 + 工序 / 岗位 / 物料用词），只给体检页提示用，不改校准的结论（kqCalOne） */
+    const enroll = new Map(kqEnrollRows().map((e) => [e.month + "\u0001" + e.name, e]));
+    const oddRe = new RegExp([...KQ_STATUS_WORDS, "回丝", "公司", "联系", "值班长", "助理", "胎面", "胎侧", "内衬", "垫胶", "冠带", "包布", "立贴", "卧贴", "三复合", "裸钢圈", "零度", "薄通", "剥胶", "带束", "帘布", "压出", "钢丝圈", "压延", "主手", "副手", "组长", "供料", "卷取", "分条", "机台"].join("|"));
+    for (const o of per.values()) {
+      if (reg.has(o.name)) continue;
+      const inf = kqInferFields(src, idx, o.name), e = enroll.get(month + "\u0001" + o.name) || (prevM && enroll.get(prevM + "\u0001" + o.name)) || null;
+      const it = { name: o.name, days: o.days.size, reg: label(inf.gongcheng, inf.banzu), near: o.near || idx.names.filter((n) => whEdit1(o.name, n)).slice(0, 6), state: e ? e.state : "", stateMonth: e ? e.month : "", note: e ? e.note : "" };
+      (o.suspect ? suspect : oddRe.test(o.name) ? odd : newface).push(Object.assign(it, o.suspect ? { raw: o.suspect } : {}));
+    }
+    const byDays = (a, b) => b.days - a.days || (a.name < b.name ? -1 : 1);
+    newface.sort(byDays); suspect.sort(byDays);
+    summary.odd = odd.length; summary.newface = newface.length + suspect.length + odd.length;
+  }
+
+  /* 5. 名单里只差一个字的姓名：认名字、校准名字的时候容易混。只列同一个 工程 / 班组 里的（同一张考勤表上，才会真的认混） */
+  const names = [...reg.keys()].sort(), nearPair = [];
+  let nearOther = 0;
+  for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) {
+    if (!whEdit1(names[i], names[j])) continue;
+    const a = reg.get(names[i]), b = reg.get(names[j]);
+    if (gcOf(a.gongcheng) === gcOf(b.gongcheng) && a.banzu === b.banzu) nearPair.push({ a: a.name, b: b.name, grp: a.grp === b.grp ? a.grp : a.grp + " / " + b.grp });
+    else nearOther++;
+  }
+
+  /* 6. 考勤表照片识别时记下的「名单待改」（这张表的分组 ≠ 名单登记）：对一下现在改了没有 */
+  const sheet = [], ocr = OCR.rosterFixOf ? OCR.rosterFixOf(month) : { done: 0, jobs: [] };
+  out.sheetJobs = ocr.done;
+  for (const jb of ocr.jobs) for (const x of jb.items) {
+    const now = reg.get(baseOf(x.name)), to = [S(x.to.gongcheng), S(x.to.banzu)], from = [S(x.from.gongcheng), S(x.from.banzu)];
+    const state = !now ? "名单里已经没有这个人" : now.gongcheng === to[0] && now.banzu === to[1] ? "已和这张表一致" : now.gongcheng === from[0] && now.banzu === from[1] ? "还没改" : "名单现在登记的是 " + label(now.gongcheng, now.banzu);
+    sheet.push({ job: jb.id, file: jb.file, grp: jb.grp, sheet: label(jb.gongcheng, jb.banzu), name: baseOf(x.name), row: x.row, from: label(from[0], from[1]), to: label(to[0], to[1]), roster: x.roster ? x.roster.days + " 天 · " + label(x.roster.gongcheng, x.roster.banzu) : "里没有", verdict: x.verdict, applied: !!jb.applied, by: jb.applied ? jb.applied.by : "", state, undone: jb.undone });
+  }
+
+  /* 7. 一类一类写清楚：原因 + 建议 */
+  const CAP = 200;
+  add("sheet", "考勤表上的分组 ≠ 名单登记", "纸质考勤表按实际的 工程 / 班组 分组。人在哪张表上，名单里登记的分组却不一样，说明人员调动以后名单没有跟着改（新月份的名单是从上个月带过来的）。", "在「智能助手」的识别任务里勾上这些人、点「按这张表改名单」；或者在考勤统计的名单里手工改。", sheet.slice(0, CAP), sheet.length);
+  if (days.length) {
+    const real = gcDiff.filter((x) => !x.temp), temp = gcDiff.filter((x) => x.temp);
+    add("gongcheng", "出勤名单上的工序 ≠ 名单登记的工程", "每日出勤名单按工序登记，系统换算成工程（带束 → 钢裁、帘布 → 帘裁、钢丝压延 / 纤维压延 → 压延）。一个人这个月大部分时间在另一个工程，名单里却还是原来的工程 = 换了工程、名单没改。", "连续多天都在另一个工程的，把名单改成现在的工程。", real.slice(0, CAP));
+    add("temp", "只在别的工程来过一两天的", "临时被排到别的工序帮忙，名单里登记的工程没有错。", "不用处理。", temp.slice(0, CAP));
+    add("lead", "值班长 / 助理：跟着几个工程跑", "名单里登记成「值班长」「助理」的人本来就不固定在一个工程，出勤名单上的工序和登记的不一样是正常的。", "不用处理。", leadDiff.slice(0, CAP));
+    add("banzu", "同机台同事的班组 ≠ 他登记的班组", "出勤名单没有班组列（班次只写 白班 / 夜班）。这里只列推得出来的：这个月和他同机台同班、在考勤名单里的同事，登记的班组全都一样，他却登记在别的班组。参照的同事只有 1 人的，其实是这两个人里有一个登记错了——是谁，要看考勤表。", "对一下纸质考勤表：他在哪个班组的那张表上，名单就改成哪个班组。", bzDiff.slice(0, CAP));
+    add("bzNo", "班组没法核对的", "出勤名单没有班组列，也没有「同机台同班、登记的班组一致」的同事可以参照，系统推不出这些人属于哪个班组，只能拿考勤表照片对。", "要让班组也能自动核对，需要二选一：每日出勤名单里加一列「班组」（A / B / C），或者整理一份「机台 → 班组」对照表交给系统。", [], summary.bzNo);
+    add("blank", "名单里没填 工程 / 班组的", "考勤名单里这些人的 工程 或 班组 是空的，识别考勤表时没法把他归到哪个分组。", "在考勤统计的名单里补上；「按出勤名单」那一列是系统从每日出勤名单看出来的。", blank.slice(0, CAP));
+    add("gone", "考勤名单里有、这个月的出勤名单里一次都没出现", "多半是离职、调走、长期请假的人还留在名单里（新月份的名单是从上个月带过来的）；也可能是出勤名单漏报。", "离职、调走的在考勤页的「离职」里登记（下个月不再带过来）；长期请假的不用处理；漏报的找报数的人补。", gone.slice(0, CAP));
+    add("newface", "出勤名单里有、考勤名单里没有的人", "新进的人还没进考勤名单；只出现一两天的，系统按规则先不自动录入。", "真是新员工：考勤页「添加人员」；出现满 2 天的，这个月的考勤表建好后系统会自动录入，不用管。", newface.slice(0, CAP));
+    add("suspect", "出勤名单里写法存疑、系统没敢自动改的", "像名单里的人，但候选不止一个（或者同一天名单里另有这个人），系统不改，等人确认。", "在工时核对「数据待核实」里用对照表指定是哪一位。", suspect.slice(0, CAP));
+    add("junk", "出勤名单里不像姓名的写法", "每日出勤名单里的名字是从每天的报数里抄进来的，会有抄错、识别错的时候，出现不是姓名的词。「系统已不当人」的，读取时已经跳过；「还当成新名字」的，现在还留在名单里等录入（都只出现一天，系统按规则先不录）。", "源头报数时写全名；「还当成新名字」的在工时核对「数据待核实」里删掉。", top(bad, CAP).map(([raw, n]) => ({ raw, n, st: "系统已不当人" })).concat(odd.slice().sort((a, b) => b.days - a.days || (a.name < b.name ? -1 : 1)).map((x) => ({ raw: x.name, n: x.days, st: "还当成新名字" }))));
+    add("fixed", "出勤名单里写错、系统已经自动改正的写法", "写法只差一个字，名单里恰好只有一个人对得上，系统读取出勤名单时自动改正（原文不动，不影响工时）。", "不用处理，列出来供核对。", top(fixed, CAP).map(([k, n]) => ({ raw: k.split("\u0001")[0], name: k.split("\u0001")[1], n })), fixed.size);
+  }
+  add("near", "名单里只差一个字的姓名（同一个 工程 / 班组）", "手写考勤表、出勤名单里这两个名字在一张表上，容易认混。识别和校准都按「只差一个字」仔细对过，仍有认错的可能。", "核对时留意：出勤名单和考勤表对不上的人，先看是不是这里面的。", nearPair.slice(0, CAP));
+  if (nearOther) groups[groups.length - 1].cause += " 另有 " + nearOther + " 对只差一个字的姓名不在同一个 工程 / 班组（不同的表），认混的可能小，没有列。";
+  add("dup", "同一个名字在两个队伍里都有", "同名同姓的人，系统在名字后面加括号区分；照片识别和出勤名单遇到同名的，不下结论。", "核对时按队伍区分。", dup.slice(0, CAP));
+  // 「原因汇总」的顺序：要改的在前，正常情况在后（页面按这个顺序排明细；noroster / nomonth 的提示排在最前）
+  const order = ["sheet", "gongcheng", "banzu", "gone", "newface", "blank", "suspect", "junk", "bzNo", "temp", "lead", "fixed", "near", "dup"];
+  groups.sort((a, b) => (a.id === "noroster" || a.id === "nomonth" ? -1 : b.id === "noroster" || b.id === "nomonth" ? 1 : order.indexOf(a.id) - order.indexOf(b.id)));
+  return out;
+}
+
 /* 从这个人自己的出勤记录推断 工程 / 岗位 / 队伍 / 班组 */
 function kqInferFields(src, idx, name) {
   const crew = new Map();          // 日期 班次 工序 机台 → 这一班的同机台人员
@@ -7289,6 +7485,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    /* ---------- 10a. 名单体检（考勤统计 › 名单体检，只读）----------
+       GET /api/kaoqin/checkup?m=YYYY-MM：把这个月的考勤名单、每日出勤名单、考勤表照片的识别结果、上个月的名单放在一起对，
+       一类一类列出对不上的地方和原因（判法与说明见 kqCheckupBuild）。不改任何数据；要登录 */
+    if (req.method === "GET" && pathname === "/api/kaoqin/checkup") {
+      try { json(res, 200, await kqCheckupBuild(/^\d{4}-\d{2}$/.test(String(url.searchParams.get("m") || "")) ? String(url.searchParams.get("m")) : (n => n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0"))(new Date()))); }
+      catch (e) { console.error("[名单体检] 没算出来", e.message); json(res, 200, { ok: false, error: "名单体检没算出来：" + e.message }); }
+      return;
+    }
+
     /* ---------- 10b. 模拟考勤（意见 #21，做在「考勤统计」页） ----------
        GET /api/simatt/data?m=YYYY-MM：这个月的推导格值（每日出勤名单 → Y1/Y3；同日双班由真实考勤 kaoqin_days 仲裁，
        没仲裁出来的列在 doubles 里、格子留空由页面红框标出）+ 手工修改（workhour_simatt_v1）+ 名单里有、名册还没有的人（extras，页面单独一组）。
@@ -7296,7 +7501,7 @@ const server = http.createServer(async (req, res) => {
        只许管理员（EDITOR_WRITE_PATHS + 这里的 admin 校验），日期要在那个月里、人要在名册或名单里；返回整个 simatt 让页面原地更新。 */
     if (req.method === "GET" && pathname === "/api/simatt/data") {
       try {
-        const month = /^\d{4}-\d{2}$/.test(String(url.searchParams.get("m") || "")) ? String(url.searchParams.get("m")) : curMonth();
+        const month = /^\d{4}-\d{2}$/.test(String(url.searchParams.get("m") || "")) ? String(url.searchParams.get("m")) : (n => n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0"))(new Date());   // 不带月份 = 当前月（页面总带着；以前这里写的 curMonth() 并不存在，不带月份会报错）
         const src = await loadWorkhourSource();
         const model = src ? buildWorkhourModel(src, await whSettings(), {}, {}) : { records: [], dates: [] };
         const nd = whMonthDays(month);
