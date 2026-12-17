@@ -1,54 +1,73 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-zcode-design>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>考勤统计系统</title>
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js
+   （2026-12-18 内容区换 V2.0 主题时加的） */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+</script>
+<link rel="stylesheet" href="/assets/v2-theme.css">
+<script src="/assets/v2-appearance.js"></script>
 <style>
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { font-family:"Microsoft YaHei","PingFang SC",sans-serif; background:#eef1f6; color:#22303f; font-size:14px; }
-  header { background:#1c2b3a; color:#fff; padding:12px 20px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; position:sticky; top:0; z-index:10; }
+  body { font-family:"Microsoft YaHei","PingFang SC",sans-serif; background:var(--canvas); color:var(--ink); font-size:14px; }
+  header { background:var(--ink); color:#fff; padding:12px 20px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; position:sticky; top:0; z-index:10; }
   header h1 { font-size:18px; font-weight:600; letter-spacing:1px; }
   header .sp { flex:1; }
-  header input[type=month], header button, header select { padding:5px 10px; border-radius:6px; border:1px solid #3d5166; background:#28404f; color:#fff; font-size:13px; cursor:pointer; }
-  header button.primary { background:#2e9e5b; border-color:#2e9e5b; }
+  header input[type=month], header button, header select { padding:5px 10px; border-radius:6px; border:1px solid var(--line-strong); background:var(--pill-bg); color:#fff; font-size:13px; cursor:pointer; }
+  header button.primary { background:var(--solid-green); border-color:var(--leaf-text); }
   header button:hover { filter:brightness(1.15); }
-  header button.expbtn { background:#2e7dd7; border-color:#2e7dd7; font-weight:600; }
+  header button.expbtn { background:var(--blue); border-color:var(--blue-text); font-weight:600; }
   main { max-width:1500px; margin:16px auto; padding:0 14px; }
-  .legend { background:#fff; border:1px solid #e2e7ee; border-radius:10px; padding:8px 14px; margin-bottom:12px; display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; color:#44576b; }
+  .legend { background:var(--surface-solid); border:1px solid var(--line-strong); border-radius:10px; padding:8px 14px; margin-bottom:12px; display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; color:var(--ink-muted); }
   .legend b { display:inline-block; padding:1px 7px; border-radius:4px; margin-right:4px; font-weight:600; }
   .tabs { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; align-items:center; }
-  .tabs button { padding:7px 16px; border-radius:8px; border:1px solid #d6dde6; background:#fff; cursor:pointer; font-size:14px; }
-  .tabs button.on { background:#1c2b3a; color:#fff; border-color:#1c2b3a; }
-  .card { background:#fff; border:1px solid #e2e7ee; border-radius:10px; padding:14px; margin-bottom:14px; overflow:auto; max-height:75vh; }
+  .tabs button { padding:7px 16px; border-radius:8px; border:1px solid var(--line-strong); background:var(--surface-solid); cursor:pointer; font-size:14px; }
+  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .card { background:var(--surface-solid); border:1px solid var(--line-strong); border-radius:10px; padding:14px; margin-bottom:14px; overflow:auto; max-height:75vh; }
   table { border-collapse:collapse; width:100%; font-size:13px; }
-  th, td { border:1px solid #dde4ec; padding:4px 8px; text-align:center; white-space:nowrap; }
-  th { background:#f0f4f8; position:sticky; top:0; z-index:3; }
-  .tbl th:nth-child(2), .tbl td:nth-child(2) { position:sticky; left:40px; background:#fff; z-index:2; }
-  .tbl th:nth-child(2) { background:#f0f4f8; z-index:5; }
+  th, td { border:1px solid var(--line-strong); padding:4px 8px; text-align:center; white-space:nowrap; }
+  th { background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid); position:sticky; top:0; z-index:3; }
+  .tbl th:nth-child(2), .tbl td:nth-child(2) { position:sticky; left:40px; background:var(--surface-solid); z-index:2; }
+  .tbl th:nth-child(2) { background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid); z-index:5; }
   .tbl th:nth-child(1), .tbl td:nth-child(1) { position:sticky; left:0; z-index:2; }
-  .tbl th:nth-child(1) { background:#f0f4f8; z-index:5; }
-  .tbl td:nth-child(1) { background:#fff; }
-  tr.sub td { background:#e8eef5; font-weight:600; }
-  tr.total td { background:#1c2b3a; color:#fff; font-weight:700; }
+  .tbl th:nth-child(1) { background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid); z-index:5; }
+  .tbl td:nth-child(1) { background:var(--surface-solid); }
+  tr.sub td { background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid); font-weight:600; }
+  tr.total td { background:var(--ink); color:#fff; font-weight:700; }
   td.cell { cursor:pointer; min-width:34px; padding:2px 4px; font-weight:600; }
   /* 模拟考勤（意见 #21）：手工改过的格子淡橙、双班待定的格子红框空格、可改的格子、改格子的浮层菜单 */
-  td.cell.sam { background:#FFF1DC; }
-  td.cell.simdbl { background:#FDECEA; outline:1px dashed #e6a19a; outline-offset:-3px; }
-  td.cell.simc:hover { outline:2px solid #2e7dd7; outline-offset:-2px; }
-  .simyy { color:#c0392b; font-weight:700; }
-  #simPk { position:fixed; z-index:40; display:none; padding:5px 7px 7px; background:#fff; border:1px solid #c5d0dd; border-radius:10px; box-shadow:0 8px 24px rgba(20,30,45,.24); user-select:none; max-width:470px; }
-  #simPk .pk-cap { padding:0 3px 4px; font-size:12px; line-height:18px; color:#44576b; }
-  #simPk .pk-cap b { color:#1c2b3a; }
+  td.cell.sam { background:var(--amber-soft); }
+  td.cell.simdbl { background:var(--red-soft); outline:1px dashed var(--red-text); outline-offset:-3px; }
+  td.cell.simc:hover { outline:2px solid var(--blue-text); outline-offset:-2px; }
+  .simyy { color:var(--red-text); font-weight:700; }
+  #simPk { position:fixed; z-index:40; display:none; padding:5px 7px 7px; background:var(--surface-solid); border:1px solid var(--line-strong); border-radius:10px; box-shadow:0 8px 24px rgba(20,30,45,.24); user-select:none; max-width:470px; }
+  #simPk .pk-cap { padding:0 3px 4px; font-size:12px; line-height:18px; color:var(--ink-muted); }
+  #simPk .pk-cap b { color:var(--ink); }
   #simPk .pk-chip { display:inline-block; min-width:30px; margin:0 2px; padding:3px 6px; border:1px solid rgba(0,0,0,.1); border-radius:6px; font:inherit; font-size:13px; font-weight:700; line-height:18px; text-align:center; cursor:pointer; vertical-align:top; }
-  #simPk .pk-chip:hover { border-color:#1c2b3a; box-shadow:0 2px 6px rgba(20,30,45,.3); }
-  #simPk .pk-chip.pk-cur { border-color:#1a60c0; box-shadow:inset 0 0 0 1px #1a60c0; }
-  #simPk .pk-chip.pk-del { background:#fff; color:#c62828; border:1px dashed #efb9b9; font-weight:600; }
-  #kqTbl td.cell.spk { outline:2px solid #1a60c0; outline-offset:-2px; box-shadow:inset 0 0 0 3px rgba(26,96,192,.3); }
-  td.cell:hover { outline:2px solid #2e9e5b; outline-offset:-2px; }
-  td.cell select, td.cell .cell-sel { width:100%; border:1px solid #2e9e5b; font-size:12px; padding:1px; }
-  td.cell.unknown { outline:2px dashed #f57f17; outline-offset:-3px; }
-  td.cell.sel { outline:2px solid #2e9e5b; outline-offset:-2px; box-shadow:inset 0 0 0 2px rgba(46,158,91,.18); }
+  #simPk .pk-chip:hover { border-color:var(--ink); box-shadow:0 2px 6px rgba(20,30,45,.3); }
+  #simPk .pk-chip.pk-cur { border-color:var(--blue-text); box-shadow:inset 0 0 0 1px var(--blue-text); }
+  #simPk .pk-chip.pk-del { background:var(--surface-solid); color:var(--red-text); border:1px dashed color-mix(in srgb,var(--red-text) 38%,transparent); font-weight:600; }
+  #kqTbl td.cell.spk { outline:2px solid var(--blue-text); outline-offset:-2px; box-shadow:inset 0 0 0 3px rgba(26,96,192,.3); }
+  td.cell:hover { outline:2px solid var(--leaf-text); outline-offset:-2px; }
+  td.cell select, td.cell .cell-sel { width:100%; border:1px solid var(--leaf-text); font-size:12px; padding:1px; }
+  td.cell.unknown { outline:2px dashed var(--amber-text); outline-offset:-3px; }
+  td.cell.sel { outline:2px solid var(--leaf-text); outline-offset:-2px; box-shadow:inset 0 0 0 2px rgba(46,158,91,.18); }
   td.cell .cell-in { display:block; width:100%; min-width:0; max-width:100%; border:none; background:transparent; text-align:center; font:inherit; font-weight:600; color:inherit; outline:none; padding:0; margin:0; }
   .c-Y1 { background:#c8e6c9; color:#1b5e20; }
   .c-Y3 { background:#bbdefb; color:#0d47a1; }
@@ -65,47 +84,66 @@
   .c-L  { background:#b2dfdb; color:#00695c; } /* 其他假别：产假 A / 探亲 B / 婚 / 丧 / 哺乳 哺 / 护理 护 / 计生 S */
   .c-O  { background:#d7ccc8; color:#3e2723; } /* 工伤 * / 公出 公 / 调休 甲 */
   .c-T  { background:#e1bee7; color:#4a148c; } /* 迟到 ø / 早退 x / 迟到早退 ⊕（出勤那一行的，算出勤 1 天） */
-  .we { background:#f3f6fa; }
+  /* 2026-12-18 换 V2.0 主题：考勤代码格子上面这 15 条照旧不动（浅色外观下还是原来的粉彩底 + 深色字，录考勤的人看惯了）；
+     深色外观下换成同色系的半透明淡底 + 浅色字（旷工 .c-K 本来就是实底红，两种外观都用原来的）。
+     选择器用 :where 包着、特指度与原来的一样，和下面 .we / .sam 等的覆盖关系两种外观下完全相同 */
+  @media screen{
+    :where(:root[data-theme="dark"]) .c-Y1 { background:color-mix(in srgb,#66bb6a 27%,var(--surface-solid)); color:#a5d6a7; }
+    :where(:root[data-theme="dark"]) .c-Y3 { background:color-mix(in srgb,#42a5f5 27%,var(--surface-solid)); color:#90caf9; }
+    :where(:root[data-theme="dark"]) .c-Y2 { background:color-mix(in srgb,#ffb74d 24%,var(--surface-solid)); color:#ffcc80; }
+    :where(:root[data-theme="dark"]) .c-1  { background:color-mix(in srgb,#9ccc65 22%,var(--surface-solid)); color:#c5e1a5; }
+    :where(:root[data-theme="dark"]) .c-H  { background:color-mix(in srgb,#fff176 22%,var(--surface-solid)); color:#fff59d; }
+    :where(:root[data-theme="dark"]) .c-E  { background:color-mix(in srgb,#ff7043 27%,var(--surface-solid)); color:#ffab91; }
+    :where(:root[data-theme="dark"]) .c-B  { background:color-mix(in srgb,#f48fb1 27%,var(--surface-solid)); color:#f8bbd0; }
+    :where(:root[data-theme="dark"]) .c-M  { background:color-mix(in srgb,#9575cd 30%,var(--surface-solid)); color:#b39ddb; }
+    :where(:root[data-theme="dark"]) .c-Q  { background:color-mix(in srgb,#ffee58 22%,var(--surface-solid)); color:#ffee58; }
+    :where(:root[data-theme="dark"]) .c-X  { background:color-mix(in srgb,#b0bec5 16%,var(--surface-solid)); color:#cfd8dc; }
+    :where(:root[data-theme="dark"]) .c-休 { background:color-mix(in srgb,#7986cb 28%,var(--surface-solid)); color:#c5cae9; }
+    :where(:root[data-theme="dark"]) .c-L  { background:color-mix(in srgb,#4db6ac 26%,var(--surface-solid)); color:#80cbc4; }
+    :where(:root[data-theme="dark"]) .c-O  { background:color-mix(in srgb,#a1887f 26%,var(--surface-solid)); color:#bcaaa4; }
+    :where(:root[data-theme="dark"]) .c-T  { background:color-mix(in srgb,#ba68c8 28%,var(--surface-solid)); color:#e1bee7; }
+  }
+  .we { background:var(--hover-bg); }
   td.cell.rng { box-shadow: inset 0 0 0 2px rgba(26,96,192,.55); background-image:linear-gradient(rgba(26,96,192,.16),rgba(26,96,192,.16)); }
-  td.cell.rng.sel { box-shadow: inset 0 0 0 2px #2e9e5b, inset 0 0 0 5px rgba(26,96,192,.30); }
-  .kq-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:#fff; border:1px solid #e2e7ee; border-radius:10px; padding:8px 12px; margin-bottom:12px; font-size:12.5px; }
-  .kq-tools button { padding:5px 10px; border:1px solid #d6dde6; background:#f7fafc; border-radius:6px; cursor:pointer; font-size:12.5px; color:#22303f; }
-  .kq-tools button:hover { background:#e8f2ec; border-color:#2e9e5b; }
+  td.cell.rng.sel { box-shadow: inset 0 0 0 2px var(--leaf-text), inset 0 0 0 5px rgba(26,96,192,.30); }
+  .kq-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:var(--surface-solid); border:1px solid var(--line-strong); border-radius:10px; padding:8px 12px; margin-bottom:12px; font-size:12.5px; }
+  .kq-tools button { padding:5px 10px; border:1px solid var(--line-strong); background:var(--hover-bg); border-radius:6px; cursor:pointer; font-size:12.5px; color:var(--ink); }
+  .kq-tools button:hover { background:var(--lime-soft); border-color:var(--leaf-text); }
   .kq-tools button:disabled { opacity:.45; cursor:default; }
-  .kq-tools input { padding:4px 8px; border:1px solid #d6dde6; border-radius:6px; width:78px; font-size:12.5px; }
+  .kq-tools input { padding:4px 8px; border:1px solid var(--line-strong); border-radius:6px; width:78px; font-size:12.5px; }
   /* 选中提示定宽：姓名有长有短，宽度一变就可能把右端那一组挤到下一行（放不下显示省略号，鼠标放上去看全文） */
-  .kq-tools .selinfo { flex:0 0 120px; width:120px; font-weight:600; color:#1c2b3a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .kq-tools .selinfo { flex:0 0 120px; width:120px; font-weight:600; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   /* 工具条右端（阅读模式 / 全屏表格 / 提示语）绑成一组：这一行剩下的宽度放不下「两个按钮 + 约 180px 的提示语」就整组换到下一行，提示语永远有自己的位置。
      以前提示语一出现就把工具条挤换行 → 下面的整张表跟着跳一行；现在工具条是几行只由窗口宽度决定，提示语出没、长短、选中了谁都不影响
      （实测：窗口 ≥1280 宽是一行，更窄是两行）。提示语放不下时显示省略号，鼠标放上去看全文（setMsg 同时写了 title） */
   .kq-tools .kq-right { display:flex; align-items:center; gap:8px; flex:1 1 0; min-width:404px; }
-  .kq-tools .msg { color:#2e7d4f; flex:1 1 0; min-width:96px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .muted { color:#8a9aad; font-size:12.5px; }
+  .kq-tools .msg { color:var(--leaf-text); flex:1 1 0; min-width:96px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .muted { color:var(--ink-muted); font-size:12.5px; }
   #imp { display:none; }
   .modal { position:fixed; inset:0; background:rgba(20,30,45,.55); display:none; align-items:center; justify-content:center; z-index:50; }
-  .modal .box { background:#fff; border-radius:12px; padding:20px 24px; max-width:640px; width:92%; max-height:80vh; overflow:auto; }
+  .modal .box { background:var(--surface-solid); border-radius:12px; padding:20px 24px; max-width:640px; width:92%; max-height:80vh; overflow:auto; }
   .modal h3 { margin-bottom:10px; }
-  .warn-item { font-size:12.5px; color:#a05a00; background:#fff7e6; border-radius:6px; padding:4px 8px; margin-bottom:4px; }
-  .ok-item { font-size:13px; color:#1b5e20; background:#e8f5e9; border-radius:6px; padding:6px 10px; margin-bottom:4px; }
-  .search { padding:5px 10px; border-radius:6px; border:1px solid #d6dde6; width:180px; }
+  .warn-item { font-size:12.5px; color:var(--amber-text); background:var(--amber-soft); border-radius:6px; padding:4px 8px; margin-bottom:4px; }
+  .ok-item { font-size:13px; color:var(--leaf-text); background:var(--lime-soft); border-radius:6px; padding:6px 10px; margin-bottom:4px; }
+  .search { padding:5px 10px; border-radius:6px; border:1px solid var(--line-strong); width:180px; }
   /* 异常查询 */
-  .anom-bar { background:#fff; border:1px solid #e2e7ee; border-radius:10px; padding:10px 14px; margin-bottom:12px; display:flex; gap:16px; flex-wrap:wrap; align-items:center; font-size:13px; }
-  .anom-bar label { display:flex; align-items:center; gap:5px; cursor:pointer; padding:4px 10px; border-radius:6px; border:1px solid #d6dde6; background:#fafbfd; }
-  .anom-bar label.on { background:#1c2b3a; color:#fff; border-color:#1c2b3a; }
-  .anom-bar label.on input { accent-color:#2e9e5b; }
-  .anom-bar input[type=number] { width:52px; padding:3px 6px; border:1px solid #d6dde6; border-radius:6px; }
+  .anom-bar { background:var(--surface-solid); border:1px solid var(--line-strong); border-radius:10px; padding:10px 14px; margin-bottom:12px; display:flex; gap:16px; flex-wrap:wrap; align-items:center; font-size:13px; }
+  .anom-bar label { display:flex; align-items:center; gap:5px; cursor:pointer; padding:4px 10px; border-radius:6px; border:1px solid var(--line-strong); background:var(--surface-solid); }
+  .anom-bar label.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .anom-bar label.on input { accent-color:var(--leaf-text); }
+  .anom-bar input[type=number] { width:52px; padding:3px 6px; border:1px solid var(--line-strong); border-radius:6px; }
   .anom-cnt { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
-  .anom-cnt .ac { background:#fff; border:1px solid #e2e7ee; border-radius:10px; padding:10px 18px; min-width:130px; }
+  .anom-cnt .ac { background:var(--surface-solid); border:1px solid var(--line-strong); border-radius:10px; padding:10px 18px; min-width:130px; }
   .anom-cnt .ac b { font-size:22px; display:block; }
-  .anom-cnt .ac span { font-size:12px; color:#8a9aad; }
-  .anom-cnt .ac.hot b { color:#c62828; }
-  td.det { white-space:normal; max-width:420px; text-align:left; font-size:12.5px; color:#44576b; }
-  td.det b.k { color:#c62828; }
+  .anom-cnt .ac span { font-size:12px; color:var(--ink-muted); }
+  .anom-cnt .ac.hot b { color:var(--red-text); }
+  td.det { white-space:normal; max-width:420px; text-align:left; font-size:12.5px; color:var(--ink-muted); }
+  td.det b.k { color:var(--red-text); }
   td.pname, td.pinfo { cursor:pointer; }
-  td.pname:hover, td.pinfo:hover { outline:2px solid #2e9e5b; outline-offset:-2px; }
-  td.pname input, td.pinfo input { width:96px; border:1px solid #2e9e5b; font-size:13px; padding:1px 3px; }
-  td.pinfo:empty::after { content:"＋"; color:#b6c5d4; font-size:11px; }
-  .dlink { color:#c62828; cursor:pointer; font-size:12.5px; }
+  td.pname:hover, td.pinfo:hover { outline:2px solid var(--leaf-text); outline-offset:-2px; }
+  td.pname input, td.pinfo input { width:96px; border:1px solid var(--leaf-text); font-size:13px; padding:1px 3px; }
+  td.pinfo:empty::after { content:"＋"; color:var(--ink-faint); font-size:11px; }
+  .dlink { color:var(--red-text); cursor:pointer; font-size:12.5px; }
   .dlink:hover { text-decoration:underline; }
   /* 异常查询的「核对」「备注」（用户 2026-12-07）：核对栏是一个 ✓ 按钮加一个输入框——有请假单就打 √，这一行自动从「待核对」清掉。这张表沿用 .tbl 的冻结前两列，
      那里第二列的左偏移是按「编号列 40px 宽」写死的；这张表第一列是队伍、更宽，按实际宽度量出来再定（见 anMeasure） */
@@ -116,47 +154,47 @@
   .an-tbl td.an-c { width:186px; }
   .an-tbl td.an-r { width:224px; }
   .an-tbl .an-cw { display:flex; align-items:center; gap:6px; }
-  .an-tbl .an-i { display:block; width:100%; min-width:90px; border:1px solid #cfd9e4; border-radius:6px; font:inherit; font-size:13px; padding:4px 8px; color:#22303f; background:#fff; outline:none; }
+  .an-tbl .an-i { display:block; width:100%; min-width:90px; border:1px solid var(--line-strong); border-radius:6px; font:inherit; font-size:13px; padding:4px 8px; color:var(--ink); background:var(--surface-solid); outline:none; }
   .an-tbl .an-i.an-c { flex:1 1 0; width:0; min-width:70px; }
   .an-tbl .an-i.an-r { min-width:120px; }
   /* 核对栏里的 ✓ 按钮：有请假单点一下 = 打 √；已核对的是实心绿 √，点一下取消 */
-  .an-tbl .an-tk { flex:none; width:26px; height:27px; padding:0; border:1px solid #bfe3cc; border-radius:6px; background:#f1f8f3; color:#2e9e5b; font-size:15px; font-weight:700; line-height:1; cursor:pointer; }
-  .an-tbl .an-tk:hover { background:#2e9e5b; border-color:#2e9e5b; color:#fff; }
-  .an-tbl .an-tk.on { background:#2e9e5b; border-color:#2e9e5b; color:#fff; }
-  .an-tbl .an-tk:disabled { border-color:#e2e7ee; background:#f5f7fa; color:#b6c5d4; cursor:not-allowed; }
-  .an-tbl .an-i:hover { border-color:#a9bccd; }
-  .an-tbl .an-i:focus { border-color:#2e9e5b; box-shadow:0 0 0 2px rgba(46,158,91,.18); }
-  .an-tbl .an-i::placeholder { color:#b6c5d4; }
-  .an-tbl .an-i.an-pend { border-color:#f0a030; background:#fffaf0; }
-  .an-tbl .an-i.an-bad { border-color:#c62828; background:#fff5f5; }
-  .an-tbl .an-i[readonly] { background:#f5f7fa; border-color:#e2e7ee; color:#44576b; cursor:not-allowed; }
-  .an-tbl tr.an-ok td { background:#f5faf6; }
-  .anom-bar .an-sep { width:1px; height:22px; background:#e2e7ee; }
+  .an-tbl .an-tk { flex:none; width:26px; height:27px; padding:0; border:1px solid color-mix(in srgb,var(--leaf-text) 38%,transparent); border-radius:6px; background:var(--hover-bg); color:var(--leaf-text); font-size:15px; font-weight:700; line-height:1; cursor:pointer; }
+  .an-tbl .an-tk:hover { background:var(--solid-green); border-color:var(--leaf-text); color:#fff; }
+  .an-tbl .an-tk.on { background:var(--solid-green); border-color:var(--leaf-text); color:#fff; }
+  .an-tbl .an-tk:disabled { border-color:var(--line-strong); background:var(--hover-bg); color:var(--ink-faint); cursor:not-allowed; }
+  .an-tbl .an-i:hover { border-color:var(--ink-faint); }
+  .an-tbl .an-i:focus { border-color:var(--leaf-text); box-shadow:0 0 0 2px rgba(46,158,91,.18); }
+  .an-tbl .an-i::placeholder { color:var(--ink-faint); }
+  .an-tbl .an-i.an-pend { border-color:color-mix(in srgb,var(--amber-text) 55%,transparent); background:var(--amber-soft); }
+  .an-tbl .an-i.an-bad { border-color:var(--red-text); background:var(--red-soft); }
+  .an-tbl .an-i[readonly] { background:var(--hover-bg); border-color:var(--line-strong); color:var(--ink-muted); cursor:not-allowed; }
+  .an-tbl tr.an-ok td { background:var(--hover-bg); }
+  .anom-bar .an-sep { width:1px; height:22px; background:var(--line-strong); }
   .anom-bar .an-tail { display:flex; gap:16px; align-items:center; } /* 待确认 / 漏填 / 连续夜班 / 全月无班次：只在「全部」里起作用，绑成一组一起换行 */
-  .anom-bar .an-exp { padding:5px 10px; border:1px solid #d6dde6; background:#f7fafc; border-radius:6px; cursor:pointer; font-size:12.5px; color:#22303f; white-space:nowrap; }
-  .anom-bar .an-exp:hover { background:#e8f2ec; border-color:#2e9e5b; }
-  .anom-bar .an-st { margin-left:auto; font-size:12.5px; color:#8a9aad; }
-  .anom-bar .an-st.wait { color:#a05a00; }
-  .anom-bar .an-st.ok { color:#2e7d4f; }
-  .anom-bar .an-st.bad { color:#c62828; font-weight:600; }
+  .anom-bar .an-exp { padding:5px 10px; border:1px solid var(--line-strong); background:var(--hover-bg); border-radius:6px; cursor:pointer; font-size:12.5px; color:var(--ink); white-space:nowrap; }
+  .anom-bar .an-exp:hover { background:var(--lime-soft); border-color:var(--leaf-text); }
+  .anom-bar .an-st { margin-left:auto; font-size:12.5px; color:var(--ink-muted); }
+  .anom-bar .an-st.wait { color:var(--amber-text); }
+  .anom-bar .an-st.ok { color:var(--leaf-text); }
+  .anom-bar .an-st.bad { color:var(--red-text); font-weight:600; }
   /* 待核对 / 已核对 / 全部 的切换：放在统计卡片那一行的最前面，高度跟着卡片走 */
-  .anom-cnt .an-seg { display:flex; align-self:stretch; border:1px solid #d6dde6; border-radius:10px; overflow:hidden; background:#fff; }
-  .anom-cnt .an-seg button { display:flex; align-items:center; gap:6px; padding:0 16px; border:none; border-radius:0; background:#fff; color:#44576b; font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
+  .anom-cnt .an-seg { display:flex; align-self:stretch; border:1px solid var(--line-strong); border-radius:10px; overflow:hidden; background:var(--surface-solid); }
+  .anom-cnt .an-seg button { display:flex; align-items:center; gap:6px; padding:0 16px; border:none; border-radius:0; background:var(--surface-solid); color:var(--ink-muted); font:inherit; font-size:13px; cursor:pointer; white-space:nowrap; }
   .anom-cnt .an-seg button b { font-size:20px; }
-  .anom-cnt .an-seg button + button { border-left:1px solid #e2e7ee; }
-  .anom-cnt .an-seg button.on { background:#1c2b3a; color:#fff; }
-  .anom-cnt .an-seg button:hover:not(.on) { background:#f3f6fa; }
+  .anom-cnt .an-seg button + button { border-left:1px solid var(--line-strong); }
+  .anom-cnt .an-seg button.on { background:var(--ink); color:#fff; }
+  .anom-cnt .an-seg button:hover:not(.on) { background:var(--hover-bg); }
   /* 「展开整页」：解除表格卡片的 75vh 高度上限，整份清单在一页里（长截图一次截完）；展开后表头不再吸顶（吸顶会钻到页头底下） */
   #content.an-open { max-height:none; overflow:visible; }
   #content.an-open th { position:static; }
   /* 删除人员：编号列里固定可见的小 × */
-  .delbtn { display:inline-block; width:17px; height:17px; line-height:15px; text-align:center; border-radius:50%; background:#fff; border:1px solid #efb9b9; color:#c62828; font-size:13px; font-weight:700; cursor:pointer; vertical-align:middle; margin-right:6px; }
-  .delbtn:hover { background:#c62828; color:#fff; border-color:#c62828; }
+  .delbtn { display:inline-block; width:17px; height:17px; line-height:15px; text-align:center; border-radius:50%; background:var(--surface-solid); border:1px solid color-mix(in srgb,var(--red-text) 38%,transparent); color:var(--red-text); font-size:13px; font-weight:700; cursor:pointer; vertical-align:middle; margin-right:6px; }
+  .delbtn:hover { background:var(--red); color:#fff; border-color:var(--red-text); }
   /* 阅读模式：选中单元格时用细线标出行列，不用大色块盖住数字 */
   #kqTbl.rm-on td.cell.rm-row { box-shadow: inset 0 2px 0 rgba(46,158,91,.55), inset 0 -2px 0 rgba(46,158,91,.55); }
   #kqTbl.rm-on td.cell.rm-col { box-shadow: inset 2px 0 0 rgba(26,96,192,.55), inset -2px 0 0 rgba(26,96,192,.55); }
-  #kqTbl.rm-on td.cell.rm-cross { box-shadow: inset 0 0 0 2px #e65100; }
-  #kqTbl.rm-on th.rm-col { background:#d7e6f5 !important; color:#1c2b3a; }
+  #kqTbl.rm-on td.cell.rm-cross { box-shadow: inset 0 0 0 2px var(--amber-text); }
+  #kqTbl.rm-on th.rm-col { background:linear-gradient(var(--blue-soft),var(--blue-soft)),var(--surface-solid) !important; color:var(--ink); }
   /* 全屏表格（#fsBtn）：整页铺满屏幕——表头/页签/工具条留在上方，表格卡片占满剩余高度；
      解除 main 的 1500px 宽度上限和卡片的 75vh 高度上限，宽屏下整月表格一屏看全、不用左右拉 */
   html.kq-fs, html.kq-fs body { height:100%; }
@@ -166,8 +204,8 @@
   html.kq-fs main > * { flex:none; }
   html.kq-fs .legend, html.kq-fs .tabs, html.kq-fs .kq-tools, html.kq-fs .anom-bar, html.kq-fs .anom-cnt { margin-bottom:8px; }
   html.kq-fs .card { flex:1; min-height:0; max-height:none; margin-bottom:0; }
-  html.kq-fs #fsBtn { background:#1c2b3a; color:#fff; border-color:#1c2b3a; }
-  html.kq-fs #fsBtn:hover { background:#2e3f52; }
+  html.kq-fs #fsBtn { background:var(--ink); color:#fff; border-color:var(--ink); }
+  html.kq-fs #fsBtn:hover { background:color-mix(in srgb,var(--ink) 86%,var(--canvas)); }
   #fsBtn svg { width:12px; height:12px; vertical-align:-1px; margin-right:3px; }
   /* 屏幕偏窄（≤1619px：1366/1440/1536 的笔记本，或开了 125% 缩放的 1080p）时收紧留白，让 31 天的月份也一屏放完。
      实测（31 天）：不收紧要视口 ≥1605px 才不出现横向滚动条，收紧后 ≥1335px 即可（日期格 28px 刚好放下「离职」两个字的代码） */
@@ -179,169 +217,188 @@
   }
   /* 快捷选码条（#pk）：鼠标停在格子上停一会儿、或右键格子时弹出，点一个代码就写进这个格子 / 选区。
      弹出位置优先在格子上方并隔开一行——录入时下一步更可能点下方、右边的格子，不挡它们；蓝框标出要写入的那一格 */
-  #pk { position:fixed; z-index:40; display:none; padding:5px 7px 7px; background:#fff; border:1px solid #c5d0dd; border-radius:10px; box-shadow:0 8px 24px rgba(20,30,45,.24); user-select:none; }
-  #pk .pk-cap { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:0 3px 4px; font-size:12px; line-height:18px; color:#44576b; white-space:nowrap; }
-  #pk .pk-cap b { color:#1c2b3a; }
-  #pk .pk-hov { font:inherit; font-size:12px; line-height:18px; padding:0 6px; border:1px solid transparent; border-radius:5px; background:none; color:#8a9aad; cursor:pointer; white-space:nowrap; }
-  #pk .pk-hov:hover { color:#1c2b3a; border-color:#c5d0dd; background:#f3f6fa; }
+  #pk { position:fixed; z-index:40; display:none; padding:5px 7px 7px; background:var(--surface-solid); border:1px solid var(--line-strong); border-radius:10px; box-shadow:0 8px 24px rgba(20,30,45,.24); user-select:none; }
+  #pk .pk-cap { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:0 3px 4px; font-size:12px; line-height:18px; color:var(--ink-muted); white-space:nowrap; }
+  #pk .pk-cap b { color:var(--ink); }
+  #pk .pk-hov { font:inherit; font-size:12px; line-height:18px; padding:0 6px; border:1px solid transparent; border-radius:5px; background:none; color:var(--ink-muted); cursor:pointer; white-space:nowrap; }
+  #pk .pk-hov:hover { color:var(--ink); border-color:var(--line-strong); background:var(--hover-bg); }
   #pk .pk-row + .pk-row { margin-top:4px; }
   #pk .pk-chip { display:inline-block; min-width:30px; margin:0 2px; padding:3px 6px; border:1px solid rgba(0,0,0,.1); border-radius:6px; font:inherit; font-size:13px; font-weight:700; line-height:18px; text-align:center; cursor:pointer; vertical-align:top; }
-  #pk .pk-chip:hover { border-color:#1c2b3a; box-shadow:0 2px 6px rgba(20,30,45,.3); }
-  #pk .pk-chip.pk-cur { border-color:#1a60c0; box-shadow:inset 0 0 0 1px #1a60c0; }
-  #pk .pk-chip.pk-del { background:#fff; color:#c62828; border:1px dashed #efb9b9; font-weight:600; }
-  #kqTbl td.cell.pk, #kqTbl.rm-on td.cell.pk { outline:2px solid #1a60c0; outline-offset:-2px; box-shadow:inset 0 0 0 3px rgba(26,96,192,.3); }
-  button.dangerbtn { background:#c62828; color:#fff; border:none; padding:6px 14px; border-radius:6px; cursor:pointer; font-size:13px; }
+  #pk .pk-chip:hover { border-color:var(--ink); box-shadow:0 2px 6px rgba(20,30,45,.3); }
+  #pk .pk-chip.pk-cur { border-color:var(--blue-text); box-shadow:inset 0 0 0 1px var(--blue-text); }
+  #pk .pk-chip.pk-del { background:var(--surface-solid); color:var(--red-text); border:1px dashed color-mix(in srgb,var(--red-text) 38%,transparent); font-weight:600; }
+  #kqTbl td.cell.pk, #kqTbl.rm-on td.cell.pk { outline:2px solid var(--blue-text); outline-offset:-2px; box-shadow:inset 0 0 0 3px rgba(26,96,192,.3); }
+  button.dangerbtn { background:var(--red); color:#fff; border:none; padding:6px 14px; border-radius:6px; cursor:pointer; font-size:13px; }
   button.dangerbtn:hover { filter:brightness(1.1); }
-  .dp-item { display:flex; gap:8px; align-items:center; padding:4px 6px; border-bottom:1px solid #f0f3f7; font-size:13px; cursor:pointer; }
-  .dp-item.mob { background:#fff5f5; }
-  .dp-item:hover { background:#eef6f1; }
+  .dp-item { display:flex; gap:8px; align-items:center; padding:4px 6px; border-bottom:1px solid var(--line); font-size:13px; cursor:pointer; }
+  .dp-item.mob { background:var(--red-soft); }
+  .dp-item:hover { background:var(--lime-soft); }
   .frow { display:flex; gap:8px; align-items:center; margin-bottom:8px; flex-wrap:wrap; }
-  .frow label { width:52px; text-align:right; color:#44576b; font-size:13px; }
-  .frow input, .frow select { padding:5px 8px; border:1px solid #d6dde6; border-radius:6px; font-size:13px; flex:1; min-width:120px; }
-  .autotag { display:inline-block; margin-left:4px; padding:0 5px; border-radius:8px; background:#EDE7F6; color:#5b21b6; font-size:11px; line-height:16px; vertical-align:1px; cursor:help; }
-  .kq-pend { margin:10px 0; padding:8px 12px; background:#F5F8FF; border:1px solid #dbe3ee; border-radius:8px; font-size:13px; line-height:1.7; }
+  .frow label { width:52px; text-align:right; color:var(--ink-muted); font-size:13px; }
+  .frow input, .frow select { padding:5px 8px; border:1px solid var(--line-strong); border-radius:6px; font-size:13px; flex:1; min-width:120px; }
+  .autotag { display:inline-block; margin-left:4px; padding:0 5px; border-radius:8px; background:var(--violet-soft); color:var(--violet-text); font-size:11px; line-height:16px; vertical-align:1px; cursor:help; }
+  .kq-pend { margin:10px 0; padding:8px 12px; background:var(--hover-bg); border:1px solid color-mix(in srgb,var(--blue-text) 38%,transparent); border-radius:8px; font-size:13px; line-height:1.7; }
   .kq-pend-list { display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px; }
   .kq-pend-it { display:inline-flex; align-items:center; gap:4px; margin:0 10px 2px 0; cursor:pointer; }
   /* 名单体检（只读）：考勤名单 × 每日出勤名单 × 考勤表照片的识别结果 × 上个月名单，一类一类列出对不上的地方和原因 */
-  .ck-bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; font-size:13px; color:#44576b; }
-  .ck-bar button { padding:5px 12px; border:1px solid #c5d0dd; background:#fff; border-radius:6px; cursor:pointer; font:inherit; }
-  .ck-bar button:hover { border-color:#1c2b3a; }
-  .ck-src { margin-bottom:10px; padding:8px 12px; background:#f6f9fc; border:1px solid #e2e7ee; border-radius:8px; font-size:12.5px; line-height:1.75; color:#44576b; }
-  .ck-src b { color:#22303f; }
+  .ck-bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; font-size:13px; color:var(--ink-muted); }
+  .ck-bar button { padding:5px 12px; border:1px solid var(--line-strong); background:var(--surface-solid); border-radius:6px; cursor:pointer; font:inherit; }
+  .ck-bar button:hover { border-color:var(--ink); }
+  .ck-src { margin-bottom:10px; padding:8px 12px; background:var(--hover-bg); border:1px solid var(--line-strong); border-radius:8px; font-size:12.5px; line-height:1.75; color:var(--ink-muted); }
+  .ck-src b { color:var(--ink); }
   .ck-cards { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
-  .ck-card { min-width:108px; padding:6px 12px 7px; border:1px solid #e2e7ee; border-radius:8px; background:#fff; }
-  .ck-card b { display:block; font-size:20px; line-height:24px; color:#22303f; }
-  .ck-card span { font-size:12px; color:#8a9aad; }
-  .ck-card.bad b { color:#c62828; } .ck-card.warn b { color:#b26a00; } .ck-card.ok b { color:#1b5e20; }
-  .ck-sec { margin:14px 0 8px; padding:6px 10px; background:#1c2b3a; color:#fff; border-radius:6px; font-size:14px; font-weight:600; }
-  .ck-g { margin-bottom:10px; border:1px solid #e2e7ee; border-radius:8px; overflow:hidden; scroll-margin-top:8px; }
-  .ck-h { display:flex; gap:8px 12px; align-items:baseline; flex-wrap:wrap; padding:8px 12px; background:#f6f9fc; border-bottom:1px solid #e6ecf3; }
-  .ck-h .t { font-weight:600; color:#22303f; }
-  .ck-n { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; line-height:18px; font-weight:600; background:#fdecea; color:#c62828; white-space:nowrap; }
-  .ck-n.zero { background:#eaf6ee; color:#1b5e20; } .ck-n.info { background:#eef3f9; color:#44576b; }
-  .ck-why { padding:0 6px; border-radius:8px; background:#EDE7F6; color:#5b21b6; font-size:12px; line-height:18px; white-space:nowrap; }
-  .ck-ca { padding:6px 12px 7px; font-size:12.5px; line-height:1.7; color:#44576b; background:#fffdf7; border-bottom:1px solid #f1e9d6; }
-  .ck-ca b { color:#8a5a00; }
+  .ck-card { min-width:108px; padding:6px 12px 7px; border:1px solid var(--line-strong); border-radius:8px; background:var(--surface-solid); }
+  .ck-card b { display:block; font-size:20px; line-height:24px; color:var(--ink); }
+  .ck-card span { font-size:12px; color:var(--ink-muted); }
+  .ck-card.bad b { color:var(--red-text); } .ck-card.warn b { color:var(--amber-text); } .ck-card.ok b { color:var(--leaf-text); }
+  .ck-sec { margin:14px 0 8px; padding:6px 10px; background:var(--ink); color:#fff; border-radius:6px; font-size:14px; font-weight:600; }
+  .ck-g { margin-bottom:10px; border:1px solid var(--line-strong); border-radius:8px; overflow:hidden; scroll-margin-top:8px; }
+  .ck-h { display:flex; gap:8px 12px; align-items:baseline; flex-wrap:wrap; padding:8px 12px; background:var(--hover-bg); border-bottom:1px solid var(--line-strong); }
+  .ck-h .t { font-weight:600; color:var(--ink); }
+  .ck-n { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; line-height:18px; font-weight:600; background:var(--red-soft); color:var(--red-text); white-space:nowrap; }
+  .ck-n.zero { background:var(--lime-soft); color:var(--leaf-text); } .ck-n.info { background:var(--hover-bg); color:var(--ink-muted); }
+  .ck-why { padding:0 6px; border-radius:8px; background:var(--violet-soft); color:var(--violet-text); font-size:12px; line-height:18px; white-space:nowrap; }
+  .ck-ca { padding:6px 12px 7px; font-size:12.5px; line-height:1.7; color:var(--ink-muted); background:var(--amber-soft); border-bottom:1px solid color-mix(in srgb,var(--amber-text) 38%,transparent); }
+  .ck-ca b { color:var(--amber-text); }
   .ck-tbl { width:100%; }
-  .ck-tbl td { background:#fff; }
+  .ck-tbl td { background:var(--surface-solid); }
   .ck-tbl td.l { text-align:left; }
-  .ck-more { padding:6px 12px; font-size:12px; color:#8a9aad; }
-  .ck-ok { color:#1b5e20; font-weight:600; } .ck-bad { color:#c62828; font-weight:600; } .ck-warn { color:#b26a00; font-weight:600; } .ck-mut { color:#8a9aad; font-weight:400; }
-  .ck-link { color:#1a60c0; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+  .ck-more { padding:6px 12px; font-size:12px; color:var(--ink-muted); }
+  .ck-ok { color:var(--leaf-text); font-weight:600; } .ck-bad { color:var(--red-text); font-weight:600; } .ck-warn { color:var(--amber-text); font-weight:600; } .ck-mut { color:var(--ink-muted); font-weight:400; }
+  .ck-link { color:var(--blue-text); cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
   /* 识别存疑（AI 导入考勤时拿不准、带着原图裁片的「？」格和姓名）：格子加橙色实线框 + 右上角橙色小角，点一下立刻弹出原图和候选值。
      选中 / 代码条指着它时外框照常变绿蓝（角标还在），框选的淡蓝底色照留 */
-  #kqTbl td.cell.rv { outline:2px solid #e65100; outline-offset:-3px; cursor:zoom-in; background-image:linear-gradient(225deg, #e65100 0 7px, transparent 7px); background-repeat:no-repeat; background-position:right top; }
-  #kqTbl td.cell.rv.rng { background-image:linear-gradient(rgba(26,96,192,.16),rgba(26,96,192,.16)), linear-gradient(225deg, #e65100 0 7px, transparent 7px); }
-  #kqTbl td.cell.rv.sel, #kqTbl td.cell.rv.pk { outline-color:#2e9e5b; }
-  #kqTbl td.cell.rv.pk { outline-color:#1a60c0; }
+  #kqTbl td.cell.rv { outline:2px solid var(--amber-text); outline-offset:-3px; cursor:zoom-in; background-image:linear-gradient(225deg, var(--solid-amber) 0 7px, transparent 7px); background-repeat:no-repeat; background-position:right top; }
+  #kqTbl td.cell.rv.rng { background-image:linear-gradient(rgba(26,96,192,.16),rgba(26,96,192,.16)), linear-gradient(225deg, var(--solid-amber) 0 7px, transparent 7px); }
+  #kqTbl td.cell.rv.sel, #kqTbl td.cell.rv.pk { outline-color:var(--leaf-text); }
+  #kqTbl td.cell.rv.pk { outline-color:var(--blue-text); }
   .rvtag, .caltag, .mvtag { display:inline-block; margin-left:4px; padding:0 5px; border-radius:8px; font-size:11px; line-height:16px; vertical-align:1px; cursor:help; }
-  .rvtag { background:#FFF1E0; color:#b4530a; font-weight:700; }
-  .caltag { background:#E3F2FD; color:#1565c0; cursor:pointer; }   /* 「校」标能点：名字没错，点一下收起（意见 #23） */
-  .caltag:hover { background:#BBDEFB; }
-  .mvtag { background:#F3E5F5; color:#6a1b9a; }
-  .dp-team { padding:2px 9px; border:1px solid #d6dde6; background:#fff; border-radius:12px; cursor:pointer; font:inherit; font-size:12.5px; color:#44576b; white-space:nowrap; }
-  .dp-team:hover { border-color:#1a60c0; color:#1a60c0; }
+  .rvtag { background:var(--amber-soft); color:var(--amber-text); font-weight:700; }
+  .caltag { background:var(--blue-soft); color:var(--blue-text); cursor:pointer; }   /* 「校」标能点：名字没错，点一下收起（意见 #23） */
+  .caltag:hover { background:var(--blue-soft); }
+  .mvtag { background:var(--violet-soft); color:var(--violet-text); }
+  .dp-team { padding:2px 9px; border:1px solid var(--line-strong); background:var(--surface-solid); border-radius:12px; cursor:pointer; font:inherit; font-size:12.5px; color:var(--ink-muted); white-space:nowrap; }
+  .dp-team:hover { border-color:var(--blue-text); color:var(--blue-text); }
   /* 入口横条：有识别存疑 / 队伍班组变了的人才出现（平时不占位置）；逐处校准时变成进度条 */
-  .rv-bar { display:none; gap:10px; align-items:center; flex-wrap:wrap; background:#fff8ee; border:1px solid #f6cf94; border-radius:10px; padding:7px 12px; margin-bottom:12px; font-size:13px; color:#5a4a2f; }
-  .rv-bar b.n { color:#c62828; font-size:16px; margin:0 2px; }
-  .rv-bar .rv-warn { color:#e65100; font-weight:700; font-size:15px; }
-  .rv-bar .rv-done { color:#2e7d4f; font-weight:600; }
-  .rv-bar button { padding:5px 12px; border:1px solid #e0a24a; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:#7a4a10; }
-  .rv-bar button:hover { background:#fff1dc; }
-  .rv-bar button.rv-go { background:#e65100; border-color:#e65100; color:#fff; font-weight:600; }
+  .rv-bar { display:none; gap:10px; align-items:center; flex-wrap:wrap; background:var(--amber-soft); border:1px solid color-mix(in srgb,var(--amber-text) 45%,transparent); border-radius:10px; padding:7px 12px; margin-bottom:12px; font-size:13px; color:var(--amber-text); }
+  .rv-bar b.n { color:var(--red-text); font-size:16px; margin:0 2px; }
+  .rv-bar .rv-warn { color:var(--amber-text); font-weight:700; font-size:15px; }
+  .rv-bar .rv-done { color:var(--leaf-text); font-weight:600; }
+  .rv-bar button { padding:5px 12px; border:1px solid color-mix(in srgb,var(--amber-text) 55%,transparent); background:var(--surface-solid); border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:var(--amber-text); }
+  .rv-bar button:hover { background:var(--amber-soft); }
+  .rv-bar button.rv-go { background:var(--solid-amber); border-color:var(--amber-text); color:#fff; font-weight:600; }
   .rv-bar button.rv-go:hover { filter:brightness(1.1); }
-  .rv-bar .rv-q { font-weight:700; color:#1c2b3a; }
-  .rv-bar .rv-cur { color:#c62828; font-weight:600; }
+  .rv-bar .rv-q { font-weight:700; color:var(--ink); }
+  .rv-bar .rv-cur { color:var(--red-text); font-weight:600; }
   /* 校准卡：快捷选码条（#pk）顶上的一节——左边原图裁片（固定的 180×180 图位，图按比例居中；红框 = 这一格），右边 AI 说明、系统里左右两格和上下两人、候选值大按钮、维持「？」 */
-  #pk .pk-rv { display:flex; gap:12px; padding:2px 2px 8px; margin-bottom:6px; border-bottom:1px solid #e6ecf3; }
-  #pk .pk-img { position:relative; flex:none; width:180px; height:180px; display:flex; align-items:center; justify-content:center; border:1px solid #c5d0dd; border-radius:8px; overflow:hidden; background:#fff; }
+  #pk .pk-rv { display:flex; gap:12px; padding:2px 2px 8px; margin-bottom:6px; border-bottom:1px solid var(--line-strong); }
+  #pk .pk-img { position:relative; flex:none; width:180px; height:180px; display:flex; align-items:center; justify-content:center; border:1px solid var(--line-strong); border-radius:8px; overflow:hidden; background:var(--surface-solid); }
   #pk .pk-pic { position:relative; line-height:0; }
   #pk .pk-img img { width:100%; height:100%; display:block; }
-  #pk .pk-load { position:absolute; left:0; right:0; top:0; line-height:180px; text-align:center; font-size:12px; color:#8a9aad; pointer-events:none; }
-  #pk .pk-img i { position:absolute; border:2px solid #e53935; box-shadow:inset 0 0 0 1px rgba(255,255,255,.85); pointer-events:none; }
-  #pk .pk-info { flex:1 1 0; min-width:230px; font-size:12.5px; line-height:1.55; color:#44576b; }
-  #pk .pk-info .t { color:#1c2b3a; font-size:13px; font-weight:700; }
-  #pk .pk-info .t small { font-weight:400; color:#8a9aad; margin-left:6px; }
-  #pk .pk-note { color:#a05a00; }
-  #pk .pk-nb { color:#8a9aad; }
+  #pk .pk-load { position:absolute; left:0; right:0; top:0; line-height:180px; text-align:center; font-size:12px; color:var(--ink-muted); pointer-events:none; }
+  #pk .pk-img i { position:absolute; border:2px solid var(--red-text); box-shadow:inset 0 0 0 1px rgba(255,255,255,.85); pointer-events:none; }
+  #pk .pk-info { flex:1 1 0; min-width:230px; font-size:12.5px; line-height:1.55; color:var(--ink-muted); }
+  #pk .pk-info .t { color:var(--ink); font-size:13px; font-weight:700; }
+  #pk .pk-info .t small { font-weight:400; color:var(--ink-muted); margin-left:6px; }
+  #pk .pk-note { color:var(--amber-text); }
+  #pk .pk-nb { color:var(--ink-muted); }
   #pk .pk-cands { margin:7px 0 5px; }
-  #pk .pk-big { min-width:58px; margin:0 6px 5px 0; padding:6px 12px; border:1px solid #1a60c0; border-radius:8px; background:#fff; color:#1c2b3a; font:inherit; font-size:18px; font-weight:700; line-height:20px; cursor:pointer; vertical-align:top; }
-  #pk .pk-big:hover { background:#1a60c0; color:#fff; box-shadow:0 2px 8px rgba(26,96,192,.35); }
-  #pk .pk-keep { font:inherit; font-size:12.5px; padding:4px 10px; border:1px dashed #e0a24a; border-radius:6px; background:#fffaf2; color:#a05a00; cursor:pointer; }
-  #pk .pk-keep:hover { background:#fff1dc; }
+  #pk .pk-big { min-width:58px; margin:0 6px 5px 0; padding:6px 12px; border:1px solid var(--blue-text); border-radius:8px; background:var(--surface-solid); color:var(--ink); font:inherit; font-size:18px; font-weight:700; line-height:20px; cursor:pointer; vertical-align:top; }
+  #pk .pk-big:hover { background:var(--blue); color:#fff; box-shadow:0 2px 8px rgba(26,96,192,.35); }
+  #pk .pk-keep { font:inherit; font-size:12.5px; padding:4px 10px; border:1px dashed color-mix(in srgb,var(--amber-text) 55%,transparent); border-radius:6px; background:var(--amber-soft); color:var(--amber-text); cursor:pointer; }
+  #pk .pk-keep:hover { background:var(--amber-soft); }
   /* 姓名卡 / 队伍班组卡：居中的对话框 */
   .rvn-top { display:flex; gap:14px; margin-bottom:12px; }
-  .rvn-img { position:relative; flex:none; width:200px; line-height:0; border:1px solid #c5d0dd; border-radius:8px; overflow:hidden; background:#fff; }
+  .rvn-img { position:relative; flex:none; width:200px; line-height:0; border:1px solid var(--line-strong); border-radius:8px; overflow:hidden; background:var(--surface-solid); }
   .rvn-img img { width:100%; height:auto; display:block; }
-  .rvn-img i { position:absolute; border:2px solid #e53935; box-shadow:inset 0 0 0 1px rgba(255,255,255,.85); pointer-events:none; }
-  .rvn-info { flex:1 1 0; min-width:200px; font-size:13px; line-height:1.7; color:#44576b; }
-  .rvn-info .src { font-weight:700; color:#b4530a; }
-  .rvn-why { color:#a05a00; }
+  .rvn-img i { position:absolute; border:2px solid var(--red-text); box-shadow:inset 0 0 0 1px rgba(255,255,255,.85); pointer-events:none; }
+  .rvn-info { flex:1 1 0; min-width:200px; font-size:13px; line-height:1.7; color:var(--ink-muted); }
+  .rvn-info .src { font-weight:700; color:var(--amber-text); }
+  .rvn-why { color:var(--amber-text); }
   .rvn-cands { margin:6px 0 12px; }
-  .rvn-cands h4 { font-size:13px; color:#44576b; margin:6px 0; font-weight:600; }
-  .rvn-row { display:flex; gap:8px; align-items:center; padding:5px 8px; border:1px solid #e6ecf3; border-radius:8px; margin-bottom:4px; font-size:13px; background:#fff; }
-  .rvn-row.sug { border-color:#f0b07a; background:#fffaf3; }
+  .rvn-cands h4 { font-size:13px; color:var(--ink-muted); margin:6px 0; font-weight:600; }
+  .rvn-row { display:flex; gap:8px; align-items:center; padding:5px 8px; border:1px solid var(--line-strong); border-radius:8px; margin-bottom:4px; font-size:13px; background:var(--surface-solid); }
+  .rvn-row.sug { border-color:color-mix(in srgb,var(--amber-text) 50%,transparent); background:var(--amber-soft); }
   .rvn-row b { min-width:84px; text-align:left; }
-  .rvn-row .meta { flex:1 1 0; color:#8a9aad; font-size:12.5px; text-align:left; }
-  .rvn-row .inm { color:#1565c0; font-size:12px; }
-  .rvn-row button, .rvn-acts button, .rvn-search button, .rvn-more { padding:5px 12px; border:1px solid #1a60c0; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:13px; color:#1a60c0; white-space:nowrap; }
-  .rvn-row button:hover, .rvn-acts button:hover, .rvn-search button:hover { background:#1a60c0; color:#fff; }
-  .rvn-acts { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; border-top:1px solid #eef1f5; padding-top:12px; }
-  .rvn-acts button { border-color:#d6dde6; color:#22303f; }
-  .rvn-acts button:hover { background:#1c2b3a; border-color:#1c2b3a; color:#fff; }
-  .rvn-acts button.rvn-keep { border-color:#e0a24a; color:#a05a00; }
-  .rvn-more { border-color:#d6dde6; color:#44576b; font-size:12.5px; padding:3px 10px; }
+  .rvn-row .meta { flex:1 1 0; color:var(--ink-muted); font-size:12.5px; text-align:left; }
+  .rvn-row .inm { color:var(--blue-text); font-size:12px; }
+  .rvn-row button, .rvn-acts button, .rvn-search button, .rvn-more { padding:5px 12px; border:1px solid var(--blue-text); background:var(--surface-solid); border-radius:6px; cursor:pointer; font:inherit; font-size:13px; color:var(--blue-text); white-space:nowrap; }
+  .rvn-row button:hover, .rvn-acts button:hover, .rvn-search button:hover { background:var(--blue); color:#fff; }
+  .rvn-acts { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; border-top:1px solid var(--line); padding-top:12px; }
+  .rvn-acts button { border-color:var(--line-strong); color:var(--ink); }
+  .rvn-acts button:hover { background:var(--ink); border-color:var(--ink); color:#fff; }
+  .rvn-acts button.rvn-keep { border-color:color-mix(in srgb,var(--amber-text) 55%,transparent); color:var(--amber-text); }
+  .rvn-more { border-color:var(--line-strong); color:var(--ink-muted); font-size:12.5px; padding:3px 10px; }
   .rvn-search { display:flex; gap:8px; align-items:center; margin:8px 0; }
-  .rvn-search input { flex:1 1 0; min-width:160px; padding:5px 10px; border:1px solid #d6dde6; border-radius:6px; font:inherit; font-size:13px; }
+  .rvn-search input { flex:1 1 0; min-width:160px; padding:5px 10px; border:1px solid var(--line-strong); border-radius:6px; font:inherit; font-size:13px; }
   html.kq-fs .rv-bar { margin-bottom:8px; }
   /* 跨月顺延横条 + 离职人员标记与清单（2026-12-09） */
-  .ro-bar { display:none; gap:10px; align-items:center; flex-wrap:wrap; background:#eff7ff; border:1px solid #b5d6f5; border-radius:10px; padding:7px 12px; margin-bottom:12px; font-size:13px; color:#1d4268; }
-  .ro-bar button { padding:4px 11px; border:1px solid #8ab8e6; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:#1558a0; }
-  .ro-bar button:hover { background:#e3f0fd; }
-  .ro-bar button.ro-undo { border-color:#e0a0a0; color:#b71c1c; }
-  .ro-bar button.ro-undo:hover { background:#fff0f0; }
-  .lvtag { display:inline-block; margin-left:4px; padding:0 5px; font-size:11px; font-weight:600; line-height:1.5; border-radius:4px; background:#eceff3; color:#5a6978; border:1px solid #cfd8e3; vertical-align:middle; cursor:pointer; }
-  .lvtag:hover { background:#3a4a5c; color:#fff; border-color:#3a4a5c; }
-  .lv-bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; font-size:13px; color:#44576b; }
-  .lv-bar button { padding:5px 12px; border:1px solid #c5d0dd; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:13px; color:#1c2b3a; }
-  .lv-bar button.lv-add { background:#1c2b3a; border-color:#1c2b3a; color:#fff; font-weight:600; }
+  .ro-bar { display:none; gap:10px; align-items:center; flex-wrap:wrap; background:var(--hover-bg); border:1px solid color-mix(in srgb,var(--blue-text) 38%,transparent); border-radius:10px; padding:7px 12px; margin-bottom:12px; font-size:13px; color:var(--blue-text); }
+  .ro-bar button { padding:4px 11px; border:1px solid color-mix(in srgb,var(--blue-text) 45%,transparent); background:var(--surface-solid); border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:var(--blue-text); }
+  .ro-bar button:hover { background:var(--blue-soft); }
+  .ro-bar button.ro-undo { border-color:color-mix(in srgb,var(--red-text) 45%,transparent); color:var(--red-text); }
+  .ro-bar button.ro-undo:hover { background:var(--red-soft); }
+  .lvtag { display:inline-block; margin-left:4px; padding:0 5px; font-size:11px; font-weight:600; line-height:1.5; border-radius:4px; background:var(--hover-bg); color:var(--ink-muted); border:1px solid var(--line-strong); vertical-align:middle; cursor:pointer; }
+  .lvtag:hover { background:color-mix(in srgb,var(--ink) 86%,var(--canvas)); color:#fff; border-color:color-mix(in srgb,var(--ink) 86%,var(--canvas)); }
+  .lv-bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:10px; font-size:13px; color:var(--ink-muted); }
+  .lv-bar button { padding:5px 12px; border:1px solid var(--line-strong); background:var(--surface-solid); border-radius:6px; cursor:pointer; font:inherit; font-size:13px; color:var(--ink); }
+  .lv-bar button.lv-add { background:var(--ink); border-color:var(--ink); color:#fff; font-weight:600; }
   .lv-bar button.lv-add:hover { filter:brightness(1.12); }
-  .lv-bar button.lv-exp { background:#f1f8f3; border-color:#98c9a3; color:#1b5e20; }
+  .lv-bar button.lv-exp { background:var(--hover-bg); border-color:color-mix(in srgb,var(--leaf-text) 45%,transparent); color:var(--leaf-text); }
   .lv-bar button:disabled { opacity:.45; cursor:not-allowed; }
-  .lv-src { display:inline-block; padding:1px 7px; font-size:11.5px; border-radius:999px; background:#f0f4f8; color:#44576b; }
-  .lv-src.manual { background:#eef5ff; color:#1565c0; }
+  .lv-src { display:inline-block; padding:1px 7px; font-size:11.5px; border-radius:999px; background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid); color:var(--ink-muted); }
+  .lv-src.manual { background:var(--hover-bg); color:var(--blue-text); }
   .lv-tbl th:nth-child(1), .lv-tbl td:nth-child(1), .lv-tbl th:nth-child(2), .lv-tbl td:nth-child(2) { position:static; }   /* 第一列是队伍（比 40px 宽），不走通用表格的「前两列冻结」 */
   .lv-tbl td.lv-note { white-space:normal; min-width:160px; max-width:360px; text-align:left; }
-  .lv-tbl button.lv-edit { padding:3px 10px; border:1px solid #c5d0dd; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:#1c2b3a; white-space:nowrap; }
-  .lv-tbl button.lv-edit:hover { background:#1c2b3a; color:#fff; border-color:#1c2b3a; }
-  .rvn-acts button.lv-del { border-color:#e0a0a0; color:#b71c1c; }
-  .rvn-acts button.lv-del:hover { background:#b71c1c; border-color:#b71c1c; color:#fff; }
+  .lv-tbl button.lv-edit { padding:3px 10px; border:1px solid var(--line-strong); background:var(--surface-solid); border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:var(--ink); white-space:nowrap; }
+  .lv-tbl button.lv-edit:hover { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .rvn-acts button.lv-del { border-color:color-mix(in srgb,var(--red-text) 45%,transparent); color:var(--red-text); }
+  .rvn-acts button.lv-del:hover { background:var(--red); border-color:var(--red-text); color:#fff; }
   html.kq-fs .ro-bar { display:none !important; }           /* 全屏表格时把高度都留给表格；退出全屏再顺延 / 撤销 */
-  .ro-empty-btn { margin-top:10px; padding:7px 14px; border:1px solid #1a60c0; background:#1a60c0; color:#fff; border-radius:7px; cursor:pointer; font:inherit; font-size:13px; font-weight:600; }
+  .ro-empty-btn { margin-top:10px; padding:7px 14px; border:1px solid var(--blue-text); background:var(--blue); color:#fff; border-radius:7px; cursor:pointer; font:inherit; font-size:13px; font-weight:600; }
   .ro-empty-btn:hover { filter:brightness(1.08); }
   /* 异常出勤查询 ·「连续没记录」页（意见 #6-2，2026-12-09）：三组各一张表；筛查栏换成阈值选择 */
   .anom-bar .an-filters { display:contents; }
   .anom-bar .an-miss { display:none; gap:16px; align-items:center; flex-wrap:wrap; }
-  .ms-sec { margin:14px 0 6px; font-size:14px; font-weight:700; color:#1c2b3a; }
+  .ms-sec { margin:14px 0 6px; font-size:14px; font-weight:700; color:var(--ink); }
   .ms-sec:first-child { margin-top:0; }
-  .ms-sec b { color:#c62828; }
-  .ms-sec small { font-weight:400; color:#6b7c8f; margin-left:8px; font-size:13px; }
+  .ms-sec b { color:var(--red-text); }
+  .ms-sec small { font-weight:400; color:var(--ink-muted); margin-left:8px; font-size:13px; }
   .ms-tbl th:nth-child(1), .ms-tbl td:nth-child(1), .ms-tbl th:nth-child(2), .ms-tbl td:nth-child(2) { position:static; }   /* 第一列是队伍（比 40px 宽），不走通用表格的「前两列冻结」 */
   .ms-tbl td.ms-det { text-align:left; }
-  .ms-tbl button.lv-edit { padding:3px 10px; border:1px solid #c5d0dd; background:#fff; border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:#1c2b3a; white-space:nowrap; }
-  .ms-tbl button.lv-edit:hover { background:#1c2b3a; color:#fff; border-color:#1c2b3a; }
+  .ms-tbl button.lv-edit { padding:3px 10px; border:1px solid var(--line-strong); background:var(--surface-solid); border-radius:6px; cursor:pointer; font:inherit; font-size:12.5px; color:var(--ink); white-space:nowrap; }
+  .ms-tbl button.lv-edit:hover { background:var(--ink); color:#fff; border-color:var(--ink); }
+  /* ===== 2026-12-18 换 V2.0 主题（内容区）=====
+     上面写死的颜色已按用途换成系统主题的变量（浅色 / 深色跟着外观设置）；下面几条是手工补的版式：
+     ① 页头：深色条 → V2 页头（浅色轨底 + 细线），月份框 / 按钮换成 V2 的胶囊按钮（「导入」绿、「导出」蓝两个实心按钮保留）
+     ② 选中的页签 / 合计行 / 分节标题：原来的深色实底换成了 --ink（浅色外观近黑、深色外观浅色），上面的白字跟着换成 --canvas
+     ③ 卡片：白底描边 → 主题的面 + 柔和阴影；④ 弹层：浮层玻璃；⑤ 没写底色的输入框补上主题的底色
+     --solid-* 是要配白字的实心色块，深浅两态取值一样（主题里没有绿色 / 橙色这两种强调色，留作页面自己的） */
+  :root{--solid-green:#2e9e5b;--solid-amber:#e65100}
+  header{background:var(--rail-bg);-webkit-backdrop-filter:blur(22px) saturate(1.18);backdrop-filter:blur(22px) saturate(1.18);border-bottom:1px solid var(--line);color:var(--ink)}
+  header input[type=month],header button,header select{background:var(--pill-bg);border-color:var(--line-strong);color:var(--ink-muted);box-shadow:var(--e1),inset 0 1px 0 rgba(255,255,255,.55)}
+  header button:hover{filter:none;border-color:rgba(var(--shade),.2);color:var(--ink)}
+  header button.primary,header button.primary:hover{background:var(--solid-green);border-color:transparent;color:#fff}
+  header button.expbtn,header button.expbtn:hover{background:var(--blue);border-color:transparent;color:var(--on-blue)}
+  .tabs button.on,tr.total td,.anom-bar label.on,.anom-cnt .an-seg button.on,html.kq-fs #fsBtn,.ck-sec,.lv-bar button.lv-add{color:var(--canvas)}
+  .rvn-acts button:hover,.lv-tbl button.lv-edit:hover,.ms-tbl button.lv-edit:hover,.lvtag:hover{color:var(--canvas)}
+  #pk .pk-big:hover,.rvn-row button:hover,.rvn-search button:hover,.ro-empty-btn{color:var(--on-blue)}
+  .legend,.card,.kq-tools,.anom-bar,.anom-cnt .ac,.anom-cnt .an-seg,.ck-card,.ck-g{background:var(--surface);border-color:transparent;box-shadow:var(--e1),var(--edge)}
+  #pk,#simPk,.modal .box{background:var(--float-bg);-webkit-backdrop-filter:blur(22px) saturate(1.18);backdrop-filter:blur(22px) saturate(1.18);border-color:transparent;box-shadow:var(--e3),var(--float-inset)}
+  .modal{background:var(--overlay)}
+  .search,.frow input,.frow select,.rvn-search input,.kq-tools input,.anom-bar input[type=number],.anom-bar select,td.cell select{background:var(--surface-solid);color:var(--ink)}
 </style>
 </head>
 <body>
 <header>
-  <h1>考勤统计系统 <small id="kqver" style="font-size:12px;font-weight:400;color:#c8d6e5;margin-left:8px">v5.1 防误删版</small></h1>
+  <h1>考勤统计系统 <small id="kqver" style="font-size:12px;font-weight:400;color:var(--ink-soft);margin-left:8px">v5.1 防误删版</small></h1>
   <input type="month" id="mon" title="默认是当前月份（每次打开都跟着日历走）；要看别的月份在这里选">
   <button onclick="load()">刷新</button>
   <button class="primary" onclick="document.getElementById('imp').click()">导入 Excel 考勤表</button>
   <input type="file" id="imp" accept=".xlsx">
   <button class="expbtn" onclick="exportKaoqin()" title="把当前考勤一键导出成 .xlsx（每个队伍一张明细表 + 出勤汇总 + 异常清单，带颜色和冻结表头）">⬇ 一键导出 Excel</button>
   <span class="sp"></span>
-  <span id="hint" class="muted" style="color:#9fb3c8"></span>
+  <span id="hint" class="muted" style="color:var(--ink-soft)"></span>
 </header>
 <main>
   <div class="legend">
@@ -363,18 +420,18 @@
     <button id="v-sim" onclick="setView('sim')" title="模拟考勤（意见 #21）：按每日出勤名单预排的当月考勤草表（正式表版式）——白班=Y1、夜班=Y3、同日双班由考勤表识别的代码定（没识别到的红框空格）、没统计到的留空。领导每周对照纸质考勤点格子改（只许管理员），自动记修改明细，可导出；月底的机打姓名手写表来了再以它为准校准">模拟考勤</button>
     <button id="v-check" onclick="setView('check')" title="名单体检：把这个月的考勤名单、每日出勤名单、考勤表照片的识别结果、上个月的名单放在一起对，一类一类列出对不上的地方，写明是什么原因、该怎么处理。只读，不改任何数据">名单体检</button>
     <button onclick="addPerson()">＋ 添加人员</button>
-    <button onclick="openDelPanel()" style="color:#c62828;border-color:#efb9b9" title="一次删多名人员：在名单里勾选（可以全选、按队伍选、只选带离职 / 调岗标记的人）。删除前自动在云端留一份备份，7 天内可以撤销">－ 删除人员（可多选）</button>
+    <button onclick="openDelPanel()" style="color:var(--red-text);border-color:color-mix(in srgb,var(--red-text) 38%,transparent)" title="一次删多名人员：在名单里勾选（可以全选、按队伍选、只选带离职 / 调岗标记的人）。删除前自动在云端留一份备份，7 天内可以撤销">－ 删除人员（可多选）</button>
     <button onclick="tmOpen()" title="队伍可以改名、并入另一个队伍、整队删除（删除前自动备份，7 天内可以撤销）。要新建队伍用「＋ 添加人员」">队伍管理</button>
-    <button id="clearMonBtn" onclick="clearMonthShifts()" style="color:#c62828;border-color:#efb9b9" title="清空当前页签（全部 / 某个队伍）所有人本月的班次格和 Excel 确认的出勤天数，人员名单保留。清空前先在云端留一份备份，7 天内可以撤销">清空本月考勤</button>
-    <button id="undoClearBtn" onclick="undoClearMonth()" style="display:none;color:#1b5e20;border-color:#a5d6a7;background:#f1f8f3"></button>
-    <button id="undoDelBtn" onclick="undoDelete()" style="display:none;color:#1b5e20;border-color:#a5d6a7;background:#f1f8f3"></button>
+    <button id="clearMonBtn" onclick="clearMonthShifts()" style="color:var(--red-text);border-color:color-mix(in srgb,var(--red-text) 38%,transparent)" title="清空当前页签（全部 / 某个队伍）所有人本月的班次格和 Excel 确认的出勤天数，人员名单保留。清空前先在云端留一份备份，7 天内可以撤销">清空本月考勤</button>
+    <button id="undoClearBtn" onclick="undoClearMonth()" style="display:none;color:var(--leaf-text);border-color:var(--leaf-text);background:var(--hover-bg)"></button>
+    <button id="undoDelBtn" onclick="undoDelete()" style="display:none;color:var(--leaf-text);border-color:var(--leaf-text);background:var(--hover-bg)"></button>
     <input class="search" id="kw" placeholder="搜索姓名/班组…" oninput="filterRowsOnly()">
   </div>
   <div class="rv-bar" id="rvBar"></div>
   <div class="ro-bar" id="roBar"></div>
   <div id="anom-bar" class="anom-bar" style="display:none">
     <span id="an-filters" class="an-filters">
-    <span style="font-weight:600;color:#44576b">筛查项：</span>
+    <span style="font-weight:600;color:var(--ink-muted)">筛查项：</span>
     <label class="on"><input type="checkbox" id="a-kuang" checked onchange="render()">旷工(0)</label>
     <span class="an-sep"></span>
     <label class="on" title="下面五个假别一起勾 / 一起取消（核对要包括所有假）"><input type="checkbox" id="a-leave" checked onchange="setLeaveAll(this.checked)">假别(全部)</label>
@@ -393,7 +450,7 @@
     <button onclick="render()">重新筛查</button>
     </span>
     <span id="an-miss" class="an-miss">
-      <span style="font-weight:600;color:#44576b">连续没有记录</span>
+      <span style="font-weight:600;color:var(--ink-muted)">连续没有记录</span>
       <label class="on" title="到昨天为止，连续这么多天一格都没写的人才列出来"><input type="radio" name="an-miss-n" value="3" onchange="setMissN(3)">≥ 3 天</label>
       <label title="到昨天为止，连续这么多天一格都没写的人才列出来"><input type="radio" name="an-miss-n" value="5" onchange="setMissN(5)">≥ 5 天</label>
       <label title="到昨天为止，连续这么多天一格都没写的人才列出来"><input type="radio" name="an-miss-n" value="7" onchange="setMissN(7)">≥ 7 天</label>
@@ -662,7 +719,7 @@ function renderIn(ps) {
   if (!ps.length) { el.innerHTML = emptyHtml(); return; }
   const rd = refDay();
   let head = `<tr><th>编号</th><th>姓名</th><th>班组</th><th>工程</th><th>岗位</th><th>出勤</th><th>休息天数</th>`;
-  for (let d = 1; d <= NDAY; d++) head += `<th class="${isWeekend(d) ? "we" : ""}" ${d > rd ? 'style="color:#9fb3c8"' : ""}>${d}</th>`;
+  for (let d = 1; d <= NDAY; d++) head += `<th class="${isWeekend(d) ? "we" : ""}" ${d > rd ? 'style="color:var(--ink-soft)"' : ""}>${d}</th>`;
   head += `</tr>`;
   const zero = () => ({ days:0, hours:0, onduty:0, rest:0, ...Object.fromEntries(["w12","n12","m12","h8","h4","ot8","late","shi","bing","nian","kuang","unk"].map((k) => [k,0])) });
   const sum = (arr) => arr.reduce((a, p) => { const c = calc(p); a.days += c.days; a.hours += c.hours; a.onduty += c.onduty; a.rest += c.rest; ["w12","n12","m12","h8","h4","ot8","late"].forEach((k) => (a[k] += c[k])); return a; }, zero());
@@ -689,7 +746,7 @@ function renderIn(ps) {
       body += "</tr>";
     });
     const s = sum(arr);
-    body += `<tr class="sub" data-sub="${esc(g)}"><td colspan="5">${esc(g)} 小计（${arr.length}人）</td><td>${fmt2(s.days)}</td><td>${fmt2(s.rest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">${mixText(s)}</td></tr>`;
+    body += `<tr class="sub" data-sub="${esc(g)}"><td colspan="5">${esc(g)} 小计（${arr.length}人）</td><td>${fmt2(s.days)}</td><td>${fmt2(s.rest)}</td><td colspan="${NDAY}" style="color:var(--ink-muted);font-weight:400">${mixText(s)}</td></tr>`;
   }
   el.innerHTML = `<table class="tbl" id="kqTbl">${head}${body}</table><p class="muted" style="margin-top:8px"><b>像 Excel 一样录入</b>：点格子选中后直接打字（Y1 / Y3 / 1 / E / + / H/2 / H / 2 / 休 等，小写也认），标准代码打完自动保存并跳到右边一格；<b>↑↓←→</b> 移动、<b>Enter</b> 下移、<b>Tab</b> 右移、<b>Esc</b> 撤销本次输入；<b>按住鼠标拖一片 / Shift+点击 / Shift+方向键</b> 框选；<b>Ctrl+C 复制、Ctrl+V 粘贴</b>（可直接贴从 Excel 复制的一片；把 1 格贴进大选区＝刷满）、<b>Delete 批量清空</b>、<b>Ctrl+D 填充选区</b>、<b>Ctrl+Z 撤销</b>、<b>Ctrl+A 全选</b>；<b>双击格子或按 F2</b> 打开全部代码下拉；<b>鼠标停在格子上停一会儿、或右键格子</b>会弹出代码条，点一下代码即写入（框选一片后点＝刷满整片，点错按 Ctrl+Z 撤销；不想悬停就弹，点代码条右上角的「悬停弹出」关掉，之后右键格子仍能弹出）。留空=休息，也可输入「休」。姓名、班组、工程、岗位可点击就地修改；<b>编号列的红色 ×</b> 可删除该人员（编号按当前顺序自动生成，增删自动重排），<b>顶部「删除人员」</b> 可一次勾选删除多名人员（可以按队伍选、只选离职 / 异动人员），删除前自动在云端留备份，7 天内可点「撤销删除」恢复。<b>队伍管理</b> 给队伍改名、并入别的队伍、删除整队（删除整队同样可撤销）。<b>姓名旁的「离职 / 旷离 / 开除 / 调走」小标</b>是这个人在本月离职清单里（下个月不顺延名单；「调岗」不算离职），点一下修改或撤销，整份清单在「离职人员」页。<b>阅读模式</b>开启时选中格子会高亮整行整列，防止输错行列。<b>全屏表格</b>把表格铺满整个屏幕，窗口不够宽、要左右拉时点它。<b>橙色框的「？」格</b>是 AI 识别手写考勤表时拿不准的，带着原图：点一下就弹出原图和候选值，点候选值即校准（表格上方有「逐处校准」，一处一处来）；点偏了不用怕，按 Ctrl+Z 撤销或者把它改回「？」，原图还会回来。<b>清空本月考勤</b>清掉当前页签所有人的班次（名单保留），清空前自动在云端备份，7 天内可点「撤销清空」恢复。灰色日期列尚未到（${rd} 号后），${rd} 号前空白格记为漏填。修改即存云端。</p>`;
   restoreRange();
@@ -775,8 +832,8 @@ function renderAnom(ps) {
   const hot = { "旷工":1, "待确认":1, "漏填":1, "连续夜班":1, "无记录":1 };
   cntEl.style.display = "flex";
   cntEl.innerHTML = anSegHtml(anCounts()) + (AN_VIEW === "all" ? `<div class="ac ${all.length ? "hot" : ""}"><b>${all.length}</b><span>异常/命中人数</span></div>` : "") +
-    Object.entries(types).map(([t, v]) => `<div class="ac ${hot[t] ? "hot" : ""}"><b>${v.people} <small style="font-size:13px;color:#8a9aad">人</small></b><span>${esc(t)} 共 ${v.n} 天</span></div>`).join("") +
-    (rows.length ? "" : `<div class="ac" style="border-color:#2e9e5b"><b style="color:#2e9e5b">✓</b><span>${AN_VIEW === "todo" ? "要核对的都核对过了" : AN_VIEW === "done" ? "还没有核对过的人" : "按当前条件无异常"}</span></div>`);
+    Object.entries(types).map(([t, v]) => `<div class="ac ${hot[t] ? "hot" : ""}"><b>${v.people} <small style="font-size:13px;color:var(--ink-muted)">人</small></b><span>${esc(t)} 共 ${v.n} 天</span></div>`).join("") +
+    (rows.length ? "" : `<div class="ac" style="border-color:var(--leaf-text)"><b style="color:var(--leaf-text)">✓</b><span>${AN_VIEW === "todo" ? "要核对的都核对过了" : AN_VIEW === "done" ? "还没有核对过的人" : "按当前条件无异常"}</span></div>`);
   let head = `<tr><th>队伍</th><th>姓名</th><th>班组</th><th>工程</th><th>出勤天数</th><th>休息天数</th><th style="min-width:100px">异常类型</th><th style="min-width:200px">明细（日期）</th><th>核对</th><th>备注</th></tr>`;
   const byGrp = {};
   rows.forEach((r) => (byGrp[r.p.grp] = byGrp[r.p.grp] || []).push(r));
@@ -867,7 +924,7 @@ function renderMiss(cntEl) {
   const rd = missRefDay(), grp = { all: [], mid: [], tail: [] };
   AN_MISS.forEach((m) => grp[m.kind].push(m));
   cntEl.style.display = "flex";
-  cntEl.innerHTML = anSegHtml(anCounts()) + MISS_KINDS.map(([k, name]) => `<div class="ac ${grp[k].length ? "hot" : ""}"><b>${grp[k].length} <small style="font-size:13px;color:#8a9aad">人</small></b><span>${name}</span></div>`).join("");
+  cntEl.innerHTML = anSegHtml(anCounts()) + MISS_KINDS.map(([k, name]) => `<div class="ac ${grp[k].length ? "hot" : ""}"><b>${grp[k].length} <small style="font-size:13px;color:var(--ink-muted)">人</small></b><span>${name}</span></div>`).join("");
   const sec = ([k, name, sub]) => {
     const arr = grp[k];
     if (!arr.length) return `<div class="ms-sec">${name} <b>0</b> 人</div><p class="muted" style="margin:2px 0 6px">没有这样的人。</p>`;
@@ -949,7 +1006,7 @@ function anVal(g, n, f) { const d = AN_DIRTY[anK(g, n, f)]; return d === undefin
 function anAt(t) { const d = new Date(Number(t) || 0), p = (x) => String(x).padStart(2, "0"); return `${d.getMonth() + 1}-${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`; }
 function anCounts() { const todo = AN_VER.filter(([g, n]) => !anVal(g, n, "c")).length; return { todo, done: AN_VER.length - todo, all: AN_ALLN, miss: AN_MISS.length }; }
 function anSegBtns(c) {
-  return AN_VIEWS.map(([v, name]) => `<button type="button" class="${v === AN_VIEW ? "on" : ""}" onclick="setAnView('${v}')">${name} <b style="color:${v === AN_VIEW ? "#fff" : v === "todo" || v === "miss" ? "#c62828" : v === "done" ? "#2e9e5b" : "#22303f"}">${c[v]}</b></button>`).join("");
+  return AN_VIEWS.map(([v, name]) => `<button type="button" class="${v === AN_VIEW ? "on" : ""}" onclick="setAnView('${v}')">${name} <b style="color:${v === AN_VIEW ? "var(--canvas)" : v === "todo" || v === "miss" ? "var(--red-text)" : v === "done" ? "var(--leaf-text)" : "var(--ink)"}">${c[v]}</b></button>`).join("");
 }
 // data-k（待核对 / 已核对 / 全部）保持三段不变，外部脚本按它对数；「连续没记录」的人数另放 data-miss
 function anSegHtml(c) { return `<div class="an-seg" id="an-seg" data-k="${c.todo}/${c.done}/${c.all}" data-miss="${c.miss}">` + anSegBtns(c) + `</div>`; }
@@ -1220,7 +1277,7 @@ function queueSave(g, n, d, code) {
     method:"POST", headers:{ "Content-Type":"application/json" },
     body:JSON.stringify({ m:MON, grp:g, name:n, d:Number(d), code:code })
   }).then((x) => x.json()).then((r) => {
-    if (!r.ok) { const h = document.getElementById("hint"); h.textContent = "⚠ 保存失败，请点右上角「刷新」"; h.style.color = "#c62828"; }
+    if (!r.ok) { const h = document.getElementById("hint"); h.textContent = "⚠ 保存失败，请点右上角「刷新」"; h.style.color = "var(--red-text)"; }
   })).catch(() => {});
 }
 /* force=true 才允许把有内容的格子清空（Delete/Backspace/批量清空）；
@@ -1447,7 +1504,7 @@ function setMsg(s) {
   if (!el) return;
   el.textContent = s;
   el.title = s;                                            // 放不下被截断时，鼠标放上去能看到全文
-  el.style.color = (s.indexOf("失败") >= 0 || s.indexOf("⚠") >= 0) ? "#c62828" : "#2e7d4f";
+  el.style.color = (s.indexOf("失败") >= 0 || s.indexOf("⚠") >= 0) ? "var(--red-text)" : "var(--leaf-text)";
   if (MSGT) clearTimeout(MSGT);
   MSGT = setTimeout(() => { el.textContent = ""; el.title = ""; }, 6000);
 }
@@ -2512,16 +2569,16 @@ function tmRender() {
     ${hist ? `<p class="muted" style="margin-bottom:8px">${esc(hist.month)} 的队伍：${hist.teams.map((x) => `<b>${esc(x)}</b>`).join("、")}。队伍基本是固定的，这个月多出来的队伍名多半是导入时写法不对：可以改名，或并进已有的队伍。</p>` : ""}
     <div style="max-height:44vh;overflow:auto">
     ${teams.map((t) => `<div class="rvn-row"><b style="min-width:150px;flex:0 0 auto;text-align:left">${esc(t.grp)}${newTeamTag(t.grp)}</b><span class="meta">${t.n} 人</span>
-        <button type="button" data-tm="ren" data-g="${esc(t.grp)}">改名 / 并入</button><button type="button" data-tm="del" data-g="${esc(t.grp)}" style="border-color:#e0a0a0;color:#c62828">删除整队</button></div>`).join("")}
+        <button type="button" data-tm="ren" data-g="${esc(t.grp)}">改名 / 并入</button><button type="button" data-tm="del" data-g="${esc(t.grp)}" style="border-color:color-mix(in srgb,var(--red-text) 45%,transparent);color:var(--red-text)">删除整队</button></div>`).join("")}
     </div>
-    ${ren ? (g ? `<div style="margin-top:12px;padding:10px;border:1px solid #f0b07a;border-radius:8px;background:#fffaf3">
+    ${ren ? (g ? `<div style="margin-top:12px;padding:10px;border:1px solid color-mix(in srgb,var(--amber-text) 50%,transparent);border-radius:8px;background:var(--amber-soft)">
         <div style="font-weight:700;margin-bottom:8px">「${esc(ren)}」改成哪个队伍（${g.n} 人一起过去）</div>
         <div class="frow"><label>队伍名</label><input id="tm-to" list="tm-teams" value="${esc(val("tm-to"))}" placeholder="填已有的队伍名 = 并进去；填新名字 = 整队改名" maxlength="40">
           <datalist id="tm-teams">${[...others, ...histOnly].map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
         <div class="frow"><label>整队统一</label><input id="tm-banzu" list="tm-dl-bz" value="${esc(val("tm-banzu"))}" placeholder="班组（留空 = 不改）" maxlength="10"><input id="tm-gongcheng" list="tm-dl-gc" value="${esc(val("tm-gongcheng"))}" placeholder="工程（留空 = 不改）" maxlength="20"><input id="tm-gangwei" list="tm-dl-gw" value="${esc(val("tm-gangwei"))}" placeholder="岗位（留空 = 不改）" maxlength="20"></div>
         ${dl("tm-dl-bz", "banzu")}${dl("tm-dl-gc", "gongcheng")}${dl("tm-dl-gw", "gangwei")}
         <p class="muted" style="margin:4px 0 8px">「整队统一」会把这一队所有人的 班组 / 工程 / 岗位 设成一样的。这一队的人其实来自不同队伍时不要用它：关掉这里，去「队伍 / 班组要确认的人」里点「全部改回去」。</p>
-        <button type="button" data-tm="do" style="background:#2e9e5b;color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer">确定</button> <button type="button" data-tm="cancel">取消</button>
+        <button type="button" data-tm="do" style="background:var(--solid-green);color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer">确定</button> <button type="button" data-tm="cancel">取消</button>
       </div>` : "") : ""}
     <div class="rvn-acts"><button type="button" onclick="tmMoves()">队伍 / 班组要确认的人（${RV.moves.length}）</button><button type="button" onclick="tmClose()">关闭</button></div>`;
   document.getElementById("modal").style.display = "flex";
@@ -2719,10 +2776,10 @@ function renderDelList(selected) {
     const hits = mobHits(p).map(([d, c]) => d + "日" + c).join("、");
     return `<label class="dp-item ${mset.has(key) ? "mob" : ""}">
       <input type="checkbox" data-g="${esc(p.grp)}" data-n="${esc(p.name)}" ${pre.has(key) ? "checked" : ""}>
-      <span style="min-width:76px;color:#8a9aad;text-align:left">${esc(p.grp)}</span>
+      <span style="min-width:76px;color:var(--ink-muted);text-align:left">${esc(p.grp)}</span>
       <b style="min-width:76px;text-align:left">${esc(p.name)}</b>
-      <span style="min-width:56px;color:#8a9aad;text-align:left">${esc(p.gongcheng || "")}</span>
-      <span style="color:#c62828;text-align:left;flex:1">${hits ? esc(hits) : ""}</span>
+      <span style="min-width:56px;color:var(--ink-muted);text-align:left">${esc(p.gongcheng || "")}</span>
+      <span style="color:var(--red-text);text-align:left;flex:1">${hits ? esc(hits) : ""}</span>
     </label>`;
   }).join("") || "<p class='muted' style='padding:10px'>没有匹配的人员</p>";
 }
@@ -2738,11 +2795,11 @@ function openDelPanel() {
   const box = document.getElementById("mbox");
   const chips = DATA.teams.map((t) => `<button type="button" class="dp-team" onclick="dpTeam(this)" data-g="${esc(t.grp)}" title="勾选「${esc(t.grp)}」的全部 ${t.people.length} 人（搜出来的才算）">${esc(t.grp)} (${t.people.length})</button>`).join("");
   box.innerHTML = `<h3>删除人员（可多选）</h3>
-    <p class="muted" style="margin-bottom:10px">已自动标出 <b style="color:#c62828">${mob.length}</b> 名带「离职 / 旷离 / 辞职 / 调岗 / 无考勤」标记的人员（淡红底）。勾选后一起删除，连同各人本月全部班次记录。<b>删除前自动在云端留一份备份，7 天内可以点「撤销删除」恢复。</b>要删整个队伍、给队伍改名，用「队伍管理」。</p>
+    <p class="muted" style="margin-bottom:10px">已自动标出 <b style="color:var(--red-text)">${mob.length}</b> 名带「离职 / 旷离 / 辞职 / 调岗 / 无考勤」标记的人员（淡红底）。勾选后一起删除，连同各人本月全部班次记录。<b>删除前自动在云端留一份备份，7 天内可以点「撤销删除」恢复。</b>要删整个队伍、给队伍改名，用「队伍管理」。</p>
     <div class="frow"><label>按队伍选</label>${chips}</div>
     <div class="frow"><label>搜索</label><input id="dp-kw" placeholder="姓名或队伍" oninput="filterDelList()"></div>
     <div class="frow"><button onclick="dpCheck(true)">全选当前列表</button><button onclick="dpCheck(false)">全不选</button><button onclick="dpCheckMob()">只选异动人员</button></div>
-    <div id="dp-list" style="max-height:42vh;overflow:auto;border:1px solid #e2e7ee;border-radius:8px;padding:4px 8px"></div>
+    <div id="dp-list" style="max-height:42vh;overflow:auto;border:1px solid var(--line-strong);border-radius:8px;padding:4px 8px"></div>
     <p style="margin-top:12px;text-align:right"><button onclick="closeModal()">取消</button> <button class="dangerbtn" onclick="doDelSelected()">删除选中人员</button></p>`;
   renderDelList(mob.map((p) => pkey(p.grp, p.name)));
   document.getElementById("modal").style.display = "flex";
@@ -2786,7 +2843,7 @@ function addPerson() {
       ${pending.map((e) => `<label class="kq-pend-it"><input type="checkbox" data-n="${esc(e.name)}"> ${esc(e.name)} <span class="muted">${esc(e.gongcheng || "")} ${esc(e.gangwei || "")}</span></label>`).join("")}
       <span class="muted">不着急的话，这个月的考勤表导入后系统会自动把他们录进「新员」队伍</span></div>` : ""}
     <p class="muted" style="margin:6px 0">新增后直接在录入页点格子记考勤；下月导入 Excel 会覆盖名单。</p>
-    <p style="margin-top:12px;text-align:right"><button onclick="closeModal()">取消</button> <button class="primary" style="background:#2e9e5b;color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer" onclick="doAddPerson()">保存</button></p>`;
+    <p style="margin-top:12px;text-align:right"><button onclick="closeModal()">取消</button> <button class="primary" style="background:var(--solid-green);color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer" onclick="doAddPerson()">保存</button></p>`;
   document.getElementById("modal").style.display = "flex";
   const grpSel = document.getElementById("ap-grp"), grpNew = document.getElementById("ap-grp-new");
   grpSel.onchange = () => { grpNew.style.display = grpSel.value === "__new" ? "" : "none"; if (grpNew.style.display === "") grpNew.focus(); };
@@ -3403,7 +3460,7 @@ function renderSim() {
   const nDataDays = (SIM.dates || []).length;
   const nDbl = (SIM.doubles || []).length, nRes = SIM.resolvedReal || 0;   // 双班：还没定 / 已按考勤表识别的代码定
   let head = `<tr><th>编号</th><th>姓名</th><th>班组</th><th>工程</th><th>岗位</th><th>出勤</th><th>休息天数</th>`;
-  for (let d = 1; d <= NDAY; d++) head += `<th class="${isWeekend(d) ? "we" : ""}" ${d > rd ? 'style="color:#9fb3c8"' : ""}>${d}</th>`;
+  for (let d = 1; d <= NDAY; d++) head += `<th class="${isWeekend(d) ? "we" : ""}" ${d > rd ? 'style="color:var(--ink-soft)"' : ""}>${d}</th>`;
   head += `</tr>`;
   const fmt2 = (v) => (v % 1 ? v.toFixed(1) : v);
   let body = "";
@@ -3429,10 +3486,10 @@ function renderSim() {
       }
       body += "</tr>";
     });
-    body += `<tr class="sub"><td colspan="5">${esc(g || "不在考勤名册")} 小计（${arr.length}人）</td><td>${fmt2(gDays)}</td><td>${fmt2(gRest)}</td><td colspan="${NDAY}" style="color:#8a9aad;font-weight:400">按每日出勤名单预排，核对纸质考勤后点格子改</td></tr>`;
+    body += `<tr class="sub"><td colspan="5">${esc(g || "不在考勤名册")} 小计（${arr.length}人）</td><td>${fmt2(gDays)}</td><td>${fmt2(gRest)}</td><td colspan="${NDAY}" style="color:var(--ink-muted);font-weight:400">按每日出勤名单预排，核对纸质考勤后点格子改</td></tr>`;
   }
-  const note = `白班 = <b style="color:#1b5e20">Y1</b> · 夜班 = <b style="color:#1a237e">Y3</b> · 空 = 当班没统计到；淡橙的格是核对纸质考勤后手工改的${simCan ? "（停上去看原值，点一下可改或撤销）。每个格子都能改，空格子也能填：鼠标停一下、右键或点一下格子，旁边弹出代码条，点一个代码就存上" : ""}。行 = 本月名册（${ps.length} 人，与「考勤录入」同一批；新月份自动从上月顺延在职人员），名单里有名册还没有的单独一组。这张表只按每日出勤名单预排，不影响考勤录入 / 工时的数字${(nDbl || nRes) ? `；表里有 <b class="simyy">${nDbl + nRes}</b> 格「同日双班」（名单把人报进了两个班）——<b>${nRes}</b> 格已按考勤表识别的代码定好，<b class="simyy">${nDbl}</b> 格还没识别到（红框空格），等考勤表识别后自动补上或点格子手工定；名单本身的重复要去「每日出勤名单 › 数据待核实」改` : ""}${nDataDays ? `。名单数据目前到 ${SIM.dates[SIM.dates.length - 1].slice(5)} 号（${nDataDays} 天）` : ""}。`;
-  el.innerHTML = bar + `<div style="margin-bottom:8px;line-height:1.6;font-size:12.5px;color:#44576b">${note}</div><table class="tbl" id="kqTbl">${head}${body}</table>`;
+  const note = `白班 = <b style="color:var(--leaf-text)">Y1</b> · 夜班 = <b style="color:var(--blue-text)">Y3</b> · 空 = 当班没统计到；淡橙的格是核对纸质考勤后手工改的${simCan ? "（停上去看原值，点一下可改或撤销）。每个格子都能改，空格子也能填：鼠标停一下、右键或点一下格子，旁边弹出代码条，点一个代码就存上" : ""}。行 = 本月名册（${ps.length} 人，与「考勤录入」同一批；新月份自动从上月顺延在职人员），名单里有名册还没有的单独一组。这张表只按每日出勤名单预排，不影响考勤录入 / 工时的数字${(nDbl || nRes) ? `；表里有 <b class="simyy">${nDbl + nRes}</b> 格「同日双班」（名单把人报进了两个班）——<b>${nRes}</b> 格已按考勤表识别的代码定好，<b class="simyy">${nDbl}</b> 格还没识别到（红框空格），等考勤表识别后自动补上或点格子手工定；名单本身的重复要去「每日出勤名单 › 数据待核实」改` : ""}${nDataDays ? `。名单数据目前到 ${SIM.dates[SIM.dates.length - 1].slice(5)} 号（${nDataDays} 天）` : ""}。`;
+  el.innerHTML = bar + `<div style="margin-bottom:8px;line-height:1.6;font-size:12.5px;color:var(--ink-muted)">${note}</div><table class="tbl" id="kqTbl">${head}${body}</table>`;
   applyRowFilter();
 }
 /* 修改明细：全部 log 倒序（页面最多显示 500 条，导出是全部） */
@@ -3525,7 +3582,7 @@ function renderCheckup() {
     const gs = cz.ids.filter((id) => G[id]);
     if (!gs.length) return "";
     const n = gs.reduce((t, id) => t + chkN(G[id]), 0), info = CK_INFO.has(cz.ids[0]) || cz.t.startsWith("正常");
-    return `<tr><td class="l"><b>${esc(cz.t)}</b></td><td class="l" style="white-space:normal;min-width:260px;color:#44576b">${esc(cz.d)}</td><td class="${n && !info ? "ck-bad" : "ck-mut"}">${n}</td><td class="l">${gs.map((id) => `<span class="ck-link" onclick="document.getElementById('ck-${id}').scrollIntoView({block:'start',behavior:'smooth'})">${esc(G[id].title)}（${chkN(G[id])}）</span>`).join("<br>")}</td></tr>`;
+    return `<tr><td class="l"><b>${esc(cz.t)}</b></td><td class="l" style="white-space:normal;min-width:260px;color:var(--ink-muted)">${esc(cz.d)}</td><td class="${n && !info ? "ck-bad" : "ck-mut"}">${n}</td><td class="l">${gs.map((id) => `<span class="ck-link" onclick="document.getElementById('ck-${id}').scrollIntoView({block:'start',behavior:'smooth'})">${esc(G[id].title)}（${chkN(G[id])}）</span>`).join("<br>")}</td></tr>`;
   }).join("");
   // 明细按服务端排好的顺序（要改的在前、正常情况在后、提示最前）
   const detail = c.groups.map((g) => {
@@ -3582,7 +3639,7 @@ function simPkOpen(td) {
   const val = simValOf(dateStr, n), dv = (SIM.cells && SIM.cells[dateStr + "\u0001" + n]) || "";
   const dbl = SIM_DBL[dateStr + "\u0001" + n] || "";
   document.getElementById("simPkCap").innerHTML = `<b>${esc(n)}</b> · ${dateStr} ${simWeekday(dateStr)} · 名单：${esc(dv || "空")}`
-    + (dbl ? `<br><span style="color:#9c6500">名单这天把他报进了两个班（${esc(dbl)}）——一格只能有一个代码：等考勤表识别后自动定，或现在手工定一个</span>` : "")
+    + (dbl ? `<br><span style="color:var(--amber-text)">名单这天把他报进了两个班（${esc(dbl)}）——一格只能有一个代码：等考勤表识别后自动定，或现在手工定一个</span>` : "")
     + (val.man ? `<br>手工：${esc(val.man.v || "空")}（${esc(val.man.by || "")} ${simFmtTs(val.man.at)}）` : "");
   document.getElementById("simPkRow").innerHTML = SIM_OPTS.filter((o) => o[0] !== "" || !!val.v).map((o) => `<button type="button" class="pk-chip${val.v === o[0] ? " pk-cur" : ""}" title="${esc(o[2])}" data-code="${o[0]}">${esc(o[1])}</button>`).join("")
     + (val.man ? `<button type="button" class="pk-chip pk-del" title="撤销手工修改（回名单的 ${esc(dv || "空")}）" data-code="__undo">撤销</button>` : "");

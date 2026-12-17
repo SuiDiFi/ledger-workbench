@@ -22,7 +22,8 @@
     // 新版工作台里页面自己的视图条照常显示和使用（data-ledger-page-nav，不隐藏）。
     "/badge": { items: "#nav button[data-v]", label: ".tx", hide: "#nav" },
     "/prod": { items: "#nav button[data-v]", label: null, hide: "#nav" },
-    "/kaoqin-gangxiao": { items: "#nav button[data-v]", label: null, hide: "#comboBar" },
+    // 2026-12-18 起二合一页的切换条换成「页头 #comboBar + 视图条 #nav」（与产量 / 报废同版式）：旧操控台里两条都由视图条接管
+    "/kaoqin-gangxiao": { items: "#nav button[data-v]", label: ".tx", hide: "#comboBar, #nav" },
     "/kaoqin-warn-kpi": { items: "#nav button[data-v]", label: null, hide: "#tabsBar" },
     "/admin": { nav: "#adminNav", items: "#adminNav button[data-v]", label: ".nl", hide: "#adminNav" }
   };
