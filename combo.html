@@ -1,46 +1,63 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-zcode-design>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>考勤统计 · 岗效报表</title>
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js
+   （2026-12-18 换 V2.0 主题时加的） */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+/* 被工作台外壳（含嵌套）内嵌时给根节点打标记：页头里的品牌文字藏起来，外壳的面包屑已经有页面名 */
+try{ if(window.self!==window.top && window.top.document.documentElement.hasAttribute('data-ledger-shell')) document.documentElement.classList.add('ph-in-shell'); }catch(e){}
+</script>
+<link rel="stylesheet" href="/assets/v2-theme.css">
+<script src="/assets/v2-appearance.js"></script>
 <style>
   *{box-sizing:border-box}
   html,body{height:100%;margin:0}
-  body{display:flex;flex-direction:column;height:100vh;overflow:hidden;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;color:#334155;background:#f3f5f9}
-  /* 切换条：在统一操控台内由外壳的二级视图条接管，本条自动隐藏（见 assets/shell-bridge.js） */
-  #comboBar{flex:none;display:flex;align-items:center;gap:8px;padding:7px 14px;background:#fff;border-bottom:1px solid #e2e8f0;box-shadow:0 1px 2px rgba(15,23,42,.04);flex-wrap:wrap}
-  #comboBar .cb-title{font-size:13px;font-weight:600;color:#0f172a;white-space:nowrap;margin-right:4px}
-  nav#nav{display:flex;gap:4px;flex-wrap:wrap}
-  #nav button{border:1px solid transparent;background:transparent;color:#475569;font-size:13.5px;padding:5px 16px;border-radius:7px;cursor:pointer;white-space:nowrap;font-family:inherit;transition:background .12s,color .12s}
-  #nav button:hover{background:#eef2f7;color:#0f172a}
-  #nav button.on{background:#eff6ff;color:#2563eb;border-color:#bfdbfe;font-weight:600}
-  #comboBar .cb-hint{margin-left:auto;font-size:12px;color:#94a3b8;white-space:nowrap}
+  body{display:flex;flex-direction:column;height:100vh;overflow:hidden;font-family:var(--font-sans,"Microsoft YaHei"),"Microsoft YaHei","PingFang SC",system-ui,sans-serif;color:var(--ink,#101418);background:var(--canvas,#f6f8f7)}
+  /* 2026-12-18 换 V2.0 主题：切换条改成「页头（.ph-top）+ 视图条（.ph-views）」，样式是主题文件里公用的那套（与产量 / 报废两页同版式）。
+     在旧版操控台里这两条由外壳的视图条接管、都隐藏（见 assets/shell-bridge.js）；新版工作台里照常显示 */
+  #comboBar{flex:none;flex-wrap:nowrap}
   .cb-stage{flex:1;position:relative;min-height:0}
   /* 两个子页面都保持加载，未选中的只是不可见、不可点（不用 display:none，避免子页初始化时量不到宽度） */
-  .cb-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;visibility:hidden;pointer-events:none}
+  .cb-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--surface-solid,#fbfcfc);visibility:hidden;pointer-events:none}
   .cb-stage iframe.on{visibility:visible;pointer-events:auto}
-  .cb-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#fff;color:#94a3b8;font-size:14px;letter-spacing:2px;z-index:2;pointer-events:none;transition:opacity .2s}
+  .cb-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--canvas,#f6f8f7);color:var(--ink-soft,#535d61);font-size:14px;letter-spacing:2px;z-index:2;pointer-events:none;transition:opacity .2s}
   .cb-loading.hide{opacity:0}
   @media (max-width:720px){
-    #comboBar .cb-hint{display:none}
-    #nav button{padding:5px 11px;font-size:13px}
+    #comboBar .ph-sub{display:none}
   }
 </style>
 </head>
 <body>
-  <div id="comboBar">
-    <span class="cb-title" id="cbTitle"></span>
-    <nav id="nav"></nav>
-    <span class="cb-hint">两个页面同时保持打开，切换不会丢失已填内容</span>
-  </div>
+  <header class="ph-top" id="comboBar">
+    <div class="ph-brand">
+      <span class="ph-mark" aria-hidden="true">考</span>
+      <div class="ph-txt"><span class="ph-name" id="cbTitle"></span><small class="ph-sub">两个页面同时保持打开，切换不会丢失已填内容</small></div>
+    </div>
+  </header>
+  <nav class="ph-views" id="nav" aria-label="视图"></nav>
   <div class="cb-stage" id="stage">
     <div class="cb-loading" id="cbLoading">正在加载…</div>
   </div>
 <script>
 /* 二合一页面：把两个现有的业务页面装进同一个页面，用顶部按钮切换。
    各组合按路径配置；两个子页面同时保持加载（未选中的只是隐藏），所以切换即时、不丢已填内容。
-   在统一操控台内，本页的切换条会隐藏，由操控台的二级视图条承接（协议见 assets/shell-bridge.js）。 */
+   在旧版操控台内，本页的页头和视图条会隐藏，由操控台的二级视图条承接（协议见 assets/shell-bridge.js）。 */
 const COMBOS = {
   "/kaoqin-gangxiao": { title: "考勤统计 · 岗效报表", views: [
     { id: "kaoqin",   name: "考勤统计系统",   src: "/kaoqin" },
@@ -56,11 +73,21 @@ const stage = document.getElementById("stage");
 const loading = document.getElementById("cbLoading");
 let active = "";
 
+/* 视图按钮上的线性图标（与产量 / 报废两页视图条同一套画法）：图标不承载文字，按钮文字在 .tx 里 */
+const VIEW_ICONS = {
+  kaoqin: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M9 15l2 2 4-4"/>',
+  gangxiao: '<path d="M4 20v-9M10 20V4M16 20v-6M22 20H2"/>'
+};
+function viewIcon(id) {
+  return '<span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (VIEW_ICONS[id] || '') + '</svg></span>';
+}
+
 combo.views.forEach(function (v) {
   const b = document.createElement("button");
   b.type = "button";
   b.dataset.v = v.id;
-  b.textContent = v.name;
+  b.innerHTML = viewIcon(v.id) + '<span class="tx"></span>';
+  b.querySelector(".tx").textContent = v.name;
   b.onclick = function () { show(v.id); };
   nav.appendChild(b);
   const f = document.createElement("iframe");
