@@ -1,28 +1,50 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-zcode-design>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>半制品报废与脱节 · 日激励管理系统</title>
-<link rel="stylesheet" href="/assets/v2-theme.css">
 <script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js
+   （2026-12-18 内容区换 V2.0 主题时加的：以前这页只引了主题样式表、没读外观设置，深色外观下整页还是浅色） */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
 /* 被工作台外壳（含嵌套）内嵌时给根节点打标记：页头里的品牌文字藏起来，外壳的面包屑已经有「报废脱节 › 当前视图」 */
 try{ if(window.self!==window.top && window.top.document.documentElement.hasAttribute('data-ledger-shell')) document.documentElement.classList.add('ph-in-shell'); }catch(e){}
 </script>
+<link rel="stylesheet" href="/assets/v2-theme.css">
 <style>
+/* 2026-12-18 换 V2.0 主题：内容区这套取值全部指向系统主题的变量（浅色 / 深色跟着外观设置；页头和视图条从 12-14 起就是主题取值）；
+   其余写死的颜色按用途换成了主题变量。
+   --solid-* 是页面上要配白字的实心色块和图表系列色，深浅两态取值一样（主题里没有青色这种强调色，留作页面自己的）；
+   这页的主色是红（奖惩）：--btn-red / --on-btn-red 是红色主按钮的底色和字色 */
 :root{
-  --bg:#f2f5f9; --card:#fff; --bd:#e3e9f2; --bd2:#eef2f8;
-  --txt:#0f172a; --txt2:#475569; --dim:#8898aa;
-  --pri:#2563eb; --pri-bg:#eef4ff;
-  --ok:#16a34a; --ok-bg:#ecfdf3; --err:#dc2626; --err-bg:#fef2f2;
-  --red:#b91c1c; --red-bg:#fff1f1; --gold:#b45309;
-  --vio:#7c3aed; --cy:#0891b2;
-  --r:12px; --sh:0 1px 2px rgba(16,24,40,.04),0 4px 12px rgba(16,24,40,.04);
+  --bg:var(--canvas); --card:var(--surface); --bd:var(--line-strong); --bd2:var(--line);
+  --txt:var(--ink); --txt2:var(--ink-muted); --dim:var(--ink-soft);
+  --pri:var(--blue); --pri-bg:var(--blue-soft);
+  --ok:var(--leaf-text); --ok-bg:var(--lime-soft); --err:var(--red-text); --err-bg:var(--red-soft);
+  --red:var(--red-text); --red-bg:var(--red-soft); --gold:var(--amber-text);
+  --vio:var(--violet-text); --cy:var(--solid-cyan);
+  --r:var(--r-md); --sh:var(--e1),var(--edge);
+  --solid-cyan:#0e7490;--solid-violet:#6a3fd8;--solid-amber:#c97a0a;--solid-green:#2e9e5b;
+  --btn-red:#dc2626;--on-btn-red:#fff;--cy-text:#0e7490;
 }
+:root[data-theme="dark"]{--btn-red:var(--red);--on-btn-red:#1a0c0a;--cy-text:#5cc7de}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
 body{
-  font:14px/1.55 "Microsoft YaHei","PingFang SC","Hiragino Sans GB",system-ui,-apple-system,sans-serif;
+  font:14px/1.55 var(--font-sans),"Microsoft YaHei","PingFang SC","Hiragino Sans GB",system-ui,-apple-system,sans-serif;
   background:var(--bg); color:var(--txt); -webkit-font-smoothing:antialiased;
 }
 button,input,select,textarea{font-family:inherit}
@@ -97,61 +119,61 @@ main{min-width:0}
 
 /* ---------- primitives ---------- */
 .card{background:var(--card);border:1px solid var(--bd);border-radius:var(--r);box-shadow:var(--sh);margin-bottom:14px;overflow:hidden}
-.card-h{display:flex;align-items:center;gap:9px;padding:11px 14px;border-bottom:1px solid var(--bd2);flex-wrap:wrap;background:linear-gradient(180deg,#fcfdff,#f8fafd)}
+.card-h{display:flex;align-items:center;gap:9px;padding:11px 14px;border-bottom:1px solid var(--bd2);flex-wrap:wrap;background:linear-gradient(180deg,var(--surface-solid),var(--hover-bg))}
 .card-t{font-size:14px;font-weight:700;letter-spacing:.2px}
 .card-b{padding:13px 14px}
 .muted{color:var(--dim);font-size:12.5px}
 .mini{font-size:11.5px}
 .tag{display:inline-block;padding:1.5px 7px;border-radius:20px;font-size:11px;background:var(--pri-bg);color:var(--pri);font-weight:600}
-.tag.g1{background:#f5eeff;color:#6d28d9}
-.tag.g2{background:#e6f8fb;color:#0e7490}
-.tag.g3{background:#fff5e5;color:#b45309}
+.tag.g1{background:var(--violet-soft);color:var(--violet-text)}
+.tag.g2{background:color-mix(in srgb,var(--solid-cyan) 13%,var(--surface-solid));color:var(--cy-text)}
+.tag.g3{background:var(--amber-soft);color:var(--amber-text)}
 .tag.rd{background:var(--red-bg);color:var(--red)}
 .tag.gn{background:var(--ok-bg);color:var(--ok)}
 .btn{
   display:inline-flex;align-items:center;gap:5px;padding:7px 12px;border-radius:9px;
-  border:1px solid var(--bd);background:#fff;color:var(--txt2);font-size:13px;cursor:pointer;
+  border:1px solid var(--bd);background:var(--surface-solid);color:var(--txt2);font-size:13px;cursor:pointer;
   transition:.15s;white-space:nowrap
 }
-.btn:hover{border-color:#c9d6ea;background:#f7faff;color:var(--txt)}
-.btn.pri{background:linear-gradient(135deg,#ef4444,#b91c1c);border-color:#b91c1c;color:#fff;box-shadow:0 4px 12px rgba(185,28,28,.26)}
+.btn:hover{border-color:var(--line-strong);background:var(--hover-bg);color:var(--txt)}
+.btn.pri{background:linear-gradient(135deg,var(--red),var(--red));border-color:var(--red-text);color:#fff;box-shadow:0 4px 12px rgba(185,28,28,.26)}
 .btn.pri:hover{filter:brightness(1.06);color:#fff}
-.btn.blu{background:linear-gradient(135deg,#3b82f6,#2563eb);border-color:#2563eb;color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.26)}
+.btn.blu{background:linear-gradient(135deg,var(--blue),var(--blue));border-color:var(--blue-text);color:#fff;box-shadow:0 4px 12px rgba(37,99,235,.26)}
 .btn.blu:hover{filter:brightness(1.06);color:#fff}
 .btn.sm{padding:4.5px 9px;font-size:12px;border-radius:7px}
 .btn.gho{background:transparent;border-color:transparent;color:var(--dim)}
-.btn.gho:hover{background:#eef3fb;color:var(--txt)}
-.btn.dan{color:var(--err);border-color:#f6d5d5}
+.btn.gho:hover{background:var(--press-bg);color:var(--txt)}
+.btn.dan{color:var(--err);border-color:color-mix(in srgb,var(--red-text) 38%,transparent)}
 .btn.dan:hover{background:var(--err-bg)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .inp,select.inp,input.inp{
-  padding:7px 10px;border:1px solid var(--bd);border-radius:9px;background:#fff;font-size:13px;
+  padding:7px 10px;border:1px solid var(--bd);border-radius:9px;background:var(--surface-solid);font-size:13px;
   color:var(--txt);outline:none;transition:.15s;min-width:0
 }
-.inp:focus{border-color:#93b4f5;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.inp:focus{border-color:var(--blue-text);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
 select.inp{padding-right:26px;cursor:pointer}
-.seg{display:inline-flex;background:#eef2f8;border-radius:9px;padding:2px;gap:2px}
+.seg{display:inline-flex;background:var(--groove-bg);border-radius:9px;padding:2px;gap:2px}
 .seg button{
   border:0;background:none;padding:6px 14px;border-radius:7px;font-size:12.5px;color:var(--txt2);
   cursor:pointer;white-space:nowrap;transition:.15s;font-weight:600
 }
 .seg button:hover{color:var(--txt)}
-.seg button.on{background:#fff;color:var(--red);box-shadow:0 1px 3px rgba(16,24,40,.12)}
+.seg button.on{background:var(--surface-solid);color:var(--red);box-shadow:0 1px 3px rgba(16,24,40,.12)}
 .tabs{display:flex;gap:4px;flex-wrap:wrap}
 .tabs button{
-  border:1px solid transparent;background:#f4f7fc;color:var(--txt2);padding:5.5px 12px;border-radius:8px;
+  border:1px solid transparent;background:var(--hover-bg);color:var(--txt2);padding:5.5px 12px;border-radius:8px;
   font-size:12.5px;cursor:pointer;transition:.15s
 }
-.tabs button:hover{background:#e9f0fb}
-.tabs button.on{background:#1d4ed8;color:#fff;font-weight:600;box-shadow:0 3px 10px rgba(29,78,216,.28)}
+.tabs button:hover{background:var(--blue-soft)}
+.tabs button.on{background:var(--blue);color:#fff;font-weight:600;box-shadow:0 3px 10px rgba(29,78,216,.28)}
 .fx{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 
 /* ---------- KPI ---------- */
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:11px;margin-bottom:14px}
-.kpi{position:relative;background:#fff;border:1px solid var(--bd);border-radius:var(--r);padding:12px 14px 11px;box-shadow:var(--sh);overflow:hidden}
+.kpi{position:relative;background:var(--surface-solid);border:1px solid var(--bd);border-radius:var(--r);padding:12px 14px 11px;box-shadow:var(--sh);overflow:hidden}
 .kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--pri)}
-.kpi.k1:before{background:#dc2626}.kpi.k2:before{background:#f59e0b}
-.kpi.k3:before{background:#16a34a}.kpi.k4:before{background:#7c3aed}
+.kpi.k1:before{background:#dc2626}.kpi.k2:before{background:var(--solid-amber)}
+.kpi.k3:before{background:#16a34a}.kpi.k4:before{background:var(--solid-violet)}
 .kpi .lb{font-size:11.5px;color:var(--dim);letter-spacing:.2px}
 .kpi .vl{font-size:21px;font-weight:700;letter-spacing:-.3px;margin-top:3px;line-height:1.2}
 .kpi .vl small{font-size:12px;font-weight:500;color:var(--dim);margin-left:2px}
@@ -162,90 +184,90 @@ select.inp{padding-right:26px;cursor:pointer}
 .tblwrap{overflow:auto;max-height:none;position:relative}
 .tb{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
 .tb th{
-  position:sticky;top:0;background:#eef3fb;color:#334155;font-weight:600;padding:7px 8px;
-  border-bottom:1px solid #dbe4f0;border-right:1px solid #e6edf7;white-space:nowrap;z-index:2;text-align:center
+  position:sticky;top:0;background:var(--press-bg);color:var(--ink);font-weight:600;padding:7px 8px;
+  border-bottom:1px solid var(--line-strong);border-right:1px solid var(--line);white-space:nowrap;z-index:2;text-align:center
 }
-.tb td{padding:5px 8px;border-bottom:1px solid #eef2f8;border-right:1px solid #f4f7fb;white-space:nowrap;vertical-align:middle}
-.tb tbody tr:nth-child(even) td{background:#fafcff}
-.tb tbody tr:hover td{background:#f4f9ff}
+.tb td{padding:5px 8px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);white-space:nowrap;vertical-align:middle}
+.tb tbody tr:nth-child(even) td{background:var(--surface-solid)}
+.tb tbody tr:hover td{background:var(--blue-soft)}
 .tb td.c,.tb th.c{text-align:center}
 .tb td.r{text-align:right}
 .tb td.n{font-variant-numeric:tabular-nums}
-.tb tr.grp td{background:linear-gradient(90deg,#eaf1fb,#f5f9ff)!important;color:#1e40af;font-weight:700;font-size:12px;letter-spacing:.5px;padding:5px 10px;border-bottom:1px solid #dbe4f0}
-.tb tr.sum td{background:#f8fafc!important;font-weight:700;border-top:1px solid #dbe4f0}
-.tb tr.sum2 td{background:#fef2f2!important;font-weight:700;color:#991b1b}
-.tb tr.rowbad td{background:#fff8f8!important}
-.tb tr.rowgood td{background:#f7fdf9!important}
+.tb tr.grp td{background:linear-gradient(90deg,var(--blue-soft),color-mix(in srgb,var(--blue-soft) 45%,var(--surface-solid)))!important;color:var(--blue-text);font-weight:700;font-size:12px;letter-spacing:.5px;padding:5px 10px;border-bottom:1px solid var(--line-strong)}
+.tb tr.sum td{background:var(--hover-bg)!important;font-weight:700;border-top:1px solid var(--line-strong)}
+.tb tr.sum2 td{background:var(--red-soft)!important;font-weight:700;color:var(--red-text)}
+.tb tr.rowbad td{background:color-mix(in srgb,var(--red-soft) 45%,var(--surface-solid))!important}
+.tb tr.rowgood td{background:color-mix(in srgb,var(--lime-soft) 45%,var(--surface-solid))!important}
 .tb tr.blank td{opacity:.55}
-.tb .idc{font-weight:700;color:#1e293b;letter-spacing:.2px}
+.tb .idc{font-weight:700;color:var(--ink);letter-spacing:.2px}
 .tb input.cell{
   width:100%;border:1px solid transparent;background:transparent;padding:3px 5px;border-radius:6px;
   font-size:12.5px;color:inherit;outline:none;transition:.12s
 }
-.tb input.cell:hover{border-color:#dbe4f0;background:#fff}
-.tb input.cell:focus{border-color:#93b4f5;background:#fff;box-shadow:0 0 0 2px rgba(37,99,235,.13)}
+.tb input.cell:hover{border-color:var(--line-strong);background:var(--surface-solid)}
+.tb input.cell:focus{border-color:var(--blue-text);background:var(--surface-solid);box-shadow:0 0 0 2px rgba(37,99,235,.13)}
 /* 姓名格有疑问（两人写在一格 / 多了符号 / 考勤名单里对不上）：不拦保存，标出来并说明，点击可从本工程候选替换 */
-.tb input.cell.nm-warn{border-color:#f59e0b;background:#fffbeb;color:#92400e;cursor:pointer}
-.tb input.cell.nm-warn:focus{border-color:#f59e0b;box-shadow:0 0 0 2px rgba(245,158,11,.2)}
-.nm-pop{position:fixed;z-index:2600;width:348px;max-width:calc(100vw - 16px);max-height:390px;background:#fff;border:1px solid #d7e2f1;border-radius:10px;box-shadow:0 14px 32px rgba(15,23,42,.18);display:flex;flex-direction:column;overflow:hidden;font-size:12px;color:#1e293b}
-.nm-pop-h{display:flex;align-items:center;gap:6px;padding:8px 10px;background:#fffbeb;border-bottom:1px solid #fde68a}
-.nm-pop-h b{color:#92400e;font-size:12.5px}
-.nm-pop-h .nm-x{margin-left:auto;border:0;background:transparent;color:#92400e;cursor:pointer;font-size:16px;line-height:1;padding:0 4px}
-.nm-pop-s{padding:6px 10px;border-bottom:1px solid #edf2f7;background:#f8fafc}
-.nm-pop-s input{width:100%;box-sizing:border-box;border:1px solid #d7e2f1;border-radius:6px;padding:4px 8px;font-size:12px;outline:none;background:#fff}
-.nm-pop-s input:focus{border-color:#2563eb;box-shadow:0 0 0 2px rgba(37,99,235,.12)}
-.nm-pop-fix{display:block;width:100%;text-align:left;border:0;border-top:1px dashed #edf2f7;background:#fff;padding:7px 10px;color:#2563eb;cursor:pointer;font-size:12px;font-family:inherit}
-.nm-pop-fix:hover{background:#eff6ff}
+.tb input.cell.nm-warn{border-color:var(--amber-text);background:var(--amber-soft);color:var(--amber-text);cursor:pointer}
+.tb input.cell.nm-warn:focus{border-color:var(--amber-text);box-shadow:0 0 0 2px rgba(245,158,11,.2)}
+.nm-pop{position:fixed;z-index:2600;width:348px;max-width:calc(100vw - 16px);max-height:390px;background:var(--surface-solid);border:1px solid var(--line-strong);border-radius:10px;box-shadow:0 14px 32px rgba(15,23,42,.18);display:flex;flex-direction:column;overflow:hidden;font-size:12px;color:var(--ink)}
+.nm-pop-h{display:flex;align-items:center;gap:6px;padding:8px 10px;background:var(--amber-soft);border-bottom:1px solid color-mix(in srgb,var(--amber-text) 38%,transparent)}
+.nm-pop-h b{color:var(--amber-text);font-size:12.5px}
+.nm-pop-h .nm-x{margin-left:auto;border:0;background:transparent;color:var(--amber-text);cursor:pointer;font-size:16px;line-height:1;padding:0 4px}
+.nm-pop-s{padding:6px 10px;border-bottom:1px solid var(--line);background:var(--hover-bg)}
+.nm-pop-s input{width:100%;box-sizing:border-box;border:1px solid var(--line-strong);border-radius:6px;padding:4px 8px;font-size:12px;outline:none;background:var(--surface-solid)}
+.nm-pop-s input:focus{border-color:var(--blue-text);box-shadow:0 0 0 2px rgba(37,99,235,.12)}
+.nm-pop-fix{display:block;width:100%;text-align:left;border:0;border-top:1px dashed var(--line);background:var(--surface-solid);padding:7px 10px;color:var(--blue-text);cursor:pointer;font-size:12px;font-family:inherit}
+.nm-pop-fix:hover{background:var(--blue-soft)}
 .nm-pop-b{overflow-y:auto;padding:8px 10px 10px;flex:1}
-.nm-pop-sec{font-size:11px;color:#64748b;margin:8px 0 4px;font-weight:600}
+.nm-pop-sec{font-size:11px;color:var(--ink-muted);margin:8px 0 4px;font-weight:600}
 .nm-pop-sec:first-child{margin-top:0}
 .nm-pop-list{display:flex;flex-wrap:wrap;gap:5px}
-.nm-chip{border:1px solid #dbe4f0;background:#f8fafc;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px;color:#1e293b;display:inline-flex;align-items:center;gap:4px;line-height:1.3;font-family:inherit}
-.nm-chip:hover{border-color:#2563eb;background:#eff6ff;color:#1d4ed8}
-.nm-chip.self{border-color:#10b981;background:#ecfdf5;color:#065f46;font-weight:600}
-.nm-chip.self:hover{border-color:#059669;background:#d1fae5}
-.nm-chip.near{border-color:#f59e0b;background:#fffbeb;color:#92400e;font-weight:600}
-.nm-chip.near:hover{border-color:#d97706;background:#fef3c7}
+.nm-chip{border:1px solid var(--line-strong);background:var(--hover-bg);border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px;color:var(--ink);display:inline-flex;align-items:center;gap:4px;line-height:1.3;font-family:inherit}
+.nm-chip:hover{border-color:var(--blue-text);background:var(--blue-soft);color:var(--blue-text)}
+.nm-chip.self{border-color:var(--leaf-text);background:var(--lime-soft);color:var(--leaf-text);font-weight:600}
+.nm-chip.self:hover{border-color:var(--leaf-text);background:var(--lime-soft)}
+.nm-chip.near{border-color:var(--amber-text);background:var(--amber-soft);color:var(--amber-text);font-weight:600}
+.nm-chip.near:hover{border-color:var(--amber-text);background:var(--amber-soft)}
 .nm-chip.used{opacity:.76}
-.nm-chip .sub{font-size:10.5px;color:#64748b;font-weight:400}
+.nm-chip .sub{font-size:10.5px;color:var(--ink-muted);font-weight:400}
 .nm-pop details{margin-top:8px}
-.nm-pop summary{cursor:pointer;font-size:11px;color:#64748b;font-weight:600;user-select:none;padding:2px 0}
-.kq-warn-pill{display:inline-block;margin-left:3px;padding:0 4px;border-radius:4px;background:#fef3c7;color:#92400e;font-size:10px;font-weight:600;vertical-align:1px;cursor:help}
+.nm-pop summary{cursor:pointer;font-size:11px;color:var(--ink-muted);font-weight:600;user-select:none;padding:2px 0}
+.kq-warn-pill{display:inline-block;margin-left:3px;padding:0 4px;border-radius:4px;background:var(--amber-soft);color:var(--amber-text);font-size:10px;font-weight:600;vertical-align:1px;cursor:help}
 .tb input.num{text-align:right;font-variant-numeric:tabular-nums}
 /* 去掉数字框的上下调节箭头：窄格里箭头会把输入区挤没，且方向键导航已接管上下换行 */
 .tb input.num::-webkit-outer-spin-button,
 .tb input.num::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .tb input.num{-moz-appearance:textfield;appearance:textfield}
-.tb input.cell::placeholder{color:#c3cddb;font-size:11.5px}
+.tb input.cell::placeholder{color:var(--ink-faint);font-size:11.5px}
 /* 指标列：固定值（只读），浅灰底，一眼看出不能改 */
 /* 解锁改指标时（🔒 解锁后）：报废指标格淡黄底，提示当前处于解锁编辑状态 */
-.ind-open{background:#fffbeb!important;border-color:#f0b429}
+.ind-open{background:var(--amber-soft)!important;border-color:var(--amber-text)}
 .tb span.ro{
   display:inline-block;min-width:36px;padding:2px 5px;border-radius:5px;
-  background:#f1f5f9;color:#475569;font-weight:700;font-variant-numeric:tabular-nums
+  background:var(--hover-bg);color:var(--ink-muted);font-weight:700;font-variant-numeric:tabular-nums
 }
 .tb select.cell{
   border:1px solid transparent;background:transparent;padding:3px 2px;border-radius:6px;font-size:12px;
   color:inherit;outline:none;max-width:96px
 }
 .tb select.cell.rsn,.tb input.cell.rsn{
-  width:88px;font-size:11px;color:#8a6a6a;background:#fdf9f9;border:1px solid #f0e2e2;padding:0 3px;border-radius:6px
+  width:88px;font-size:11px;color:var(--red-text);background:color-mix(in srgb,var(--red-soft) 30%,var(--surface-solid));border:1px solid color-mix(in srgb,var(--red-text) 22%,transparent);padding:0 3px;border-radius:6px
 }
-.tb input.cell.rsn::placeholder{color:#cbb6b6;font-size:10.5px}
-.tb input.cell.rsn:hover{background:#fff;border-color:#dbe4f0}
-.tb input.cell.rsn:focus{background:#fff;border-color:#93b4f5;box-shadow:0 0 0 2px rgba(37,99,235,.13);color:#334155}
-.tb select.cell:hover{border-color:#dbe4f0;background:#fff}
-.tb select.cell:focus{border-color:#93b4f5;background:#fff}
+.tb input.cell.rsn::placeholder{color:var(--ink-faint);font-size:10.5px}
+.tb input.cell.rsn:hover{background:var(--surface-solid);border-color:var(--line-strong)}
+.tb input.cell.rsn:focus{background:var(--surface-solid);border-color:var(--blue-text);box-shadow:0 0 0 2px rgba(37,99,235,.13);color:var(--ink)}
+.tb select.cell:hover{border-color:var(--line-strong);background:var(--surface-solid)}
+.tb select.cell:focus{border-color:var(--blue-text);background:var(--surface-solid)}
 .tb input[list]{min-width:64px}
-.tb td.ed{background:#fffdf5!important}
+.tb td.ed{background:var(--amber-soft)!important}
 /* ---------- 录入页：行号 / 当前行·列高亮 / 已填标记 / 可隐藏列 ---------- */
-.tb th.rnh{width:34px;color:#94a3b8;font-weight:600}
-.tb td.rn{width:34px;text-align:center;color:#94a3b8;font-size:11px;background:#fbfdff;font-variant-numeric:tabular-nums}
+.tb th.rnh{width:34px;color:var(--ink-muted);font-weight:600}
+.tb td.rn{width:34px;text-align:center;color:var(--ink-muted);font-size:11px;background:var(--surface-solid);font-variant-numeric:tabular-nums}
 .tb tr.cur>td{box-shadow:inset 0 0 0 999px rgba(37,99,235,.08)}
-.tb tr.cur>td.rn{background:#dbeafe!important;color:#1d4ed8;font-weight:700}
+.tb tr.cur>td.rn{background:var(--blue-soft)!important;color:var(--blue-text);font-weight:700}
 .tb td.cc{box-shadow:inset 0 0 0 999px rgba(37,99,235,.05)}
 .tb tr.cur>td.cc{box-shadow:inset 0 0 0 999px rgba(37,99,235,.10)}
-.tb tr.filled td.idc::after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#22c55e;margin-left:6px;vertical-align:middle}
+.tb tr.filled td.idc::after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--solid-green);margin-left:6px;vertical-align:middle}
 .tb tr.filled.cur td.idc::after{box-shadow:0 0 0 3px rgba(34,197,94,.18)}
 #eTbl.hide-bonus>thead>tr>th:nth-child(9),#eTbl.hide-bonus>tbody>tr>td:nth-child(9),
 #eTbl.hide-bonus>thead>tr>th:nth-child(12),#eTbl.hide-bonus>tbody>tr>td:nth-child(12),
@@ -317,25 +339,25 @@ tr.grp .gb-r b{color:#7f1d1d;font-size:12px}
 
 /* ---------- person cards ---------- */
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:9px}
-.pcard{border:1px solid var(--bd);border-radius:10px;padding:9px 11px;background:#fff;cursor:pointer;transition:.15s}
-.pcard:hover{border-color:#c9d6ea;box-shadow:0 4px 14px rgba(16,24,40,.07);transform:translateY(-1px)}
+.pcard{border:1px solid var(--bd);border-radius:10px;padding:9px 11px;background:var(--surface-solid);cursor:pointer;transition:.15s}
+.pcard:hover{border-color:var(--line-strong);box-shadow:0 4px 14px rgba(16,24,40,.07);transform:translateY(-1px)}
 .pcard .nm{font-weight:700;font-size:13px}
 .pcard .v{font-size:17px;font-weight:700;margin-top:2px;letter-spacing:-.3px}
 .pcard .m{font-size:11px;color:var(--dim);margin-top:1px}
 
 /* ---------- misc ---------- */
-.note{background:#f8fafc;border:1px solid var(--bd2);border-left:3px solid #94a3b8;border-radius:8px;padding:9px 12px;font-size:12.5px;color:var(--txt2);line-height:1.75}
-.note.warn{background:#fffbeb;border-color:#fde68a;border-left-color:#f59e0b;color:#78350f}
-.note.info{background:#eff6ff;border-color:#dbeafe;border-left-color:#3b82f6;color:#1e3a8a}
+.note{background:var(--hover-bg);border:1px solid var(--bd2);border-left:3px solid var(--ink-faint);border-radius:8px;padding:9px 12px;font-size:12.5px;color:var(--txt2);line-height:1.75}
+.note.warn{background:var(--amber-soft);border-color:color-mix(in srgb,var(--amber-text) 38%,transparent);border-left-color:var(--amber-text);color:var(--amber-text)}
+.note.info{background:var(--blue-soft);border-color:color-mix(in srgb,var(--blue-text) 38%,transparent);border-left-color:var(--blue);color:var(--blue-text)}
 .empty{text-align:center;padding:44px 16px;color:var(--dim)}
 .empty .e1{font-size:34px;opacity:.35;margin-bottom:8px}
 .bars{display:flex;flex-direction:column;gap:7px}
 .bar-row{display:grid;grid-template-columns:96px 1fr 74px;gap:9px;align-items:center;font-size:12.5px}
 .bar-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--txt2)}
-.bar-o{height:15px;background:#f1f5f9;border-radius:4px;overflow:hidden;position:relative}
+.bar-o{height:15px;background:var(--hover-bg);border-radius:4px;overflow:hidden;position:relative}
 .bar-i{height:100%;border-radius:4px;background:linear-gradient(90deg,#f87171,#dc2626)}
 .bar-i.g{background:linear-gradient(90deg,#4ade80,#16a34a)}
-.bar-i.b{background:linear-gradient(90deg,#60a5fa,#2563eb)}
+.bar-i.b{background:linear-gradient(90deg,#60a5fa,var(--blue))}
 .bar-v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--txt2);margin-top:6px}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
@@ -343,16 +365,16 @@ tr.grp .gb-r b{color:#7f1d1d;font-size:12px}
 .chartbox svg{display:block}
 .toast{
   position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);
-  background:#0f172a;color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;z-index:999;
+  background:var(--dark-surface);color:#fff;padding:10px 18px;border-radius:10px;font-size:13px;z-index:999;
   opacity:0;pointer-events:none;transition:.25s;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:90vw
 }
 .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 .mask{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:200;display:flex;align-items:center;justify-content:center;padding:20px}
-.dlg{background:#fff;border-radius:14px;max-width:760px;width:100%;max-height:82vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.28)}
+.dlg{background:var(--surface-solid);border-radius:14px;max-width:760px;width:100%;max-height:82vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.28)}
 .dlg-h{padding:13px 16px;border-bottom:1px solid var(--bd2);display:flex;align-items:center;gap:10px}
 .dlg-h b{font-size:14.5px}
 .dlg-b{padding:14px 16px;overflow:auto}
-.dlg-f{padding:11px 16px;border-top:1px solid var(--bd2);display:flex;gap:8px;justify-content:flex-end;background:#fafcff}
+.dlg-f{padding:11px 16px;border-top:1px solid var(--bd2);display:flex;gap:8px;justify-content:flex-end;background:var(--surface-solid)}
 textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;font-size:12px;line-height:1.7;resize:vertical}
 .hr{height:1px;background:var(--bd2);margin:14px 0}
 .stat2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
@@ -387,35 +409,35 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
 }
 
 /* ---------- 报废数据模块（红=超/多，绿=少，与奖惩页的正负色区分） ---------- */
-.s-up{color:#dc2626;font-weight:700}
-.s-dn{color:#16a34a;font-weight:700}
-.s-z{color:#8898aa}
-.schart{border:1px solid var(--bd);border-radius:10px;padding:12px 12px 8px;background:#fff;overflow-x:auto}
+.s-up{color:var(--red-text);font-weight:700}
+.s-dn{color:var(--leaf-text);font-weight:700}
+.s-z{color:var(--ink-muted)}
+.schart{border:1px solid var(--bd);border-radius:10px;padding:12px 12px 8px;background:var(--surface-solid);overflow-x:auto}
 .slegend{display:flex;gap:16px;font-size:12px;color:var(--txt2);margin-top:8px;flex-wrap:wrap}
 .slegend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 /* 口径 / 说明统一收进 ⓘ 悬停提示，屏幕上不再铺解释文字 */
-.tip-ic{display:inline-block;cursor:help;font-size:12px;color:#8898aa;background:#f1f5fb;border:1px solid #dbe3ee;border-radius:10px;padding:1px 9px;line-height:1.7;white-space:nowrap;vertical-align:middle}
-.tip-ic:hover{color:#475569;border-color:#b9c6da;background:#eef3fb}
-.thsub{font-weight:400;font-size:11px;color:#8898aa}
+.tip-ic{display:inline-block;cursor:help;font-size:12px;color:var(--ink-muted);background:var(--hover-bg);border:1px solid var(--line-strong);border-radius:10px;padding:1px 9px;line-height:1.7;white-space:nowrap;vertical-align:middle}
+.tip-ic:hover{color:var(--ink-muted);border-color:var(--line-strong);background:var(--press-bg)}
+.thsub{font-weight:400;font-size:11px;color:var(--ink-muted)}
 /* 带束帘布下面那行剥胶明细：整行是一个跨满的格子，里面的项放不下就换行，不会把上面的列撑宽 */
-.tb tr.ssub td{background:#fffaf0!important;border-bottom:1px solid #f3e3c3;white-space:normal}
-.ssublb{color:#92400e;font-size:12px;font-weight:600;white-space:nowrap}
+.tb tr.ssub td{background:var(--amber-soft)!important;border-bottom:1px solid color-mix(in srgb,var(--amber-text) 38%,transparent);white-space:normal}
+.ssublb{color:var(--amber-text);font-size:12px;font-weight:600;white-space:nowrap}
 .sfls{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px}
-.sfl{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#8a6d1a;white-space:nowrap;cursor:help}
-.sfl input.cell{width:72px;background:#fff;border-color:#f1dcb4}
-.sfl input.cell:focus{border-color:#f0b429;box-shadow:0 0 0 2px rgba(240,180,41,.2)}
+.sfl{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--amber-text);white-space:nowrap;cursor:help}
+.sfl input.cell{width:72px;background:var(--surface-solid);border-color:color-mix(in srgb,var(--amber-text) 38%,transparent)}
+.sfl input.cell:focus{border-color:var(--amber-text);box-shadow:0 0 0 2px rgba(240,180,41,.2)}
 /* 剥胶子行的剥胶带束回收对齐「处理报废库存」列：输入框收窄到列宽内（「剥胶带束回收」六字 + 50px 输入框刚好放下） */
 .ssub .sfl input.cell{width:50px}
-.srepline{margin-top:10px;color:#475569;font-size:12.5px}
+.srepline{margin-top:10px;color:var(--ink-muted);font-size:12.5px}
 /* 横向滚动时第一列固定：.s-wide 用于宽表（另外不比内容窄）；.s-stick 只固定第一列，录入表在窄窗口里用 */
 .s-wide{min-width:max-content}
 .s-wide th:first-child,.s-stick th:first-child,
-.s-wide td:first-child,.s-stick td:first-child{position:sticky;left:0;z-index:3;box-shadow:1px 0 0 #e6edf7}
-.s-wide td:first-child,.s-stick td:first-child{background:#fff}
+.s-wide td:first-child,.s-stick td:first-child{position:sticky;left:0;z-index:3;box-shadow:1px 0 0 var(--line)}
+.s-wide td:first-child,.s-stick td:first-child{background:var(--surface-solid)}
 .s-wide thead tr:first-child th:first-child,.s-stick thead th:first-child{z-index:4}
 /* 单算物料已并入「每日录入」主表（合计行下分区 + 底部总计行），原左右并排卡片布局（意见 #14）撤掉 */
 /* 主表里的「单算物料」分区标题行：浅蓝底、不分斑马纹 */
-.tb tr.xhead td{background:#eff6ff!important;font-weight:700;color:#1e40af;border-top:1px solid #dbe4f0}
+.tb tr.xhead td{background:var(--blue-soft)!important;font-weight:700;color:var(--blue-text);border-top:1px solid var(--line-strong)}
 /* 汇总页签最上面的「报废料汇总（合计）」：9 列在 1440 宽要整张看得见，列头写全名、允许折行 */
 #sMatSum th,#sMatSum td{padding-left:6px;padding-right:6px;white-space:normal}
 @media print{
@@ -428,6 +450,88 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
   body.pdq #dqRepCard .tb th{position:static}
   body.pdq #dqRepCard .tblwrap{overflow:visible}
 }
+
+  /* ===== 2026-12-18 V2.0 主题：内容区主样式对齐（卡片 / 表头 / 合计行 / 按钮 / 输入框 / 分段 / 页签 / 弹窗 / 提示）。
+     版式和尺寸不动，只换配色和外观；写在这里是为了盖过前面按原配色写的规则。
+     整段只在屏幕上生效：这页有「打印」（上面那两段 @media print），打印时沿用它原来的取值。
+     「每日公布」的红头通报（.bb）是照着打印出来的样子设计的，故意保留原样 ===== */
+  @media screen{
+    .card,.kpi,.pcard,.schart{background:var(--surface);border:1px solid var(--line);box-shadow:var(--e1),var(--edge)}
+    .card-h{background:var(--groove-bg)}
+    .pcard:hover{border-color:var(--line-strong);box-shadow:var(--e2)}
+
+    /* 这页的主色是红：.btn.pri 是红色主按钮（浅色下深红配白字，深色下亮红配深字，取值在 :root 的 --btn-red / --on-btn-red）；.btn.blu 是蓝的 */
+    .btn{border-color:var(--line-strong);background:var(--pill-bg);color:var(--ink-muted);box-shadow:var(--e1),var(--edge)}
+    .btn:hover{border-color:rgba(var(--shade),.2);background:var(--pill-bg);color:var(--ink)}
+    .btn.pri{background:var(--btn-red);border-color:transparent;color:var(--on-btn-red);box-shadow:var(--e-danger);filter:none}
+    .btn.pri:hover{background:var(--btn-red);border-color:transparent;color:var(--on-btn-red);filter:brightness(1.06)}
+    .btn.blu{background:var(--blue);border-color:transparent;color:var(--on-blue);box-shadow:var(--e-accent);filter:none}
+    .btn.blu:hover{background:var(--blue-hover);border-color:transparent;color:var(--on-blue);filter:none}
+    .btn.gho{border-color:transparent;background:transparent;box-shadow:none;color:var(--ink-muted)}
+    .btn.gho:hover{background:var(--press-bg);color:var(--ink)}
+    .btn.dan{color:var(--red-text);border-color:color-mix(in srgb,var(--red) 34%,transparent)}
+    .btn.dan:hover{background:var(--red-soft);border-color:color-mix(in srgb,var(--red) 48%,transparent)}
+
+    .inp,select.inp,input.inp{background-color:var(--input-bg);border-color:var(--line-strong)}
+    .inp:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+    /* 录入表格子里的输入框：悬停 / 聚焦时亮出边和底 */
+    .tb input.cell:hover,.tb select.cell:hover{border-color:var(--line-strong);background:var(--input-bg)}
+    .tb input.cell:focus,.tb select.cell:focus,.tb input.cell.rsn:focus{border-color:var(--blue);background:var(--input-bg);box-shadow:0 0 0 2px var(--blue-soft)}
+    .tb input.cell.nm-warn{border-color:var(--amber-text);background:var(--amber-soft);color:var(--amber-text)}
+    .tb input.cell.nm-warn:focus{border-color:var(--amber-text);box-shadow:0 0 0 2px var(--amber-soft)}
+    .nm-pop-s input:focus{border-color:var(--blue);box-shadow:0 0 0 2px var(--blue-soft)}
+    .sfl input.cell{border-color:color-mix(in srgb,var(--amber-text) 38%,transparent)}
+    .sfl input.cell:focus{border-color:var(--amber-text);box-shadow:0 0 0 2px var(--amber-soft)}
+
+    .seg{background:var(--groove-bg);box-shadow:var(--groove-inset)}
+    .seg button{color:var(--ink-muted)}
+    .seg button.on{background:var(--surface-solid);color:var(--red-text);box-shadow:var(--e1),var(--edge)}
+    .tabs button{background:var(--hover-bg);color:var(--ink-muted)}
+    .tabs button:hover{background:var(--press-bg);color:var(--ink)}
+    .tabs button.on{background:var(--blue);border-color:transparent;color:var(--on-blue);box-shadow:var(--e-accent)}
+
+    /* 表格：表头灰底 + 次要文字色，垫一层实色（吸顶的表头、第一列固定的格子滚动时后面的字不透出来）；容器垫实色，固定列和普通格子一个底 */
+    .tblwrap{background:var(--surface-solid)}
+    .tb th{background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid);color:var(--ink-muted)}
+    .tb tr.sum td{background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid)!important;border-top-color:var(--line-strong)}
+    .tb span.ro{background:var(--hover-bg)}
+    .tb tr.cur>td.rn{background:var(--blue-soft)!important}
+    .bar-o{background:var(--groove-bg)}
+
+    /* 姓名候选浮层 / 弹窗 / 遮罩 / 提示 */
+    .nm-pop{background:var(--float-bg);border-color:transparent;box-shadow:var(--e3),var(--float-inset);backdrop-filter:blur(22px) saturate(1.18);-webkit-backdrop-filter:blur(22px) saturate(1.18)}
+    .nm-chip{border-color:var(--line-strong)}
+    .mask{background:var(--overlay);backdrop-filter:blur(4px)}
+    .dlg{background:var(--float-bg);backdrop-filter:blur(22px) saturate(1.18);-webkit-backdrop-filter:blur(22px) saturate(1.18);box-shadow:var(--e3),var(--float-inset);border-radius:var(--r-lg)}
+    .dlg-f{background:var(--hover-bg)}
+    .toast{background:var(--plate-bg);color:var(--plate-ink);border:1px solid var(--plate-line);backdrop-filter:blur(18px);box-shadow:var(--e3)}
+    /* 云同步的等待罩：脚本里写死的是浅色半透明，深色下跟着画布色走 */
+    #__pg_boot_veil{background:color-mix(in srgb,var(--canvas) 55%,transparent)!important}
+    /* 「每日公布」的红头通报（.bb）照着打印出来的样子保留：白纸红头。深色外观下它还是一张白纸——纸里面用到的主题取值在这里固定成浅色那套，字才是深的；打印不受影响
+       （规则由 skin-island.js 生成，取值与 assets/v2-theme.css 的浅色一致；主题的浅色取值改了要重新生成；自定义属性在声明的元素上求值，所以别名也要在这里重新声明） */
+    .bb{--amber-soft:rgba(214, 138, 20, .13);--amber-text:#94550a;--blue:#236de9;--blue-hover:#1d61d5;--blue-soft:rgba(35, 109, 233, .1);--blue-text:#1b5fd0;--canvas:#f6f8f7;
+        --e-accent:0 1px 2px rgba(20, 66, 148, .28), 0 8px 18px rgba(35, 109, 233, .24);--e-danger:0 1px 2px rgba(150, 40, 34, .26), 0 8px 18px rgba(255, 90, 80, .24);
+        --e1:0 1px 2px rgba(var(--shade), .05), 0 5px 14px rgba(var(--shade), .04);--e2:0 1px 3px rgba(var(--shade), .06), 0 12px 30px rgba(var(--shade), .055);
+        --e3:0 2px 6px rgba(var(--shade), .07), 0 22px 50px rgba(var(--shade), .08);--edge:inset 0 1px 0 rgba(255, 255, 255, .92);--float-bg:rgba(246, 248, 247, .9);
+        --float-inset:inset 0 0 0 1px rgba(120, 132, 135, .13), inset 0 1px 0 rgba(255, 255, 255, .72);--groove-bg:rgba(225, 231, 229, .5);
+        --groove-inset:inset 0 1px 0 rgba(255, 255, 255, .46);--hover-bg:rgba(var(--shade), .045);--ink:#101418;--ink-faint:#616b6f;--ink-muted:#465054;--ink-soft:#535d61;
+        --input-bg:rgba(255, 255, 255, .78);--leaf-text:#58a021;--lime-soft:rgba(130, 221, 45, .14);--line:rgba(var(--shade), .085);--line-strong:rgba(var(--shade), .11);--on-blue:#fff;
+        --overlay:rgba(16, 20, 24, .3);--pill-bg:linear-gradient(145deg, rgba(255, 255, 255, .93), rgba(246, 251, 249, .62));--plate-bg:rgba(21, 24, 26, .92);
+        --press-bg:rgba(var(--shade), .075);--rail-bg:rgba(250, 251, 250, .92);--red-soft:rgba(255, 90, 80, .11);--red-text:#cf3830;--shade:46, 58, 62;
+        --surface:linear-gradient(145deg, rgba(255, 255, 255, .97), rgba(249, 252, 251, .93));--surface-solid:#fbfcfc;--violet-soft:rgba(124, 58, 237, .1);--violet-text:#6a3fd8;
+        --bg:var(--canvas);--card:var(--surface);--bd:var(--line-strong);--bd2:var(--line);--txt:var(--ink);--txt2:var(--ink-muted);--dim:var(--ink-soft);--pri:var(--blue);
+        --pri-bg:var(--blue-soft);--ok:var(--leaf-text);--ok-bg:var(--lime-soft);--err:var(--red-text);--err-bg:var(--red-soft);--red:var(--red-text);--red-bg:var(--red-soft);
+        --gold:var(--amber-text);--vio:var(--violet-text);color:var(--txt);color-scheme:light}
+  }
+  /* ===== 2026-12-18 V2.0 主题：SVG 覆盖段。
+     页面脚本拼图表时把颜色直接写在 fill="…" / stroke="…" 属性里，属性里写不了主题变量，脚本没动；
+     这里按属性值用样式盖成主题色（样式优先于 SVG 属性；i = 不分大小写）。导出的汇总日报 / 打印页没引主题样式表，照旧是原色 ===== */
+  svg [fill="#8898aa" i], svg [stop-color="#8898aa" i]{fill:var(--ink-soft);stop-color:var(--ink-soft)}
+  svg [fill="#94a3b8" i], svg [stop-color="#94a3b8" i]{fill:var(--ink-muted);stop-color:var(--ink-muted)}
+  svg [stroke="#dbe4f0" i]{stroke:var(--line-strong)}
+  svg [stroke="#e2e8f0" i]{stroke:var(--line-strong)}
+  svg [stroke="#eef2f8" i]{stroke:var(--line-strong)}
+
 </style>
 </head>
 <body>
@@ -459,6 +563,7 @@ textarea.inp{width:100%;min-height:300px;font-family:Consolas,Menlo,monospace;fo
   </main>
 </div>
 <div class="toast" id="toast"></div>
+<script src="/assets/v2-appearance.js"></script>
 <script src="/assets/name-fix.js"></script>
 <script>
 /* ============================================================
@@ -1460,8 +1565,8 @@ function renderEntry(){
       <button class="btn sm ${UI.indUnlock?'blu':''}" data-act="indLock" title="${UI.indUnlock?'指标当前已解锁：报废指标格可以直接改，改完点这里锁上':'报废指标是固定值（2-3 个月调一次）。点这里解锁，报废指标格变成可修改；改完再点一次锁上。锁上以后每次打开都以改过的指标为准'}">${UI.indUnlock?'🔓 改完点此锁上':'🔒 解锁改指标'}</button>
       <div class="sp"></div>
       <span class="muted mini">回车＝下一行同一列 · Shift+回车＝上一行 · <b>↑↓ 上下换行 · ←→ 左右换格</b>（到行头行尾自动接上一行/下一行） · Excel 复制一列，点第一格 <b>Ctrl+V</b> 整列填入 · ${UI.indUnlock
-        ? '<b style="color:#b45309">🔓 指标已解锁：改「报废指标」格，奖惩与达标/超标自动重算；改完点「🔒 改完点此锁上」</b>'
-        : '<b style="color:#64748b">灰底指标为固定值，不可修改（调指标点 🔒 解锁）</b>'}${dHourOn()?' · <b style="color:#1d4ed8">实际脱节手填按小时（0.65＝39 分）</b>':''}</span>
+        ? '<b style="color:var(--amber-text)">🔓 指标已解锁：改「报废指标」格，奖惩与达标/超标自动重算；改完点「🔒 改完点此锁上」</b>'
+        : '<b style="color:var(--ink-muted)">灰底指标为固定值，不可修改（调指标点 🔒 解锁）</b>'}${dHourOn()?' · <b style="color:var(--blue-text)">实际脱节手填按小时（0.65＝39 分）</b>':''}</span>
     </div>
     <div class="tblwrap"><table class="tb${UI.ecols.bonus?' hide-bonus':''}${UI.ecols.helper?' hide-helper':''}${UI.ecols.state?' hide-state':''}" id="eTbl">
       <thead><tr>
@@ -1545,7 +1650,7 @@ function entryBody(rows,dc,sh){
     html+=`<tr data-i="${i}" class="${cls}">
       <td class="rn">${t.rt==='机台'? rn : ''}</td>
       <td class="idc">${esc(t.mid)}</td>
-      <td class="mini" style="color:#64748b">${esc(t.pt)}</td>
+      <td class="mini" style="color:var(--ink-muted)">${esc(t.pt)}</td>
       <td class="c mini">${isEditor
         ? `<select class="cell" data-i="${i}" data-f="gp" style="width:40px;text-align:center">${['A','B','C'].map(g=>`<option ${(r.gp||t.gp)===g?'selected':''}>${g}</option>`).join('')}</select>`
         : esc(t.gp||'')}</td>
@@ -1856,7 +1961,7 @@ function monthNotice(){
   if(!DB.month||DB.month>=cur) return '';
   return `<div class="note warn" style="margin-bottom:14px">
     台账的统计月份还是 <b>${esc(DB.month)}</b>，现在是 <b>${cur}</b>：填报日期只能选到 ${Number(DB.month.slice(5))} 月，${Number(cur.slice(5))} 月的数据录不进来。
-    <a data-act="monSwitch" data-m="${cur}" style="cursor:pointer;font-weight:700;color:#92400e">把统计月份切到 ${cur} →</a>
+    <a data-act="monSwitch" data-m="${cur}" style="cursor:pointer;font-weight:700;color:var(--amber-text)">把统计月份切到 ${cur} →</a>
     <span class="muted mini">（只改统计月份；已录的数据原样保留，上个月的月报、岗效报表把月份选回去就能看）</span>
   </div>`;
 }
@@ -2431,7 +2536,7 @@ function renderMonth(){
       <th style="width:70px">参与天</th><th style="width:66px">主手次</th><th style="width:66px">辅助次</th>
     </tr></thead><tbody>
     ${pm.map((p,i)=>`<tr class="${p.t<0?'rowbad':(p.t>0?'rowgood':'')}">
-      <td class="c mini" style="color:#94a3b8">${i+1}</td>
+      <td class="c mini" style="color:var(--ink-muted)">${i+1}</td>
       <td><b>${esc(p.name)}</b></td>
       <td class="r n">${p.s?mny(p.s):'—'}</td>
       <td class="r n">${p.dm?mny(p.dm):'—'}</td>
@@ -2454,7 +2559,7 @@ function renderMonth(){
       <th style="width:64px">填报天</th><th style="width:60px">超标天</th><th style="width:80px">合计</th>
     </tr></thead><tbody>
     ${ms.map(m=>`<tr class="${m.bad>m.good?'rowbad':''}">
-      <td class="idc">${esc(m.mid)}</td><td class="mini" style="color:#64748b">${esc(m.pt)}</td>
+      <td class="idc">${esc(m.mid)}</td><td class="mini" style="color:var(--ink-muted)">${esc(m.pt)}</td>
       <td class="c mini">${esc(m.gp||'')}</td>
       <td class="r n">${nf(m.si)}</td><td class="r n">${nf(m.sq,2)}</td>
       <td class="r n ${m.sq>m.si?'neg':'pos'}">${m.si?money(round2(m.sq-m.si)):'—'}</td>
@@ -2635,10 +2740,10 @@ function renderPerson(){
         <th style="width:56px">脱节指标</th><th style="width:64px">实际脱节</th><th style="width:66px">报废奖惩</th><th style="width:66px">脱节奖惩</th>
       </tr></thead><tbody>
       ${rows.length?rows.map(r=>`<tr>
-        <td>${dmdd(r.d)}</td><td class="c">${r.sh}</td><td class="idc">${esc(r.mid)}</td><td class="mini" style="color:#64748b">${esc(r.pt)}</td>
+        <td>${dmdd(r.d)}</td><td class="c">${r.sh}</td><td class="idc">${esc(r.mid)}</td><td class="mini" style="color:var(--ink-muted)">${esc(r.pt)}</td>
         <td class="c mini">${r.role}</td>
         <td class="r n">${r.si==null?'—':nf(r.si)}</td><td class="r n">${r.sq==null?'—':nf(r.sq,2)}</td>
-        <td class="mini" style="color:#64748b">${esc(r.rs)}</td>
+        <td class="mini" style="color:var(--ink-muted)">${esc(r.rs)}</td>
         <td class="r n">${r.di==null?'—':nf(r.di)}</td><td class="r n">${r.dq==null?'—':nf(r.dq,2)}</td>
         <td class="r n">${mny(r.sa)}</td><td class="r n">${mny(r.da)}</td>
       </tr>`).join(''):'<tr><td colspan="12" class="empty">无记录</td></tr>'}
@@ -2818,7 +2923,7 @@ function mInfo(){
   const ds=datesWithData();
   const list=ds.length?ds.map(x=>`${dmdd(x)}（早${(()=>{let n=0;DB.tpl.forEach((t,i)=>{if(t.sh==='早'&&hasData(x,i))n++;});return n;})()}行/夜${(()=>{let n=0;DB.tpl.forEach((t,i)=>{if(t.sh==='夜'&&hasData(x,i))n++;});return n;})()}行）`).join('、'):'还没有任何日期有数据';
   let s=`<b>${d?dmdd(d):'—'}</b>　${a}班已填 <b>${na}</b> 行　→　${b}班已填 <b>${nb}</b> 行`;
-  if(d && na===0) s+=`　<span style="color:#c0392b">左边这个班没有数据，请确认是不是选错</span>`;
+  if(d && na===0) s+=`　<span style="color:var(--red-text)">左边这个班没有数据，请确认是不是选错</span>`;
   if(nb>0) s+=`　<span class="muted">（目标班已有 ${nb} 行，同一台机不会重复写）</span>`;
   s+=`<div class="muted" style="margin-top:6px">有数据的日期（早/夜行数）：${list}</div>`;
   box.innerHTML=s;
@@ -3003,9 +3108,9 @@ function kqCell(cur,v,w){
   cur=String(cur==null?'':cur).trim(); v=String(v==null?'':v).trim();
   const pill=w?`<span class="kq-warn-pill" title="${esc(w.st==='suspect'&&w.near&&w.near.length?('疑似写错，考勤名单相近：'+w.near.join('、')):'考勤名单里没有此人，填入后将标黄，可点选替换')}">待核对</span>`:'';
   if(!v) return cur?esc(cur):'<span class="muted">—</span>';
-  if(!cur) return '<b style="color:#0e7c66">'+esc(v)+'</b>'+pill;
+  if(!cur) return '<b style="color:var(--leaf-text)">'+esc(v)+'</b>'+pill;
   if(cur===v) return esc(cur)+pill;
-  return '<span class="muted">'+esc(cur)+'</span> → <b style="color:#b26a00">'+esc(v)+'</b>'+pill;
+  return '<span class="muted">'+esc(cur)+'</span> → <b style="color:var(--amber-text)">'+esc(v)+'</b>'+pill;
 }
 function kqCount(rows,ow){
   let fill=0,chg=0,keep=0,same=0;
@@ -3029,7 +3134,7 @@ function kqShowPlan(date,sh,plan){
     ${dfmt(date)} ${sh==='早'?'早班（出勤名单里的白班）':'夜班'} · 出勤 ${P.nPeople} 人次 ·
     名单窗口 ${P.window.from} ~ ${P.window.to} ·
     匹配到 <b>${rows.filter(r=>r.kind==='machine').length}</b> 台机 + <b>${rows.filter(r=>r.kind==='leader').length}</b> 个组长 ·
-    只填 操作工/副手1-3，数字不动${P.warnCount?` · <b style="color:#b45309">其中 ${P.warnCount} 处姓名未在考勤名单（标「待核对」，填入后标黄可点选替换）</b>`:''}</div>`;
+    只填 操作工/副手1-3，数字不动${P.warnCount?` · <b style="color:var(--amber-text)">其中 ${P.warnCount} 处姓名未在考勤名单（标「待核对」，填入后标黄可点选替换）</b>`:''}</div>`;
   /* 对照表 */
   if(rows.length){
     body+=`<div class="tblwrap" style="max-height:44vh"><table class="tb"><thead><tr>
@@ -3038,9 +3143,9 @@ function kqShowPlan(date,sh,plan){
       <th>出勤类别原文</th></tr></thead><tbody>`;
     rows.forEach(p=>{
       const w=p.warn||{};
-      const warn=p.oExtra&&p.oExtra.length?` <span title="出勤名单里这台机有多个主手：${esc(p.oExtra.join('、'))}，只取第一个" style="color:#c0392b;cursor:help">⚠</span>`:'';
+      const warn=p.oExtra&&p.oExtra.length?` <span title="出勤名单里这台机有多个主手：${esc(p.oExtra.join('、'))}，只取第一个" style="color:var(--red-text);cursor:help">⚠</span>`:'';
       const more=p.assistMore?` <span class="muted mini" title="还有 ${p.assistMore} 人未填入（超过 3 个副手位）">+${p.assistMore}</span>`:'';
-      body+=`<tr${p.kind==='leader'?' style="background:#fff8e6"':''}>
+      body+=`<tr${p.kind==='leader'?' style="background:var(--amber-soft)"':''}>
         <td><b>${esc(p.label)}</b>${p.sub&&p.kind==='machine'?`<span class="muted mini"> ${esc(p.sub)}</span>`:''}${warn}</td>
         <td>${kqCell(p.cur.o,p.o,w.o)}${more}</td>
         <td>${kqCell(p.cur.a1,p.a[0],w.a1)}</td><td>${kqCell(p.cur.a2,p.a[1],w.a2)}</td><td>${kqCell(p.cur.a3,p.a[2],w.a3)}</td>
@@ -3086,8 +3191,8 @@ function kqShowPlan(date,sh,plan){
   document.body.appendChild(mask);
   const cnt=()=>{
     const c=kqCount(rows,mask.querySelector('#kqOw').checked);
-    const parts=[`新填 <b style="color:#0e7c66">${c.fill}</b> 处`];
-    if(c.chg) parts.push(`覆盖 <b style="color:#b26a00">${c.chg}</b> 处`);
+    const parts=[`新填 <b style="color:var(--leaf-text)">${c.fill}</b> 处`];
+    if(c.chg) parts.push(`覆盖 <b style="color:var(--amber-text)">${c.chg}</b> 处`);
     if(c.keep) parts.push(`已填保留 <b>${c.keep}</b> 处${mask.querySelector('#kqOw').checked?'':'（勾选覆盖可替换）'}`);
     mask.querySelector('#kqCnt').innerHTML=parts.join(' · ');
     mask.querySelector('#kqOk').disabled=!(c.fill+c.chg);
@@ -3999,7 +4104,7 @@ function sRepDay(){
     +'<tbody>'+rows+totRow+'</tbody></table></div>'
     +'<div class="srepline">当班真实消耗合计 <b>'+sCell(T.tA,T.aDays)+'</b> kg　｜　处理报废库存合计 <b>'+sCell(T.tCl,T.clDays)+'</b> kg'+(T.m.ds.clN?'（其中带束剥胶报废 '+sf1(T.m.ds.cl)+'）':'')+'</div>'
     +((T.has.lgs||T.has.qgs||T.has.slz)?'<div class="srepline">单算物料：'+sWireLine(T)+'</div>':'')
-    +'<div class="fx" style="margin-top:28px;color:#475569;font-size:12.5px">'
+    +'<div class="fx" style="margin-top:28px;color:var(--ink-muted);font-size:12.5px">'
       +'<span>填报：__________</span><div class="sp"></div><span>审核：__________</span><div class="sp"></div><span>日期：'+UI.sed+'</span></div>'
     +'</div>';
 }
@@ -4028,7 +4133,7 @@ function sRepAggRep(days,curName,prevName,prevDays,ylabel,emptyMsg){
         +((a.has.lgs||a.has.qgs||a.has.slz)?'<div class="srepline">单算物料：'+sWireLine(a)+'（单独核算，不并入四类合计）</div>':'')
         +'<div class="srepline">'+curName+'内损表上报 '+sCell(a.tNs,a.has.ns?1:0)+' kg　｜　综合办实称 '+sCell(a.tZh,a.has.zh?1:0)+' kg　｜　称重差异 '+(a.has.ns&&a.has.zh?sDiff(a.w)+' kg':'—')+'</div>'
         +(p.aDays?'<div class="srepline">'+prevName+'当班产生 '+sf1(p.tA)+' kg（已录 '+p.aDays+' 天）· '+curName+'环比 '+pct(a.tA,p.tA)+'</div>':''))
-    +'<div class="fx" style="margin-top:28px;color:#475569;font-size:12.5px">'
+    +'<div class="fx" style="margin-top:28px;color:var(--ink-muted);font-size:12.5px">'
       +'<span>填报：__________</span><div class="sp"></div><span>审核：__________</span></div>'
     +'</div>';
 }
@@ -4340,7 +4445,7 @@ function dqRepDay(){
         +'<td class="c n">'+nf(dd.diTot,0)+'</td>'
         +'<td class="c n"><span class="'+sCls(tdf)+'">'+sFmt(tdf)+'</span></td></tr></tbody></table></div>'
       :'<div class="muted" style="text-align:center;padding:26px">当日还没有脱节数据</div>')
-    +'<div class="fx" style="margin-top:28px;color:#475569;font-size:12.5px">'
+    +'<div class="fx" style="margin-top:28px;color:var(--ink-muted);font-size:12.5px">'
       +'<span>填报：__________</span><div class="sp"></div><span>审核：__________</span><div class="sp"></div><span>日期：'+UI.ded+'</span></div>'
     +'</div>';
 }
@@ -4374,7 +4479,7 @@ function dqRepAgg(days,curName,prevName,prevDays,ylabel,emptyMsg){
     +(emptyMsg
       ?'<div class="muted" style="text-align:center;padding:26px">'+emptyMsg+'</div>'
       :'<div class="tblwrap"><table class="tb"><thead>'+head+'</thead><tbody>'+rows+diRow+totRow+'</tbody></table></div>')
-    +'<div class="fx" style="margin-top:28px;color:#475569;font-size:12.5px">'
+    +'<div class="fx" style="margin-top:28px;color:var(--ink-muted);font-size:12.5px">'
       +'<span>填报：__________</span><div class="sp"></div><span>审核：__________</span></div>'
     +'</div>';
 }
@@ -4728,7 +4833,7 @@ window.PG_SYNC_CFG = {
   /* —— 状态角标（与原版同款） —— */
   var badge = document.createElement('div');
   badge.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483000;font-size:11.5px;'
-    + 'padding:5px 12px;border-radius:20px;background:#eef2f8;color:#5a6474;'
+    + 'padding:5px 12px;border-radius:20px;background:var(--hover-bg);color:var(--ink-muted);'
     + 'box-shadow:0 2px 8px rgba(0,0,0,.14);opacity:.93;cursor:default;user-select:none';
   function setBadge(t, bg, fg) {
     badge.textContent = '\u2601 ' + t;
@@ -4740,7 +4845,7 @@ window.PG_SYNC_CFG = {
     if (offline || pendingKeys.length) {
       var msg = offline ? '服务离线·数据仅存本机' : '有未上传修改·正在重试';
       if (pendingKeys.length) msg += '（' + pendingKeys.length + '项）';
-      setBadge(msg, '#fbeaea', '#a33');
+      setBadge(msg, 'var(--red-soft)', 'var(--red-text)');
       return true;
     }
     return false;
@@ -4753,10 +4858,10 @@ window.PG_SYNC_CFG = {
 
   /* 双击本地文件打开 → 纯本地模式 */
   if (location.protocol === 'file:') {
-    setBadge('本地模式（未连服务器）', '#eef2f8', '#5a6474');
+    setBadge('本地模式（未连服务器）', 'var(--hover-bg)', 'var(--ink-muted)');
     return;
   }
-  if (!KEYS.length) { setBadge('同步未配置', '#eef2f8', '#5a6474'); return; }
+  if (!KEYS.length) { setBadge('同步未配置', 'var(--hover-bg)', 'var(--ink-muted)'); return; }
 
   var st = {};        /* 各键已知云端 ts */
   var lastSeen = {};  /* 各键上次已知本地内容 */
@@ -4800,7 +4905,7 @@ window.PG_SYNC_CFG = {
   function safeReload(msg) {
     /* 关键保护：本地有未推送数据时不刷新，避免 bootPull 用云端旧版覆盖本地新数据 */
     if (hasLocalPending() || offline) {
-      setBadge('⚠ 有本地数据未上传，已暂停自动刷新', '#fbeaea', '#a33');
+      setBadge('⚠ 有本地数据未上传，已暂停自动刷新', 'var(--red-soft)', 'var(--red-text)');
       return;
     }
     try {
@@ -4808,14 +4913,14 @@ window.PG_SYNC_CFG = {
       var wait = 10000 - (Date.now() - t);
       if (wait > 0) {
         /* 刚刷新过：如实显示倒计时并按时重试，避免“刷新中…”一直挂着（限流只是本地时间间隔，用本机时钟即可） */
-        setBadge('云端数据已更新，' + Math.ceil(wait / 1000) + ' 秒后自动刷新…', '#fff1e6', '#c2410c');
+        setBadge('云端数据已更新，' + Math.ceil(wait / 1000) + ' 秒后自动刷新…', 'var(--amber-soft)', 'var(--amber-text)');
         clearTimeout(reloadTimer);
         reloadTimer = setTimeout(function () { reloadTimer = null; safeReload(msg); }, wait + 300);
         return;
       }
       sessionStorage.setItem('pgs_r', String(Date.now()));
     } catch (e) {}
-    if (msg) setBadge('服务器有新数据，正在刷新…', '#fff1e6', '#c2410c');
+    if (msg) setBadge('服务器有新数据，正在刷新…', 'var(--amber-soft)', 'var(--amber-text)');
     setTimeout(function () { location.reload(); }, 500);
   }
 
@@ -4855,7 +4960,7 @@ window.PG_SYNC_CFG = {
           var v = document.createElement('div'); v.id = '__pg_boot_veil';
           v.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:2147483100;background:rgba(248,250,252,.55)';
           v.innerHTML = '<div id="__pg_boot_veil_txt" style="position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);white-space:nowrap;'
-            + 'font:600 13px/1.5 \'Microsoft YaHei\',sans-serif;color:#1e40af;background:#fff;border:1px solid #bfdbfe;border-radius:999px;'
+            + 'font:600 13px/1.5 \'Microsoft YaHei\',sans-serif;color:var(--blue-text);background:var(--surface-solid);border:1px solid color-mix(in srgb,var(--blue-text) 38%,transparent);border-radius:999px;'
             + 'padding:8px 18px;box-shadow:0 6px 20px rgba(15,23,52,.12)">☁ 正在校准云端数据…</div>';
           (document.body || document.documentElement).appendChild(v);
         }
@@ -4905,7 +5010,7 @@ window.PG_SYNC_CFG = {
       new Promise(function (_, rej) { setTimeout(function () { rej(new Error('启动拉取超时')); }, 45000); })
     ]);
     bootVeil.on();
-    setBadge(C.label + ' · 正在校准云端数据…', '#eef2f8', '#5a6474');
+    setBadge(C.label + ' · 正在校准云端数据…', 'var(--hover-bg)', 'var(--ink-muted)');
     p.then(function (j) {
       try { bootApply(j); }
       finally { booted = true; bootVeil.off(); bootDone(); }
@@ -4914,7 +5019,7 @@ window.PG_SYNC_CFG = {
       booted = true;
       bootVeil.off();
       bootDone();
-      setBadge('服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+      setBadge('服务器未响应·数据仅存本机，请勿关闭页面', 'var(--red-soft)', 'var(--red-text)');
     });
   }
   function bootApply(j) {
@@ -4970,9 +5075,9 @@ window.PG_SYNC_CFG = {
       }
     }
     saveSt();
-    if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', '#fff1e6', '#c2410c'); return; }
-    if (changed) { setBadge('已载入云端数据，刷新中…', '#fff1e6', '#c2410c'); bootReload = true; safeReload(false); }
-    else setBadge(C.label + ' · 云端已同步', '#e9f7ef', '#0f7a4a');
+    if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', 'var(--amber-soft)', 'var(--amber-text)'); return; }
+    if (changed) { setBadge('已载入云端数据，刷新中…', 'var(--amber-soft)', 'var(--amber-text)'); bootReload = true; safeReload(false); }
+    else setBadge(C.label + ' · 云端已同步', 'var(--lime-soft)', 'var(--leaf-text)');
   }
 
   /* —— 推送一个键 —— */
@@ -4986,12 +5091,12 @@ window.PG_SYNC_CFG = {
       delete dirtyAt[k];
       offline = false;
       saveSt();
-      if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), '#e9f7ef', '#0f7a4a');
+      if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), 'var(--lime-soft)', 'var(--leaf-text)');
     }).catch(function (e) {
       dirty[k] = true;           /* 上传失败：标记为本地未推送，禁止被云端覆盖 */
       offline = true;
       saveSt();
-      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面（8秒后重试）', '#fbeaea', '#a33');
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面（8秒后重试）', 'var(--red-soft)', 'var(--red-text)');
       setTimeout(function () { push(k); }, 8000);
     });
   }
@@ -5037,7 +5142,7 @@ window.PG_SYNC_CFG = {
     }).catch(function () {
       offline = true;
       busy = false;
-      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面', 'var(--red-soft)', 'var(--red-text)');
     });
   }
   setInterval(pullPoll, 30000);
@@ -5067,7 +5172,7 @@ window.PG_SYNC_CFG = {
     /* 同 bootPull：异步请求 + 等待罩，载入完成之前不让操作 */
     bootVeil.on();
     bootVeil.text('☁ 正在从服务器强制载入…');
-    setBadge('正在从服务器强制载入…', '#eef2f8', '#5a6474');
+    setBadge('正在从服务器强制载入…', 'var(--hover-bg)', 'var(--ink-muted)');
     Promise.race([
       xhr('GET', '/api/ls/get?keys=' + encodeURIComponent(KEYS.join(',')), null, false),
       new Promise(function (_, rej) { setTimeout(function () { rej(new Error('强制载入超时')); }, 45000); })
@@ -5078,7 +5183,7 @@ window.PG_SYNC_CFG = {
       booted = true;
       bootVeil.off();
       bootDone();
-      setBadge('强制载入失败·服务器未响应', '#fbeaea', '#a33');
+      setBadge('强制载入失败·服务器未响应', 'var(--red-soft)', 'var(--red-text)');
     });
   }
   function forceApply(j) {
@@ -5100,7 +5205,7 @@ window.PG_SYNC_CFG = {
       var u = location.href.replace(/([?&])forcepull=1&?/, '$1').replace(/(\?|&)$/, '');
       history.replaceState(null, '', u);
     } catch (e) {}
-    setBadge('已从服务器强制载入 ' + n + ' 项，即将刷新…', '#fff1e6', '#c2410c');
+    setBadge('已从服务器强制载入 ' + n + ' 项，即将刷新…', 'var(--amber-soft)', 'var(--amber-text)');
     setTimeout(function () { location.reload(); }, 600);
   }
   if (/[?&]forcepull=1(?:&|$)/.test(location.search)) forcePull();
@@ -5111,10 +5216,11 @@ window.PG_SYNC_CFG = {
 <!-- ==== /PGSync ==== -->
 
 <style>
-.prod-embed-tip{background:#fff8e6;border:1px solid #f5d98a;color:#8a6d1f;padding:8px 14px;border-radius:8px;
+/* 产量统计嵌进来时的提示条和外框（2026-12-18 换 V2.0 主题：取值跟着主题走，和嵌进来的产量统计页一个底色） */
+.prod-embed-tip{background:var(--amber-soft);border:1px solid color-mix(in srgb,var(--amber-text) 38%,transparent);color:var(--amber-text);padding:8px 14px;border-radius:8px;
   font-size:12.5px;margin-bottom:10px}
-.prod-embed-tip a{color:#1d4ed8;text-decoration:underline;cursor:pointer}
-.prod-embed{border:1px solid #e3e9f2;border-radius:10px;overflow:hidden;background:#fff}
+.prod-embed-tip a{color:var(--blue-text);text-decoration:underline;cursor:pointer}
+.prod-embed{border:1px solid var(--line-strong);border-radius:10px;overflow:hidden;background:var(--surface-solid)}
 </style>
 </body>
 </html>
