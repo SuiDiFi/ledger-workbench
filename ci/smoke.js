@@ -2417,6 +2417,27 @@ function checkComposed(name, viewFile, engineFile, body) {
         if (Object.values(pB).every(Boolean)) ok("名单体检·逐类：出勤名单 3 天 13 人；和上月比 改 1 人 / 新加 3 人；工程 长期不符 1、临时 1、值班长 1；班组 同机台推得出 4（一致 2、不一致 2）、推不出 5；没填 1、没出现 1；名单里没有的写法 新名字 1、存疑 1、不像姓名 3；已自动改正 1、只差一个字 1 对、同名 1；姓名格里写着「值班长」的不当人、不自动录入");
         else fail("名单体检 逐类", JSON.stringify({ pB, kqP: kqP.error, kqC: kqC.error, kqR: kqR && { ok: kqR.ok, e: kqR.error }, S, P, R, groups: (ck.groups || []).map((g) => g.id + ":" + g.count + " " + JSON.stringify(g.items.slice(0, 3))) }).slice(0, 1600));
       }
+      {
+        // 模拟考勤（意见 #21）：空格子、名单还没到的日子也能填。领导留言「这里没法修改啊」就是页面只给有代码的格子可点、空格子点了没反应——
+        // 接口一直支持，这里把接口和页面源码都盯住，别再退回去（沿用上一段 2099-06 的名册和 3 天出勤名单）
+        const CM2 = "2099-06", K = (d, n) => d + "\u0001" + n, kqHtml2 = fs.readFileSync(path.join(ROOT, "kaoqin.html"), "utf8");
+        const sd = await jget("/api/simatt/data?m=" + CM2), sdV = await jget("/api/simatt/data?m=" + CM2, vwH), sdNo = await fetch(BASE + "/api/simatt/data?m=" + CM2);
+        const set = (d, n, v) => jpost("/api/simatt", { op: "set", d, n, v }), reset = (d, n) => jpost("/api/simatt", { op: "reset", d, n });
+        const r1 = await set(CM2 + "-20", "张凯", "休"), sd1 = await jget("/api/simatt/data?m=" + CM2);
+        const rV = await jpost("/api/simatt", { op: "set", d: CM2 + "-21", n: "张凯", v: "休" }, vwH), r0 = await set(CM2 + "-21", "张凯", ""), rBad = await set(CM2 + "-32", "张凯", "休");
+        const r2 = await reset(CM2 + "-20", "张凯"), sd2 = await jget("/api/simatt/data?m=" + CM2);
+        const lg = (j) => (j && j.simatt && j.simatt.log) || [], l1 = lg(r1).slice(-1)[0] || {}, l2 = lg(r2).slice(-1)[0] || {};
+        const pS = {
+          read: sd.ok === true && sd.month === CM2 && sd.canEditSim === true && sd.dates.length === 3 && sd.cells[K(CM2 + "-01", "查有辙")] === "Y1" && !sd.cells[K(CM2 + "-20", "张凯")],
+          viewer: sdV.ok === true && sdV.canEditSim === false && sdNo.status === 401,
+          blank: r1.ok === true && r1.simatt.cells[K(CM2 + "-20", "张凯")].v === "休" && l1.t === "set" && l1.from === "" && l1.to === "休" && typeof l1.by === "string" && l1.by.length > 0 && sd1.simatt.cells[K(CM2 + "-20", "张凯")].v === "休" && sd1.cells[K(CM2 + "-01", "查有辙")] === "Y1",
+          refuse: rV.ok === false && /只读权限|只有管理员/.test(rV.error || "") && r0.ok === false && /没有改动/.test(r0.error || "") && rBad.ok === false && /日期格式|真实存在的日子/.test(rBad.error || ""),
+          undo: r2.ok === true && l2.t === "reset" && l2.from === "休" && l2.to === "" && !sd2.simatt.cells[K(CM2 + "-20", "张凯")],
+          page: /data-act="scell"/.test(kqHtml2) && !/simCan && \(dbl \|\| v \|\| val\.man\)/.test(kqHtml2) && /空格子也能填/.test(kqHtml2) && /SIM_OPTS\.filter\(\(o\) => o\[0\] !== "" \|\| !!val\.v\)/.test(kqHtml2),
+        };
+        if (Object.values(pS).every(Boolean)) ok("模拟考勤：要登录、只读账号不能改；管理员能往空格子（名单还没到的日子）里填 休、能撤销，修改明细记 空 → 休；页面上每个格子都可点（不再只给有代码的格子）");
+        else fail("模拟考勤 空格子", JSON.stringify({ pS, sd: sd && { ok: sd.ok, e: sd.error, can: sd.canEditSim, dates: sd.dates }, r1: r1 && { ok: r1.ok, e: r1.error }, rV: rV && { ok: rV.ok, e: rV.error }, r0: r0 && { ok: r0.ok, e: r0.error }, rBad: rBad && { ok: rBad.ok, e: rBad.error }, r2: r2 && { ok: r2.ok, e: r2.error }, l1, l2 }).slice(0, 900));
+      }
     }
   } catch (e) {
     failed++;
