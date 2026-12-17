@@ -273,7 +273,7 @@ function checkComposed(name, viewFile, engineFile, body) {
       ok("GET /assets/v2-theme.css（新版外观共用主题；与仓库文件一致，不缓存）");
     else fail("GET /assets/v2-theme.css", "status " + r.status + " 一致=" + (themeBody === themeDisk));
     // 2026-12-17 起换过肤的业务页也一起查：综合录入（index.html）、返回胶汇总（huisi-fhj.html）、工时核对（workhour.html）
-    const THEME_PAGES = ["admin-v2.html", "console-v2.html", "wms-v2.html", "feedback.html", "index.html", "huisi-fhj.html", "workhour.html"];
+    const THEME_PAGES = ["admin-v2.html", "console-v2.html", "wms-v2.html", "feedback.html", "index.html", "huisi-fhj.html", "workhour.html", "sys/原料称重管理系统.html"];
     for (const f of THEME_PAGES) {
       const n = (fs.readFileSync(path.join(ROOT, f), "utf8").match(/<link rel="stylesheet" href="\/assets\/v2-theme\.css">/g) || []).length;
       if (n === 1) ok(f + " 引用共用主题（一处）"); else fail(f + " 引用共用主题", "找到 " + n + " 处");
