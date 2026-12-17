@@ -1072,6 +1072,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     const kwE = { dates: [D1, D2], detail: [
       row(D1, 0, "压出", "胎面201", "主手", "晟全"), row(D1, 0, "压出", "B201胎面", "主手", "周庆"), row(D1, 0, "压出", "B201", "供料", "王杰"), row(D1, 0, "压出", "b201", "卷曲", "王钢"),
       row(D1, 0, "压出", "403内衬", "供料", "陈小斌"), row(D1, 0, "压出", "B202", "主手", "号压出"), row(D1, 0, "压出", "", "主手", "主手张"), row(D1, 0, "压出", "", "主手", "离职张"),
+      row(D1, 0, "压出", "B203", "主手", "事假刘"), row(D1, 0, "压出", "B203", "主手", "周庆旷"),   // 状态词夹在字里：不是姓名；「周庆旷」不能读成 周庆 本人出勤
       row(D1, 0, "钢丝圈", "21O机台", "主手", "陈小斌"), row(D1, 0, "钢丝圈", "立贴211", "主手", "钱多多"), row(D1, 0, "钢丝圈", "三复合201", "主手", "汪百明"),
       row(D1, 0, "钢丝圈", "D215", "主手", "方晨"), row(D1, 0, "钢丝圈", "包布1#", "学徒", "熊建华"),
       row(D1, 0, "带束", "C104", "分条工", "敖广辉"), row(D1, 0, "带束", "C104", "主手", "赵铁柱"), row(D1, 0, "带束", "c104", "副手", "方晨"),
@@ -1099,7 +1100,8 @@ function checkComposed(name, viewFile, engineFile, body) {
     const namesGot = [nv(D1, "D210", "主手"), nv(D1, "D211", "主手"), nv(D1, "D201", "主手"), nv(D1, "B403", "供料"), nv(D1, "C501", "主手"), nv(D2, "C203", "主手"), nv(D1, "BH1", "学徒"), nv(D2, "BH1", "辅助")].join("|");
     if (whE.ok && fix("晟全") && fix("晟全").n2 === "刘晟全" && fix("陈小斌") && fix("陈小斌").n2 === "陈小宾" && fix("陈小斌").c === 2 && fix("汪百明") && fix("汪百明").n2 === "汪白明"
       && iss("namesus").some((i) => i.n === "王钢" && i.near.includes("王刚") && i.near.includes("王豹") && !i.near.includes("王杰"))
-      && iss("badname").map((i) => i.n).sort().join() === "主手张,号压出,离职张" && !whE.people.some((p) => ["号压出", "主手张", "离职张"].includes(p.name))
+      && iss("badname").map((i) => i.n).sort().join() === "主手张,事假刘,号压出,周庆旷,离职张" && !whE.people.some((p) => ["号压出", "主手张", "离职张", "事假刘", "周庆旷"].includes(p.name))
+      && !whE.records.some((r) => r.raw === "事假刘" || r.raw === "周庆旷") && whE.records.filter((r) => r.n === "周庆").length === 1
       && namesGot === "陈小丽|钱多多|汪白明|陈小宾|普有为|普有为|熊建华|陈小丽"
       && b201 === "主手:刘晟全(晟全) 主手:周庆 供料:王杰 卷曲:王钢" && iss("munknown").map((i) => i.p + i.m).sort().join() === "钢丝圈D215"
       && iss("mconflict").some((i) => i.d === D1 && i.p === "压出" && i.list.some((x) => x.m === "B201" && x.ns.sort().join() === "刘晟全,周庆" && x.sib.join() === "B202"))
@@ -2429,6 +2431,7 @@ function checkComposed(name, viewFile, engineFile, body) {
           every("钢丝圈", "钢丝圈B201", "主手", "临时郎", D.slice(0, 2)), every("压出", "压出A104", "副手", "临时郎", D.slice(2)),
           every("带束", "带束D101", "主手", "值班人"),
           every("帘布", "帘布C201", "主手", "事假刘", D.slice(0, 1)), every("帘布", "帘布C201", "副手", "旷工", D.slice(0, 1)), every("钢丝圈", "钢丝圈B202", "主手", "新来的", D.slice(0, 1)),
+          every("帘布", "帘布C201", "主手", "晓林旷", D.slice(0, 1)), every("压出", "压出A101", "主手", "张凯旷", D.slice(0, 1)),   // 状态词夹在字里：事假刘（状态词 + 姓）、晓林旷 / 张凯旷（名字 + 旷）——都不是姓名，张凯旷 不能算成 张凯 本人出勤
           every("压出", "压出A105", "主手", "张凯丰", D.slice(0, 1)), every("压出", "压出A107", "主手", "丁班仁", D.slice(0, 1)),
           every("压出", "压出A108", "主手", "值班长", D.slice(1)),   // 报数里「值班长」那一行抄进来、姓名格只剩称呼：出现满两天也不能当新员工自动录入
         );
@@ -2440,16 +2443,18 @@ function checkComposed(name, viewFile, engineFile, body) {
         const S = ck.summary || {}, P = ck.prev || {}, R = ck.roster || {};
         const pB = {
           imports: kqP.ok && kqC.ok && kqR.ok,
-          roster: R.days === 3 && R.from === D[0] && R.to === D[2] && R.people === 13,
+          roster: R.days === 3 && R.from === D[0] && R.to === D[2] && R.people === 12,
           prev: P.month === PM2 && P.count === 9 && P.untouched === false && P.changed.length === 1 && P.changed[0].name === "改工程郎" && P.changed[0].from === "压出 A" && P.changed[0].to === "帘裁 A" && P.added.length === 3 && P.gone === 0,
-          summary: S.people === 11 && S.inRoster === 10 && S.gone === 1 && S.gcSame === 7 && S.gcDiff === 1 && S.gcTemp === 1 && S.gcLead === 1 && S.bzSame === 2 && S.bzDiff === 2 && S.bzNo === 5 && S.blank === 1 && S.newface === 3 && S.odd === 1,
+          summary: S.people === 11 && S.inRoster === 10 && S.gone === 1 && S.gcSame === 7 && S.gcDiff === 1 && S.gcTemp === 1 && S.gcLead === 1 && S.bzSame === 2 && S.bzDiff === 2 && S.bzNo === 5 && S.blank === 1 && S.newface === 2 && S.odd === 0,
           groups: G("sheet").count === 0 && ck.sheetJobs === 0 && has("gongcheng", (x) => x.name === "改工程郎" && x.roster === "压出" && !x.temp) && has("temp", (x) => x.name === "临时郎" && x.temp === true)
             && has("lead", (x) => x.name === "值班人") && has("banzu", (x) => x.name === "查有辙" && x.reg === "A" && x.roster === "B" && x.matesN === 1 && x.mates[0].sample.join() === "乙班一人")
             && has("banzu", (x) => x.name === "乙班一人" && x.reg === "B" && x.roster === "A") && G("banzu").count === 2 && G("bzNo").count === 5
             && has("blank", (x) => x.name === "空班组" && x.banzu === "" && x.roster === "压出 A") && has("gone", (x) => x.name === "离职郎" && x.leave === false)
             && has("newface", (x) => x.name === "新来的" && x.days === 1) && has("suspect", (x) => x.name === "张凯丰" && x.near.includes("张凯") && x.near.includes("张凯帆"))
-            && has("junk", (x) => x.raw === "事假刘" && x.st === "还当成新名字") && has("junk", (x) => x.raw === "旷工" && x.st === "系统已不当人")
-            && has("junk", (x) => x.raw === "值班长" && x.st === "系统已不当人" && x.n === 2) && G("junk").count === 3
+            && has("junk", (x) => x.raw === "事假刘" && x.st === "系统已不当人") && has("junk", (x) => x.raw === "旷工" && x.st === "系统已不当人")
+            && has("junk", (x) => x.raw === "晓林旷" && x.st === "系统已不当人") && has("junk", (x) => x.raw === "张凯旷" && x.st === "系统已不当人")
+            && has("junk", (x) => x.raw === "值班长" && x.st === "系统已不当人" && x.n === 2) && G("junk").count === 5
+            && !(whX.records || []).some((r) => r.raw === "张凯旷" || r.raw === "晓林旷" || r.raw === "事假刘")
             && has("fixed", (x) => x.raw === "丁班仁" && x.name === "丁班人" && x.n === 1) && has("near", (x) => x.a === "张凯" && x.b === "张凯帆") && G("near").count === 1
             && has("dup", (x) => x.name === "查有辙" && x.a === "ci体甲" && x.b === "ci体乙"),
           // 「值班长」这种称呼：不是人——考勤名单里没有被自动录进去、工时核对的出勤名单里也没有这个人（整词才算：「孙组长」那种姓 + 岗位的写法不受影响，见上面岗位明细那一段）
@@ -2457,7 +2462,7 @@ function checkComposed(name, viewFile, engineFile, body) {
             && !(whX.records || []).some((r) => r.n === "值班长"),
         };
         await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
-        if (Object.values(pB).every(Boolean)) ok("名单体检·逐类：出勤名单 3 天 13 人；和上月比 改 1 人 / 新加 3 人；工程 长期不符 1、临时 1、值班长 1；班组 同机台推得出 4（一致 2、不一致 2）、推不出 5；没填 1、没出现 1；名单里没有的写法 新名字 1、存疑 1、不像姓名 3；已自动改正 1、只差一个字 1 对、同名 1；姓名格里写着「值班长」的不当人、不自动录入");
+        if (Object.values(pB).every(Boolean)) ok("名单体检·逐类：出勤名单 3 天 12 人；和上月比 改 1 人 / 新加 3 人；工程 长期不符 1、临时 1、值班长 1；班组 同机台推得出 4（一致 2、不一致 2）、推不出 5；没填 1、没出现 1；名单里没有的写法 新名字 1、存疑 1；不像姓名 5（旷工、「值班长」、状态词夹在字里的 事假刘 / 晓林旷 / 张凯旷——不算人、张凯旷 不算 张凯 出勤）；已自动改正 1、只差一个字 1 对、同名 1；姓名格里写着「值班长」的不当人、不自动录入");
         else fail("名单体检 逐类", JSON.stringify({ pB, kqP: kqP.error, kqC: kqC.error, kqR: kqR && { ok: kqR.ok, e: kqR.error }, S, P, R, groups: (ck.groups || []).map((g) => g.id + ":" + g.count + " " + JSON.stringify(g.items.slice(0, 3))) }).slice(0, 1600));
       }
       {
