@@ -152,13 +152,13 @@ async function pop(A, where) {
     await seed();
     const firstLive = ids[3];   // 待验收里排第一的是 #4（同状态下编号大的在前）
 
-    /* ================= 新版工作台 /console-v2（录入员 = 提意见的人） ================= */
+    /* ================= 工作台 /（新版外观，2026-12-17 起的默认入口；录入员 = 提意见的人） ================= */
     let A = await attach(base + "/login");
     for (let i = 0; i < 50 && (await A.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 等标签页真到了登录页（停在空白页时相对地址解析不了）
     await A.viewport(1440, 900);
     check("新版：录入员登录", (await loginIn(A, editorUser, editorPass)) === 200);
     const t0 = Date.now();
-    await A.go(base + "/console-v2", 5500);
+    await A.go(base + "/", 5500);
     let st = await A.ev(STATE);
     check("新版：脚本已加载，拿到了待办数（待验收 2、待确认 2），第一次的时间排在打开后 6–15 秒（此刻还剩 " + (Math.round(st.dueIn / 100) / 10) + " 秒），还没冒出来", typeof st === "object" && st.counts.wait === 2 && st.counts.live === 2 && st.showing === false && between(st.dueIn, 500, 16000), st);
     const shown = await waitNatural(A, 25);
@@ -417,27 +417,27 @@ async function pop(A, where) {
     check("「减少动态效果」下也能拖：松手直接落到地上", rm2.drag === false && rm2.mode === "ground" && rm2.y === rm2.h, rm2);
     await A.mouse("mouseMoved", 5, 5);
 
-    /* ================= 当前版工作台 / ================= */
+    /* ================= 旧版工作台 /console-v1（2026-12-17 起冻结保留的备用外壳；提醒猫在这里也要照常工作） ================= */
     const B = await attach(base + "/login");
     for (let i = 0; i < 50 && (await B.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 同上：等标签页真到了登录页
     await B.viewport(1440, 900);
-    check("当前版：录入员登录", (await loginIn(B, editorUser, editorPass)) === 200);
+    check("旧版工作台：录入员登录", (await loginIn(B, editorUser, editorPass)) === 200);
     // 这个标签页一打开（已经登录）旧版工作台就已经加载了，猫可能已经先冒过一次；同一个人一分钟内不重复冒，
     // 所以先把「刚冒过」的记录清掉，再看重新打开工作台后它能不能按时冒
     await B.ev(`localStorage.removeItem("ledger.feedbackPet:" + LedgerFeedbackPet.state().user + ":shown")`);
     const t1 = Date.now();
-    await B.go(base + "/", 5500);
+    await B.go(base + "/console-v1", 5500);
     const shown1 = await waitNatural(B, 25);
     const st1 = await B.ev(STATE);
-    check("当前版：打开工作台后猫自己按时冒出来（" + ((Date.now() - t1) / 1000).toFixed(1) + " 秒后，位置 " + st1.spot + "）", shown1 && st1.showing === true && ["br", "bl", "r", "l"].includes(st1.spot), st1);
+    check("旧版工作台：打开工作台后猫自己按时冒出来（" + ((Date.now() - t1) / 1000).toFixed(1) + " 秒后，位置 " + st1.spot + "）", shown1 && st1.showing === true && ["br", "bl", "r", "l"].includes(st1.spot), st1);
     for (let i = 0; i < 40 && !(await B.ev(STATE)).bubble; i++) await sleep(100);
     await sleep(400);
     const bub1 = await B.ev(BUBBLE);
-    check("当前版：气泡内容和新版一样", bub1 && bub1.title === "2 条已上线等你验收，1 条确认卡等你点头" && bub1.btns === "去看看,稍后,今天不提醒", bub1);
+    check("旧版工作台：气泡内容和新版一样", bub1 && bub1.title === "2 条已上线等你验收，1 条确认卡等你点头" && bub1.btns === "去看看,稍后,今天不提醒", bub1);
     for (const s of ["br", "bl"]) {
       const ok = await B.ev(`LedgerFeedbackPet.popNow("${s}")`); await sleep(2800);
       const g = await B.ev(GEO);
-      check("当前版：位置 " + (s === "br" ? "右下" : "左下") + "——猫贴着窗口底边，左下的从左侧栏右边算起，气泡完整在窗口内", ok === true && geoOk(g) && (s === "br" || g.il > 150), g && { cat: [g.cat.left, g.cat.right, g.cat.bottom].map(Math.round), bubble: [g.bubble.left, g.bubble.right].map(Math.round), il: g.il, vw: g.vw, vh: g.vh });
+      check("旧版工作台：位置 " + (s === "br" ? "右下" : "左下") + "——猫贴着窗口底边，左下的从左侧栏右边算起，气泡完整在窗口内", ok === true && geoOk(g) && (s === "br" || g.il > 150), g && { cat: [g.cat.left, g.cat.right, g.cat.bottom].map(Math.round), bubble: [g.bubble.left, g.bubble.right].map(Math.round), il: g.il, vw: g.vw, vh: g.vh });
       await B.shot("pet-v1-" + s);
     }
     {
@@ -447,18 +447,18 @@ async function pop(A, where) {
       for (let i = 1; i <= 12; i++) { await B.mouse("mouseMoved", body.x - i * 18, body.y - i * 14, 1); await sleep(25); }
       await sleep(400);
       const d = await B.ev(STATE);
-      check("当前版：同样能拖着走（按真实时间）", ok === true && d.drag === true && d.scruff > 0.8 && Math.abs(d.x - before.x) > 150, { x: [before.x, d.x], scruff: d.scruff });
+      check("旧版工作台：同样能拖着走（按真实时间）", ok === true && d.drag === true && d.scruff > 0.8 && Math.abs(d.x - before.x) > 150, { x: [before.x, d.x], scruff: d.scruff });
       await B.mouse("mouseReleased", body.x - 216, body.y - 168);
       for (let i = 0; i < 40 && (await B.ev(STATE)).mode !== "ground"; i++) await sleep(100);
       await sleep(300);
       const e = await B.ev(STATE);
-      check("当前版：松手后掉到地上、气泡重新摆出来", e.mode === "ground" && e.y === e.h && e.bubble === true, e);
+      check("旧版工作台：松手后掉到地上、气泡重新摆出来", e.mode === "ground" && e.y === e.h && e.bubble === true, e);
     }
     await B.ev(`LedgerFeedbackPet.popNow("br")`); await sleep(2800);
-    check("当前版：点「去看看」", await B.clickEl(`document.querySelector("#fbPet .fcp-go")`));
+    check("旧版工作台：点「去看看」", await B.clickEl(`document.querySelector("#fbPet .fcp-go")`));
     await sleep(5500);
     const fp1 = await B.ev(FEEDBACK_PAGE);
-    check("当前版：点「去看看」同样落到「待我验收」的那一条", fp1 && fp1.src === "/feedback?tab=accept&id=" + firstLive && /^待我验收/.test(fp1.tab || "") && fp1.detail === ITEMS[3].title, fp1);
+    check("旧版工作台：点「去看看」同样落到「待我验收」的那一条", fp1 && fp1.src === "/feedback?tab=accept&id=" + firstLive && /^待我验收/.test(fp1.tab || "") && fp1.detail === ITEMS[3].title, fp1);
     await B.shot("pet-v1-after-go");
     await B.close();
 
@@ -483,7 +483,7 @@ async function pop(A, where) {
     for (let i = 0; i < 50 && (await C.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 同上：等标签页真到了登录页
     await C.viewport(1440, 900);
     check("管理员登录", (await loginIn(C, adminUser, adminPass)) === 200);
-    await C.go(base + "/console-v2", 5500);
+    await C.go(base + "/", 5500);
     const st2 = await C.ev(STATE);
     check("管理员名下没有等处理的意见：不冒、不排时间（管理员自己的待办走左侧栏角标，不归猫管）", st2.counts.wait === 0 && st2.counts.live === 0 && st2.dueIn === null && (await C.ev(`LedgerFeedbackPet.popNow()`)) === false && (await C.ev(`!document.getElementById("fbPet")`)) === true, st2);
     await C.close();

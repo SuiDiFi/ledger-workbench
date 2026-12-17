@@ -35,7 +35,7 @@ const check = (name, ok, extra) => { console.log((ok ? "ok   " : "FAIL ") + name
   for (let i = 0; i < 50 && (await evaluate(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 等标签页真到了登录页（停在空白页时相对地址解析不了）
   const loginStatus = await evaluate(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(user)}, password: ${JSON.stringify(password)} }) }).then((r) => r.status)`);
   if (loginStatus !== 200) throw new Error("login status " + loginStatus);
-  await send("Page.navigate", { url: base + "/console-v2" }, sessionId); await sleep(5000);
+  await send("Page.navigate", { url: base + "/" }, sessionId); await sleep(5000);
   await evaluate(`V2_APPEARANCE.set({ theme: "light", density: "regular", railCollapsed: false, navBizOpen: true })`); await sleep(600);
   const STATE = `(() => { const n = document.getElementById("railNav"); const r = n.getBoundingClientRect(); return { hasMore: n.classList.contains("has-more"), scrolled: n.classList.contains("is-scrolled"), top: Math.round(n.scrollTop), max: n.scrollHeight - n.clientHeight, navH: Math.round(r.height), railRight: Math.round(document.querySelector(".rail").getBoundingClientRect().right),
     fadeAfter: (() => { const cs = getComputedStyle(n, "::after"); return { content: cs.content, h: n.classList.contains("has-more") ? Math.round(parseFloat(cs.height)) : 0 }; })() }; })()`;

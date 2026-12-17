@@ -932,10 +932,15 @@ function resolvePythonExe() {
 }
 
 /* ================= 页面路由表（仅从磁盘读取，已停用旧 PAGE_SYNC 覆写） ================= */
+// 工作台外壳本体（下面这三条地址）下发时不注入桥接脚本；其余页面都注入（见下面「业务页面路由」）
+const SHELL_PATHS = new Set(["/", "/console-v2", "/console-v1"]);
 const PAGE = {
-  "/": ["console.html", "text/html; charset=utf-8"],
-  // 新版外观的操控台外壳（样板）：与 / 并行，功能相同，只是换了一套界面
+  // 2026-12-17 起默认入口是新版工作台：登录后、打开站点根地址、旧链接 /#/模块 都落在这一页（地址格式与旧版相同，旧书签不用改）。
+  // /console-v2 是它原来的地址，保留为同一页的别名：旧书签、各处写死的链接照常能开，页面打开后地址会自己变回 /。
+  "/": ["console-v2.html", "text/html; charset=utf-8"],
   "/console-v2": ["console-v2.html", "text/html; charset=utf-8"],
+  // 旧版操控台（多标签那一套界面）：2026-12-17 起从 / 挪到这里，冻结保留作应急备用——不加功能、不改外观，各处菜单里没有它的入口。
+  "/console-v1": ["console.html", "text/html; charset=utf-8"],
   "/panel": ["index.html", "text/html; charset=utf-8"],
   "/weigh": ["sys/原料称重管理系统.html", "text/html; charset=utf-8"],
   "/wms": ["sys/物料收发存系统.html", "text/html; charset=utf-8"],
@@ -6309,10 +6314,10 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 已登录：直接打开 /admin-v2（旧书签、旧后台里的「打开新版」等）落到新版工作台里的「系统管理」，原来带的参数一起带过去。
-    // 是不是管理员由工作台和管理接口自己拦。
+    // 已登录：直接打开 /admin-v2（旧书签、旧后台里的「打开新版」等）落到工作台里的「系统管理」，原来带的参数一起带过去。
+    // 是不是管理员由工作台和管理接口自己拦。（工作台 2026-12-17 起在 /，见 PAGE 表）
     if (req.method === "GET" && pathname === "/admin-v2") {
-      res.writeHead(302, { Location: "/console-v2#/admin-v2" + url.search, "Cache-Control": "no-store" });
+      res.writeHead(302, { Location: "/#/admin-v2" + url.search, "Cache-Control": "no-store" });
       res.end();
       return;
     }
@@ -6700,8 +6705,8 @@ const server = http.createServer(async (req, res) => {
       const [file, ct, engineFile] = PAGE[pathname];
       // 带引擎文件的路由（/wms-v2）返回时拼接；其余页面直接读盘
       let html = engineFile ? composeV2Page(file, engineFile) : fs.readFileSync(path.join(__dirname, file), "utf8");
-      // 操控台本体（旧版 / 与新版 /console-v2）不注入；其余子页注入统一桥接脚本
-      if (pathname !== "/" && pathname !== "/console-v2") html = injectShellBridge(html);
+      // 工作台外壳本体（/ 与别名 /console-v2、旧版备用地址 /console-v1，见 SHELL_PATHS）不注入；其余子页注入统一桥接脚本
+      if (!SHELL_PATHS.has(pathname)) html = injectShellBridge(html);
       res.writeHead(200, { "Content-Type": ct, "Cache-Control": "no-store" });
       res.end(html);
       return;

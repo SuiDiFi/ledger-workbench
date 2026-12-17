@@ -35,7 +35,7 @@ let ws;
   for (let i = 0; i < 50 && (await evaluate(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 等标签页真到了登录页（停在空白页时相对地址解析不了）
   const loginStatus = await evaluate(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(user)}, password: ${JSON.stringify(pass)} }) }).then((r) => r.status)`);
   if (loginStatus !== 200) throw new Error("管理员登录失败（状态码 " + loginStatus + "）：检查账号和密码，以及这个地址是不是本地测试服务");
-  await send("Page.navigate", { url: base + "/console-v2" }, sessionId); await sleep(5500);
+  await send("Page.navigate", { url: base + "/" }, sessionId); await sleep(5500);
   await evaluate(`V2_APPEARANCE.set({ theme: ${JSON.stringify(theme)}, density: "regular", railCollapsed: false, navBizOpen: true })`);
   await evaluate(`openModule("/admin-v2?view=users")`); await sleep(4000);
   const AUDIT = `(() => {

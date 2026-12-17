@@ -79,10 +79,13 @@ const nextUrl = (() => {
   if (!n.startsWith("/") || n.startsWith("//")) return "/";
   if (n === "/classic") return "/"; // 旧入口页已下线：带着它的旧地址来登录，登录后直接进工作台首页
   if (n === "/" || n.startsWith("/#")) return n;
-  // 新版外观（V2.0）的地址：登录后回到新版工作台里的那一页。/console-v2 是工作台外壳；其余新版页面是它里面的一个标签
+  // 工作台 2026-12-17 起在 /（新版外观）。/console-v2 是它原来的地址、/console-v1 是冻结保留的旧版操控台：带着这两个地址来登录的原样回去
   if (n === "/console-v2" || n.startsWith("/console-v2?") || n.startsWith("/console-v2#")) return n;
+  if (n === "/console-v1") return n;
+  // 新版页面的地址（管理页面 /admin-v2、收发存 /wms-v2）：登录后回到工作台里的那一页
   const v2 = /^\/(admin-v2|wms-v2)(\?.*)?$/.exec(n);
-  if (v2) return "/console-v2#/" + v2[1] + (v2[2] || "");
+  if (v2) return "/#/" + v2[1] + (v2[2] || "");
+  // 其余是各业务页的地址：登录后回到工作台里打开的那个板块
   return "/#" + n;
 })();
 

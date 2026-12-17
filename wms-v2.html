@@ -502,8 +502,8 @@ body.wv-legacy-view { background: #f1f4f9; }
     brand.title = "返回操控台";
     brand.setAttribute("role", "link");
     brand.tabIndex = 0;
-    brand.addEventListener("click", () => { location.href = "/console-v2#/wms-v2"; });
-    brand.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); location.href = "/console-v2#/wms-v2"; } });
+    brand.addEventListener("click", () => { location.href = "/#/wms-v2"; });
+    brand.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); location.href = "/#/wms-v2"; } });
   }
   const syncBadge = Array.from(document.body.children).find((el) => el.tagName === "DIV" && !el.id && el.style.position === "fixed" && el.style.right === "14px" && el.style.bottom === "14px");
   if (syncBadge) {
