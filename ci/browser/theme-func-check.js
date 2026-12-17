@@ -47,7 +47,7 @@ const attach = async (url) => {
   const loginStatus = await A.ev(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(user)}, password: ${JSON.stringify(pass)} }) }).then((r) => r.status)`);
   if (loginStatus !== 200) throw new Error("管理员登录失败（状态码 " + loginStatus + "）：检查账号和密码，以及这个地址是不是本地测试服务");
   const THEME = `(() => { const t = (f) => { const el = f && document.querySelector(f); return el && el.contentDocument ? el.contentDocument.documentElement.dataset.theme : null; }; return { shell: document.documentElement.dataset.theme, density: document.documentElement.dataset.density, admin: t("#pane-admin iframe"), wms: t("#pane-wms iframe"), menuOpen: document.getElementById("userMenu").classList.contains("open"), hash: location.hash }; })()`;
-  await A.go(base + "/console-v2", 5500);
+  await A.go(base + "/", 5500);
   // 1. 账号菜单里用真实鼠标点「深色」：外壳、首页面板跟着变，菜单不收起
   check("菜单：点开账号菜单", await A.clickEl(`document.getElementById("userTrigger")`));
   await sleep(300);
@@ -68,7 +68,7 @@ const attach = async (url) => {
   check("外观：收发存新版页是深色", s.wms === "dark", s);
   check("外观：收发存页的同步角标标了状态（深色下按它盖颜色）", /^ok|warn|idle$/.test(await A.ev(`document.querySelector("#pane-wms iframe").contentDocument.querySelector(".wv-sync").dataset.state`)));
   // 3. 第二个标签页跟着变（storage 事件）
-  const B = await attach(base + "/console-v2");
+  const B = await attach(base + "/");
   await sleep(5500);
   check("同步：另一个标签页打开时是同一种外观", (await B.ev(`document.documentElement.dataset.theme`)) === "dark");
   await B.ev(`V2_APPEARANCE.set({ theme: "light" })`);
@@ -87,7 +87,7 @@ const attach = async (url) => {
   check("同步：工作台改外观时，嵌着的管理页只跟着变、不往存储里写", writes.length >= 1 && writes.every((n) => n === 0), writes);
   // 5. 记住：重新打开还是上次的设置
   await A.ev(`V2_APPEARANCE.set({ theme: "dark", density: "comfy" })`);
-  await A.go(base + "/console-v2", 5500);
+  await A.go(base + "/", 5500);
   s = await A.ev(THEME);
   check("记住：重新打开工作台，外观与密度都还在", s.shell === "dark" && s.density === "comfy", s);
   // 6. 搜索面板：输入「浅色」回车 → 浅色
@@ -106,7 +106,7 @@ const attach = async (url) => {
   await A.ev(`localStorage.removeItem("ledger.v2.appearance"); localStorage.setItem("ledger.adminV2.appearance", JSON.stringify({ theme: "dark", density: "compact", railCollapsed: false, bizOpen: false }))`);
   await sleep(1500);
   const migNow = await A.ev(`({ stored: localStorage.getItem("ledger.v2.appearance") })`);
-  await A.go(base + "/console-v2", 5500);
+  await A.go(base + "/", 5500);
   s = await A.ev(THEME);
   const migrated = await A.ev(`localStorage.getItem("ledger.v2.appearance")`);
   check("带过来：只有老的管理后台设置（深色 / 紧凑）时，工作台按它来，并存进新的共用设置", s.shell === "dark" && s.density === "compact" && /"dark"/.test(migrated || ""), { s, migrated, migNow });
@@ -161,12 +161,12 @@ const attach = async (url) => {
   check("管理页重开：深浅、密度、业务板块展开都还是刚才的", a4.theme === "light" && a4.density === "compact" && a4.bizOpen && !a4.collapsed, a4);
   await A.ev(`V2_APPEARANCE.set({ theme: "light", density: "regular", railCollapsed: false, bizOpen: false })`);
   // 10. 登录过期：管理页标签还没打开时点「系统管理」→ 去登录页并带上回新版
-  await A.go(base + "/console-v2", 5500);
+  await A.go(base + "/", 5500);
   await A.ev(`fetch("/api/auth/logout", { method: "POST" }).then((r) => r.status)`);
   await A.ev(`openModule("/admin-v2?view=users")`);
   await sleep(3500);
   const lost = await A.ev(`({ path: location.pathname, search: decodeURIComponent(location.search) })`);
-  check("登录过期：回到登录页，并带上「登录后回新版工作台的系统管理」", lost.path === "/login" && /next=\/console-v2#\/admin-v2/.test(lost.search), lost);
+  check("登录过期：回到登录页，并带上「登录后回工作台的系统管理」", lost.path === "/login" && /next=\/#\/admin-v2/.test(lost.search), lost);
   console.log("THEME_FUNC " + nPass + " passed, " + nFail + " failed");
 })().catch((e) => { console.error("FAIL", e && e.stack || e); process.exitCode = 1; }
 ).finally(() => { try { ws && ws.close(); } catch (e) {} closeBrowser(port, child).finally(() => setTimeout(() => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} }, 800)); });   // 先按进程号把浏览器连子进程结束掉（child.kill() 关不掉，见 close-browser.js），再删临时目录

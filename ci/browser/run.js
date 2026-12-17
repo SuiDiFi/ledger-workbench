@@ -3,10 +3,11 @@
 // 这些检查会登录、点按钮、打开业务页面，所以只对这里自己起的本地服务跑，不碰任何真实数据。
 //
 // 用法：node ci/browser/run.js [检查名…] [--keep]
-//   不写检查名 = 跑四套功能检查：shell nav theme rail
+//   不写检查名 = 跑五套功能检查：entry shell nav theme rail
 //   检查名：
+//     entry              入口（2026-12-17 起默认是新版工作台）：登录后落在哪、旧链接 /#/模块 和原来的地址 /console-v2 落到哪、旧版操控台的备用地址 /console-v1
 //     shell              新版工作台外壳的功能（左侧栏、单页切换、保活、地址直达、搜索、抽屉、权限、登录过期……）
-//     nav                带自己导航的页面在新版工作台 / 旧版操控台 / 独立打开时的表现
+//     nav                带自己导航的页面在新版工作台 / 旧版操控台（备用地址 /console-v1）/ 独立打开时的表现
 //     theme              外观设置（浅色 / 深色 / 跟随系统、表格密度，几个标签页之间同步）
 //     rail               左侧导航轨的「下面还有」淡出条
 //     pet                意见反馈的提醒宠物（有待我验收 / 确认的意见时从角落冒出来）：灌几条样例意见，以录入员身份在两个工作台里实际走一遍
@@ -26,6 +27,7 @@ const argv = process.argv.slice(2);
 const KEEP = argv.includes("--keep");
 const names = argv.filter((a) => !a.startsWith("--"));
 const CHECKS = {
+  entry: { file: "entry-check.js", title: "入口", extra: (c) => [c.out] },
   shell: { file: "shell-func-check.js", title: "外壳功能", extra: (c) => [c.editor, c.editorPass] },
   nav: { file: "own-nav-check.js", title: "带自己导航的页面", extra: (c) => [c.out] },
   theme: { file: "theme-func-check.js", title: "外观设置", extra: () => [] },
@@ -102,7 +104,7 @@ const rand = (n) => crypto.randomBytes(n).toString("base64url");
   console.log("本地测试服务 " + base + "（临时库，跑完即删）｜浏览器 " + exe);
 
   const ctx = { exe, base, user: admin.user, pass: admin.pass, editor: editor.user, editorPass: editor.pass, out };
-  const list = names.length ? names : ["shell", "nav", "theme", "rail"];
+  const list = names.length ? names : ["entry", "shell", "nav", "theme", "rail"];
   const results = [];
   // 退出码：0 = 通过；脚本被信号杀掉时 status 是 null，也算没过
   const codeOf = (r) => (r.status === 0 ? 0 : (r.status || 1));

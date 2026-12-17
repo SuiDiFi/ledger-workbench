@@ -305,7 +305,7 @@ const src = (name) => path.join(fileDir, name);
     await settled(B, "/login");
     await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dlDir }, B.sessionId);
     check("新版：录入员登录", (await loginIn(B, editorUser, editorPass)) === 200);
-    await B.go(base + "/console-v2", 5500);
+    await B.go(base + "/", 5500);
     fs.readdirSync(dlDir).forEach((n) => fs.unlinkSync(path.join(dlDir, n)));
     check("新版：真实鼠标点左侧栏「意见反馈」", await B.clickEl(`document.querySelector('#railNav .nav-item[data-nav="feedback"]')`));
     await sleep(5500);

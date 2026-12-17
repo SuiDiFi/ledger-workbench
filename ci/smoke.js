@@ -188,10 +188,10 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (r.status === 302 && (r.headers.get("location") || "").startsWith("/login?next=")) ok("GET /admin-v2（未登录 → 登录页，登录后回到工作台里的管理页面）");
     else fail("GET /admin-v2 未登录", "status " + r.status + " " + (r.headers.get("location") || ""));
     r = await fetch(BASE + "/admin-v2", { headers: { Cookie: cookie }, redirect: "manual" });
-    if (r.status === 302 && r.headers.get("location") === "/console-v2#/admin-v2") ok("GET /admin-v2（已登录 → 落到新版工作台里的管理页面）");
+    if (r.status === 302 && r.headers.get("location") === "/#/admin-v2") ok("GET /admin-v2（已登录 → 落到工作台里的管理页面）");
     else fail("GET /admin-v2 已登录", "status " + r.status + " " + (r.headers.get("location") || ""));
     r = await fetch(BASE + "/admin-v2?view=users&new=1", { headers: { Cookie: cookie }, redirect: "manual" });
-    if (r.status === 302 && r.headers.get("location") === "/console-v2#/admin-v2?view=users&new=1") ok("GET /admin-v2 带的参数一起带到工作台");
+    if (r.status === 302 && r.headers.get("location") === "/#/admin-v2?view=users&new=1") ok("GET /admin-v2 带的参数一起带到工作台");
     else fail("GET /admin-v2 带参数", "status " + r.status + " " + (r.headers.get("location") || ""));
     r = await fetch(BASE + "/admin-v2?embed=1", { headers: { Cookie: cookie } });
     {
@@ -201,18 +201,40 @@ function checkComposed(name, viewFile, engineFile, body) {
     }
     // 「首页面板」形态（panel=1）已随单页切换一起去掉：「系统运行」成了左侧栏里单独的一项，不再是原样下发的页面
     r = await fetch(BASE + "/admin-v2?panel=1", { headers: { Cookie: cookie }, redirect: "manual" });
-    if (r.status === 302 && r.headers.get("location") === "/console-v2#/admin-v2?panel=1") ok("GET /admin-v2?panel=1（旧的总览面板形态已取消：和管理页一样落到工作台）");
+    if (r.status === 302 && r.headers.get("location") === "/#/admin-v2?panel=1") ok("GET /admin-v2?panel=1（旧的总览面板形态已取消：和管理页一样落到工作台）");
     else fail("GET /admin-v2?panel=1", "status " + r.status + " " + (r.headers.get("location") || ""));
-    // 登录页的回跳：新版地址登录后回新版工作台里的那一页（以前会落到旧版操控台），其余地址的行为不变
+    // 登录页的回跳：管理页面 / 新版页面的地址登录后回工作台里的那一页；工作台自己的两个地址（/、冻结的旧版 /console-v1、原来的 /console-v2）原样回去；其余地址的行为不变
     {
       const loginDisk = fs.readFileSync(path.join(ROOT, "login.html"), "utf8");
       const m = /const nextUrl = \(\(\) => \{[\s\S]*?\n\}\)\(\);/.exec(loginDisk);
       const nextOf = m ? new Function("params", m[0] + "\nreturn nextUrl;") : null;
-      const cases = [["/admin-v2", "/console-v2#/admin-v2"], ["/wms-v2?mod=compound", "/console-v2#/wms-v2?mod=compound"], ["/console-v2", "/console-v2"], ["/console-v2?x=1", "/console-v2?x=1"],
-        ["/", "/"], ["/classic", "/"], ["/#/wms", "/#/wms"], ["/admin", "/#/admin"], ["/badge?m=11", "/#/badge?m=11"], ["//evil.example/", "/"], ["https://evil.example/", "/"]];
+      const cases = [["/admin-v2", "/#/admin-v2"], ["/wms-v2?mod=compound", "/#/wms-v2?mod=compound"],
+        ["/", "/"], ["/console-v1", "/console-v1"], ["/console-v2", "/console-v2"], ["/console-v2?x=1", "/console-v2?x=1"], ["/console-v2#/badge", "/console-v2#/badge"],
+        ["/classic", "/"], ["/#/wms", "/#/wms"], ["/#/admin-v2?view=users", "/#/admin-v2?view=users"], ["/admin", "/#/admin"], ["/badge?m=11", "/#/badge?m=11"], ["//evil.example/", "/"], ["https://evil.example/", "/"]];
       const badNext = nextOf ? cases.filter(([i, o]) => nextOf(new URLSearchParams({ next: i })) !== o).map((c) => c[0]) : ["没找到回跳代码"];
-      if (!badNext.length) ok("login.html 回跳：新版地址登录后回新版工作台，已下线的 /classic 回首页，其余地址不变，外站地址挡掉");
+      if (!badNext.length) ok("login.html 回跳：管理页面 / 新版页面的地址登录后回工作台里的那一页，已下线的 /classic 回首页，工作台自己的地址原样回去，其余地址不变，外站地址挡掉");
       else fail("login.html 回跳", badNext.join("，"));
+    }
+    // 入口切换（2026-12-17）：默认入口是新版工作台——/ 与它原来的地址 /console-v2 下发同一页；旧版操控台挪到 /console-v1 冻结保留；未登录都先去登录页
+    {
+      const v2Shell = fs.readFileSync(path.join(ROOT, "console-v2.html"), "utf8");
+      const v1Shell = fs.readFileSync(path.join(ROOT, "console.html"), "utf8");
+      const noCookie = { redirect: "manual" }, withCookie = { redirect: "manual", headers: { Cookie: cookie } };
+      const rRoot = await fetch(BASE + "/", withCookie), rAlias = await fetch(BASE + "/console-v2", withCookie), rV1 = await fetch(BASE + "/console-v1", withCookie);
+      const rootBody = await rRoot.text(), aliasBody = await rAlias.text(), v1Body = await rV1.text();
+      const rRootOut = await fetch(BASE + "/", noCookie), rV1Out = await fetch(BASE + "/console-v1", noCookie);
+      const problems = [];
+      if (/console-v2/.test(v2Shell.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n").replace(/\/\*[\s\S]*?\*\//g, ""))) problems.push("console-v2.html 的页面或脚本里还写着 /console-v2（应该只用 /；说明性的注释除外）");
+      if (v2Shell.includes("回到当前版工作台") || v2Shell.includes("V1.0")) problems.push("console-v2.html 里还有回旧版的入口或 V1.0 标识");
+      if (!/function gotoLogin\(\) \{ location\.replace\("\/login\?next=" \+ encodeURIComponent\("\/" \+ location\.hash\)\); \}/.test(v2Shell)) problems.push("console-v2.html 去登录页时带的回跳地址不是 /");
+      if (!/targetHash \|\| "\/"/.test(v2Shell)) problems.push("console-v2.html 地址栏的基准不是 /");
+      if (!/const SHELL_BASE = "\/console-v1";/.test(v1Shell) || /targetHash \|\| "\/"/.test(v1Shell)) problems.push("console.html 地址栏的基准不是 /console-v1");
+      if (rootBody.includes("/assets/shell-bridge.js") || v1Body.includes("/assets/shell-bridge.js")) problems.push("工作台外壳被注入了桥接脚本");
+      if (rRoot.status === 200 && rAlias.status === 200 && rV1.status === 200 && rootBody === aliasBody && rootBody === v2Shell && v1Body === v1Shell
+        && rRootOut.status === 302 && rRootOut.headers.get("location") === "/login?next=%2F"
+        && rV1Out.status === 302 && rV1Out.headers.get("location") === "/login?next=%2Fconsole-v1" && !problems.length)
+        ok("入口切换：/ 与原来的地址 /console-v2 下发同一个工作台（新版外观），旧版操控台在 /console-v1 原样下发（都不注入桥接脚本）；两个地址未登录都先去登录页；新版里不再有回旧版的入口");
+      else fail("入口切换", JSON.stringify({ st: [rRoot.status, rAlias.status, rV1.status, rRootOut.status, rV1Out.status], same: rootBody === aliasBody, isV2: rootBody === v2Shell, isV1: v1Body === v1Shell, loc: [rRootOut.headers.get("location"), rV1Out.headers.get("location")], problems }).slice(0, 700));
     }
 
     // 板块登记表（assets/modules.js）：全站的板块名称只有这一份——简称的规则、两个工作台都从它取、发下去的就是仓库里那一份
@@ -220,8 +242,11 @@ function checkComposed(name, viewFile, engineFile, body) {
       const problems = REG.check();
       const wantIds = REG.MODULES.map((m) => m.id).sort().join(",");
       const disk = fs.readFileSync(path.join(ROOT, "assets", "modules.js"), "utf8");
-      const shells = ["console.html", "console-v2.html"].map(shellOf);
-      const shellsOk = shells.every((s) => s.hooked && !s.literals.length && s.ids.slice().sort().join(",") === wantIds);
+      const [oldShell, v2Shell] = ["console.html", "console-v2.html"].map(shellOf);
+      // 工作台（console-v2.html）必须挂上全部板块；旧版外壳 2026-12-17 起冻结在备用地址 /console-v1，不再跟着加板块——
+      // 只要求它仍从登记表取名字、写死的板块名一个没有、它引用的板块都还在登记表里（以后新增板块不用改它）
+      const shellsOk = v2Shell.hooked && !v2Shell.literals.length && v2Shell.ids.slice().sort().join(",") === wantIds
+        && oldShell.hooked && !oldShell.literals.length && oldShell.ids.every((id) => REG.MODULES.some((m) => m.id === id));
       // 新版管理页演示模式里的示例文字（真的数据由服务端给）：板块名也要和登记表一致，免得演示时又是另一套叫法
       const av = fs.readFileSync(path.join(ROOT, "admin-v2.html"), "utf8");
       const demoGroup = /const GROUP = \{([^}]*)\};/.exec(av);
@@ -236,8 +261,8 @@ function checkComposed(name, viewFile, engineFile, body) {
       r = await fetch(BASE + "/assets/modules.js", { redirect: "manual" });
       const modBody = r.status === 200 ? await r.text() : "";
       if (!problems.length && REG.MODULES.length === 13 && shellsOk && demoOk && !readmeMiss.length && r.status === 200 && /javascript/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && modBody === disk)
-        ok("板块登记表 assets/modules.js（13 个板块；简称不重复、互不包含、首字互不相同；两个工作台的侧栏、演示数据里的名称、README 的简称表都取自它；不登录能取、不缓存、与仓库文件一致）");
-      else fail("板块登记表", JSON.stringify({ problems, shells, demoPairs: demoPairs.length, demoBiz: demoBiz.length, readmeMiss, status: r.status }).slice(0, 500));
+        ok("板块登记表 assets/modules.js（13 个板块；简称不重复、互不包含、首字互不相同；工作台（和冻结的旧版外壳）的侧栏、演示数据里的名称、README 的简称表都取自它；不登录能取、不缓存、与仓库文件一致）");
+      else fail("板块登记表", JSON.stringify({ problems, oldShell, v2Shell, demoPairs: demoPairs.length, demoBiz: demoBiz.length, readmeMiss, status: r.status }).slice(0, 500));
     }
 
     // 新版外观的共用主题：不登录也能取（公开静态资源，不含业务数据），不缓存，内容与仓库文件一致
@@ -356,8 +381,8 @@ function checkComposed(name, viewFile, engineFile, body) {
       const res = await fetch(BASE + route, { headers: { Cookie: cookie } });
       const body = await res.text();
       if (res.status !== 200) { fail(name, "status " + res.status); continue; }
-      // 操控台本体（旧版 / 与新版 /console-v2）不注入桥接脚本；其余子页注入
-      const isShell = route === "/" || route === "/console-v2";
+      // 工作台外壳本体（/、它的旧地址 /console-v2、冻结的旧版 /console-v1）不注入桥接脚本；其余子页注入
+      const isShell = route === "/" || route === "/console-v2" || route === "/console-v1";
       if (!isShell && !body.includes("/assets/shell-bridge.js")) { fail(name, "未注入 shell-bridge.js"); continue; }
       if (engine) { checkComposed(name, file, engine, body); continue; }
       const disk = fs.readFileSync(path.join(ROOT, file), "utf8");

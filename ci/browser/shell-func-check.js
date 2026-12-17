@@ -69,10 +69,10 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   for (let i = 0; i < 50 && (await A.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 等标签页真到了登录页（停在空白页时相对地址解析不了）
   await A.viewport(1440, 900);
   check("准备：登录管理员", (await login(A, user, pass)) === 200);
-  await A.go(base + "/console-v2", 5500);
+  await A.go(base + "/", 5500);
   // 预热：PGSync 页面在新「设备」上第一次打开会自动刷新一次，先都开一遍
   for (const p of ["/wms-v2?mod=compound", "/kaoqin-warn-kpi", "/kaoqin-gangxiao", "/glm", "/huisi", "/weigh", "/badge", "/huisi-fhj", "/panel", "/prod"]) { await A.ev(`openModule(${JSON.stringify(p)})`); await sleep(p === "/wms-v2?mod=compound" ? 9000 : 3000); }
-  await A.go(base + "/console-v2", 5500);
+  await A.go(base + "/", 5500);
   let s = await A.ev(S);
   // 1. 结构
   check("结构：没有标签栏、没有二级视图条，内容区一次只有一个页面（首屏是「工作台」）", !s.tabbar && !s.subnav && s.active === "pane-home" && s.hash === "" && s.railActive === "home" && s.back === false, s);
@@ -200,7 +200,7 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   // 12. 录入员
   await A.ev(`fetch("/api/auth/logout", { method: "POST" }).then((r) => r.status)`);
   check("准备：切换成录入员", (await login(A, edUser, edPass)) === 200);
-  await A.go(base + "/console-v2", 5500);
+  await A.go(base + "/", 5500);
   s = await A.ev(S);
   check("录入员：左侧栏只有「工作台」和「业务板块」，没有管理页面（智能助手在业务板块最后）", s.groups === "工作台 > 业务板块" && s.items === "home,weigh,huisi-fhj,wms,glm,badge,huisi,kaoqin-warn-kpi,kaoqin-gangxiao,panel,feedback,prod,assistant", { groups: s.groups, items: s.items });
   await A.ev(`openModule("/admin-v2?view=users")`); await sleep(500);
@@ -215,7 +215,7 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   await A.go(base + "/admin-v2", 5000);
   s = await A.ev(S);
   check("入口：直接打开 /admin-v2（没指定哪一页）→ 落在「在线更新」", s.railActive === "admin:update" && s.adminPage === "update" && s.hash === "#/admin-v2?view=update", { rail: s.railActive, page: s.adminPage, hash: s.hash });
-  await A.go(base + "/console-v2#/admin-v2?view=dashboard", 5500);
+  await A.go(base + "/#/admin-v2?view=dashboard", 5500);
   s = await A.ev(S);
   check("入口：地址直达 #/admin-v2?view=dashboard → 系统运行", s.railActive === "admin:dashboard" && s.adminPage === "dashboard", [s.railActive, s.adminPage]);
   await A.go(base + "/admin-v2?demo=1", 4000);
@@ -225,11 +225,11 @@ const S = `(() => { const q = (s) => document.querySelector(s), qa = (s) => [...
   await A.clickEl(`[...document.querySelectorAll('#railNav [data-act="biz"]')].find((b) => b.textContent.includes("物料收发存"))`); await sleep(500);
   check("演示模式：点业务板块提示「工作台里会在内容区打开」", /工作台里点它会在内容区打开/.test(await A.ev(`(document.querySelector(".toast-host") || document.body).textContent`)));
   // 14. 登录过期
-  await A.go(base + "/console-v2", 5000);
+  await A.go(base + "/", 5000);
   await A.ev(`fetch("/api/auth/logout", { method: "POST" }).then((r) => r.status)`);
   await A.ev(`openModule("/admin-v2?view=users")`); await sleep(3500);
   const lost = await A.ev(`({ path: location.pathname, search: decodeURIComponent(location.search) })`);
-  check("登录过期：回到登录页，并带上「登录后回新版工作台的这一页」", lost.path === "/login" && /next=\/console-v2#\/admin-v2\?view=users/.test(lost.search), lost);
+  check("登录过期：回到登录页，并带上「登录后回工作台的这一页」", lost.path === "/login" && /next=\/#\/admin-v2\?view=users/.test(lost.search), lost);
   check("全程没有多余的弹窗（alert）", dialogs.length === 1, dialogs);
   console.log("SHELL_FUNC " + nPass + " passed, " + nFail + " failed");
 })().catch((e) => { console.error("FAIL", e && e.stack || e); process.exitCode = 1; }

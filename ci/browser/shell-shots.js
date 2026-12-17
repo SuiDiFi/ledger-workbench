@@ -52,12 +52,12 @@ let ws;
   // PGSync 页面（收发存、称重、报废……）新设备第一次打开会自动刷新一次，先让它们在这台「新设备」上都开一遍
   out.login = await evaluate(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(user)}, password: ${JSON.stringify(pass)} }) }).then((r) => r.status)`);
   if (out.login !== 200) throw new Error("管理员登录失败（状态码 " + out.login + "）：检查账号和密码，以及这个地址是不是本地测试服务");
-  await go(base + "/console-v2", 5500);
+  await go(base + "/", 5500);
   for (const p of ["/wms-v2?mod=compound", "/weigh", "/badge", "/kaoqin-warn-kpi", "/kaoqin-gangxiao", "/huisi", "/huisi-fhj", "/glm", "/panel"]) {
     await evaluate(`openModule(${JSON.stringify(p)})`); await sleep(3500);
   }
   await evaluate(`V2_APPEARANCE.set(${JSON.stringify({ theme: theme, density: "regular", railCollapsed: false, navBizOpen: true })})`);
-  await go(base + "/console-v2", 5500);
+  await go(base + "/", 5500);
   await shot("home-1440");
   await evaluate(`document.querySelector("#pane-home .dash").scrollTop = 9999`); await sleep(500);
   await shot("home-1440-bottom");
@@ -107,7 +107,7 @@ let ws;
     await evaluate(`fetch("/api/auth/logout", { method: "POST" }).then((r) => r.status)`);
     const editorLogin = await evaluate(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(editorUser)}, password: ${JSON.stringify(editorPass)} }) }).then((r) => r.status)`);
     if (editorLogin !== 200) throw new Error("录入员登录失败（状态码 " + editorLogin + "）：账号 " + editorUser + " 在这个测试库里没有，或密码不对");
-    await go(base + "/console-v2", 5500);
+    await go(base + "/", 5500);
     await shot("editor-home-1440");
     out.editor = await evaluate(`({ role: currentUser && currentUser.role, user: currentUser && currentUser.username, groups: [...document.querySelectorAll("#railNav .nav-group-title")].map((b) => b.textContent.trim()), items: [...document.querySelectorAll("#railNav .nav-item")].map((b) => b.textContent.trim()) })`);
   }

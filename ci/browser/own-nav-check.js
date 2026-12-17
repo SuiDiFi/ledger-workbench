@@ -1,7 +1,7 @@
 // 检查「带自己导航的页面」在两种外壳里的表现（修复 PR #50 带进去的回退：新版工作台没有视图条，却把页面自己的导航藏了）：
-//   新版工作台 /console-v2 —— 报废页 / 产量页的顶部视图条、工时核对页签条、二合一页切换条照常显示，真实鼠标能点、能切换视图；
+//   工作台 /（新版外观，2026-12-17 起的默认入口）—— 报废页 / 产量页的顶部视图条、工时核对页签条、二合一页切换条照常显示，真实鼠标能点、能切换视图；
 //                            从旧地址 / 首页工作流直达某个视图仍然生效（桥接脚本去点页面自己的导航按钮）；
-//   旧版操控台 /          —— 照旧隐藏页面自己的导航、由视图条接管（行为没变）；
+//   旧版操控台 /console-v1（冻结保留的备用外壳）—— 照旧隐藏页面自己的导航、由视图条接管（行为没变）；
 //   独立打开              —— 页面自己的导航照旧。
 //   （报废 / 产量两页 2026-12-14 起页内导航是顶部视图条 #nav，不再是左侧栏 aside.side）
 // 用法：node own-nav-check.js <browser.exe> <base> <user> <pass> <outDir>
@@ -45,7 +45,7 @@ const check = (name, ok, extra) => { console.log((ok ? "ok   " : "FAIL ") + name
   const loginStatus = await evaluate(`fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: ${JSON.stringify(user)}, password: ${JSON.stringify(password)} }) }).then((r) => r.status)`);
   if (loginStatus !== 200) throw new Error("login status " + loginStatus);
   await viewport(1440, 900);
-  await send("Page.navigate", { url: base + "/console-v2" }, sessionId); await sleep(5000);
+  await send("Page.navigate", { url: base + "/" }, sessionId); await sleep(5000);
   await evaluate(`V2_APPEARANCE.set({ theme: "light", density: "regular", railCollapsed: false, navBizOpen: true })`); await sleep(500);
 
   // 新版工作台里某个内嵌页面自己导航的状态
@@ -119,25 +119,28 @@ const check = (name, ok, extra) => { console.log((ok ? "ok   " : "FAIL ") + name
   const alone = await evaluate(`(() => { const b = document.querySelector("#nav"); const r = b.getBoundingClientRect(); return { display: getComputedStyle(b).display, w: Math.round(r.width), h: Math.round(r.height), n: document.querySelectorAll("#nav button[data-v]").length }; })()`);
   check("独立打开 /badge：页面自己的视图条照旧", alone.display !== "none" && alone.w > 40 && alone.h > 20 && alone.n >= 2, alone);
 
-  // 旧版操控台：照旧隐藏页面导航、由视图条接管
+  // 旧版操控台（备用地址 /console-v1）：照旧隐藏页面导航、由视图条接管
   const V1 = (pathname) => `(() => { const f = Array.from(document.querySelectorAll("iframe")).find((x) => { try { return x.contentWindow.location.pathname === ${JSON.stringify(pathname)}; } catch (e) { return false; } }); if (!f) return { err: "no iframe" };
     const d = f.contentDocument, w = f.contentWindow; const bar = document.getElementById("subnavBar"); const items = Array.from(document.querySelectorAll("#subnavList .sn-item"));
     const own = d.querySelector(${JSON.stringify(pathname === "/badge" ? "#nav" : "#tabsBar")});
     return { own: own ? w.getComputedStyle(own).display : "missing", bar: getComputedStyle(bar).display, n: items.length, on: items.findIndex((b) => b.classList.contains("active")), labels: items.map((b) => b.textContent.trim().slice(0, 10)) }; })()`;
-  await send("Page.navigate", { url: base + "/" }, sessionId); await sleep(4500);
+  await send("Page.navigate", { url: base + "/console-v1" }, sessionId); await sleep(4500);
+  const v1Shell = await evaluate(`({ tabbar: !!document.querySelector(".tabbar"), rail: !!document.querySelector(".rail.m-rail"), path: location.pathname, hash: location.hash })`);
+  check("旧版操控台 /console-v1：打开的是旧版外壳（多标签栏在、没有新版的导航轨），地址留在 /console-v1", v1Shell.tabbar && !v1Shell.rail && v1Shell.path === "/console-v1" && v1Shell.hash === "", v1Shell);
   await evaluate(`openModule("/badge")`); await sleep(6500);
   const v1 = await evaluate(V1("/badge"));
-  check("旧版操控台 / · /badge：页面视图条仍被隐藏，外壳的视图条仍在（行为没变）", v1.own === "none" && v1.bar !== "none" && v1.n >= 2 && v1.on >= 0, v1);
+  const v1Url = await evaluate(`location.pathname + location.hash`);
+  check("旧版操控台 /console-v1 · /badge：页面视图条仍被隐藏，外壳的视图条仍在（行为没变），地址是 /console-v1#/badge（不会写回 /）", v1.own === "none" && v1.bar !== "none" && v1.n >= 2 && v1.on >= 0 && v1Url === "/console-v1#/badge", Object.assign({ url: v1Url }, v1));
   await shot("v1-badge");
   if (!v1.err && v1.n >= 2 && v1.on >= 0) {
     const t = v1.on === 0 ? 1 : 0;
     await evaluate(`document.querySelectorAll("#subnavList .sn-item")[${t}].click()`); await sleep(2200);
     const v1b = await evaluate(V1("/badge"));
-    check(`旧版操控台 / · 点视图条「${v1.labels[t]}」→ 切过去`, v1b.on === t, { on: v1b.on });
+    check(`旧版操控台 /console-v1 · 点视图条「${v1.labels[t]}」→ 切过去`, v1b.on === t, { on: v1b.on });
   }
   await evaluate(`openModule("/kaoqin-warn-kpi")`); await sleep(5000);
   const v1w = await evaluate(V1("/kaoqin-warn-kpi"));
-  check("旧版操控台 / · 工时核对：页签条仍被隐藏、由视图条接管", v1w.own === "none" && v1w.bar !== "none" && v1w.n >= 2, v1w);
+  check("旧版操控台 /console-v1 · 工时核对：页签条仍被隐藏、由视图条接管", v1w.own === "none" && v1w.bar !== "none" && v1w.n >= 2, v1w);
 
   console.log(`OWN_NAV ${pass} passed, ${fail} failed`);
   if (fail) process.exitCode = 1;
