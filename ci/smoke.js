@@ -2287,6 +2287,34 @@ function checkComposed(name, viewFile, engineFile, body) {
         if (Object.values(p4).every(Boolean)) ok("有一行只读出一个字的：这一行跳过并写明原因，其余的人照常写入");
         else fail("扫描件识别 只读出一个字的行", JSON.stringify({ p4, s6: s6 && { s: s6.state, e: s6.error }, ppl4 }).slice(0, 600));
       }
+      // 表尾一行写的是「值班长」（称呼，真表上出过）：这一行跳过、不能当新员工写进去；存疑的候选里带了一句不是记号的话（阿里那家当第二遍时出过）：
+      // 去掉它，整张表照常写入——以前会被导入通道的「候选值不能超过 8 个字」整张拦下
+      {
+        const run = async (name, tag, month) => {
+          const up = await opost("/api/ocr/jobs", { name, b64: Buffer.concat([PNG, Buffer.from([tag])]).toString("base64") });
+          const jid = up.job && up.job.id;
+          let s = jid ? await waitState(jid, ["need_month", "failed", "done", "need_team"], 15000) : null;
+          if (s && s.state === "need_month") { await opost("/api/ocr/jobs/" + jid + "/answer", { month }); s = await waitState(jid, ["done", "failed", "need_month", "need_team"], 20000); }
+          if (s && s.state === "need_team") { await opost("/api/ocr/jobs/" + jid + "/answer", { grp: "ci识别队", banzu: "A", gongcheng: "压出", remember: false }); s = await waitState(jid, ["done", "failed", "need_month", "need_team"], 20000); }
+          return s;
+        };
+        const sT = await run("209907_ci假公司_ci假班组_值班长.jpg", 7, M);
+        const rowT = ((sT && sT.people) || []).find((p) => p.row === 3) || {}, kdT = await jget("/api/kaoqin/data?m=" + M);
+        const LM = "2098-04";   // 换一个空月份：格子里原来没有内容，这一格的存疑才会带着候选写进去
+        const sL = await run("209804_ci假公司_ci假班组_长候选.jpg", 8, LM);
+        const rvL = await jget("/api/kaoqin/review?m=" + LM), kdL = await jget("/api/kaoqin/data?m=" + LM);
+        const yL = ((kdL.teams || []).find((t) => t.grp === "ci识别队") || { people: [] }).people.find((p) => p.name === "测试乙");
+        const ocrFx = require(path.join(ROOT, "lib", "ocr.js")), cs = ocrFx.clampSuggest, tn = ocrFx.isTitleName;
+        const pT = {
+          title: !!sT && sT.state === "done" && rowT.matched === "none" && /称呼/.test(rowT.skip || "") && (sT.people || []).length === 3 && (sT.people || []).filter((p) => p.matched !== "none").length === 2
+            && !(sT.people || []).some((p) => p.name === "值班长") && !JSON.stringify(kdT.teams || []).includes("值班长"),
+          long: !!sL && sL.state === "done" && sL.result && sL.result.doubt >= 1 && JSON.stringify(rvL).includes("测试乙") && !JSON.stringify(rvL).includes("有涂改") && !!yL && yL.days["5"] === "？",
+          pure: JSON.stringify(cs([" Y3 ", "Y1", "", "有涂改可能是首或其他潦草记号", "Y1", "a", "b", "c", "d", "e"], 8)) === JSON.stringify(["Y3", "Y1", "a", "b", "c", "d"]) && cs(null, 8).length === 0 && cs(["一二三四五六七八九"], 20).length === 1 && cs(["一二三四五六七八九"], 8).length === 0
+            && tn("值班长") && tn("组长") && !tn("孙组长") && !tn("值班人") && !tn("王晓峰") && !tn(""),
+        };
+        if (Object.values(pT).every(Boolean)) ok("表尾一行写着「值班长」：按称呼跳过、不写成人（其余 2 人照常）；存疑的候选里带了一句不是记号的话：去掉它、整张表照常写入（不再被「候选值不能超过 8 个字」拦下）；候选整理、称呼判断两个纯函数");
+        else fail("扫描件识别 称呼行 / 长候选", JSON.stringify({ pT, sT: sT && { s: sT.state, e: sT.error, ppl: sT.people }, sL: sL && { s: sL.state, e: sL.error, r: sL.result }, rvL: JSON.stringify(rvL).slice(0, 400), yL }).slice(0, 1400));
+      }
       // 识别接口的后台设置：只有管理员能改；key 加密存盘、接口只回头尾几个字符；key 不像 key、主识别选到没配 key 的那家都拦下；改了马上生效
       {
         const post = (body, h) => opost("/api/ocr/settings", body, h);
@@ -2359,9 +2387,11 @@ function checkComposed(name, viewFile, engineFile, body) {
           every("带束", "带束D101", "主手", "值班人"),
           every("帘布", "帘布C201", "主手", "事假刘", D.slice(0, 1)), every("帘布", "帘布C201", "副手", "旷工", D.slice(0, 1)), every("钢丝圈", "钢丝圈B202", "主手", "新来的", D.slice(0, 1)),
           every("压出", "压出A105", "主手", "张凯丰", D.slice(0, 1)), every("压出", "压出A107", "主手", "丁班仁", D.slice(0, 1)),
+          every("压出", "压出A108", "主手", "值班长", D.slice(1)),   // 报数里「值班长」那一行抄进来、姓名格只剩称呼：出现满两天也不能当新员工自动录入
         );
         const kqR = await tpost("/api/import/kaoqinwarn", { dryRun: false, data: { dates: D, detail } });
         const ck = await jget("/api/kaoqin/checkup?m=" + CM);
+        const kdX = await jget("/api/kaoqin/data?m=" + CM), whX = await jget("/api/workhour/data");
         const G = (id) => (ck.groups || []).find((g) => g.id === id) || { count: -1, items: [] };
         const has = (id, f) => G(id).items.some(f);
         const S = ck.summary || {}, P = ck.prev || {}, R = ck.roster || {};
@@ -2375,12 +2405,16 @@ function checkComposed(name, viewFile, engineFile, body) {
             && has("banzu", (x) => x.name === "乙班一人" && x.reg === "B" && x.roster === "A") && G("banzu").count === 2 && G("bzNo").count === 5
             && has("blank", (x) => x.name === "空班组" && x.banzu === "" && x.roster === "压出 A") && has("gone", (x) => x.name === "离职郎" && x.leave === false)
             && has("newface", (x) => x.name === "新来的" && x.days === 1) && has("suspect", (x) => x.name === "张凯丰" && x.near.includes("张凯") && x.near.includes("张凯帆"))
-            && has("junk", (x) => x.raw === "事假刘" && x.st === "还当成新名字") && has("junk", (x) => x.raw === "旷工" && x.st === "系统已不当人") && G("junk").count === 2
+            && has("junk", (x) => x.raw === "事假刘" && x.st === "还当成新名字") && has("junk", (x) => x.raw === "旷工" && x.st === "系统已不当人")
+            && has("junk", (x) => x.raw === "值班长" && x.st === "系统已不当人" && x.n === 2) && G("junk").count === 3
             && has("fixed", (x) => x.raw === "丁班仁" && x.name === "丁班人" && x.n === 1) && has("near", (x) => x.a === "张凯" && x.b === "张凯帆") && G("near").count === 1
             && has("dup", (x) => x.name === "查有辙" && x.a === "ci体甲" && x.b === "ci体乙"),
+          // 「值班长」这种称呼：不是人——考勤名单里没有被自动录进去、工时核对的出勤名单里也没有这个人（整词才算：「孙组长」那种姓 + 岗位的写法不受影响，见上面岗位明细那一段）
+          title: S.people === 11 && !(kdX.teams || []).some((t) => t.people.some((p) => p.name === "值班长")) && !(kdX.auto || []).some((p) => p.name === "值班长") && !(kdX.pending || []).some((p) => p.name === "值班长")
+            && !(whX.records || []).some((r) => r.n === "值班长"),
         };
         await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
-        if (Object.values(pB).every(Boolean)) ok("名单体检·逐类：出勤名单 3 天 13 人；和上月比 改 1 人 / 新加 3 人；工程 长期不符 1、临时 1、值班长 1；班组 同机台推得出 4（一致 2、不一致 2）、推不出 5；没填 1、没出现 1；名单里没有的写法 新名字 1、存疑 1、不像姓名 2；已自动改正 1、只差一个字 1 对、同名 1");
+        if (Object.values(pB).every(Boolean)) ok("名单体检·逐类：出勤名单 3 天 13 人；和上月比 改 1 人 / 新加 3 人；工程 长期不符 1、临时 1、值班长 1；班组 同机台推得出 4（一致 2、不一致 2）、推不出 5；没填 1、没出现 1；名单里没有的写法 新名字 1、存疑 1、不像姓名 3；已自动改正 1、只差一个字 1 对、同名 1；姓名格里写着「值班长」的不当人、不自动录入");
         else fail("名单体检 逐类", JSON.stringify({ pB, kqP: kqP.error, kqC: kqC.error, kqR: kqR && { ok: kqR.ok, e: kqR.error }, S, P, R, groups: (ck.groups || []).map((g) => g.id + ":" + g.count + " " + JSON.stringify(g.items.slice(0, 3))) }).slice(0, 1600));
       }
     }
