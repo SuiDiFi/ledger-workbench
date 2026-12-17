@@ -144,7 +144,10 @@
   --ease-settle: cubic-bezier(.34, 1.56, .64, 1);
 }
 
-/* ---------- 深色：同一套语义，换成深色材质 ---------- */
+/* ---------- 深色：同一套语义，换成深色材质 ----------
+   只在屏幕上生效（2026-12-18 起）：打印 / 存 PDF 时一律落到上面的浅色取值——深色那套是浅字深底，打到白纸上字就看不见了。
+   各页自己的 @media print 规则照常生效，里面取到的变量是浅色的 */
+@media screen {
 :root[data-theme="dark"] {
   color-scheme: dark;
   --ink: #eef2f1;
@@ -217,6 +220,7 @@
   --graph-accent: 110, 160, 255;
   --graph-lime: 155, 227, 90;
 }
+}
 
 /* ============================================================
    材质：四种玻璃配方 + 槽 + 阅读面
@@ -259,9 +263,11 @@
   mix-blend-mode: screen;
   transition: opacity .28s ease;
 }
+@media screen {
 :root[data-theme="dark"] .m-glow > .glow-layer {
   background: radial-gradient(circle 120px at var(--px) var(--py), rgba(255, 255, 255, .07), rgba(130, 221, 45, .05) 42%, transparent 72%);
   mix-blend-mode: normal;
+}
 }
 @media (hover: hover) { .m-glow:hover > .glow-layer { opacity: .72; } }
 
@@ -418,7 +424,7 @@ button.nav-group-title .nav-group-chev { transition: rotate .3s var(--ease-premi
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 180px 180px;
 }
-:root[data-theme="dark"] .grain-layer { opacity: .045; }
+@media screen { :root[data-theme="dark"] .grain-layer { opacity: .045; } }   /* 装饰层，同上：只在屏幕上 */
 @media (prefers-contrast: more) { .grain-layer { display: none; } }
 
 /* 顶栏与各页共用的图标按钮 */
