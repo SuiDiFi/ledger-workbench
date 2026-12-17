@@ -63,7 +63,11 @@ function checkComposed(name, viewFile, engineFile, body) {
   const served = norm(body);
   const view = norm(fs.readFileSync(path.join(ROOT, viewFile), "utf8"));
   const src = norm(fs.readFileSync(path.join(ROOT, engineFile), "utf8"));
-  const scripts = src.match(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi) || [];
+  const allScripts = src.match(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi) || [];
+  // 开头标签上带 data-no-compose 的脚本块（引擎页面自己 <head> 里接主题用的两段）不拼：服务端滤掉，返回内容里也不能有
+  const isNoCompose = (s) => /^<script\b[^>]*\sdata-no-compose\b/.test(s);
+  const scripts = allScripts.filter((s) => !isNoCompose(s));
+  const skipped = allScripts.filter(isNoCompose);
   const css = [...src.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join("\n");
   const problems = [];
   const viewLines = view.split("\n").filter((l) => l.trim() && !/^<!--v2:(legacy-style|engine)-->$/.test(l.trim()));
@@ -72,6 +76,8 @@ function checkComposed(name, viewFile, engineFile, body) {
   const lostScripts = scripts.filter((s) => !served.includes(s));
   if (!scripts.length) problems.push("引擎文件里没有脚本块");
   if (lostScripts.length) problems.push("有 " + lostScripts.length + " 个引擎脚本块未原样出现");
+  const leaked = skipped.filter((s) => served.includes(s));
+  if (leaked.length) problems.push("有 " + leaked.length + " 个带 data-no-compose 的脚本块被拼了进来");
   // 旧样式：服务端会改写选择器（:root → .wms-legacy、其余包进 @scope），所以逐个顶层块比较「块体」——
   // 去掉注释与空白后必须都出现在返回内容里（块体里的规则一条都不能少）
   const squash = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, "");
@@ -91,7 +97,7 @@ function checkComposed(name, viewFile, engineFile, body) {
   const scriptCount = (served.match(/<script\b/g) || []).length;
   if (scriptCount !== scripts.length + 4) problems.push("脚本块数 " + scriptCount + "（应为 引擎 " + scripts.length + " + 界面层 1 + 外观 2 + 桥接 1）");
   if (problems.length) fail(name, problems.join("；"));
-  else ok(name + "（界面层模板 + " + scripts.length + " 个引擎脚本块原样拼入 + 旧样式隔离）");
+  else ok(name + "（界面层模板 + " + scripts.length + " 个引擎脚本块原样拼入 + 旧样式隔离" + (skipped.length ? "；引擎页自己接主题用的 " + skipped.length + " 段没拼" : "") + "）");
 }
 
 (async () => {
@@ -272,8 +278,8 @@ function checkComposed(name, viewFile, engineFile, body) {
     if (r.status === 200 && /text\/css/.test(r.headers.get("content-type") || "") && r.headers.get("cache-control") === "no-store" && themeBody === themeDisk)
       ok("GET /assets/v2-theme.css（新版外观共用主题；与仓库文件一致，不缓存）");
     else fail("GET /assets/v2-theme.css", "status " + r.status + " 一致=" + (themeBody === themeDisk));
-    // 2026-12-17 起换过肤的业务页也一起查：综合录入（index.html）、返回胶汇总（huisi-fhj.html）、工时核对（workhour.html）
-    const THEME_PAGES = ["admin-v2.html", "console-v2.html", "wms-v2.html", "feedback.html", "index.html", "huisi-fhj.html", "workhour.html", "sys/原料称重管理系统.html"];
+    // 2026-12-17 起换过肤的业务页也一起查：综合录入（index.html）、返回胶汇总（huisi-fhj.html）、工时核对（workhour.html）、原料称重、物料收发存（sys/ 下）
+    const THEME_PAGES = ["admin-v2.html", "console-v2.html", "wms-v2.html", "feedback.html", "index.html", "huisi-fhj.html", "workhour.html", "sys/原料称重管理系统.html", "sys/物料收发存系统.html"];
     for (const f of THEME_PAGES) {
       const n = (fs.readFileSync(path.join(ROOT, f), "utf8").match(/<link rel="stylesheet" href="\/assets\/v2-theme\.css">/g) || []).length;
       if (n === 1) ok(f + " 引用共用主题（一处）"); else fail(f + " 引用共用主题", "找到 " + n + " 处");

@@ -1009,13 +1009,15 @@ function injectShellBridge(html) {
 /* ================= 新版外观页面：界面层模板 + 原页面的引擎（样板，目前只有 /wms-v2） =================
    PAGE 表里带第三项（引擎文件）的路由按这种方式返回。模板里有两个占位注释，各只能出现一次：
      - <!--v2:legacy-style-->（在 <style> 里）：放进引擎文件 <style> 的全部内容，改写选择器后隔离（旧视图、旧弹窗照旧用）；
-     - <!--v2:engine-->（在 body 末尾）：放进引擎文件全部 <script> 块，一个字符不改（含数据块与云同步）。
+     - <!--v2:engine-->（在 body 末尾）：放进引擎文件全部 <script> 块，一个字符不改（含数据块与云同步）；
+       开头标签上带 data-no-compose 的除外 —— 那是引擎页面自己 <head> 里接 V2.0 主题用的两段（外观引导脚本、共用的外观脚本），
+       模板页 <head> 里有同样的一份，拼过来会重复加载、多挂一套监听。
    逻辑因此只有一份：原页面改了计算或录数，新版页面自动跟着变。每次请求都重新读盘，与原页面一样改完刷新即生效。 */
 function composeV2Page(viewFile, engineFile) {
   const view = fs.readFileSync(path.join(__dirname, viewFile), "utf8");
   const src = fs.readFileSync(path.join(__dirname, engineFile), "utf8");
   const css = [...src.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join("\n");
-  const scripts = src.match(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi) || [];
+  const scripts = (src.match(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi) || []).filter((s) => !/^<script\b[^>]*\sdata-no-compose\b/.test(s));
   const parts = { "legacy-style": () => scopeLegacyCss(css), engine: () => scripts.join("\n") };
   // 占位在模板里必须恰好出现一次（注释里也不能提到，否则会被当成占位替换掉）
   for (const name of Object.keys(parts)) {
