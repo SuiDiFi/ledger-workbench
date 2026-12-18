@@ -1,5 +1,6 @@
 // 真浏览器（无头 Edge + 临时配置目录）里复核「意见反馈的提醒宠物」：有待我验收 / 确认的意见时猫冒出来、气泡说得对、点「去看看」落到那一条，
 // 能拖着走、能逗（摸头、戳鼻子、挠下巴、戳尾巴、晃晕），各种「不该冒的时候不冒」。先用管理员账号给测试录入员名下灌几条样例意见，再用录入员账号打开两个工作台。
+// 2026-12-18 起还查右下角的猫头（智能助手的入口，#fcpDock）：点一下打开智能助手、按住能拖走、拖了不算点、位置记在本机、拖不出内容区。
 // 只打本地测试服务。用法：node feedback-pet-check.js <browser.exe> <base> <管理员账号> <管理员密码> <录入员账号> <录入员密码> [截图输出目录]
 // 服务要用 FEEDBACK_THROTTLE_MS=0 启动（ci/browser/run.js 就是这么起的），不然同一个人连着提交会被节流挡住。
 // 「自己按时冒出来」要按真实时间等；其余的检查把猫的动画冻住（LedgerFeedbackPet.debug.freeze），用 debug.step 一毫秒一毫秒推，所以每次结果都一样。
@@ -117,6 +118,13 @@ const geoOk = (g) => {
   const bubIn = bubble.left >= il - tol && bubble.right <= vw - ir + tol && bubble.top >= 56 && bubble.bottom <= vh - ib + tol && bubble.w >= 190;
   return catIn && catIn2 && catIn3 && flush && bubIn && !g.overX;
 };
+// 右下角的猫头（#fcpDock）的位置，对照内容区的边界。鼠标停在它身上时它会往上浮 2 像素，量之前先把鼠标挪开
+const DOCKGEO = `(() => { const d = document.getElementById("fcpDock"); if (!d) return null; const r = d.getBoundingClientRect(), i = window.LedgerFeedbackPetHost.insets(), s = LedgerFeedbackPet.state(), p = document.querySelector("#pane-assistant"), f = p && p.querySelector("iframe");
+  return { on: d.classList.contains("is-on"), dragCls: d.classList.contains("is-drag"), left: r.left, right: r.right, top: r.top, bottom: r.bottom, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight,
+    il: i.left, ir: i.right, ib: i.bottom, it: i.top || 0, pos: s.dockPos, dragging: s.dockDrag, saved: localStorage.getItem("ledger.feedbackPet:" + s.user + ":dock"),
+    assistant: !!(p && p.classList.contains("active") && f && String(f.getAttribute("src") || "").indexOf("/assistant") === 0) }; })()`;
+const dockIn = (g) => g && g.on && g.left >= g.il + 13 && g.right <= g.vw - g.ir - 13 && g.top >= g.it + 13 && g.bottom <= g.vh - g.ib + 1.5;   // 整个在内容区里，四边都至少留 14 像素
+const dockMid = (g) => ({ x: (g.left + g.right) / 2, y: (g.top + g.bottom) / 2 });
 const FEEDBACK_PAGE = `(() => { const f = document.querySelector("#pane-feedback iframe"); if (!f || !f.contentDocument) return null; const d = f.contentDocument; const on = d.querySelector("#tabs button[aria-selected=\\"true\\"]"); const t = d.querySelector(".fb-d-title"); return { src: f.getAttribute("src"), tab: on ? on.textContent.trim() : null, detail: t ? t.textContent.trim() : null, pet: (d.querySelector("#petToggle") || {}).textContent }; })()`;
 const HINT = "摸摸头、拖着我走都行，戳戳鼻子试试", TAPLINE = "喵～点「去看看」就能看到啦。";
 const ACTS = ["tilt", "ear", "slowBlink", "look", "tail", "groom", "knead", "yawn", "stretch"];
@@ -417,6 +425,68 @@ async function pop(A, where) {
     check("「减少动态效果」下也能拖：松手直接落到地上", rm2.drag === false && rm2.mode === "ground" && rm2.y === rm2.h, rm2);
     await A.mouse("mouseMoved", 5, 5);
 
+    /* ================= 猫头（智能助手的入口）：猫没出场时在右下角，挡住东西时按住能拖走（2026-12-18） ================= */
+    const dockAway = async (P) => { await P.mouse("mouseMoved", 5, 5); await sleep(300); };
+    const dockFar = async (P, g, dx, dy) => {           // 从猫头中间按住，往 dx / dy 方向狠拖（拖出内容区的那一截会被拦住）
+      const c = dockMid(g);
+      await P.mouse("mouseMoved", c.x, c.y); await sleep(80); await P.mouse("mousePressed", c.x, c.y);
+      for (let i = 1; i <= 12; i++) { await P.mouse("mouseMoved", c.x + dx * i / 12, c.y + dy * i / 12, 1); await sleep(16); }
+      await P.mouse("mouseReleased", c.x + dx, c.y + dy); await sleep(300); await dockAway(P);
+    };
+    let dockSaved = [14, 14];                          // 在新版里最后拖到的地方：旧版工作台那一段要看到猫头还在这儿
+    await A.ev("LedgerFeedbackPet.hide()"); await sleep(400);
+    await dockAway(A);
+    let dg = await A.ev(DOCKGEO);
+    check("猫头（智能助手的入口）：猫收走后在内容区右下角——离右边、下边各 14 像素，54 × 54", dg && dg.on && dg.dragging === false && Math.abs(dg.right - (dg.vw - dg.ir - 14)) <= 1.5 && Math.abs(dg.bottom - (dg.vh - dg.ib - 14)) <= 1.5 && dg.w === 54 && dg.h === 54, dg);
+    await A.shot("pet-v2-dock");
+    {
+      const c = dockMid(dg);
+      await A.mouse("mouseMoved", c.x, c.y); await sleep(80); await A.mouse("mousePressed", c.x, c.y); await A.mouse("mouseReleased", c.x, c.y); await sleep(3000);
+      const d1 = await A.ev(DOCKGEO);
+      check("点一下猫头：在工作台里打开智能助手，猫头不动", d1 && d1.assistant === true && d1.dragging === false && d1.pos[0] === 14 && d1.pos[1] === 14, d1);
+      await A.ev(`document.querySelector('#railNav .nav-item[data-nav="home"]').click()`); await sleep(1000);
+      await dockAway(A);
+    }
+    {
+      dg = await A.ev(DOCKGEO);
+      const c = dockMid(dg), x0 = dg.pos[0], y0 = dg.pos[1], DX = 522, DY = 431;   // 这一段一共往左上挪这么多（先挪 3 像素，再 20 步）
+      await A.mouse("mouseMoved", c.x, c.y); await sleep(80); await A.mouse("mousePressed", c.x, c.y); await A.mouse("mouseMoved", c.x - 2, c.y - 1, 1); await sleep(80);
+      const d2 = await A.ev(DOCKGEO);
+      check("按住只挪 3 像素：不算拖（位置不动、不是拎起来的样子）", d2 && d2.dragging === false && d2.dragCls === false && d2.pos[0] === x0 && d2.pos[1] === y0, d2);
+      for (let i = 1; i <= 20; i++) { await A.mouse("mouseMoved", c.x - 2 - 26 * i, c.y - 1 - 21.5 * i, 1); await sleep(16); }   // 中间扫过里面的页面
+      const d3 = await A.ev(DOCKGEO);
+      check("按着挪开就是拖：猫头跟着指针走（扫过里面的页面也不丢）、是拎起来的样子", d3 && d3.dragging === true && d3.dragCls === true && Math.abs((d3.left + d3.right) / 2 - (c.x - DX)) <= 2 && Math.abs((d3.top + d3.bottom) / 2 - (c.y - DY)) <= 2, d3 && { pos: d3.pos, dragging: d3.dragging, dragCls: d3.dragCls });
+      await A.shot("pet-v2-dock-drag");
+      await A.mouse("mouseReleased", c.x - DX, c.y - DY); await sleep(400);
+      await dockAway(A);
+      const d4 = await A.ev(DOCKGEO);
+      check("松手：猫头留在松手的地方、没有打开智能助手（拖过不算点）、位置记到本机", d4 && d4.dragging === false && d4.dragCls === false && d4.assistant === false && Math.abs((d4.left + d4.right) / 2 - (c.x - DX)) <= 2 && Math.abs((d4.top + d4.bottom) / 2 - (c.y - DY)) <= 2 && d4.saved === (x0 + DX) + "," + (y0 + DY), d4);
+    }
+    {   // 拖过的猫头每秒对一次范围：第二次拖到一半停住一秒多，不能弹回这次拖之前的位置
+      const c = dockMid(await A.ev(DOCKGEO));
+      await A.mouse("mouseMoved", c.x, c.y); await sleep(80); await A.mouse("mousePressed", c.x, c.y);
+      for (let i = 1; i <= 8; i++) { await A.mouse("mouseMoved", c.x + 12 * i, c.y - 9 * i, 1); await sleep(16); }   // 往右上挪 96 / 72
+      await sleep(1400);
+      const h1 = await A.ev(DOCKGEO);
+      check("再拖、拖到一半停了一秒多：猫头停在指针下（不弹回这次拖之前的位置）", h1 && h1.dragging === true && Math.abs((h1.left + h1.right) / 2 - (c.x + 96)) <= 2 && Math.abs((h1.top + h1.bottom) / 2 - (c.y - 72)) <= 2, h1 && { pos: h1.pos, dragging: h1.dragging });
+      await A.mouse("mouseReleased", c.x + 96, c.y - 72); await sleep(400); await dockAway(A);
+    }
+    await dockFar(A, await A.ev(DOCKGEO), -3000, -3000);
+    const d5 = await A.ev(DOCKGEO);
+    check("往左上角狠拖：贴着内容区的边停住（离导航轨、顶栏各 14 像素，拖不出去）", d5 && dockIn(d5) && Math.abs(d5.left - (d5.il + 14)) <= 1.5 && Math.abs(d5.top - (d5.it + 14)) <= 1.5 && d5.saved === d5.pos[0] + "," + d5.pos[1], d5);
+    await A.shot("pet-v2-dock-corner");
+    {
+      const corner = d5.pos;
+      await A.viewport(1000, 700); await sleep(300);
+      const d6 = await A.ev(DOCKGEO);
+      await A.shot("pet-v2-dock-small");
+      await A.viewport(1440, 900); await sleep(300);
+      const d7 = await A.ev(DOCKGEO);
+      check("拖过去之后窗口变小：猫头先贴着边留在内容区里；窗口变回来，回到拖到的地方（记下的位置没被改掉）", d6 && dockIn(d6) && (d6.pos[0] < corner[0] || d6.pos[1] < corner[1]) && d7 && d7.pos[0] === corner[0] && d7.pos[1] === corner[1] && d7.saved === corner[0] + "," + corner[1], { small: d6 && d6.pos, back: d7 && d7.pos, corner });
+    }
+    await dockFar(A, await A.ev(DOCKGEO), 520, 200);   // 再拖到内容区中间，留给旧版工作台那一段
+    dockSaved = (await A.ev(DOCKGEO)).pos;
+
     /* ================= 旧版工作台 /console-v1（2026-12-17 起冻结保留的备用外壳；提醒猫在这里也要照常工作） ================= */
     const B = await attach(base + "/login");
     for (let i = 0; i < 50 && (await B.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 同上：等标签页真到了登录页
@@ -460,6 +530,24 @@ async function pop(A, where) {
     const fp1 = await B.ev(FEEDBACK_PAGE);
     check("旧版工作台：点「去看看」同样落到「待我验收」的那一条", fp1 && fp1.src === "/feedback?tab=accept&id=" + firstLive && /^待我验收/.test(fp1.tab || "") && fp1.detail === ITEMS[3].title, fp1);
     await B.shot("pet-v1-after-go");
+
+    // 猫头在新版里拖到过的地方，这里一打开就该在那儿（位置记在本机，两个工作台共用）；点一下、拖回右下角、拖不出内容区也都查一遍
+    await B.ev("LedgerFeedbackPet.hide()"); await sleep(400); await dockAway(B);
+    let bg = await B.ev(DOCKGEO);
+    check("旧版工作台：猫头停在上一个工作台里拖到的地方（位置记在本机，换个页面打开还在），整个在自己的内容区里", bg && bg.on && bg.pos[0] === dockSaved[0] && bg.pos[1] === dockSaved[1] && bg.saved === dockSaved.join(",") && dockIn(bg), bg && { pos: bg.pos, saved: bg.saved, expect: dockSaved });
+    {
+      const c = dockMid(bg);
+      await B.mouse("mouseMoved", c.x, c.y); await sleep(80); await B.mouse("mousePressed", c.x, c.y); await B.mouse("mouseReleased", c.x, c.y); await sleep(3000);
+      const b1 = await B.ev(DOCKGEO);
+      check("旧版工作台：点一下猫头同样打开智能助手，猫头不动", b1 && b1.assistant === true && b1.pos[0] === dockSaved[0] && b1.pos[1] === dockSaved[1], b1 && { assistant: b1.assistant, pos: b1.pos });
+    }
+    await dockFar(B, await B.ev(DOCKGEO), 3000, 3000);
+    const bg2 = await B.ev(DOCKGEO);
+    check("拖回右下角：回到默认的位置，本机记下的位置清掉（当它没拖过）", bg2 && bg2.pos[0] === 14 && bg2.pos[1] === 14 && bg2.saved === null && Math.abs(bg2.right - (bg2.vw - bg2.ir - 14)) <= 1.5 && Math.abs(bg2.bottom - (bg2.vh - bg2.ib - 14)) <= 1.5, bg2);
+    await dockFar(B, await B.ev(DOCKGEO), -3000, -3000);
+    const bg3 = await B.ev(DOCKGEO);
+    check("旧版工作台：同样拖不出内容区（贴着左侧栏、标签栏的边停住）", bg3 && dockIn(bg3) && Math.abs(bg3.left - (bg3.il + 14)) <= 1.5 && Math.abs(bg3.top - (bg3.it + 14)) <= 1.5, bg3);
+    await B.ev("LedgerFeedbackPet.debug.dockHome()");   // 收尾：放回右下角，不留给后面的检查
     await B.close();
 
     /* ================= 只剩「还没写确认卡」的意见、待办清零（在新版那个标签页里） ================= */
@@ -483,9 +571,16 @@ async function pop(A, where) {
     for (let i = 0; i < 50 && (await C.ev(`location.pathname`).catch(() => "")) !== "/login"; i++) await sleep(200);   // 同上：等标签页真到了登录页
     await C.viewport(1440, 900);
     check("管理员登录", (await loginIn(C, adminUser, adminPass)) === 200);
+    // 按线上的网速打开（每次请求 150 毫秒延迟、下载 40 KB/秒）：工作台启动时转交的「待办数 = 0」会比猫头建出来先到，猫头要照样自己出来
+    await send("Network.enable", {}, C.sessionId);
+    await send("Network.emulateNetworkConditions", { offline: false, latency: 150, downloadThroughput: 40 * 1024, uploadThroughput: 40 * 1024 }, C.sessionId);
     await C.go(base + "/", 5500);
+    for (let i = 0; i < 60 && !(await C.ev(`!!document.getElementById("fcpDock")`).catch(() => false)); i++) await sleep(250);   // 等猫头建出来（网速慢，要 5 秒上下）
+    await sleep(600);
     const st2 = await C.ev(STATE);
     check("管理员名下没有等处理的意见：不冒、不排时间（管理员自己的待办走左侧栏角标，不归猫管）", st2.counts.wait === 0 && st2.counts.live === 0 && st2.dueIn === null && (await C.ev(`LedgerFeedbackPet.popNow()`)) === false && (await C.ev(`!document.getElementById("fbPet")`)) === true, st2);
+    const cd = await C.ev(DOCKGEO);
+    check("名下没有待办的人：猫头照样在右下角（建出来就定显示与否，不用等猫冒一轮、也不用等 5 分钟后的下一次取数）", cd && cd.on === true && cd.pos[0] === 14 && cd.pos[1] === 14, cd);
     await C.close();
   } finally {
     try { await cleanup(); } catch (e) {}

@@ -1436,7 +1436,7 @@ window.addEventListener("hashchange", () => {
   window.LedgerFeedbackPetHost = {
     open: (u) => openModule(u),                     // 在本工作台里打开意见页（带地址参数）
     feedbackActive: () => activeId === "feedback",  // 正开着的就是意见反馈页：这时候不打扰
-    insets: () => { const f = document.getElementById("frame"), fr = f ? f.getBoundingClientRect() : null, b = fr ? f.clientLeft : 0; const rail = document.querySelector(".rail"), rr = rail ? rail.getBoundingClientRect() : null; return { left: Math.max(fr ? fr.left + b : 0, rr && rr.right > 0 && innerWidth > 820 ? rr.right : 0), right: fr ? innerWidth - fr.right + b : 0, bottom: fr ? innerHeight - fr.bottom + b : 0 }; },   // 内容区的边界：外框有一圈边，猫落在边框里面；靠左的位置从导航轨右边算起（窄屏时导航轨是抽屉，不算）
+    insets: () => { const f = document.getElementById("frame"), fr = f ? f.getBoundingClientRect() : null, b = fr ? f.clientLeft : 0; const rail = document.querySelector(".rail"), rr = rail ? rail.getBoundingClientRect() : null, stg = document.getElementById("stage"), sr = stg ? stg.getBoundingClientRect() : null; return { left: Math.max(fr ? fr.left + b : 0, rr && rr.right > 0 && innerWidth > 820 ? rr.right : 0), right: fr ? innerWidth - fr.right + b : 0, bottom: fr ? innerHeight - fr.bottom + b : 0, top: sr ? sr.top : 0 }; },   // 内容区的边界：外框有一圈边，猫落在边框里面；靠左的位置从导航轨右边算起（窄屏时导航轨是抽屉，不算）；上边从顶栏下面算起（右下角的猫头往上拖，拖不过顶栏）
     lastCount: () => lastFeedbackCount,
   };
 </script>
