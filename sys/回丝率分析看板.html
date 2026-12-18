@@ -1,24 +1,30 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark" data-zcode-design>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>回丝率台账 · 看板与录入（单文件离线版）</title>
+<script>
+/* 被工作台外壳（含嵌套）内嵌时给根节点打标记：页头里的品牌文字藏起来，外壳的面包屑已经有页面名 */
+try{ if(window.self!==window.top && window.top.document.documentElement.hasAttribute('data-ledger-shell')) document.documentElement.classList.add('ph-in-shell'); }catch(e){}
+</script>
+<!-- 共用主题（2026-12-18 换 V2.0 主题时加的）。这是一页深色大屏：<html> 上固定 data-theme="dark"，不引 v2-appearance.js——
+     外观设置切到浅色时别的页面变浅，这页照旧是深色大屏（浅色的页头、按钮压在藏青底上不对）；只换页头、页签、按钮、输入框的版式，见样式表末尾 -->
+<link rel="stylesheet" href="/assets/v2-theme.css">
 <style>
 :root{--bg0:#050c1d;--bg1:#0a1730;--panel:rgba(14,32,64,.74);--line:rgba(70,130,200,.28);
 --cyan:#00e0ff;--blue:#3b9dff;--gold:#ffc247;--orange:#ff8a3d;--danger:#ff5b6b;--ok:#38e0a0;
 --txt:#eaf6ff;--sub:#8fb4d9;--dim:#5d82ae;}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%;overflow-x:hidden;overflow-y:auto;background:#020610;font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:var(--txt)}
+/* 2026-12-18 换 V2.0 主题时把 overflow 只留在 html 上：body 上也写的话 body 自己成了一个滚动容器，页头 / 页签条的 sticky 就不起作用（横向溢出本来就由 .screen 裁掉） */
+html{width:100%;overflow-x:hidden;overflow-y:auto}
+body{width:100%;background:#020610;font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:var(--txt)}
 #wrap{width:100%;margin:0 auto}
 .screen{position:relative;width:100%;min-height:100vh;overflow:hidden;padding-bottom:18px;
 background:radial-gradient(ellipse 70% 40% at 50% -6%,rgba(24,86,160,.38),transparent 70%),linear-gradient(160deg,var(--bg1),var(--bg0) 55%,#04091a)}
 .screen::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,transparent,var(--cyan),var(--blue),transparent)}
-.header{height:96px;display:flex;align-items:center;justify-content:center;position:relative;border-bottom:1px solid var(--line)}
-.header h1{font-size:40px;font-weight:800;letter-spacing:10px;background:linear-gradient(180deg,#fff,#9fdcff);-webkit-background-clip:text;background-clip:text;color:transparent}
-.header .sub{position:absolute;bottom:10px;font-size:13px;color:var(--sub);letter-spacing:3px}
-.header .sub b{color:var(--gold)}
-.clock{position:absolute;right:40px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--sub)}
+/* 2026-12-18 换 V2.0 主题：页头改用共用主题里的 .ph-top（版式在 /assets/v2-theme.css），原来这里居中的大标题样式去掉了；时钟在页头右侧 */
+.clock{font-size:13px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
 /* 「导入 Excel 更新数据」在页签行里、「数据录入」右边：虚线框，和页签区分开 */
 .import-btn{font-family:inherit;font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px;border:1px dashed rgba(0,224,255,.5);background:rgba(0,224,255,.08);color:var(--cyan);cursor:pointer;white-space:nowrap;transition:.2s}
 .import-btn:hover{background:rgba(0,224,255,.2);border-color:rgba(0,224,255,.75)}
@@ -336,7 +342,7 @@ body.png-mode .hs-mask{display:none!important}
 /* ==== 周报 / 月报 汇报页 ==== */
 .rep-wrap{margin:16px 20px 26px}
 .rep-divider{margin:22px 20px 0;border-top:1px dashed rgba(90,150,210,.35);position:relative;text-align:center}
-.rep-divider span{position:relative;top:-11px;background:var(--bg,#081226);padding:0 14px;font-size:12px;color:var(--dim);letter-spacing:1px}
+.rep-divider span{position:relative;top:-11px;background:#081226;padding:0 14px;font-size:12px;color:var(--dim);letter-spacing:1px}
 .rep-page .rep-wrap{margin-top:8px}
 body.png-mode .tabs,body.png-mode .rep-actions,body.png-mode .rep-sel{display:none!important}
 body.png-mode .daysel .lab,body.png-mode .daysel select{display:none!important}   /* 长图里不留「查看日期」下拉，只留月份 */
@@ -397,9 +403,89 @@ body.png-mode .daysel .lab,body.png-mode .daysel select{display:none!important} 
 .rep-table tr.sum td{background:rgba(0,224,255,.07);font-weight:700;color:var(--txt)}
 .rep-table tr.cur td{background:rgba(0,224,255,.1)}
 .rep-empty{padding:26px;text-align:center;font-size:13px;color:var(--dim);border:1px dashed var(--line);border-radius:10px}
+
+/* ==== V2.0 主题（2026-12-18）：只换「操作区」——页头、页签、按钮、输入框换成和其他板块一致的版式 ====
+   面板、图表、表格、数字这些大屏本体的霓虹风格不动（看板的识别就在这上面）。
+   · 这一页固定用主题的深色取值（<head> 里有说明），下面只用主题里的变量；不写 color-mix()——导出长图用的 html2canvas 不认它。
+   · 这页自己的 --line / --blue 跟主题重名：主题的深色段写在 :root[data-theme="dark"] 上，优先级比本页的 :root 高，会把它们盖掉
+     （面板描边会从霓虹蓝变成灰），所以先按原值定回来。本段里要描边一律用 --line-strong，不用 --line。
+   · 只在屏幕上生效：打印 / 存 PDF 走下面 @media print 那套。 */
+@media screen{
+:root[data-theme="dark"]{--line:rgba(70,130,200,.28);--blue:#3b9dff}
+/* 页头、页签条：滚动时停在顶上。.screen 原来是 overflow:hidden（它自己是个滚动容器，里面的 sticky 不起作用），改成 clip：同样裁掉溢出的光晕 */
+.screen{overflow:clip}
+.screen::after{display:none}
+.ecard,.ecard-h,.note-sub{scroll-margin-top:112px}   /* 跳到某个区块时给停在顶上的页头 + 页签条（约 98px）让位 */
+/* 页签：V2 视图条（文字 + 当前项下面一条蓝线）；「导入 Excel」「隐藏菜单」是条右边的胶囊按钮 */
+.tabs.ph-views{margin:0;gap:2px;border-bottom:1px solid var(--line-strong)}
+.tabs .tab,.tabs .tab:hover,.tabs .tab.active{position:relative;height:42px;padding:0 12px;border:0;border-radius:0;background:none;box-shadow:none;font-size:13.5px;font-weight:560;color:var(--ink-muted);transition:color .15s}
+.tabs .tab::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:2px;border-radius:2px;background:transparent;transition:background .2s}
+.tabs .tab:hover{color:var(--ink)}
+.tabs .tab.active{color:var(--ink);font-weight:680}
+.tabs .tab.active::after{background:var(--blue)}
+.import-btn,.tabfold{display:inline-flex;align-items:center;height:30px;margin-left:8px;padding:0 12px;border-radius:999px;border:1px solid var(--line-strong);background:var(--pill-bg);color:var(--ink-muted);font-size:12.5px;font-weight:600;box-shadow:var(--e1),var(--edge);transition:.15s}
+.import-btn:hover,.tabfold:hover{background:var(--pill-bg);color:var(--ink);border-color:rgba(var(--shade),.2)}
+.tabfold{margin-left:auto}
+.tabs.folded .tabs-inner{display:none}
+#tabEntry .entry-wrap{padding-top:14px}
+/* 数据录入页顶上那条（标题 + 保存 / 导出 / 导入 / 清空）：V2 卡片；区块跳转、说明区的按钮：胶囊 */
+.entry-head{background:var(--surface);border-color:var(--line-strong);box-shadow:var(--edge),var(--e1);border-radius:var(--r-md)}
+.entry-head h2{color:var(--ink)}
+.entry-desc{color:var(--ink-soft)}
+.entry-actions .sep{background:var(--line-strong)}
+.entry-jump button{background:var(--pill-bg);border-color:var(--line-strong);color:var(--ink-muted);box-shadow:var(--e1),var(--edge)}
+.entry-jump button:hover{color:var(--ink);border-color:rgba(var(--shade),.2)}
+/* 按钮：一律 V2 胶囊；主操作 = 蓝色实心。「保存当日回丝」「填入」「套用到录入表」「复制」是回丝自己的操作，保留金色（实心 / 淡金底） */
+.btn,.ebtn,.hs-mini,.hs-lnk,.hs-sh button,.hs-sh span,.fold-btn{border-radius:999px;border:1px solid var(--line-strong);background:var(--pill-bg);color:var(--ink-muted);box-shadow:var(--e1),var(--edge)}
+.btn:hover,.ebtn:hover,.hs-mini:hover,.hs-lnk:hover,.hs-sh button:hover{background:var(--pill-bg);color:var(--ink);border-color:rgba(var(--shade),.2)}
+.note-head:hover .fold-btn{color:var(--ink);border-color:rgba(var(--shade),.2)}
+.btn.gray,.ebtn.gray,.entry-actions .ebtn.gray,.entry-savebar .ebtn{color:var(--ink-soft)}
+.ebtn.primary,.ebtn.primary:hover,.entry-savebar .ebtn.primary{background:var(--blue);border-color:transparent;color:var(--on-blue);box-shadow:var(--e-accent);filter:none}
+.ebtn.primary:hover{background:var(--blue-hover);box-shadow:var(--e-accent-hover)}
+.ebtn.gold,.ebtn.gold:hover,.hs-save{background:var(--gold);border-color:transparent;color:#3a1c00;box-shadow:var(--e1)}
+.hs-proc .fill{background:var(--amber-soft);border-color:transparent;color:var(--amber-text);box-shadow:none}
+.hs-proc .fill:hover{background:rgba(255,194,71,.28)}
+.hs-apply{background:var(--amber-soft);border-color:transparent;color:var(--amber-text);box-shadow:none}
+.hs-apply:hover{background:rgba(255,194,71,.26)}
+.rep-note .ncopy{background:var(--amber-soft);border-color:transparent;color:var(--amber-text)}
+.rep-note .ncopy:hover{background:rgba(255,212,121,.24);color:var(--gold)}
+/* 班次切换（半钢 / 全钢 …）：分段控件 */
+.hs-seg{background:var(--groove-bg);border-color:var(--line-strong);border-radius:999px}
+.hs-seg button{color:var(--ink-soft);border-radius:999px}
+.hs-seg button:hover{color:var(--ink)}
+.hs-seg button.on{background:var(--pill-bg);color:var(--ink);box-shadow:var(--e1),var(--edge)}
+.hs-seg button.on.night{background:rgba(255,138,61,.24);color:var(--ink)}
+/* 输入框、下拉框：V2 的凹槽输入。表里的格子描边深一档——空格子要一眼看得出是能填的；
+   「填了数」的金边、「有错」的红边、「只读」的金底是数据状态，照旧（原来那几条优先级更高，盖得住这里） */
+.daysel select,.rep-sel,.emon input[type=month],.hs-bar input,.hs-bar select,.note-grid input{background:var(--input-bg);color:var(--ink);border-color:var(--tick);border-radius:8px;box-shadow:var(--groove-inset)}
+.entry-table input,.hs-table td.q input{background:var(--input-bg);color:var(--ink);border-color:var(--tick-strong);border-radius:6px}
+.daysel select:focus,.rep-sel:focus,.emon input[type=month]:focus,.hs-bar input:focus,.hs-bar select:focus,.note-grid input:focus,.entry-table input:focus,.hs-table td.q input:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+.entry-table input:focus{background:var(--input-bg)}
+.hs-table .hs-nm{color:var(--ink);border-bottom-color:var(--tick-strong)}
+.hs-table .hs-nm:hover{border-bottom-color:var(--ink-faint)}
+.hs-table .hs-nm:focus{border-bottom-color:var(--blue);background:var(--input-bg)}
+.hs-cat:hover{border-color:var(--tick-strong)}
+.hs-cat:focus-visible{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+/* 搬日期弹窗、底部保存条、同步层的启动罩和角标：V2 浮层 */
+.hs-mask{background:var(--overlay)}
+.hs-modal{background:var(--float-bg);border-color:transparent;box-shadow:var(--e3),var(--float-inset);color:var(--ink-muted)}
+.hm-h{color:var(--ink);border-bottom-color:var(--line-strong)}
+.hm-b b{color:var(--ink)}
+.hm-f{border-top-color:var(--line-strong)}
+.hs-modal input[type=date]{background:var(--input-bg)!important;color:var(--ink)!important;border-color:var(--tick)!important}   /* 「搬到哪一天」的日期框是脚本里带行内样式的，只能这样盖 */
+.hm-h .x{color:var(--ink-soft)}
+.hm-h .x:hover{color:var(--ink)}
+.entry-savebar{background:var(--float-bg);border-color:transparent;box-shadow:var(--e3),var(--float-inset)}
+.entry-savebar .msg{color:var(--ink)}
+#__pg_boot_veil{background:var(--overlay)!important}
+div[style*="2147483000"]{border:1px solid var(--line-strong);box-shadow:var(--e2)!important}
+/* 长图：页头照常拍进去，但不停在顶上（拍的是整页，停在顶上会错位）；页签条本来就不拍 */
+body.png-mode .ph-top,body.png-mode .ph-views{position:static}
+@media(max-width:860px){.ecard,.ecard-h,.note-sub{scroll-margin-top:70px}}   /* 窄屏时页签条不停顶（共用主题里的规则），只给页头让位 */
+}
 @media print{
   html,body,.screen{background:#fff!important;color:#111!important}
-  .header,.tabs,.foot,.clock,.rep-actions,.cols,.week-band,.rep-divider,#tabEntry,#paramBox{display:none!important}
+  .ph-top,.tabs,.foot,.clock,.rep-actions,.cols,.week-band,.rep-divider,#tabEntry,#paramBox{display:none!important}
   .rep-head,.rep-sec{background:#fff!important;border-color:#ccc!important;color:#111!important;break-inside:avoid}
   .kpi{background:#f7f9fc!important;border-color:#ccc!important}
   .kpi .kv,.rep-table td,.rep-table td.hl,.rep-sec-head h3{color:#111!important}
@@ -453,11 +539,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
 </head>
 <body>
 <div id="wrap"><div class="screen">
-  <div class="header">
-    <h1>回 丝 率</h1>
-    <div class="clock" id="clock"></div>
-  </div>
-  <div class="tabs" id="tabBar">
+  <!-- 2026-12-18 换 V2.0 主题：页头换成和其他板块同一个版式（品牌方块 + 名称 + 副题，右侧放时钟），样式在共用主题文件里 -->
+  <header class="ph-top" id="pageHead">
+    <div class="ph-brand"><span class="ph-mark" aria-hidden="true">丝</span>
+      <div class="ph-txt"><h1 class="ph-name">回 丝 率</h1><small class="ph-sub">成本 / 当班回丝率看板与数据录入</small></div></div>
+    <div class="ph-acts"><div class="clock" id="clock"></div></div>
+  </header>
+  <div class="tabs ph-views" id="tabBar">
     <div class="tabs-inner">
       <button class="tab active" id="tabBtnDash" onclick="switchTab('dash')">数据看板</button>
       <button class="tab" id="tabBtnEntry" onclick="switchTab('entry')">数据录入</button>
@@ -2456,7 +2544,7 @@ window.PG_SYNC_CFG = {
   /* —— 状态角标（与原版同款） —— */
   var badge = document.createElement('div');
   badge.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:2147483000;font-size:11.5px;'
-    + 'padding:5px 12px;border-radius:20px;background:#eef2f8;color:#5a6474;'
+    + 'padding:5px 12px;border-radius:20px;background:var(--hover-bg);color:var(--ink-muted);'
     + 'box-shadow:0 2px 8px rgba(0,0,0,.14);opacity:.93;cursor:default;user-select:none';
   function setBadge(t, bg, fg) {
     badge.textContent = '\u2601 ' + t;
@@ -2468,7 +2556,7 @@ window.PG_SYNC_CFG = {
     if (offline || pendingKeys.length) {
       var msg = offline ? '服务离线·数据仅存本机' : '有未上传修改·正在重试';
       if (pendingKeys.length) msg += '（' + pendingKeys.length + '项）';
-      setBadge(msg, '#fbeaea', '#a33');
+      setBadge(msg, 'var(--red-soft)', 'var(--red-text)');
       return true;
     }
     return false;
@@ -2481,10 +2569,10 @@ window.PG_SYNC_CFG = {
 
   /* 双击本地文件打开 → 纯本地模式 */
   if (location.protocol === 'file:') {
-    setBadge('本地模式（未连服务器）', '#eef2f8', '#5a6474');
+    setBadge('本地模式（未连服务器）', 'var(--hover-bg)', 'var(--ink-muted)');
     return;
   }
-  if (!KEYS.length) { setBadge('同步未配置', '#eef2f8', '#5a6474'); return; }
+  if (!KEYS.length) { setBadge('同步未配置', 'var(--hover-bg)', 'var(--ink-muted)'); return; }
 
   var st = {};        /* 各键已知云端 ts */
   var lastSeen = {};  /* 各键上次已知本地内容 */
@@ -2527,7 +2615,7 @@ window.PG_SYNC_CFG = {
   function safeReload(msg) {
     /* 关键保护：本地有未推送数据时不刷新，避免 bootPull 用云端旧版覆盖本地新数据 */
     if (hasLocalPending() || offline) {
-      setBadge('⚠ 有本地数据未上传，已暂停自动刷新', '#fbeaea', '#a33');
+      setBadge('⚠ 有本地数据未上传，已暂停自动刷新', 'var(--red-soft)', 'var(--red-text)');
       return;
     }
     try {
@@ -2535,14 +2623,14 @@ window.PG_SYNC_CFG = {
       var wait = 10000 - (Date.now() - t);
       if (wait > 0) {
         /* 刚刷新过：如实显示倒计时并按时重试，避免“刷新中…”一直挂着（限流只是本地时间间隔，用本机时钟即可） */
-        setBadge('云端数据已更新，' + Math.ceil(wait / 1000) + ' 秒后自动刷新…', '#fff1e6', '#c2410c');
+        setBadge('云端数据已更新，' + Math.ceil(wait / 1000) + ' 秒后自动刷新…', 'var(--amber-soft)', 'var(--amber-text)');
         clearTimeout(reloadTimer);
         reloadTimer = setTimeout(function () { reloadTimer = null; safeReload(msg); }, wait + 300);
         return;
       }
       sessionStorage.setItem('pgs_r', String(Date.now()));
     } catch (e) {}
-    if (msg) setBadge('服务器有新数据，正在刷新…', '#fff1e6', '#c2410c');
+    if (msg) setBadge('服务器有新数据，正在刷新…', 'var(--amber-soft)', 'var(--amber-text)');
     setTimeout(function () { location.reload(); }, 500);
   }
 
@@ -2579,7 +2667,7 @@ window.PG_SYNC_CFG = {
           var v = document.createElement('div'); v.id = '__pg_boot_veil';
           v.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:2147483100;background:rgba(248,250,252,.55)';
           v.innerHTML = '<div id="__pg_boot_veil_txt" style="position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);white-space:nowrap;'
-            + 'font:600 13px/1.5 \'Microsoft YaHei\',sans-serif;color:#1e40af;background:#fff;border:1px solid #bfdbfe;border-radius:999px;'
+            + 'font:600 13px/1.5 \'Microsoft YaHei\',sans-serif;color:var(--blue-text);background:var(--surface-solid);border:1px solid var(--line-strong);border-radius:999px;'
             + 'padding:8px 18px;box-shadow:0 6px 20px rgba(15,23,52,.12)">☁ 正在校准云端数据…</div>';
           (document.body || document.documentElement).appendChild(v);
         }
@@ -2606,7 +2694,7 @@ window.PG_SYNC_CFG = {
       new Promise(function (_, rej) { setTimeout(function () { rej(new Error('启动拉取超时')); }, 45000); })
     ]);
     bootVeil.on();
-    setBadge(C.label + ' · 正在校准云端数据…', '#eef2f8', '#5a6474');
+    setBadge(C.label + ' · 正在校准云端数据…', 'var(--hover-bg)', 'var(--ink-muted)');
     p.then(function (j) {
       try { bootApply(j); }
       finally { booted = true; bootVeil.off(); }
@@ -2614,7 +2702,7 @@ window.PG_SYNC_CFG = {
       offline = true;
       booted = true;
       bootVeil.off();
-      setBadge('服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+      setBadge('服务器未响应·数据仅存本机，请勿关闭页面', 'var(--red-soft)', 'var(--red-text)');
     });
   }
   function bootApply(j) {
@@ -2670,9 +2758,9 @@ window.PG_SYNC_CFG = {
       }
     }
     saveSt();
-    if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', '#fff1e6', '#c2410c'); return; }
-    if (changed) { setBadge('已载入云端数据，刷新中…', '#fff1e6', '#c2410c'); safeReload(false); }
-    else setBadge(C.label + ' · 云端已同步', '#e9f7ef', '#0f7a4a');
+    if (rescued) { setBadge('正在上传 ' + rescued + ' 项本地数据…', 'var(--amber-soft)', 'var(--amber-text)'); return; }
+    if (changed) { setBadge('已载入云端数据，刷新中…', 'var(--amber-soft)', 'var(--amber-text)'); safeReload(false); }
+    else setBadge(C.label + ' · 云端已同步', 'var(--lime-soft)', 'var(--leaf-text)');
   }
 
   /* —— 推送一个键 —— */
@@ -2686,12 +2774,12 @@ window.PG_SYNC_CFG = {
       delete dirtyAt[k];
       offline = false;
       saveSt();
-      if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), '#e9f7ef', '#0f7a4a');
+      if (!refreshBadge()) setBadge(C.label + ' · 已同步 ' + new Date(r.ts || now()).toLocaleTimeString('zh-CN', { hour12: false }), 'var(--lime-soft)', 'var(--leaf-text)');
     }).catch(function (e) {
       dirty[k] = true;           /* 上传失败：标记为本地未推送，禁止被云端覆盖 */
       offline = true;
       saveSt();
-      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面（8秒后重试）', '#fbeaea', '#a33');
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面（8秒后重试）', 'var(--red-soft)', 'var(--red-text)');
       setTimeout(function () { push(k); }, 8000);
     });
   }
@@ -2737,7 +2825,7 @@ window.PG_SYNC_CFG = {
     }).catch(function () {
       offline = true;
       busy = false;
-      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面', '#fbeaea', '#a33');
+      setBadge('⚠ 服务器未响应·数据仅存本机，请勿关闭页面', 'var(--red-soft)', 'var(--red-text)');
     });
   }
   setInterval(pullPoll, 30000);

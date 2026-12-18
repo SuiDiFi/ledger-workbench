@@ -279,8 +279,9 @@ function checkComposed(name, viewFile, engineFile, body) {
       ok("GET /assets/v2-theme.css（新版外观共用主题；与仓库文件一致，不缓存）");
     else fail("GET /assets/v2-theme.css", "status " + r.status + " 一致=" + (themeBody === themeDisk));
     // 2026-12-17 起换过肤的业务页也一起查：综合录入（index.html）、返回胶汇总（huisi-fhj.html）、工时核对（workhour.html）、原料称重、物料收发存、产量统计、报废脱节（sys/ 下）；
-    // 2026-12-18 再加考勤二合一（combo.html）和它装的两个页面：考勤统计（kaoqin.html）、岗效报表（sys/ 下）
-    const THEME_PAGES = ["admin-v2.html", "console-v2.html", "wms-v2.html", "feedback.html", "index.html", "huisi-fhj.html", "workhour.html", "combo.html", "kaoqin.html", "sys/原料称重管理系统.html", "sys/物料收发存系统.html", "sys/产量统计系统.html", "sys/半制品报废与脱节系统.html", "sys/半制品岗效报表.html"];
+    // 2026-12-18 再加考勤二合一（combo.html）和它装的两个页面：考勤统计（kaoqin.html）、岗效报表（sys/ 下）；回丝率看板（sys/ 下：深色大屏，
+    // <html> 上固定 data-theme="dark"、不引 v2-appearance.js，只换页头 / 页签 / 按钮 / 输入框）
+    const THEME_PAGES = ["admin-v2.html", "console-v2.html", "wms-v2.html", "feedback.html", "index.html", "huisi-fhj.html", "workhour.html", "combo.html", "kaoqin.html", "sys/原料称重管理系统.html", "sys/物料收发存系统.html", "sys/产量统计系统.html", "sys/半制品报废与脱节系统.html", "sys/半制品岗效报表.html", "sys/回丝率分析看板.html"];
     for (const f of THEME_PAGES) {
       const n = (fs.readFileSync(path.join(ROOT, f), "utf8").match(/<link rel="stylesheet" href="\/assets\/v2-theme\.css">/g) || []).length;
       if (n === 1) ok(f + " 引用共用主题（一处）"); else fail(f + " 引用共用主题", "找到 " + n + " 处");
