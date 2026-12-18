@@ -17,6 +17,8 @@
    2026-12-16 起这只猫也是「智能助手」的入口（用户定：悬浮图标就用这只猫）：猫没出场的时候，内容区右下角一直有一个猫头小按钮，
    点一下在工作台里打开 /assistant（考勤表照片识别）；有识别任务要人处理时带红点数字，正在认的时候外圈转一个小环。
    猫出场提醒的那段时间猫头收起，气泡右上角另有一个同样的入口。见下面「智能助手的入口」。
+   2026-12-18 起猫头能拖（它写死在右下角，会挡住智能助手页里的「确定」按钮）：按住拖到内容区里别的地方，松手就待在那儿，
+   位置记在本机、按账号分开（ledger.feedbackPet:<用户名>:dock）；拖不出内容区（不盖左侧栏 / 顶栏），拖过之后那一下不算点。
 
    能怎么逗它
    · 拖：按住猫拖到内容区任何地方，松手掉到地上弹一下、冒两团灰；拎着来回晃会晕
@@ -27,7 +29,7 @@
    工作台要提供的（window.LedgerFeedbackPetHost，在本脚本之前定义）
    · open(url)           在工作台里打开意见页（带地址参数）
    · feedbackActive()   现在开着的就是意见反馈页
-   · insets()           内容区离窗口左、右、下的距离 { left, right, bottom }（像素）：猫只出现在内容区里
+   · insets()           内容区离窗口上、左、右、下的距离 { top, left, right, bottom }（像素）：猫只出现在内容区里（top 只管猫头往上拖到哪，可以不给）
    · lastCount()        上一次拿到的待办数（本脚本比工作台第一次取数晚到，向它要回来）
    待办数由工作台转交：LedgerFeedbackPet.count(/api/feedback/count 的返回)。
    真要冒出来时再问一次 /api/feedback?scope=mine&status=wait,live 拿标题，并且只算真的等人处理的：「待验收」，和写了需求确认卡的
@@ -75,6 +77,9 @@
   let counts = { wait: 0, live: 0 };              // 工作台转交来的待办数（原样留着，用来比「是不是变多了」）
   let dueAt = 0, timer = 0;
   let dock = null;                                 // 智能助手的入口：内容区右下角的猫头小按钮（见下面「智能助手的入口」）
+  // 猫头拖动。位置一律记成「它的右边、下边离内容区的右边、下边多远」：dockPos = 拖过之后记在本机的位置（没拖过 = null，就是默认的右下角），
+  // dockAt = 现在实际摆的位置（窗口变小的时候会先贴着边，和 dockPos 不一样），dockDrag = 正拖着，dockDragged = 刚拖完（松手后那一下 click 不算点）
+  let dockPos = null, dockAt = null, dockDrag = null, dockDragged = false;
   let showing = false, spot = "", lastSpot = "", shownAt = 0;
   let root = null, unit = null, cat = null, bubble = null, raf = 0, lastT = 0, frozen = false, hovered = false;
   const E = {};                                   // 猫身上各个部位的节点
@@ -117,11 +122,12 @@
     return pick(c.length ? c : all);
   }
   function insets() {
-    const d = { left: 0, right: 0, bottom: 0 };
+    const d = { left: 0, right: 0, bottom: 0, top: 0 };
     try { if (typeof HOST.insets === "function") Object.assign(d, HOST.insets()); } catch (e) {}
     d.left = Math.max(0, Math.min(window.innerWidth - 330, Number(d.left) || 0));
     d.right = Math.max(0, Math.min(window.innerWidth - 330, Number(d.right) || 0));
     d.bottom = Math.max(0, Math.min(window.innerHeight - 330, Number(d.bottom) || 0));
+    d.top = Math.max(0, Math.min(window.innerHeight - 330, Number(d.top) || 0));       // 猫自己不用（它只从下面和两边冒）；猫头往上拖，拖不过顶栏
     return d;
   }
 
@@ -969,7 +975,12 @@
      猫自己没出场的时候，内容区右下角一直有一个小小的猫头按钮：点一下在工作台里打开「智能助手」（考勤表照片识别，以后还有别的）。
      有识别任务要人处理（认不出月份 / 队伍、识别失败）时猫头右上角出红点数字，正在认的时候外圈转一个小环（每分钟看一次 /api/ocr/count）。
      猫冒出来提醒的那段时间猫头收起，气泡右上角另有一个同样的入口。
-     意见页页头的「喵提醒」关掉 = 猫头也不要（左侧栏里还有「智能助手」）。 */
+     意见页页头的「喵提醒」关掉 = 猫头也不要（左侧栏里还有「智能助手」）。
+     猫头能拖（2026-12-18）：它原来写死在右下角，屏幕矮一点就压住智能助手页里问题卡片的「确定」按钮。
+     · 按住挪 5 像素以上就是拖：拖到内容区里别的地方，松手就待在那儿；位置记在本机、按账号分开（…:dock，见上），下次打开还在那里
+     · 拖不出内容区（不盖左侧栏 / 顶栏）；窗口变小了先贴着边，变大回去还回到记下的位置；拖回右下角 = 当它没拖过
+     · 没挪就松手才是点一下；拖完那一下 click 不算点 */
+  const DOCK = 54, DOCK_PAD = 14;                  // 猫头的边长、它离内容区边上至少留的空（默认位置 = 右下角，两边各留这么多）
   function openAssistant() {
     if (typeof HOST.open === "function") HOST.open("/assistant"); else location.href = "/assistant";
   }
@@ -987,6 +998,20 @@
       if (Number(d && d.running) > 0) dock.dataset.run = "1"; else delete dock.dataset.run;
     } catch (e) { /* 取不到就当没有，下一轮再看 */ }
   }
+  function dockRange() {                           // 猫头的右边、下边离内容区的右边、下边最多多远（再远就压到左侧栏、顶栏了）
+    const d = insets();
+    return { rMax: Math.max(DOCK_PAD, window.innerWidth - d.right - d.left - DOCK - DOCK_PAD), bMax: Math.max(DOCK_PAD, window.innerHeight - d.bottom - d.top - DOCK - DOCK_PAD) };
+  }
+  function dockPlace(r, b) {                       // 摆到「右边离内容区右边 r、下边离内容区下边 b」的地方（超出范围就贴着边），实际摆的位置记在 dockAt
+    const g = dockRange();
+    dockAt = { r: clamp(r, DOCK_PAD, g.rMax), b: clamp(b, DOCK_PAD, g.bMax) };
+    dock.style.setProperty("--dr", dockAt.r + "px"); dock.style.setProperty("--db", dockAt.b + "px");
+  }
+  function dockHome() {                            // 回到默认的右下角，并且忘掉拖过的位置
+    dockPos = null;
+    try { localStorage.removeItem(key("dock")); } catch (e) {}
+    if (dock) dockPlace(DOCK_PAD, DOCK_PAD);
+  }
   function buildDock() {
     if (dock) return;
     const st = document.createElement("style");
@@ -997,16 +1022,58 @@
     dock.type = "button";
     dock.className = "fcp-dock";
     dock.id = "fcpDock";
-    dock.title = "智能助手 · 考勤表照片识别";
+    dock.title = "智能助手 · 考勤表照片识别（按住可以拖到别处）";
     dock.setAttribute("aria-label", "智能助手");
     dock.innerHTML = '<svg viewBox="0 0 48 40" aria-hidden="true" focusable="false">' + FACE + '</svg><span class="fcp-dock-badge" aria-hidden="true"></span>';
-    dock.addEventListener("click", openAssistant);
+    const saved = /^(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/.exec(read("dock") || "");   // 上次拖到的地方
+    if (saved) dockPos = { r: Number(saved[1]), b: Number(saved[2]) };
+    // 点一下 = 打开智能助手；按着挪了才是拖。拖着的时候指针事件都被猫头抓着，扫过里面的页面也不丢
+    dock.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      dockDragged = false;
+      dockDrag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, r: dockAt.r, b: dockAt.b, moved: false };
+      try { dock.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    dock.addEventListener("pointermove", (e) => {
+      if (!dockDrag || e.pointerId !== dockDrag.id) return;
+      const dx = e.clientX - dockDrag.sx, dy = e.clientY - dockDrag.sy;
+      if (!dockDrag.moved) {
+        if (Math.hypot(dx, dy) <= 5) return;
+        dockDrag.moved = true; dock.classList.add("is-drag");
+      }
+      dockPlace(dockDrag.r - dx, dockDrag.b - dy);
+    });
+    const dockUp = (e) => {
+      if (!dockDrag || (e && e.pointerId !== dockDrag.id)) return;
+      const d = dockDrag; dockDrag = null;
+      try { dock.releasePointerCapture(d.id); } catch (err) {}
+      dock.classList.remove("is-drag");
+      if (!d.moved) return;                                     // 没挪：这是点一下，照常打开智能助手
+      dockDragged = true;
+      dockPlace(dockAt.r, dockAt.b);                            // 拖的半路上窗口可能变了大小：按现在的范围再摆一下
+      if (Math.round(dockAt.r) === DOCK_PAD && Math.round(dockAt.b) === DOCK_PAD) return dockHome();   // 拖回了右下角
+      dockPos = { r: dockAt.r, b: dockAt.b };                   // 松手的地方记到本机，下次打开还在这里
+      try { localStorage.setItem(key("dock"), Math.round(dockAt.r) + "," + Math.round(dockAt.b)); } catch (err) {}
+    };
+    dock.addEventListener("pointerup", dockUp);
+    dock.addEventListener("pointercancel", dockUp);
+    dock.addEventListener("lostpointercapture", dockUp);        // 没等到松手就抓不住了（猫头被收起来等）：也当放下了
+    dock.addEventListener("click", () => { if (dockDragged) { dockDragged = false; return; } openAssistant(); });
+    window.addEventListener("blur", () => dockUp());
     (document.body || document.documentElement).appendChild(dock);
-    const set = () => { const d = insets(); dock.style.setProperty("--dir", d.right + "px"); dock.style.setProperty("--dib", d.bottom + "px"); };
+    // 内容区的边界变了（窗口大小、导航轨收起 / 展开、标签栏出没）：边界记到猫头上；拖过的位置超出范围的先贴着边，记下的位置不动
+    const set = () => {
+      const d = insets();
+      dock.style.setProperty("--dir", d.right + "px"); dock.style.setProperty("--dib", d.bottom + "px");
+      if (dockDrag) return;                                     // 正拖着（或者刚按住）：位置听指针的，松手时再按新范围摆
+      dockPlace(dockPos ? dockPos.r : DOCK_PAD, dockPos ? dockPos.b : DOCK_PAD);
+    };
     set();
     window.addEventListener("resize", set);
+    setInterval(() => { if (dockPos) set(); }, 1000);           // 窗口大小不变内容区也会变（收起导航轨等），工作台不会告诉这边：拖过的猫头每秒对一次范围。没拖过的只跟右下角走，不用对
     setInterval(dockCount, 60000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) dockCount(); });
+    syncDock();                                                // 建出来就定一次显示与否。工作台启动时转交的「待办数 = 0」往往比这里先到（那时猫头还没建，收不到）；不定的话名下没有待办的人要等切一次标签页、或 5 分钟后的下一次取数才看得见猫头
     dockCount();
   }
 
@@ -1031,6 +1098,7 @@
       // 画布坐标（猫的图是 200 × 182）换成页面上的点；tail = 尾巴中段的点
       point: (ux, uy) => { const r = cat.getBoundingClientRect(); return { x: r.left + (V.flip ? 200 - ux : ux) / 200 * r.width, y: r.top + uy / 182 * r.height }; },
       tailPoint: () => { const q = S.tailPts[4] || [184, 120], r = cat.getBoundingClientRect(); return { x: r.left + (V.flip ? 200 - q[0] : q[0]) / 200 * r.width, y: r.top + q[1] / 182 * r.height }; },
+      dockHome: () => dockHome(),                              // 猫头回到默认的右下角，忘掉拖过的位置（检查脚本用）
     },
     state: () => ({
       user, counts, showing, spot, dueIn: timer ? Math.max(0, dueAt - Date.now()) : null, off: read("off") === "1", dayOff: read("day") === today(),
@@ -1043,6 +1111,7 @@
       gx: +S.gx.x.toFixed(2), gy: +S.gy.x.toFixed(2), face: +S.face.x.toFixed(2), blink: +S.blinkVal.toFixed(2), blinks: S.blinks, bside: root ? root.dataset.bside : null,
       line: root ? bubble.querySelector(".fcp-line").textContent : "",
       dock: !!(dock && dock.classList.contains("is-on")), dockAttn: !!(dock && dock.dataset.attn), dockRun: !!(dock && dock.dataset.run),
+      dockPos: dockAt ? [Math.round(dockAt.r), Math.round(dockAt.b)] : null, dockDrag: !!(dockDrag && dockDrag.moved), dockMoved: !!dockPos,
     }),
   };
   if (typeof HOST.lastCount === "function") { const r = HOST.lastCount(); if (r) count(r); }
@@ -1090,7 +1159,7 @@
   .fcp-bubble{transition:opacity .16s ease}
 }`;
 
-  /* ---------- 右下角的猫头（智能助手的入口）和小气泡角上的那一个：同一张猫脸 ---------- */
+  /* ---------- 右下角的猫头（智能助手的入口，能拖）和小气泡角上的那一个：同一张猫脸 ---------- */
   const FACE =
     '<g class="fcp-dock-ear fcp-dock-ear-l"><path d="M9 19 L4 2 L20 10 Z" fill="#343b52"/><path d="M10.5 15.5 L8 6.5 L15.5 10.5 Z" fill="#f58aa8"/></g>' +
     '<g class="fcp-dock-ear fcp-dock-ear-r"><path d="M39 19 L44 2 L28 10 Z" fill="#343b52"/><path d="M37.5 15.5 L40 6.5 L32.5 10.5 Z" fill="#f58aa8"/></g>' +
@@ -1102,10 +1171,11 @@
     '<path d="M22.4 31.2 L25.6 31.2 L24 33.2 Z" fill="#ffa3bf"/>' +
     '<path d="M24 33.2 C24 35.6 22 36.6 20.4 35.4 M24 33.2 C24 35.6 26 36.6 27.6 35.4" fill="none" stroke="#0b0c10" stroke-width="1.2" stroke-linecap="round"/>';
   const DOCK_CSS = `
-.fcp-dock{position:fixed;right:calc(var(--dir,0px) + 14px);bottom:calc(var(--dib,0px) + 14px);z-index:29;display:none;align-items:center;justify-content:center;width:54px;height:54px;padding:0;border-radius:50%;border:1px solid rgba(20,28,50,.13);background:rgba(255,255,255,.86);box-shadow:0 6px 18px rgba(15,23,42,.16);cursor:pointer;color:inherit;font:inherit;-webkit-tap-highlight-color:transparent;transition:transform .18s ease,box-shadow .18s ease}
+.fcp-dock{position:fixed;right:calc(var(--dir,0px) + var(--dr,14px));bottom:calc(var(--dib,0px) + var(--db,14px));z-index:29;display:none;align-items:center;justify-content:center;width:54px;height:54px;padding:0;border-radius:50%;border:1px solid rgba(20,28,50,.13);background:rgba(255,255,255,.86);box-shadow:0 6px 18px rgba(15,23,42,.16);cursor:grab;color:inherit;font:inherit;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;transition:transform .18s ease,box-shadow .18s ease}
 .fcp-dock.is-on{display:flex}
 .fcp-dock:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(15,23,42,.22)}
 .fcp-dock:active{transform:scale(.94)}
+.fcp-dock.is-drag{cursor:grabbing;transform:scale(1.06);box-shadow:0 12px 28px rgba(15,23,42,.28)}   /* 拖着的时候：拎起来的样子（写在 :hover / :active 后面才盖得住） */
 .fcp-dock:focus-visible{outline:2px solid #2563eb;outline-offset:3px}
 .fcp-dock svg{display:block;width:38px;height:32px;overflow:visible}
 .fcp-dock-ear{transform-box:fill-box;transition:transform .22s cubic-bezier(.3,1.6,.5,1)}
@@ -1123,6 +1193,7 @@
 [data-theme="dark"] .fcp-dock{background:rgba(36,40,56,.86);border-color:rgba(255,255,255,.16)}
 [data-theme="dark"] .fcp-dock-badge{box-shadow:0 0 0 2px #242838}
 @media (prefers-reduced-motion:reduce){
+  .fcp-dock{transition:none}
   .fcp-dock-lid{animation:none}
   .fcp-dock[data-run]::after{animation-duration:4s}
 }`;
