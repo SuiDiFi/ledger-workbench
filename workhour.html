@@ -1094,7 +1094,7 @@ function renderDetail(){
   }
   if(DTYPE==='all'||DTYPE==='issue'){
     const nFix=M.issues.filter(i=>i.t==='namefix').length;
-    h+='<div class="sec">数据待核实<span class="meta">只标记，不自动改；占位行、不像姓名的不计入人数，重复行按 1 条计，同日双班按 24h 计'+(nFix?'；<button type="button" class="btn sm ghost" data-act="showFix">'+(SHOW_FIX?'收起':'查看')+'已按考勤名单校准的 '+nFix+' 种写法</button>':'')+'</span></div>';
+    h+='<div class="sec">数据待核实<span class="meta">只标记，不自动改；占位行、不像姓名的不计入人数，重复行按 1 条计，同日双班（同一天白班、夜班的名单里都有这个人）按 24h 计'+(nFix?'；<button type="button" class="btn sm ghost" data-act="showFix">'+(SHOW_FIX?'收起':'查看')+'已按考勤名单校准的 '+nFix+' 种写法</button>':'')+'</span></div>';
     h+=iss.length?'<div class="wrap mid"><table class="exp"><thead><tr><th>类型</th><th>日期</th><th class="nm">姓名</th><th>工序 / 班次</th><th>说明</th></tr></thead><tbody>'
       +iss.map(i=>{
         let act='';
@@ -1113,7 +1113,7 @@ function renderDetail(){
 function issueText(i){
   if(i.t==='placeholder')return '「'+esc(i.n)+'」不是人名，是名单里的机台状态标记，已从人数和工时中剔除';
   if(i.t==='dup')return '同一人同一班次出现多条记录，按 1 条计';
-  if(i.t==='double')return '同一天 '+esc((i.shifts||[]).join(' 和 '))+' 都有记录，按 '+int((i.shifts||[]).reduce((s,x)=>s+hoursOf(x),0))+'h 计，请核实是双班还是录入重复';
+  if(i.t==='double')return '同一天'+esc((i.shifts||[]).join('和'))+'的名单里都有这个人（人员考勤矩阵里显示「双」）：可能是连着上了两个班，也可能是名单报重了（比如换班那天两个班的名单都写了他）。工时先按 '+int((i.shifts||[]).reduce((s,x)=>s+hoursOf(x),0))+'h 计；确定是报重的话，管理员到「超工时明细 › 每日出勤名单」里点这个名字删掉多的那条';
   if(i.t==='variant')return '「'+esc(i.n)+'」和「'+esc(i.n2)+'」只差一个字且从未同一天出现，可能是同一个人写错了；确认是同一个人的，点下面的按钮更正（以前记下的也一起改）';
   return issueText2(i);
 }
@@ -1512,6 +1512,8 @@ function renderControl(){
   }).sort((b,c)=>STATE_RANK[c.state]-STATE_RANK[b.state]||(c.pending-b.pending)||c.streak-b.streak||pRank(b.proc)-pRank(c.proc)||b.name.localeCompare(c.name,'zh'));
   const cnt={all:0,pending:0,remind:0,rest:0,limit:0,handled:0};
   h+='<div class="sec">人员考勤矩阵<span class="meta">'+list.length+' 人 · 单元格里的数字是连班第几天 · 连续出勤天数按数据截止日往前数，不受筛选范围影响</span></div>';
+  // 意见 #28（2026-12-19）：领导看不懂格子里的「双」和右上角的数字——标题下面加一行图例，记号和矩阵里用的是同一套样式
+  h+='<div class="note" id="mxLegend" style="display:block;line-height:2.1"><b>图例</b>　<span class="chip d">白</span> 当天上白班　<span class="chip n">夜</span> 当天上夜班　<span class="chip x">双</span> 同一天白班和夜班的名单里都有这个人（可能是连着上了两个班，也可能是名单报重了；工时按两个班一起算，请到「数据待核实」的「同日双班」里核对）　<span class="rest">休</span> 当天名单里没有这个人　右上角的数字 = 这一轮连续出勤第几天，第 '+(S.restDay+1)+' 天起标红 = 超限上班</div>';
   h+='<div class="chips">'+[['all','全部'],['pending','待处理'],['remind','提醒'],['rest','待安排休息'],['limit','超限上班'],['handled','已处理']].map(c=>'<button type="button" class="'+(CFILT===c[0]?'on':'')+'" data-act="cfilt" data-v="'+c[0]+'">'+c[1]+'</button>').join('')
     +'<span class="spacer"></span><label class="muted" style="display:flex;align-items:center;gap:4px">连续天数 ≥ <input type="number" id="minStreak" min="0" max="31" value="'+(F.minStreak||0)+'" onchange="F.minStreak=+this.value||0;renderControl()" style="width:56px;padding:3px 5px;border:1px solid var(--line-strong);border-radius:6px;font-size:13px;font-family:inherit"></label></div>';
   if(!list.length)return void(pane.innerHTML=h+'<div class="box empty">没有符合条件的人员</div>');
@@ -1527,7 +1529,7 @@ function renderControl(){
       const shifts=[...new Set(recs.map(r=>r.s))];
       const n=p.streak&&d>=p.start?diffDays(p.start,d)+1:0;
       const lim=n>=S.restDay+1;
-      const title=d+' '+weekday(d)+'：'+recs.map(r=>r.s+' · '+r.p+(r.m?' · '+r.m:'')+(r.r?' · '+r.r:'')).join('\n');
+      const title=(shifts.length>1?'双：同一天白班和夜班的名单里都有这个人（可能是连着上了两个班，也可能是名单报重了）\n':'')+d+' '+weekday(d)+'：'+recs.map(r=>r.s+' · '+r.p+(r.m?' · '+r.m:'')+(r.r?' · '+r.r:'')).join('\n')+(n?'\n连续出勤第 '+n+' 天'+(lim?'（超限上班）':''):'');
       t+='<td title="'+esc(title)+'"><span class="chip '+(shifts.length>1?'x'+(lim?' lim':''):(shifts[0]==='白班'?'d':'n')+(lim?' lim':''))+'">'+(shifts.length>1?'双':esc(shifts[0].slice(0,1)))+(n?'<sup>'+n+'</sup>':'')+'</span></td>';
     }
     t+='<td>'+p.days.filter(d=>d>=from&&d<=to).length+'</td><td class="stk '+p.state+'">'+streakText(p)+'</td><td>'+p.weekDays+'</td><td>'+p.monthDays+'</td><td>'+int(p.hours)+'</td><td>'+stateCell(p)+'</td><td>'+actionCell(p)+'</td></tr>';
