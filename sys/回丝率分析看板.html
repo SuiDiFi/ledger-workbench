@@ -479,6 +479,8 @@ body.png-mode .daysel .lab,body.png-mode .daysel select{display:none!important} 
 .entry-savebar .msg{color:var(--ink)}
 #__pg_boot_veil{background:var(--overlay)!important}
 div[style*="2147483000"]{border:1px solid var(--line-strong);box-shadow:var(--e2)!important}
+/* 意见 #26（2026-12-19）：这页是看板，页头上的名字嵌在工作台里时也要留着——共用主题默认把 .ph-txt 藏起来（外壳面包屑只有简称「回丝率看板」），这里按看板全称显示 */
+html.ph-in-shell #pageHead .ph-txt{display:flex}
 /* 长图：页头照常拍进去，但不停在顶上（拍的是整页，停在顶上会错位）；页签条本来就不拍 */
 body.png-mode .ph-top,body.png-mode .ph-views{position:static}
 @media(max-width:860px){.ecard,.ecard-h,.note-sub{scroll-margin-top:70px}}   /* 窄屏时页签条不停顶（共用主题里的规则），只给页头让位 */
@@ -542,7 +544,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   <!-- 2026-12-18 换 V2.0 主题：页头换成和其他板块同一个版式（品牌方块 + 名称 + 副题，右侧放时钟），样式在共用主题文件里 -->
   <header class="ph-top" id="pageHead">
     <div class="ph-brand"><span class="ph-mark" aria-hidden="true">丝</span>
-      <div class="ph-txt"><h1 class="ph-name">回 丝 率</h1><small class="ph-sub">成本 / 当班回丝率看板与数据录入</small></div></div>
+      <div class="ph-txt"><h1 class="ph-name">半制品车间压出工序回丝率看板</h1><small class="ph-sub">成本 / 当班回丝率看板与数据录入</small></div></div>
     <div class="ph-acts"><div class="clock" id="clock"></div></div>
   </header>
   <div class="tabs ph-views" id="tabBar">
