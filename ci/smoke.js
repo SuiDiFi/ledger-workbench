@@ -2350,6 +2350,14 @@ function checkComposed(name, viewFile, engineFile, body) {
         if (Object.values(pT).every(Boolean)) ok("表尾一行写着「值班长」：按称呼跳过、不写成人（其余 2 人照常）；存疑的候选里带了一句不是记号的话：去掉它、整张表照常写入（不再被「候选值不能超过 8 个字」拦下）；候选整理、称呼判断两个纯函数");
         else fail("扫描件识别 称呼行 / 长候选", JSON.stringify({ pT, sT: sT && { s: sT.state, e: sT.error, ppl: sT.people }, sL: sL && { s: sL.state, e: sL.error, r: sL.result }, rvL: JSON.stringify(rvL).slice(0, 400), yL }).slice(0, 1400));
       }
+      // 「测一下」从回答里取记号：提问里要 JSON（阿里要求、天翼不然答空的 {}），回答 {"code":"Y1"} 取出 Y1；空的 {} 算没认出；不按格式答的按纯文本
+      {
+        const ocrFx = require(path.join(ROOT, "lib", "ocr.js")), pa = ocrFx.probeAnswer, src = fs.readFileSync(path.join(ROOT, "lib", "ocr.js"), "utf8");
+        const pP = [pa('{"code":"Y1"}') === "Y1", pa('{\n  "code": "Y3"\n}') === "Y3", pa("```json\n{\"code\":\"Y1\"}\n```") === "Y1", pa("{}") === "", pa("{ }") === "", pa("") === "", pa(null) === "", pa("Y1") === "Y1", pa("记号是 Y3") === "记号是Y3"]
+          .every(Boolean) && /只把记号本身填进 JSON/.test(src) && /const got = probeAnswer\(say\)/.test(src);
+        if (pP) ok("识别接口「测一下」：提问里明确要 JSON，从回答里取出记号再给页面比（空的 {} 算没认出；不按格式答的按纯文本）");
+        else fail("识别接口 测一下 取记号", JSON.stringify([pa('{"code":"Y1"}'), pa("{}"), pa("Y1"), pa("记号是 Y3")]));
+      }
       // 识别接口的后台设置：只有管理员能改；key 加密存盘、接口只回头尾几个字符；key 不像 key、主识别选到没配 key 的那家都拦下；改了马上生效
       {
         const post = (body, h) => opost("/api/ocr/settings", body, h);
