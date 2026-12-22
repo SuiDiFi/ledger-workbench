@@ -659,17 +659,19 @@ body.wv-legacy-view .wv-legacy-tag { display: inline-flex; }
     const rows = Array.from(map.values()).sort((a, b) => jlCatRank(a.p) - jlCatRank(b.p) || b.en - a.en || String(a.p).localeCompare(String(b.p), "zh"));
     const total = rows.reduce((a, g) => a + g.en, 0);
     const maxEn = rows.reduce((a, g) => Math.max(a, g.en), 0);
-    let html = `<table class="wv-tbl"><thead><tr><th class="idx">#</th><th style="width:16%">类别</th><th class="n" style="width:9%">胶种数</th><th class="n" style="width:12%">进仓数（吨）</th><th style="width:24%">各类别进仓占比</th><th class="n" style="width:11%">计划量</th><th class="n" style="width:14%">差异（进仓−计划）</th></tr></thead><tbody>`;
+    /* 意见 #30：加使用量、以及使用量和进仓数的对比（差异 = 进仓 − 使用：正 = 进得比用得多，负 = 用得比进得多），看计划报得准不准 */
+    let html = `<table class="wv-tbl"><thead><tr><th class="idx">#</th><th style="width:13%">类别</th><th class="n" style="width:7%">胶种数</th><th class="n" style="width:11%">进仓数（吨）</th><th class="n" style="width:11%">使用量（吨）</th><th class="n" style="width:13%" title="差异 ＝ 进仓数 − 使用量。正数＝进得比用得多（有结余），负数＝用得比进得多（计划可能报少了）">差异（进仓−使用）</th><th style="width:15%">各类别进仓占比</th><th class="n" style="width:10%">计划量</th><th class="n" style="width:12%">差异（进仓−计划）</th></tr></thead><tbody>`;
     rows.forEach((g, i) => {
       const pc = total > 0 ? g.en / total * 100 : 0;
       const w = maxEn > 0 ? g.en / maxEn * 100 : 0;
       html += `<tr><td class="idx">${i + 1}</td><td class="cat">${esc(g.p) || "—"}</td><td class="n muted">${g.cnt}</td>
         <td class="n wv-cat" data-jlcat="${esc(g.p || "")}" tabindex="0" role="button" title="点开看「${esc(g.p || "未分类")}」各胶种进仓明细">${n2(jlRound(g.en), 3)}</td>
+        <td class="n">${n2(jlRound(g.us), 3)}</td>${dfCell(jlRound(g.en - g.us))}
         <td><div class="wv-barcell"><div class="wv-bar"><i style="width:${(w || 0).toFixed(1)}%"></i></div><span class="wv-pct${pc >= 20 ? " is-big" : ""}">${n2(pc, 1)}%</span></div></td>
         <td class="n">${n2(jlRound(g.pl), 3)}</td>${dfCell(jlRound(g.en - g.pl))}</tr>`;
     });
     const t = jlTot(arr);
-    html += `<tr class="wv-gtot"><td colspan="2">合计 · ${rows.length} 个类别</td><td class="n">${arr.length}</td><td class="n">${n2(jlRound(total), 3)}</td><td class="muted">占全部进仓 100%</td><td class="n">${n2(jlRound(t.pl), 3)}</td>${dfCell(jlRound(t.en - t.pl))}</tr></tbody></table>`;
+    html += `<tr class="wv-gtot"><td colspan="2">合计 · ${rows.length} 个类别</td><td class="n">${arr.length}</td><td class="n">${n2(jlRound(total), 3)}</td><td class="n">${n2(jlRound(t.us), 3)}</td>${dfCell(jlRound(t.en - t.us))}<td class="muted">占全部进仓 100%</td><td class="n">${n2(jlRound(t.pl), 3)}</td>${dfCell(jlRound(t.en - t.pl))}</tr></tbody></table>`;
     return html;
   }
 
@@ -685,18 +687,20 @@ body.wv-legacy-view .wv-legacy-tag { display: inline-flex; }
     });
     groups.sort((a, b) => jlCatRank(a.p) - jlCatRank(b.p));   // 类别按固定顺序；同一类别里的胶种保持原来的顺序
     const maxEn = arr.reduce((a, r) => Math.max(a, r.en || 0), 0);
-    let html = `<table class="wv-tbl"><thead><tr><th style="width:16%">类别</th><th style="width:34%">胶名</th><th class="n" style="width:14%">进仓数（吨）</th><th style="width:36%">占比（占全部进仓）</th></tr></thead><tbody>`;
+    /* 意见 #30：胶种明细同样带使用量与「进仓−使用」差异，跟按类别汇总对得上 */
+    let html = `<table class="wv-tbl"><thead><tr><th style="width:13%">类别</th><th style="width:26%">胶名</th><th class="n" style="width:12%">进仓数（吨）</th><th class="n" style="width:12%">使用量（吨）</th><th class="n" style="width:13%">差异（进仓−使用）</th><th style="width:24%">占比（占全部进仓）</th></tr></thead><tbody>`;
     groups.forEach((g) => {
       g.rows.forEach((r) => {
         const pc = total > 0 ? (r.en || 0) / total * 100 : 0;
         const w = maxEn > 0 ? (r.en || 0) / maxEn * 100 : 0;
-        html += `<tr><td class="cat">${esc(g.p) || "—"}</td><td>${esc(r.n)}</td><td class="n wv-en">${n2(r.en || 0, 3)}</td>
+        html += `<tr><td class="cat">${esc(g.p) || "—"}</td><td>${esc(r.n)}</td><td class="n wv-en">${n2(r.en || 0, 3)}</td><td class="n">${n2(r.us || 0, 3)}</td>${dfCell(jlRound((r.en || 0) - (r.us || 0)))}
           <td><div class="wv-barcell"><div class="wv-bar"><i style="width:${(w || 0).toFixed(1)}%"></i></div><span class="wv-pct${pc >= 20 ? " is-big" : ""}">${n2(pc, 1)}%</span></div></td></tr>`;
       });
-      const s = g.rows.reduce((a, r) => a + (r.en || 0), 0);
-      html += `<tr class="wv-gsub"><td>${esc(g.p) || "—"} 小计</td><td>${g.rows.length} 个胶种</td><td class="n">${n2(jlRound(s), 3)}</td><td class="n">${total > 0 ? n2(s / total * 100, 1) : 0}%</td></tr>`;
+      const s = g.rows.reduce((a, r) => { a.en += r.en || 0; a.us += r.us || 0; return a; }, { en: 0, us: 0 });
+      html += `<tr class="wv-gsub"><td>${esc(g.p) || "—"} 小计</td><td>${g.rows.length} 个胶种</td><td class="n">${n2(jlRound(s.en), 3)}</td><td class="n">${n2(jlRound(s.us), 3)}</td>${dfCell(jlRound(s.en - s.us))}<td class="n">${total > 0 ? n2(s.en / total * 100, 1) : 0}%</td></tr>`;
     });
-    html += `<tr class="wv-gtot"><td>合计</td><td>${arr.length} 个胶种</td><td class="n">${n2(jlRound(total), 3)}</td><td class="n">100%</td></tr></tbody></table>`;
+    const tu = arr.reduce((a, r) => a + (r.us || 0), 0);
+    html += `<tr class="wv-gtot"><td>合计</td><td>${arr.length} 个胶种</td><td class="n">${n2(jlRound(total), 3)}</td><td class="n">${n2(jlRound(tu), 3)}</td>${dfCell(jlRound(total - tu))}<td class="n">100%</td></tr></tbody></table>`;
     return html;
   }
 
@@ -777,7 +781,7 @@ body.wv-legacy-view .wv-legacy-tag { display: inline-flex; }
       jbody = agg.arr.length ? boardDiffTable(agg.arr) : emptyBox;
     } else {
       JLU.lastArr = agg.arr;
-      jsummary = `<b>${procN}</b> 个类别 · 进仓合计 <b>${n2(jlRound(t.en), 3)}</b> 吨${t.en > 0 ? "" : "（无进仓数据）"}<span class="wv-seg wv-groove" style="margin-left:10px">
+      jsummary = `<b>${procN}</b> 个类别 · 进仓合计 <b>${n2(jlRound(t.en), 3)}</b> 吨 · 使用合计 <b>${n2(jlRound(t.us), 3)}</b> 吨${t.en > 0 ? "" : "（无进仓数据）"}<span class="wv-seg wv-groove" style="margin-left:10px">
         <button type="button" class="${JLU.sub !== "detail" ? "on" : ""}" data-jl-sub="sum" title="每个类别一行，看总量与占比">按类别汇总</button>
         <button type="button" class="${JLU.sub === "detail" ? "on" : ""}" data-jl-sub="detail" title="展开到类别内每个胶种">胶种明细</button></span>`;
       jbody = agg.arr.length ? (JLU.sub === "detail" ? boardUseTable(agg.arr) : boardProcTable(agg.arr)) : emptyBox;
@@ -874,15 +878,16 @@ body.wv-legacy-view .wv-legacy-tag { display: inline-flex; }
     if (!rows.length) { toast("这个类别当前区间没有胶种数据"); return; }
     const tot = rows.reduce((a, r) => a + (r.en || 0), 0);
     const totPl = rows.reduce((a, r) => a + (r.pl || 0), 0);
-    const body = `<table class="wv-tbl"><thead><tr><th class="idx">#</th><th>胶名</th><th class="n" style="width:16%">进仓数（吨）</th><th style="width:30%">占本类比</th><th class="n" style="width:14%">计划量</th><th class="n" style="width:16%">差异（进仓−计划）</th></tr></thead><tbody>` +
+    const totUs = rows.reduce((a, r) => a + (r.us || 0), 0);
+    const body = `<table class="wv-tbl"><thead><tr><th class="idx">#</th><th>胶名</th><th class="n" style="width:14%">进仓数（吨）</th><th class="n" style="width:14%">使用量（吨）</th><th style="width:24%">占本类比</th><th class="n" style="width:12%">计划量</th><th class="n" style="width:14%">差异（进仓−计划）</th></tr></thead><tbody>` +
       rows.map((r, i) => {
         const en = r.en || 0, pl = r.pl || 0;
         const pc = tot > 0 ? en / tot * 100 : 0;
-        return `<tr><td class="idx">${i + 1}</td><td>${esc(r.n)}</td><td class="n wv-en">${n2(jlRound(en), 3)}</td>
+        return `<tr><td class="idx">${i + 1}</td><td>${esc(r.n)}</td><td class="n wv-en">${n2(jlRound(en), 3)}</td><td class="n">${n2(r.us || 0, 3)}</td>
           <td><div class="wv-barcell"><div class="wv-bar"><i style="width:${pc.toFixed(1)}%"></i></div><span class="wv-pct${pc >= 20 ? " is-big" : ""}">${n2(pc, 1)}%</span></div></td>
           <td class="n">${n2(jlRound(pl), 3)}</td>${dfCell(jlRound(en - pl))}</tr>`;
       }).join("") +
-      `<tr class="wv-gtot"><td colspan="2">合计 · ${rows.length} 个胶种</td><td class="n">${n2(jlRound(tot), 3)}</td><td class="muted">占本类 100%</td><td class="n">${n2(jlRound(totPl), 3)}</td>${dfCell(jlRound(tot - totPl))}</tr></tbody></table>`;
+      `<tr class="wv-gtot"><td colspan="2">合计 · ${rows.length} 个胶种</td><td class="n">${n2(jlRound(tot), 3)}</td><td class="n">${n2(jlRound(totUs), 3)}</td><td class="muted">占本类 100%</td><td class="n">${n2(jlRound(totPl), 3)}</td>${dfCell(jlRound(tot - totPl))}</tr></tbody></table>`;
     wvModal((cat || "未分类") + " · 各胶种进仓明细", body);
   };
   // 汇总表里可点的进仓数：键盘也能打开
