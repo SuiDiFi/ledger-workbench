@@ -95,6 +95,10 @@ try{ if(window.self!==window.top && window.top.document.documentElement.hasAttri
   .chips button{padding:4px 12px;border-radius:12px;border:1px solid var(--line-strong);background:var(--pill-bg);cursor:pointer;font-size:12.5px;font-family:inherit;color:var(--ink-muted)}
   .chips button.on{background:var(--blue);color:var(--on-blue);border-color:transparent}
   .chips .spacer{flex:1}
+  /* 搜索框下的人员下拉（意见 #29）：一行一个人，姓名 + 出勤概况 */
+  .qitem{display:flex;gap:10px;align-items:baseline;width:100%;border:none;background:none;padding:7px 10px;cursor:pointer;text-align:left;font:inherit;font-size:12.5px;color:var(--ink)}
+  .qitem:hover{background:var(--hover-bg)}
+  .qitem b{font-size:13px;white-space:nowrap}
   .sec{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:14px 0 8px;font-size:14px;font-weight:600}
   .sec:first-child{margin-top:0}
   .wrap{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);box-shadow:var(--e1),var(--edge);overflow:auto}
@@ -223,7 +227,7 @@ try{ if(window.self!==window.top && window.top.document.documentElement.hasAttri
 <body>
 <header class="ph-top">
   <div class="ph-brand"><span class="ph-mark" aria-hidden="true">工</span>
-    <div class="ph-txt"><span class="ph-name">工时核对 · 加班管控</span><small class="ph-sub">标准工时核对 · 超工时明细 · 加班管控</small></div></div>
+    <div class="ph-txt"><span class="ph-name">工时核对 · 加班管控</span><small class="ph-sub">标准工时核对 · 超工时明细 · 定岗出勤汇总 · 加班管控</small></div></div>
   <div class="ph-acts"><span class="meta" id="gen"></span>
     <button type="button" class="wv-btn" onclick="openSettings()">口径设置</button>
     <button type="button" class="wv-btn" onclick="exportCurrent()">导出</button>
@@ -233,6 +237,7 @@ try{ if(window.self!==window.top && window.top.document.documentElement.hasAttri
   <nav id="nav">
     <button type="button" data-v="kpi" onclick="show('kpi')"><span>标准工时核对</span></button>
     <button type="button" data-v="detail" onclick="show('detail')"><span>超工时明细</span> <span class="cnt"></span></button>
+    <button type="button" data-v="postsum" onclick="show('postsum')"><span>定岗出勤汇总</span></button>
     <button type="button" data-v="kaoqin-warn" onclick="show('kaoqin-warn')"><span>加班管控</span> <span class="cnt"></span></button>
   </nav>
 </div>
@@ -255,7 +260,7 @@ try{ if(window.self!==window.top && window.top.document.documentElement.hasAttri
     <span class="meta" id="rangeMeta"></span>
     <label>工序 <select id="procSel" onchange="F.proc=this.value;renderAll()"></select></label>
     <label>班次 <select id="shiftSel" onchange="F.shift=this.value;renderAll()"></select></label>
-    <input id="qInp" placeholder="搜索姓名 / 岗位 / 机台" oninput="F.q=this.value.trim();renderAll()" style="width:200px">
+    <span style="position:relative;display:inline-flex;align-items:center"><input id="qInp" placeholder="搜索姓名 / 岗位 / 机台" oninput="F.q=this.value.trim();renderAll()" style="width:200px"><div id="qDrop" hidden style="position:absolute;top:100%;left:0;min-width:260px;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.16);margin-top:4px;max-height:300px;overflow:auto;padding:4px 0"></div></span>
     <label title="标准工时核对只显示超定员或未填定员的工序班次；加班管控只显示需要处理的人员"><input type="checkbox" id="abnChk" onchange="F.onlyAbn=this.checked;renderAll()"> 只看异常</label>
   </div>
 
@@ -263,6 +268,7 @@ try{ if(window.self!==window.top && window.top.document.documentElement.hasAttri
 
   <div class="pane" id="pane-kpi"></div>
   <div class="pane" id="pane-detail"></div>
+  <div class="pane" id="pane-postsum"></div>
   <div class="pane" id="pane-kaoqin-warn"></div>
 </main>
 
@@ -297,7 +303,7 @@ let CFILT='all';               // 加班管控的人员筛选：all / pending / 
 let REC={};                    // 姓名 -> { 日期 -> [出勤记录] }
 let EXPAND={};                 // 异常清单里展开了逐日记录的人员
 const F={range:'7d',customFrom:'',customTo:'',proc:'',shift:'',q:'',onlyAbn:false,minStreak:0,day:''};
-const VIEWS=['kpi','detail','kaoqin-warn'];
+const VIEWS=['kpi','detail','postsum','kaoqin-warn'];
 const PROCS=['压出','帘布','带束','钢丝圈','钢丝压延','纤维压延'];
 const SHIFTS=['白班','夜班'];
 const APPR=['学徒','徒弟','新员工','实习','见学'];
@@ -315,7 +321,7 @@ const MG_ROLES=[['担当',2],['值班长',1]];   // 每日出勤名单的管理�
 const MG_PROC='管理岗',MG_SHIFT='全天',MG_KEY=MG_PROC+'|'+MG_SHIFT;
 const MG_SHORT=8;   // 管理岗里上 8 小时班的人按 8 小时计（用户 2026-12-10：管理岗都是长白班 12 小时，也有上 8 小时的；在管理岗卡片上点名字旁的按钮选）
 const WEEK=['周一','周二','周三','周四','周五','周六','周日'];
-const VIEW_NAME={kpi:'标准工时核对',detail:'超工时明细','kaoqin-warn':'加班管控'};
+const VIEW_NAME={kpi:'标准工时核对',detail:'超工时明细',postsum:'定岗出勤汇总','kaoqin-warn':'加班管控'};
 const STATE_NAME={normal:'正常',remind:'提醒',rest:'待安排休息',limit:'超限上班'};
 const STATE_RANK={normal:0,remind:1,rest:2,limit:3};
 const ISSUE_NAME={placeholder:'占位行',dup:'重复行',double:'同日双班',variant:'疑似同名异写',namefix:'姓名已校准',namesus:'姓名对不上名单',badname:'不是姓名',newface:'新员工',munknown:'机台不在表里',mconflict:'一台机多个主手',ovlost:'人工修改对不上',ovdup:'人工修改后重名'};
@@ -746,7 +752,9 @@ function renderAll(){
   renderCards();
   renderKpi();
   renderDetail();
+  renderPostsum();
   renderControl();
+  qDropRender();
 
   syncUrl();
 }
@@ -1485,6 +1493,140 @@ function dayView(){
   return h+'<div class="wrap"><table>'+t+'</tbody></table></div>';
 }
 
+/* ---------- 定岗出勤汇总（意见 #31，2026-12-22）----------
+   领导的原话（聊天截图）：「早夜班总定岗出勤与实际，是否符合」「月度每日单独趋势体现出来」；意见原文要求超出或不够要配文字说明。
+   口径：定岗 = 当天各工序班次已填定员之和（没填的不计入，在说明里单独提醒）；实际出勤 = 当天名单人数（学徒计入，说明里注明几人）；
+   管理岗（担当 / 值班长）是另行汇报的岗位，不进这里的定岗和实际；受顶部工序 / 班次筛选影响。 */
+// 区间里每天 · 每个班次的定岗 / 实际加总：days[日期][班次] = {post, act, appr, combos:{工序|班次:{p,n,q,hasQ,appr}}, noQ:[没填定员的工序]}
+function shiftDayAgg(from,to){
+  const days={};
+  for(const r of M.records){
+    if(r.d<from||r.d>to)continue;
+    if(F.proc&&r.p!==F.proc)continue;
+    if(F.shift&&r.s!==F.shift)continue;
+    const dd=days[r.d]||(days[r.d]={});
+    const sh=dd[r.s]||(dd[r.s]={post:0,act:0,appr:0,combos:{},noQ:{}});
+    const k=qkey(r.p,r.s);
+    let c=sh.combos[k];
+    if(!c){   // 定岗按工序班次加一次（不能按人头加，否则人数越多定岗越大）
+      c=sh.combos[k]={p:r.p,n:0,q:quotaNum(k),hasQ:quotaHas(k),appr:0};
+      if(c.hasQ)sh.post+=c.q;
+    }
+    c.n++;if(APPR.includes(r.r)){c.appr++;sh.appr++}
+    sh.act++;
+    if(!c.hasQ)sh.noQ[r.p]=(sh.noQ[r.p]||0)+1;
+  }
+  return days;
+}
+// 一个班次一行的数字与文字：diff = 实际 − 定岗；说明 = 定员待填提醒 + 多的 / 少的工序逐个列出（学徒注明）
+function shiftSum(sh){
+  if(!sh)return null;
+  const diff=sh.act-sh.post,items=[];
+  for(const p of Object.keys(sh.noQ))items.push(esc(p)+' 定员待填（实际'+sh.noQ[p]+'人）');
+  const ks=Object.keys(sh.combos).sort(comboCmp);
+  for(const k of ks){
+    const c=sh.combos[k];
+    if(!c.hasQ)continue;
+    const d=c.n-c.q;
+    if(d>0)items.push(esc(c.p)+' 多'+d+'人'+(c.appr?'，其中学徒'+c.appr+'人':''));
+    else if(d<0)items.push(esc(c.p)+' 少'+(-d)+'人'+(c.appr?'，其中学徒'+c.appr+'人':''));
+  }
+  return {post:sh.post,act:sh.act,appr:sh.appr,diff,text:items.join('；'),noQN:Object.keys(sh.noQ).length};
+}
+// 差异格：超出（正）红、不够（负）绿、0 灰
+function psDiffTd(v){
+  if(v>0)return '<td class="over">+'+v+'</td>';
+  if(v<0)return '<td class="save">'+v+'</td>';
+  return '<td class="muted">0</td>';
+}
+function psMatch(z){
+  if(!z)return '—';
+  const m=z.diff>0?'<span class="over">超出'+z.diff+'人</span>':z.diff<0?'<span class="save">不够'+(-z.diff)+'人</span>':'<span class="save">符合</span>';
+  return m+(z.noQN?'<div class="sub muted">'+z.noQN+' 个工序定员待填</div>':'');
+}
+function renderPostsum(){
+  const pane=$('pane-postsum');
+  if(!M.ok){pane.innerHTML=errBox();return}
+  const {from,to}=rangeOf();
+  const date=F.day&&F.day>=from&&F.day<=to?F.day:M.window.to<=to&&M.window.to>=from?M.window.to:to;
+  const dayAgg=shiftDayAgg(date,date);
+  const day0=dayAgg[date]||{};
+  const shifts=Object.keys(day0).sort((a,b)=>sRank(a)-sRank(b)||a.localeCompare(b,'zh'));
+  const all={post:0,act:0,appr:0,diff:0,text:[],noQN:0};
+  for(const s of shifts){const z=shiftSum(day0[s]);all.post+=z.post;all.act+=z.act;all.appr+=z.appr;all.noQN+=z.noQN;if(z.text)all.text.push(z.text)}
+  all.diff=all.act-all.post;
+  // 当日汇总：早班 / 夜班 / 全天 三行 + 一行文字说明
+  let h='<div class="bar" style="background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:12px"><label>日期 <select onchange="F.day=this.value;renderAll()">'+M.dates.map(d=>'<option value="'+d+'"'+(d===date?' selected':'')+'>'+d+' '+weekday(d)+'</option>').join('')+'</select></label><span class="meta">定岗 = 各工序班次已填的定员之和 · 实际出勤 = 名单人数（学徒计入）· 管理岗不进这里 · 跟「每日出勤名单」是同一个日期</span></div>';
+  if(!shifts.length){h+='<div class="box empty">这一天在当前筛选条件下没有出勤数据</div>'}
+  else{
+    h+='<div class="sec">当日定岗出勤汇总 · '+date+' '+weekday(date)+'</div>';
+    h+='<div class="wrap"><table class="exp"><thead><tr><th>班次</th><th>总定岗（人）</th><th>实际出勤（人）</th><th>差异（实际−定岗）</th><th>是否符合</th></tr></thead><tbody>';
+    for(const s of shifts){
+      const z=shiftSum(day0[s]);
+      h+='<tr><td>'+esc(s)+'</td><td>'+z.post+'</td><td>'+z.act+(z.appr?'<span class="muted">（其中学徒'+z.appr+'人）</span>':'')+'</td>'+psDiffTd(z.diff)+'<td>'+psMatch(z)+'</td></tr>';
+    }
+    h+='<tr style="font-weight:700"><td>全天合计</td><td>'+all.post+'</td><td>'+all.act+(all.appr?'<span class="muted">（其中学徒'+all.appr+'人）</span>':'')+'</td>'+psDiffTd(all.diff)+'<td>'+psMatch(all)+'</td></tr>';
+    h+='<tr><td colspan="5" style="white-space:normal;text-align:left;background:var(--amber-soft)"><b>说明：</b>'+(all.text.length?all.text.join('；'):'各工序班次定岗与实际出勤一致')+'</td></tr>';
+    h+='</tbody></table></div>';
+  }
+  // 月度每日趋势：当前范围内每天单独一行（有名单的天才列）；上面带一个每天两根小柱的趋势图
+  const mdays=shiftDayAgg(from,to),dates=[];
+  for(let d=from;d<=to;d=addDays(d,1))if(mdays[d]&&Object.keys(mdays[d]).length)dates.push(d);
+  h+='<div class="sec">月度每日趋势 · '+md(from)+' ~ '+md(to)+'<span class="meta">'+dates.length+' 天有名单 · 每天单独列，白班 / 夜班各自的定岗与实际；点「名单」去那天的每日出勤名单</span></div>';
+  if(!dates.length){h+='<div class="box empty">当前范围内没有出勤数据</div>';pane.innerHTML=h;return}
+  h+=shiftTrendSvg(dates,mdays);
+  h+='<div class="wrap"><table class="exp"><thead><tr><th rowspan="2">日期</th><th colspan="3">白班</th><th colspan="3">夜班</th><th rowspan="2">全天差异</th><th rowspan="2">是否符合</th><th rowspan="2">说明（超出 / 不够在哪）</th><th rowspan="2"></th></tr>'
+    +'<tr><th>定岗</th><th>实际</th><th>差异</th><th>定岗</th><th>实际</th><th>差异</th></tr></thead><tbody>';
+  for(const d of dates){
+    const day=mdays[d],z1=shiftSum(day['白班']),z2=shiftSum(day['夜班']);
+    const tot={post:0,act:0,noQN:0,text:[]};
+    for(const s of Object.keys(day).sort((a,b)=>sRank(a)-sRank(b))){const z=shiftSum(day[s]);tot.post+=z.post;tot.act+=z.act;tot.noQN+=z.noQN;if(z.text)tot.text.push(z.text)}
+    tot.diff=tot.act-tot.post;
+    const match=z1||z2?psMatchRaw(tot):'';
+    h+='<tr><td>'+md(d)+' '+weekday(d)+'</td>';
+    for(const z of [z1,z2])h+=(z?'<td>'+z.post+'</td><td>'+z.act+'</td>'+psDiffTd(z.diff):'<td class="muted">—</td><td class="muted">—</td><td class="muted">—</td>');
+    h+=psDiffTd(tot.diff)+'<td>'+match+'</td><td style="white-space:normal;text-align:left">'+(tot.text.length?tot.text.join('；'):'<span class="muted">定岗与实际一致</span>')+'</td>'
+      +'<td><button type="button" class="btn sm ghost" data-act="day" data-d="'+d+'" data-p="'+esc(F.proc)+'" data-s="'+esc(F.shift)+'">名单</button></td></tr>';
+  }
+  h+='</tbody></table></div>';
+  pane.innerHTML=h;
+}
+// 趋势行的「是否符合」（不带符合条件的绿色，只在该列区分超出 / 不够 / 符合）
+function psMatchRaw(z){
+  if(!z)return '';
+  const m=z.diff>0?'<span class="over">超出'+z.diff+'人</span>':z.diff<0?'<span class="save">不够'+(-z.diff)+'人</span>':'<span class="save">符合</span>';
+  return m+(z.noQN?'<div class="sub muted">'+z.noQN+' 个工序定员待填</div>':'');
+}
+// 每日差异小柱图：每天两根（早班 / 夜班的实际 − 定岗），超出朝上、不够朝下、0 是灰点
+function shiftTrendSvg(dates,mdays){
+  const bw=13,gap=3,dayw=22,h=64,base=32,span=22;
+  const pts=dates.map(d=>{
+    const day=mdays[d];
+    return {d,b1:(shiftSum(day['白班'])||{}).diff??null,b2:(shiftSum(day['夜班'])||{}).diff??null};
+  });
+  const maxAbs=pts.reduce((a,p)=>Math.max(a,Math.abs(p.b1||0),Math.abs(p.b2||0)),0);
+  const w=pts.length*dayw;
+  const bar=(x,diff)=>{
+    if(diff==null)return '';
+    if(!diff||!maxAbs)return '<circle cx="'+(x+bw/2)+'" cy="'+base+'" r="2" fill="var(--ink-faint)"/>';
+    const bh=Math.max(Math.abs(diff)/maxAbs*span,2);
+    return '<rect x="'+x+'" y="'+(diff>0?base-bh:base)+'" width="'+bw+'" height="'+bh+'" rx="2" fill="'+(diff>0?'var(--red-text)':'var(--leaf-text)')+'" opacity="0.85"/>';
+  };
+  let g='';
+  pts.forEach((p,i)=>{
+    const x=i*dayw+2;
+    const t1=p.b1==null?'白班无名单':p.b1>0?'白班超出'+p.b1+'人':p.b1<0?'白班不够'+(-p.b1)+'人':'白班符合';
+    const t2=p.b2==null?'夜班无名单':p.b2>0?'夜班超出'+p.b2+'人':p.b2<0?'夜班不够'+(-p.b2)+'人':'夜班符合';
+    g+='<g><title>'+esc(md(p.d)+' '+weekday(p.d)+' · '+t1+' · '+t2)+'</title>'+bar(x,p.b1)+bar(x+bw+gap,p.b2)+'</g>';
+  });
+  return '<div class="wrap" style="margin-bottom:10px"><svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="每天白班 / 夜班的实际出勤减定岗差异，朝上是超出（红），朝下是不够（绿）" style="display:block;max-width:none">'
+    +'<line x1="0" x2="'+w+'" y1="'+base+'" y2="'+base+'" stroke="var(--line)"/>'
+    +'<text x="2" y="14" font-size="11" fill="var(--ink-faint)">超出</text>'
+    +'<text x="2" y="'+(h-8)+'" font-size="11" fill="var(--ink-faint)">不够</text>'
+    +g+'</svg>'
+    +'<div class="muted" style="font-size:11px;margin-top:2px">每根柱 = 一天：左柱白班、右柱夜班，实际出勤 − 定岗；朝上（红）超出、朝下（绿）不够、灰点一致。鼠标停住看数字。</div></div>';
+}
+
 function renderControl(){
   const pane=$('pane-kaoqin-warn');
   if(!M.ok){pane.innerHTML=errBox();return}
@@ -1809,6 +1951,56 @@ function exportCurrent(){
   toast('已导出当前页签的表格');
 }
 
+/* ---------- 输姓名查人员出勤情况（意见 #29，2026-12-22）----------
+   搜索框输入两个字以上，框下弹出匹配的人（数据窗口内出勤几天、白班 / 夜班各几次，精确匹配排前），
+   点一个人打开「人员出勤情况」弹窗看逐日明细；搜索框原有的按姓名 / 岗位 / 机台过滤表格的行为不变。 */
+function qCandidates(){
+  const q=F.q;
+  if(!M||!M.ok||!q||q.length<2)return null;
+  const w=M.window,map=new Map();
+  for(const r of M.records){
+    if(r.d<w.from||r.d>w.to)continue;
+    let e=map.get(r.n);
+    if(!e){e={n:r.n,days:{},d1:0,d2:0,c:0};map.set(r.n,e)}
+    if(!e.days[r.d])e.days[r.d]=true,e.c++;
+    if(r.s==='白班')e.d1++;else if(r.s==='夜班')e.d2++;
+  }
+  const list=[...map.values()];
+  return list.filter(p=>p.n===q).concat(list.filter(p=>p.n!==q&&p.n.includes(q)))
+    .sort((a,b)=>b.c-a.c||a.n.localeCompare(b.n,'zh'));
+}
+function qDropRender(){
+  const box=$('qDrop');
+  if(!box)return;
+  const list=qCandidates();
+  if(!list){box.hidden=true;box.innerHTML='';return}
+  const item=p=>'<button type="button" class="qitem" data-act="person" data-name="'+esc(p.n)+'"><b>'+esc(p.n)+'</b><span class="muted">出勤 '+p.c+' 天 · 白班 '+p.d1+' / 夜班 '+p.d2+'</span></button>';
+  let h=list.slice(0,8).map(item).join('');
+  if(list.length>8)h+='<div class="muted" style="padding:6px 10px;font-size:12px">还有 '+(list.length-8)+' 人匹配，继续输入缩小范围</div>';
+  if(!list.length)h='<div class="muted" style="padding:8px 10px;font-size:12px;line-height:1.6">名单里没有叫「'+esc(F.q)+'」的人。搜索框仍按姓名 / 岗位 / 机台过滤下面的表格</div>';
+  box.innerHTML=h;box.hidden=false;
+}
+function personDlg(name){
+  if(!M||!M.ok)return;
+  const w=M.window,recs=M.records.filter(r=>r.n===name&&r.d>=w.from&&r.d<=w.to)
+    .sort((a,b)=>b.d.localeCompare(a.d)||sRank(a.s)-sRank(b.s)||pRank(a.p)-pRank(b.p));
+  if(!recs.length){toast('数据窗口内没有「'+name+'」的出勤记录',true);return}
+  const byDay={};
+  for(const r of recs)(byDay[r.d]=byDay[r.d]||[]).push(r);
+  const dayList=Object.keys(byDay).sort((a,b)=>b.localeCompare(a));
+  let d1=0,d2=0,dbl=0;
+  for(const d of dayList){const ss=new Set(byDay[d].map(r=>r.s));if(ss.has('白班'))d1++;if(ss.has('夜班'))d2++;if(ss.size>1)dbl++}
+  const hrs=recs.reduce((s,r)=>s+hoursOf(r.s),0);
+  const span=dayList.length?[dayList[dayList.length-1],dayList[0]]:[];
+  const rows=recs.map(r=>'<tr><td>'+md(r.d)+' '+weekday(r.d)+'</td><td>'+(r.s==='白班'?'<span class="chip d">白</span>':'<span class="chip n">夜</span>')+esc(r.s)+'</td><td>'+esc(r.p)+'</td><td>'+(r.m&&r.m!=='—'?esc(r.m):'—')+'</td><td class="lt" title="'+esc(r.r)+'">'+esc(r.r)+'</td></tr>').join('');
+  showDialog('人员出勤情况 · '+name,
+    '<div class="row"><span>出勤天数</span><span><b>'+dayList.length+'</b> 天'+(dbl?'（其中 '+dbl+' 天同日双班）':'')+' · 白班 '+d1+' 天 / 夜班 '+d2+' 天</span></div>'
+    +'<div class="row"><span>出勤人次 / 工时</span><span>'+recs.length+' 人次 · 合计 '+int(hrs)+'h</span></div>'
+    +'<div class="row"><span>跨度</span><span>'+(span.length?md(span[0])+' ~ '+md(span[1])+'（数据窗口 '+md(w.from)+' ~ '+md(w.to)+'）':'—')+'</span></div>'
+    +'<div class="wrap" style="margin-top:8px"><table class="exp"><thead><tr><th>日期</th><th>班次</th><th>工序</th><th>机台</th><th>岗位</th></tr></thead><tbody>'+rows+'</tbody></table></div>',
+    '按数据窗口统计；要看某天的完整名单，关掉弹窗后把顶部日期范围调到那天，到「超工时明细 › 每日出勤名单」查看。','关闭');
+}
+
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act]');
   if(!el)return;
@@ -1825,6 +2017,7 @@ document.addEventListener('click',e=>{
   else if(act==='dtype'){DTYPE=el.dataset.v;renderDetail()}
   else if(act==='cfilt'){CFILT=el.dataset.v;renderControl()}
   else if(act==='clearDrill')clearDrill();
+  else if(act==='person'){personDlg(name);const qd=$('qDrop');if(qd)qd.hidden=true}
   else if(act==='showFix'){SHOW_FIX=!SHOW_FIX;renderDetail()}
   else if(act==='aliasOk')aliasOk(name,el);
   else if(act==='enrollNow')enrollNow(name);
@@ -1843,6 +2036,17 @@ document.addEventListener('change',e=>{
 });
 $('modal').addEventListener('click',e=>{if(e.target===$('modal'))closeDialog()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('modal').classList.contains('open'))closeDialog()});
+// 人员下拉（意见 #29）：点外面 / 按 Esc 收起；点里面（选人）不收，选人后由 person 的处理收起
+document.addEventListener('click',e=>{
+  const box=$('qDrop');
+  if(!box||box.hidden)return;
+  if(!e.target.closest('#qDrop')&&!e.target.closest('#qInp'))box.hidden=true;
+});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  const box=$('qDrop');
+  if(box&&!box.hidden&& !$('modal').classList.contains('open'))box.hidden=true;
+});
 // 每 5 分钟静默刷新一次；正在输入、下拉框聚焦或弹窗打开时不打扰
 setInterval(()=>{
   const a=document.activeElement;
