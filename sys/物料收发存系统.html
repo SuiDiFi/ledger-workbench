@@ -2321,7 +2321,8 @@ function renderDaily(host){
 /* 领用型版块（外供物料）：每日页直接用领用明细表的格式 */
   if(LEDGERS[DB.curMod]){ renderLedgerDaily(host, DB.curMod); return; }
 /* v17：胶料「每日录入」默认显示自动汇总看板（导入《胶料计划与进仓对比明细》即可，无需每天手填）；
-   点「手工录入（旧版）」可切回原来的 92 行录入表 */
+   点「手工录入（旧版）」可切回原来的 92 行录入表
+   2026-12-25 意见 #35：入口按钮已按领导要求去掉（下面的手动模式分支与 92 行旧表渲染保留不删，以后要恢复把按钮加回即可） */
   if(DB.curMod==='compound' && !_jlNest){
     if(UI.jlMode!=='manual'){ renderJlSum(host); return; }
     host.innerHTML = `<div class="card jl-switch-bar">
@@ -4787,7 +4788,6 @@ function renderJlSum(host){
         点「导入汇总表」选择每天自动生成的《胶料计划与进仓对比明细(N月自动更新).xlsx》，<br>
         系统自动读取「每日胶种明细」，生成 4 个 KPI 与三张汇总卡片（当日 / 周汇总 / 月汇总），不用再一行一行手填。</div>
       <button class="btn primary" data-act="jl-import">导入汇总表(xlsx)</button>
-      <div style="margin-top:14px"><button class="btn sm" data-act="jl-mode-manual">改用手工录入(旧版)</button></div>
       ${fileInp}
     </div>`;
     jlBind(host);
@@ -4862,7 +4862,6 @@ function renderJlSum(host){
         <span class="muted" style="font-size:12px">已导入 ${days.length} 天（${days[0]} ~ ${days[days.length-1]}）${DB.jlSum.lastImport?' · '+new Date(DB.jlSum.lastImport).toLocaleString('zh-CN')+' 更新':''}${JLB_VER?' · 页面版本 '+JLB_VER:''}</span>
         <span class="spacer"></span>
         <button class="btn sm primary" data-act="jl-import" title="选择《胶料计划与进仓对比明细(N月自动更新).xlsx》，自动解析当日及历史数据">导入汇总表(xlsx)</button>
-        <button class="btn sm" data-act="jl-mode-manual" title="切回旧的 92 行手工录入表">手工录入(旧版)</button>
       </div>
     </div>
     ${!dayRows.length ? `<div class="card" style="padding:10px 14px;background:var(--amber-soft);border-color:color-mix(in srgb,var(--amber-text) 38%,transparent);color:var(--amber-text);margin-bottom:10px;font-size:13px">

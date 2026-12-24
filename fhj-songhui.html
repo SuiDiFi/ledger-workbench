@@ -1,0 +1,1502 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+/* 被工作台外壳（含嵌套）内嵌时给根节点打标记：页头里的品牌文字藏起来，外壳的面包屑已经有页面名 */
+try{ if(window.self!==window.top && window.top.document.documentElement.hasAttribute('data-ledger-shell')) document.documentElement.classList.add('ph-in-shell'); }catch(e){}
+</script>
+<title>发出回丝</title>
+<link rel="stylesheet" href="/assets/v2-theme.css">
+<style>
+/* 2026-12-25 意见 #35：换 V2.0 主题（与工作台、管理页同一套取值，浅色 / 深色跟着外观设置）——页头、页签 / 台账切换 / 视图条用主题文件里的 .ph-top / .ph-views，
+   下面只把原来写死的颜色换成主题变量；表格、卡片、按钮、KPI、toast 的规则与结构、脚本逻辑都没动。 */
+:root{
+  --bg:var(--canvas); --card:var(--surface); --sub:var(--ink-muted); --head:var(--ink); --head2:var(--ink);
+  --accent:var(--violet-text); --accent2:var(--blue); --green:var(--leaf-text); --red:var(--red-text); --amber:var(--amber-text);
+  --soft:var(--hover-bg); --shadow:var(--e1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+header.ph-top{padding-left:16px;padding-right:16px}   /* 与内容区左右留白对齐 */
+.ph-views{padding:0 16px}
+#subbar{top:98px}    /* 页签行（.bookbar，56 起 42 高）之下：录入页里台账切换条叠在页签行下面吸顶 */
+#viewBar{top:140px}  /* 再下一层：台账切换条 42 高，视图条叠在它下面吸顶 */
+.badge{font-size:12px;font-weight:600;padding:4px 11px;border-radius:999px;background:var(--lime-soft);color:var(--leaf-text);white-space:nowrap}
+.badge.local{background:var(--hover-bg);color:var(--ink-muted)}
+.badge.off{background:var(--amber-soft);color:var(--amber-text)}
+body.mode-board nav,body.mode-board .subbar,body.mode-summary nav,body.mode-summary .subbar{display:none!important}
+main{max-width:1280px;margin:0 auto;padding:18px 16px 60px}
+.view{display:none}
+.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:18px 20px;box-shadow:var(--e1),var(--edge);margin-bottom:16px}
+.card h2{font-size:15px;font-weight:600;margin-bottom:14px;display:flex;align-items:center;gap:8px;color:var(--head)}
+.card h2 .bar{width:4px;height:16px;border-radius:2px;background:var(--accent);display:inline-block}
+.row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.field label{font-size:12px;color:var(--sub);font-weight:600}
+input,select,textarea{font-family:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:9px;background:var(--input-bg);color:var(--ink);outline:none;box-shadow:var(--edge);transition:.15s}
+input:focus,select:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+textarea{resize:vertical;min-height:78px;line-height:1.6}
+button.btn{font-family:inherit;font-size:14px;padding:9px 17px;border:none;border-radius:9px;cursor:pointer;font-weight:600;transition:.15s;white-space:nowrap}
+.btn.pri{background:var(--accent);color:var(--on-blue);box-shadow:var(--e-accent)}
+.btn.pri:hover{filter:brightness(1.07)}
+.btn.sec{background:var(--pill-bg);color:var(--ink-muted);border:1px solid var(--line-strong);box-shadow:var(--e1),var(--edge-strong)}
+.btn.sec:hover{color:var(--ink);border-color:rgba(var(--shade),.2)}
+.btn.ok{background:var(--green);color:var(--on-blue)}
+.btn.danger{background:var(--red);color:var(--on-blue);box-shadow:var(--e-danger)}
+.btn.sm{padding:5px 11px;font-size:12px}
+.btn.ghost{background:none;color:var(--sub);border:1px solid var(--line)}
+.btn.ghost:hover{color:var(--head);background:var(--soft)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:13px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:16px 18px;box-shadow:var(--e1),var(--edge);position:relative;overflow:hidden}
+.kpi .k-t{font-size:12px;color:var(--sub);font-weight:600;letter-spacing:.3px}
+.kpi .k-v{font-size:32px;font-weight:700;margin-top:4px;line-height:1.15;color:var(--head)}
+.kpi .k-v small{font-size:13px;font-weight:500;color:var(--sub);margin-left:3px}
+.kpi .k-sub{font-size:12px;color:var(--sub);margin-top:5px}
+.kpi::after{content:"";position:absolute;right:-14px;top:-14px;width:60px;height:60px;border-radius:50%;opacity:.12}
+.kpi.c1::after{background:var(--accent)} .kpi.c2::after{background:var(--blue)} .kpi.c3::after{background:var(--green)} .kpi.c4::after{background:var(--amber)}
+/* 看板横向模板网格 */
+.board-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.board-panel{margin-bottom:0}
+.board-panel.span2{grid-column:1/-1}
+.board-panel .tblwrap table{min-width:440px}
+@media(max-width:980px){.board-grid{grid-template-columns:1fr}.board-panel.span2{grid-column:auto}}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid);color:var(--ink-muted);font-weight:600;font-size:12px;white-space:nowrap;position:sticky;top:0}
+tr:nth-child(even) td{background:var(--hover-bg)}
+tr:hover td{background:var(--press-bg)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+td.mono{font-family:var(--font-mono);font-size:12.5px;word-break:break-all;max-width:520px}
+tfoot td{background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid)!important;font-weight:700;color:var(--head);border-top:2px solid var(--line-strong)}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-sm)}
+.tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:10px;font-weight:600;white-space:nowrap}
+.tag.up{background:var(--lime-soft);color:var(--green)}.tag.down{background:var(--red-soft);color:var(--red)}.tag.flat{background:var(--hover-bg);color:var(--ink-muted)}
+.tag.new{background:var(--blue-soft);color:var(--blue-text)}.tag.gone{background:var(--red-soft);color:var(--red)}
+.tag.rub{background:var(--violet-soft);color:var(--violet-text)}
+.tag.cat{background:var(--blue-soft);color:var(--blue-text)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.chip{background:var(--violet-soft);color:var(--violet-text);border:1px solid color-mix(in srgb,var(--violet-text) 24%,transparent);border-radius:6px;padding:2px 8px;font-size:12px;font-variant-numeric:tabular-nums}
+.hint{font-size:12px;color:var(--sub);margin-top:6px}
+.banner{background:var(--amber-soft);border:1px solid color-mix(in srgb,var(--amber-text) 36%,transparent);color:var(--amber);border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.banner .spacer{flex:1}
+.banner b{color:var(--amber-text)}
+.empty{text-align:center;color:var(--sub);padding:34px 12px;font-size:13.5px}
+.empty .big{font-size:34px;opacity:.35;display:block;margin-bottom:6px}
+.toast{position:fixed;right:22px;bottom:22px;background:var(--plate-bg);color:var(--plate-ink);border:1px solid var(--plate-line);padding:11px 18px;border-radius:10px;font-size:13.5px;box-shadow:var(--e3);z-index:999;opacity:0;transform:translateY(10px);transition:.25s;pointer-events:none}
+.toast.show{opacity:1;transform:translateY(0)}
+.toast.err{background:var(--red);color:var(--on-blue);border-color:transparent}
+.preview{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--violet-soft);border:1px solid color-mix(in srgb,var(--violet-text) 22%,transparent);border-radius:10px;padding:10px 14px;margin-top:10px}
+.preview b{color:var(--accent)}
+.dupbar{background:var(--amber-soft);border:1px solid color-mix(in srgb,var(--amber-text) 30%,transparent);border-radius:10px;padding:10px 14px;margin-top:10px;display:none;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+.dupbar.show{display:flex}
+.quick{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.quick button{font-size:12px;padding:5px 11px;border-radius:16px;border:1px solid var(--line-strong);background:var(--surface-solid);color:var(--ink-muted);cursor:pointer}
+.quick button:hover{border-color:var(--blue);color:var(--blue-text)}
+.divider{height:1px;background:var(--line);margin:14px 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+.bar-wrap{background:var(--groove-bg);border-radius:4px;height:9px;overflow:hidden;min-width:60px}
+.bar-fill{height:100%;background:var(--accent);border-radius:4px;transition:width .3s}
+.bar-fill.b{background:var(--blue)}
+.muted{color:var(--sub)}
+details summary{cursor:pointer;color:var(--blue-text);font-size:12px;user-select:none}
+details[open] summary{margin-bottom:4px}
+.small-note{font-size:12px;color:var(--sub);background:var(--soft);padding:8px 11px;border-radius:8px;margin-top:8px}
+.compare-head{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}
+.delta{font-size:12px;font-weight:600}
+.delta.up{color:var(--green)}.delta.down{color:var(--red)}.delta.flat{color:var(--sub)}
+.section-title{font-size:13px;font-weight:600;color:var(--head);margin:16px 0 8px;display:flex;align-items:center;gap:6px}
+.section-title::before{content:"";width:3px;height:14px;background:var(--accent);border-radius:2px}
+/* 表格录入：一行一胶种，一格一架 */
+.grid-tbl{border-collapse:collapse;font-size:13px;min-width:100%}
+.grid-tbl th,.grid-tbl td{border:1px solid var(--line);padding:0;height:36px}
+.grid-tbl th{background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid);color:var(--ink-muted);font-size:11.5px;font-weight:600;text-align:center;padding:4px 6px;white-space:nowrap}
+.grid-tbl th.cat-col,.grid-tbl td.cat-col{background:var(--blue-soft);min-width:96px;padding:0 6px}
+.grid-tbl th.rub-col,.grid-tbl td.rub-col{background:var(--violet-soft);min-width:112px;padding:0 6px}
+.grid-tbl td.sum-col{background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid);text-align:right;font-variant-numeric:tabular-nums;font-weight:600;color:var(--head);padding:0 9px;white-space:nowrap}
+.grid-tbl td.op-col{white-space:nowrap;padding:0 6px;text-align:center}
+.grid-tbl input.cat-in{width:100%;border:none;background:transparent;padding:6px 4px;font-weight:600;color:var(--blue-text);font-size:13px;outline:none}
+.grid-tbl input.rub-in{width:100%;border:none;background:transparent;padding:6px 4px;font-weight:700;color:var(--accent);font-size:13.5px;outline:none}
+.grid-tbl input.cell-in{width:62px;border:none;background:transparent;padding:6px 4px;text-align:right;font-family:var(--font-mono);font-size:13.5px;outline:none;color:var(--ink)}
+.grid-tbl input.cell-in:focus,.grid-tbl input.rub-in:focus,.grid-tbl input.cat-in:focus{background:var(--surface-solid);box-shadow:inset 0 0 0 2px var(--blue)}
+.grid-tbl input.cell-in::placeholder,.grid-tbl input.cat-in::placeholder,.grid-tbl input.rub-in::placeholder{color:var(--ink-faint)}
+.grid-tbl tr:hover td{background:var(--hover-bg)}
+.grid-tbl tr:hover td.sum-col{background:linear-gradient(var(--press-bg),var(--press-bg)),var(--surface-solid)}
+.mini-btn{border:none;background:none;color:var(--ink-faint);cursor:pointer;font-size:12px;padding:2px 5px;border-radius:4px}
+.mini-btn:hover{background:var(--hover-bg);color:var(--head)}
+.mini-btn.add:hover{color:var(--green)}
+.mini-btn.del:hover{color:var(--red)}
+@media print{
+  header,.bookbar,.subbar,nav,.banner,.no-print,.toast{display:none!important}
+  body{background:#fff}
+  main{max-width:none;padding:0;margin:0}
+  .card{border:none;box-shadow:none;padding:0;margin:0;background:#fff}
+  .view{display:none!important}
+  .view.on{display:block!important}
+}
+</style>
+</head>
+<body class="mode-board">
+<header class="topbar ph-top">
+  <div class="ph-brand">
+    <span class="ph-mark" id="appIcon" aria-hidden="true">◈</span>
+    <div class="ph-txt"><span class="ph-name" id="appTitle">发出回丝</span><small class="ph-sub">发炼胶回丝 + 当班产生回丝两本台账 · 回丝看板 / 数据录入 / 周期汇总</small></div>
+  </div>
+  <div class="ph-acts"><span id="syncBadge" class="badge local">本地存储</span></div>
+</header>
+<div class="bookbar ph-views" id="bookBar">
+  <button class="booktab on" data-p="board" onclick="switchPage('board')">回丝看板</button>
+  <button class="booktab" data-p="entry" onclick="switchPage('entry')">数据录入</button>
+  <button class="booktab" data-p="summary" onclick="switchPage('summary')">周期汇总</button>
+  <span class="ph-meta" id="bookBarTip">当日发炼胶 / 当班产出 / 对比</span>
+</div>
+<div class="subbar ph-views" id="subbar">
+  <span class="g">台账</span>
+  <button class="subtab on" data-b="song" onclick="switchBook('song')">发炼胶回丝</button>
+  <button class="subtab" data-b="ban" onclick="switchBook('ban')">当班产生回丝</button>
+  <span class="ph-meta" id="subBarTip">两个台账数据独立</span>
+</div>
+<nav class="ph-views" id="viewBar">
+  <button class="on huisi-only" data-v="entry">✎ 录入回丝</button>
+  <button class="huisi-only" data-v="daily">▦ 日合计 / 日报</button>
+  <button class="huisi-only" data-v="compare">⇄ 日对比</button>
+  <button class="huisi-only" data-v="query">🔍 明细查询（后台）</button>
+  <button class="huisi-only" data-v="data">⚙ 数据管理</button>
+</nav>
+<main>
+
+<!-- 示例数据提示 -->
+<div id="sampleBanner" class="banner" style="display:none">
+  <span>📌 当前含 <b id="sampleCount">0</b> 条<b>演示数据</b>（仅供体验，非真实台账）。正式使用前请清空。</span>
+  <span class="spacer"></span>
+  <button class="btn sm danger" onclick="clearSample()">清空演示数据</button>
+</div>
+
+<!-- ============ 录入 ============ -->
+<section class="view huisi-only" id="v-entry">
+  <div class="card">
+    <h2><span class="bar"></span><span id="entryTitle">录入送炼胶回丝</span></h2>
+    <div class="row">
+      <div class="field"><label>日期</label><input type="date" id="eDate"></div>
+      <div class="field" style="min-width:200px"><label>工序</label><input id="eNote" list="noteList" placeholder="如 半制品 / 压出" autocomplete="off"><datalist id="noteList"></datalist></div>
+      <div class="field" style="min-width:160px"><label>班次</label><input id="eShift" list="shiftList" placeholder="如 早班 / 中班 / 晚班" autocomplete="off"><datalist id="shiftList"></datalist></div>
+    </div>
+    <div class="divider"></div>
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <div class="muted" style="font-size:12.5px">先填「类别」再填「胶名」，类别会自动记忆（下次输胶名自动带出）· 一格一架 · 方向键 ↑↓←→ 或 Tab / 回车移动</div>
+      <div class="row" style="gap:6px">
+        <button class="btn sec sm" onclick="addGridRow()">＋ 加一行胶种</button>
+        <button class="btn ghost sm" onclick="clearGridInput()">清空表格</button>
+      </div>
+    </div>
+    <datalist id="rubberList"></datalist>
+    <datalist id="catList"></datalist>
+    <div class="tblwrap" style="overflow-x:auto"><div id="gridBox"></div></div>
+    <div class="preview">
+      <span>已填 <b id="gRows">0</b> 个胶种 · <b id="gFrames">0</b> 架 · 合计重量 <b id="gWeight">0</b> kg</span>
+      <span class="muted" id="gTip"></span>
+    </div>
+    <div class="dupbar" id="dupBar">
+      <span id="dupMsg"></span>
+      <span class="spacer"></span>
+      <button class="btn sm pri" onclick="saveGrid('append')">全部追加到原明细</button>
+      <button class="btn sm sec" onclick="saveGrid('overwrite')">全部覆盖原记录</button>
+      <button class="btn sm ghost" onclick="document.getElementById('dupBar').classList.remove('show')">取消</button>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn pri" onclick="saveGrid('new')">保存全部</button>
+      <button class="btn ghost" onclick="clearGridInput()">清空表单</button>
+    </div>
+    <div class="small-note">一行一个胶种、一格一架，和原 Excel 版式一致。<b>类别记忆</b>：某胶种的类别填过一次后会自动记住，以后输入胶名即自动带出类别；类别也可下拉选历史类别。同一天同一胶种只保留一条记录；若当天分多次送同一胶种，保存时选「全部追加」并入当天明细。也可一次粘贴整串 <code>658+782+745</code> 自动拆进多个格子。</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="bar"></span>当日已录入 <span id="entryDayLabel" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+    <div class="row" style="margin-bottom:12px">
+      <div class="field"><label>查看日期</label><input type="date" id="eViewDate"></div>
+      <button class="btn sec sm" onclick="renderEntryDay()">刷新</button>
+      <button class="btn ghost sm" onclick="fillDayNoteShift()" title="把这一天工序/班次为空的记录，按上方工序/班次一次补齐">一键补齐空工序/班次</button>
+    </div>
+    <div id="entryDayBox"></div>
+  </div>
+</section>
+
+<!-- ============ 日合计 ============ -->
+<section class="view huisi-only" id="v-daily">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div class="row">
+        <div class="field"><label>选择日期</label><input type="date" id="dDate"></div>
+        <button class="btn sec sm" onclick="stepDate('dDate',-1)">◀ 前一天</button>
+        <button class="btn sec sm" onclick="stepDate('dDate',1)">后一天 ▶</button>
+        <button class="btn sec sm" onclick="setToday('dDate')">今天</button>
+      </div>
+      <div class="row">
+        <button class="btn sec sm" onclick="exportDayCSV()">导出当日 CSV</button>
+        <button class="btn sec sm" onclick="window.print()">打印日报</button>
+      </div>
+    </div>
+  </div>
+  <div class="kpis" id="dailyKpis"></div>
+  <div class="card">
+    <h2><span class="bar"></span>当日按类别汇总 <span id="catDailyTitle" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+    <div id="catDailyBox"></div>
+  </div>
+  <div class="card">
+    <h2><span class="bar"></span>当日各胶种明细 <span id="dailyTitle" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+    <div id="dailyTable"></div>
+    <div class="section-title">与前一日对比</div>
+    <div id="dailyDiff"></div>
+  </div>
+</section>
+
+<!-- ============ 日对比 ============ -->
+<section class="view huisi-only" id="v-compare">
+  <div class="card">
+    <h2><span class="bar"></span>日对比</h2>
+    <div class="compare-head">
+      <div class="field"><label>基准日 A</label><input type="date" id="cA"></div>
+      <button class="btn ghost sm" onclick="swapCompare()" title="交换两天">⇄</button>
+      <div class="field"><label>对比日 B</label><input type="date" id="cB"></div>
+      <button class="btn pri sm" onclick="renderCompare()">对比</button>
+      <button class="btn sec sm" onclick="setComparePrevDay()">B 设为 A 的前一天</button>
+    </div>
+    <div id="compareKpis" class="kpis"></div>
+    <div class="section-title">按胶种逐项对比（A 与 B 并集）</div>
+    <div id="compareTable"></div>
+  </div>
+  <div class="card">
+    <h2><span class="bar"></span>近 14 日趋势</h2>
+    <div id="trendBox"></div>
+  </div>
+</section>
+
+<!-- ============ 明细查询 ============ -->
+<section class="view huisi-only" id="v-query">
+  <div class="card">
+    <h2><span class="bar"></span>专项快速查询</h2>
+    <div class="row" style="align-items:flex-end">
+      <div class="field" style="min-width:180px"><label>胶名</label><input id="qQuickRubber" list="rubberList" placeholder="如 J172" onkeydown="if(event.key==='Enter')runQuickQuery()"></div>
+      <button class="btn pri" onclick="runQuickQuery()">查询明细</button>
+      <span class="muted" style="font-size:12px;align-self:center">输入胶名，下方列出该胶种所有送胶明细与合计</span>
+    </div>
+    <div id="quickQueryRes" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="bar"></span>明细检索（后台）</h2>
+    <div class="row">
+      <div class="field" style="min-width:150px"><label>类别</label><select id="qFilterCat"></select></div>
+      <div class="field" style="min-width:150px"><label>胶名</label><select id="qFilterRubber"></select></div>
+      <div class="field" style="min-width:130px"><label>班次</label><select id="qFilterShift"></select></div>
+      <div class="field"><label>开始日期</label><input type="date" id="qFrom"></div>
+      <div class="field"><label>结束日期</label><input type="date" id="qTo"></div>
+      <div class="field" style="min-width:150px"><label>关键词（明细/工序/班次）</label><input id="qKw" placeholder="可选"></div>
+      <button class="btn pri" onclick="runQuery()">检索</button>
+    </div>
+    <div class="quick">
+      <span class="muted" style="font-size:12px;align-self:center">快捷：</span>
+      <button onclick="qPreset('yesterday')">昨天</button>
+      <button onclick="qPreset('7d')">近 7 天</button>
+      <button onclick="qPreset('month')">本月</button>
+      <button onclick="qPreset('all')">全部</button>
+    </div>
+    <div class="divider"></div>
+    <div id="querySummary" class="kpis"></div>
+    <div id="queryTable"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="bar"></span>类别汇总总账（全部历史）</h2>
+    <div id="catLedger"></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="bar"></span>胶种汇总总账（全部历史）</h2>
+    <div id="rubberLedger"></div>
+  </div>
+</section>
+
+<!-- ============ 数据管理 ============ -->
+<section class="view huisi-only" id="v-data">
+  <div class="card">
+    <h2><span class="bar"></span>胶种类别记忆表（可手工增改）</h2>
+    <div class="small-note" style="margin-top:0;margin-bottom:12px">这里保存「胶种 → 类别」的对应关系，录入时输入胶名会自动带出类别。也可直接在录入表格里填类别，保存后自动记入此表。</div>
+    <div id="catMapBox"></div>
+    <div class="row" style="margin-top:12px">
+      <div class="field" style="min-width:150px"><label>胶名</label><input id="cmRubber" list="rubberList" placeholder="如 J172"></div>
+      <div class="field" style="min-width:150px"><label>类别</label><input id="cmCat" list="catList" placeholder="如 半制品"></div>
+      <button class="btn pri sm" onclick="setCatMap()">记住该类别</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="bar"></span>批量导入（从原 Excel 粘贴）</h2>
+    <div class="small-note" style="margin-top:0;margin-bottom:12px">在 Excel 里选中「胶名 + 明细」两列复制，粘贴到下面，选好日期即可批量导入。支持 Tab / 逗号分隔，胶名在第一列、明细在第二列；同一天同一胶种自动合并架数。类别按记忆表自动带出。</div>
+    <div class="row">
+      <div class="field"><label>归属日期</label><input type="date" id="impDate"></div>
+      <button class="btn sec sm" onclick="fillImpSample()">填入示例格式</button>
+    </div>
+    <div class="field" style="margin-top:10px"><label>粘贴内容</label><textarea id="impText" style="min-height:130px" placeholder="J172&#9;658+782+745+763+712+756+654+589+623+712+653+745+786&#10;J101&#9;510+490+523"></textarea></div>
+    <div class="row" style="margin-top:10px"><button class="btn pri" onclick="doImportText()">导入并合并</button></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="bar"></span>备份与导出</h2>
+    <div class="row">
+      <button class="btn sec" onclick="exportAllCSV()">导出全部明细 CSV</button>
+      <button class="btn sec" onclick="exportJSON()">导出 JSON 备份</button>
+      <button class="btn sec" onclick="document.getElementById('impFile').click()">导入 JSON 备份</button>
+      <input type="file" id="impFile" accept=".json" style="display:none" onchange="importJSON(event)">
+      <button class="btn sec" onclick="manualSync()">☁ 立即同步云端</button>
+    </div>
+    <div class="divider"></div>
+    <div class="row">
+      <button class="btn sec" onclick="seedSample()" title="往还空着的台账里放几条示例记录（带「演示」标记，可随时清空）">载入演示数据</button>
+      <button class="btn danger" onclick="clearSample()">清空演示数据</button>
+      <button class="btn danger" onclick="clearAll()">清空全部数据</button>
+    </div>
+    <div class="small-note" id="statNote"></div>
+  </div>
+</section>
+
+<!-- ============ 回丝看板 ============ -->
+<section class="view on board-only" id="v-board">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0"><span class="bar"></span>回丝看板 <span id="boardDateLabel" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+      <div class="row">
+        <div class="field"><label>看板日期</label><input type="date" id="bDate"></div>
+        <button class="btn sec sm" onclick="renderBoard()">刷新</button>
+        <button class="btn ghost sm" onclick="boardPull()">☁ 同步云端</button>
+      </div>
+    </div>
+    <div id="boardKpis" class="kpis" style="margin-top:14px"></div>
+    <div class="small-note">口径说明：「发炼胶」= 发走台账当日发往炼胶的回丝量；「当班产出」= 当班产生回丝台账当日产生的回丝量。看板汇总两台账数据，按工序（成型 / 半制品）拆分。日 / 周 / 月周期汇总请见「汇总页」。</div>
+  </div>
+  <div class="board-grid">
+    <div class="card board-panel">
+      <h2><span class="bar"></span>发炼胶回丝量 · 按工序（成型 / 半制品）</h2>
+      <div id="boardSendNote"></div>
+    </div>
+    <div class="card board-panel">
+      <h2><span class="bar"></span>当班产出量 vs 发炼胶回丝量</h2>
+      <div id="boardProdVsSend"></div>
+    </div>
+    <div class="card board-panel span2">
+      <h2><span class="bar"></span>发炼胶回丝量日对比（当日 vs 前一日）</h2>
+      <div id="boardDayDiff"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 周期汇总页 ============ -->
+<section class="view summary-only" id="v-summary">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0"><span class="bar"></span>周期汇总 <span id="summaryDateLabel" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+      <div class="row">
+        <div class="field"><label>基准日期</label><input type="date" id="sDate"></div>
+        <button class="btn sec sm" onclick="renderSummary()">刷新</button>
+        <button class="btn ghost sm" onclick="summaryPull()">☁ 同步云端</button>
+      </div>
+    </div>
+    <div class="small-note">分「日 / 周 / 月」三个周期，各周期先按工序（成型 / 半制品等）分项汇总，末行给出总汇总；均为发炼胶与当班产出两口径合计，早夜班已合并。基准日期决定日、所在周（周一至周日）、所在月。</div>
+  </div>
+  <div class="board-grid">
+    <div class="card board-panel">
+      <h2><span class="bar"></span>日汇总 <span id="pDayLabel" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+      <div id="sumDay"></div>
+    </div>
+    <div class="card board-panel">
+      <h2><span class="bar"></span>周汇总 <span id="pWeekLabel" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+      <div id="sumWeek"></div>
+    </div>
+    <div class="card board-panel">
+      <h2><span class="bar"></span>月汇总 <span id="pMonthLabel" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+      <div id="sumMonth"></div>
+    </div>
+    <div class="card board-panel">
+      <h2><span class="bar"></span>日总量流水 <span class="muted" style="font-size:12px;font-weight:400">· 按日不分工序</span></h2>
+      <div id="sumFlow"></div>
+    </div>
+  </div>
+</section>
+
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="/assets/v2-appearance.js"></script>
+<script>
+/* ============ 双台账常量与存储 ============ */
+/* 2026-12-25 意见 #35：数据键改 fhj_ 前缀，避免和领导版在其它设备上的旧数据（songhuisi_v1 / dangbanhuisi_v1）串台；
+   color 是两本台账的强调色，用主题变量（浅色 / 深色下自动取可读的紫 / 蓝） */
+const BOOKS = {
+  song: { key:'fhj_songhuisi_v1', name:'发炼胶回丝',   icon:'◈', color:'var(--violet-text)' },
+  ban:  { key:'fhj_banhuisi_v1',  name:'当班产生回丝', icon:'◆', color:'var(--blue)' }
+};
+let curBook = 'song';
+let curPage = 'board';   // board | entry | summary
+function book(){ return BOOKS[curBook]; }
+function LSK(){ return book().key; }
+function CLOUD_KEY(){ return book().key; }
+let DB = { records: [], catMap: {}, lastNote:'半制品', lastShift:'早班', ts: 0, dirtyAt: 0 };
+let cloudOK = false, serverOffset = 0;
+
+function todayStr(d){ d = d || new Date(); const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0'); return y+'-'+m+'-'+day; }
+function shiftDate(str, n){ const [y,m,d]=str.split('-').map(Number); const dt=new Date(y,m-1,d+n); return todayStr(dt); }
+function nowMs(){ return Date.now() + serverOffset; }
+function uid(){ return 'hs'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmt(n){ if(n==null||isNaN(n)) return '0'; const r=Math.round(n*100)/100; return r.toLocaleString('zh-CN',{maximumFractionDigits:2}); }
+function fmtW(n){ return fmt(n); }
+
+function parseWeights(str){
+  if(!str) return [];
+  const parts = String(str).split(/[+＋,，、;\s\n\r\t]+/).map(s=>s.trim()).filter(Boolean);
+  const out = [];
+  for(const p of parts){ const v = Number(p); if(!isNaN(v) && v>0) out.push(v); }
+  return out;
+}
+function normalizeDB(o){
+  if(!o || !Array.isArray(o.records)) return null;
+  if(!o.catMap || typeof o.catMap!=='object') o.catMap={};
+  // 工序默认半制品、班次默认早班；夜班等按班次另存一条，日统计按日期汇总合并
+  o.records.forEach(r=>{
+    if(!String(r.note||'').trim()) r.note='半制品';
+    if(!String(r.shift||'').trim()) r.shift='早班';
+  });
+  if(!String(o.lastNote||'').trim()) o.lastNote='半制品';
+  if(!String(o.lastShift||'').trim()) o.lastShift='早班';
+  return o;
+}
+function loadLocal(){
+  try{ const raw = localStorage.getItem(LSK()); if(raw){
+    const o=JSON.parse(raw);
+    if(o && Array.isArray(o.records)){
+      let changed=false;
+      o.records.forEach(r=>{
+        if(!String(r.note||'').trim()){ r.note='半制品'; changed=true; }
+        if(!String(r.shift||'').trim()){ r.shift='早班'; changed=true; }
+      });
+      if(!String(o.lastNote||'').trim()){ o.lastNote='半制品'; changed=true; }
+      if(!String(o.lastShift||'').trim()){ o.lastShift='早班'; changed=true; }
+      const n=normalizeDB(o);
+      if(n){ DB=n; if(changed) localStorage.setItem(LSK(), JSON.stringify(DB)); return true; }
+    }
+  } }catch(e){}
+  return false;
+}
+function saveLocal(){ DB.ts = nowMs(); localStorage.setItem(LSK(), JSON.stringify(DB)); }
+function persist(){ saveLocal(); if(cloudOK) pushCloud(); }
+
+async function pullCloud(){
+  if(curPage!=='entry') return pullBoardCloud();
+  try{
+    const r = await fetch('/api/ls/get?keys='+encodeURIComponent(CLOUD_KEY()), {cache:'no-store'});
+    if(!r.ok) return;
+    const j = await r.json();
+    if(j && j.serverNow){ serverOffset = j.serverNow - Date.now(); }
+    const it = j && j.data && j.data[CLOUD_KEY()];
+    cloudOK = true;
+    if(it && it.v){
+      const o = normalizeDB(JSON.parse(it.v));
+      if(o){
+        const cloudTs = Number(o.ts)||Number(it.ts)||0;
+        const localDirty = Number(DB.dirtyAt)||0;
+        if(cloudTs > DB.ts || cloudTs > localDirty){ DB = o; saveLocal(); }
+      }
+    }
+    setBadge();
+  }catch(e){ cloudOK=false; setBadge(); }
+}
+async function pushCloud(){
+  if(curPage!=='entry') return;
+  try{
+    const body = JSON.stringify({k:CLOUD_KEY(), v: JSON.stringify(DB)});
+    const r = await fetch('/api/ls/put', {method:'POST', headers:{'Content-Type':'application/json'}, body});
+    if(!r.ok) throw new Error('push fail');
+    cloudOK = true; setBadge();
+  }catch(e){ cloudOK=false; setBadge(); }
+}
+function setBadge(){
+  const b = document.getElementById('syncBadge');
+  if(cloudOK){ b.textContent='云端已连接'; b.className='badge'; }
+  else if(location.protocol==='file:'){ b.textContent='本地存储（双击版）'; b.className='badge local'; }
+  else { b.textContent='本地存储'; b.className='badge local'; }
+}
+function markDirty(){ DB.dirtyAt = nowMs(); }
+
+/* ============ 业务计算 ============ */
+function frames(r){ return (r.weights||[]).length; }
+function weight(r){ return (r.weights||[]).reduce((a,b)=>a+b,0); }
+function detailStr(r){ return (r.weights||[]).join('+'); }
+function catOf(r){ return (r.cat && r.cat.trim()) || (DB.catMap && DB.catMap[r.rubber]) || '未分类'; }
+function catTag(c){ return '<span class="tag '+(c==='未分类'?'flat':'cat')+'">'+esc(c)+'</span>'; }
+function shiftTag(s){ return s ? '<span class="tag flat">'+esc(s)+'</span>' : '<span class="muted">—</span>'; }
+function sortedRecords(){ return DB.records.slice().sort((a,b)=> (a.date+'_'+a.rubber).localeCompare(b.date+'_'+b.rubber)); }
+function distinctRubbers(){ return [...new Set(DB.records.map(r=>r.rubber))].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true})); }
+function distinctCats(){ return [...new Set(DB.records.map(catOf))].sort((a,b)=>a.localeCompare(b,'zh-CN')); }
+function distinctDates(){ return [...new Set(DB.records.map(r=>r.date))].sort(); }
+function dayRecords(date){ return DB.records.filter(r=>r.date===date).sort((a,b)=>a.rubber.localeCompare(b.rubber,'zh-CN',{numeric:true})); }
+function dayStat(date){
+  const rs = dayRecords(date);
+  return { rubbers: new Set(rs.map(r=>r.rubber)).size, frames: rs.reduce((a,r)=>a+frames(r),0), weight: rs.reduce((a,r)=>a+weight(r),0), rows: rs };
+}
+function catStat(date){
+  const m={};
+  dayRecords(date).forEach(r=>{
+    const c=catOf(r);
+    if(!m[c]) m[c]={cat:c,rubbers:new Set(),frames:0,weight:0};
+    m[c].rubbers.add(r.rubber); m[c].frames+=frames(r); m[c].weight+=weight(r);
+  });
+  return Object.values(m).map(o=>({cat:o.cat,rubbers:o.rubbers.size,frames:o.frames,weight:o.weight})).sort((a,b)=>b.weight-a.weight);
+}
+function allCatStat(){
+  const m={};
+  DB.records.forEach(r=>{
+    const c=catOf(r);
+    if(!m[c]) m[c]={cat:c,rubbers:new Set(),days:new Set(),frames:0,weight:0};
+    m[c].rubbers.add(r.rubber); m[c].days.add(r.date); m[c].frames+=frames(r); m[c].weight+=weight(r);
+  });
+  return Object.values(m).map(o=>({cat:o.cat,rubbers:o.rubbers.size,days:o.days.size,frames:o.frames,weight:o.weight})).sort((a,b)=>b.weight-a.weight);
+}
+function sampleCount(){ return DB.records.filter(r=>r.sample).length; }
+
+/* ============ 演示数据 ============ */
+function seedSample(){
+  if(!window.confirm('载入演示数据：只往还空着的台账里放示例记录（带「演示」标记，可随时用「清空演示数据」删掉），继续？')) return;
+  const keepBook = curBook;
+  let seeded = 0;
+  ['song','ban'].forEach(b=>{
+    curBook=b;
+    if(loadLocal()) return;
+    const t = todayStr();
+    const y1 = shiftDate(t,-1), y2 = shiftDate(t,-2), y3 = shiftDate(t,-3);
+    if(b==='song'){
+      DB = { records:[
+        {id:uid(), date:y3, rubber:'J172', cat:'半制品', weights:[658,782,745,763,712], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:y3, rubber:'J101', cat:'半制品', weights:[530,512,545], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:y2, rubber:'J172', cat:'半制品', weights:[712,756,654,589,623,712,653,745,786], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:y2, rubber:'J205', cat:'压出', weights:[480,495,470,510], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:y1, rubber:'J172', cat:'半制品', weights:[658,782,745,763,712,756,654,589,623,712,653,745,786], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:y1, rubber:'J101', cat:'半制品', weights:[610,588,625,599], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:y1, rubber:'J308', cat:'压出', weights:[430,455], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:t,  rubber:'J172', cat:'半制品', weights:[701,689,730], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:t,  rubber:'J205', cat:'压出', weights:[512,498,520,505,530], note:'半制品', shift:'早班', sample:true},
+      ], catMap:{'J172':'半制品','J101':'半制品','J205':'压出','J308':'压出'}, lastNote:'半制品', lastShift:'早班', ts: nowMs(), dirtyAt: 0 };
+    } else {
+      DB = { records:[
+        {id:uid(), date:y1, rubber:'J172', cat:'混炼', weights:[420,398], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:y1, rubber:'J101', cat:'压出', weights:[310,296,305], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:t,  rubber:'J205', cat:'混炼', weights:[365,350,372,341], note:'半制品', shift:'早班', sample:true},
+        {id:uid(), date:t,  rubber:'J308', cat:'半制品', weights:[288,301], note:'半制品', shift:'早班', sample:true},
+      ], catMap:{'J172':'混炼','J101':'压出','J205':'混炼','J308':'半制品'}, lastNote:'半制品', lastShift:'早班', ts: nowMs(), dirtyAt: 0 };
+    }
+    saveLocal(); seeded++;
+  });
+  curBook = keepBook;
+  loadLocal();
+  if(!seeded){ toast('两个台账都已有数据，没有载入演示数据'); return; }
+  refreshAll();
+  toast('已载入演示数据（可随时用「清空演示数据」删掉）');
+}
+
+/* ============ 通用 UI ============ */
+function toast(msg, err){ const t=document.getElementById('toast'); t.textContent=msg; t.className='toast show'+(err?' err':''); clearTimeout(t._t); t._t=setTimeout(()=>t.className='toast',2600); }
+function setToday(id){ document.getElementById(id).value = todayStr(); }
+function stepDate(id, n){ const el=document.getElementById(id); el.value = shiftDate(el.value||todayStr(), n); fireChange(el); }
+function fireChange(el){ el.dispatchEvent(new Event('change',{bubbles:true})); }
+function refreshRubberLists(){
+  const rs = distinctRubbers();
+  const dl = document.getElementById('rubberList'); dl.innerHTML = rs.map(r=>'<option value="'+esc(r)+'">').join('');
+  const opts = '<option value="">全部胶种</option>' + rs.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join('');
+  document.getElementById('qFilterRubber').innerHTML = opts;
+}
+function refreshCatList(){
+  const cats=[...new Set([...Object.values(DB.catMap||{}), ...DB.records.map(catOf)].filter(c=>c && c!=='未分类'))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  document.getElementById('catList').innerHTML = cats.map(c=>'<option value="'+esc(c)+'">').join('');
+  document.getElementById('qFilterCat').innerHTML = '<option value="">全部类别</option>' + cats.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');
+}
+function refreshNoteList(){
+  const presets=['半制品','压出','混炼','炼胶','成型','硫化'];
+  const hist=DB.records.map(r=>(r.note||'').trim()).filter(s=>s && !/演示/.test(s));
+  const notes=[...new Set([...presets, ...hist, (DB.lastNote||'').trim()].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  document.getElementById('noteList').innerHTML = notes.map(s=>'<option value="'+esc(s)+'">').join('');
+}
+function refreshShiftList(){
+  const presets=['早班','中班','晚班','甲班','乙班','丙班','白班','夜班'];
+  const shifts=[...new Set([...presets, ...DB.records.map(r=>(r.shift||'').trim()).filter(Boolean), (DB.lastShift||'').trim()].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  document.getElementById('shiftList').innerHTML = shifts.map(s=>'<option value="'+esc(s)+'">').join('');
+  document.getElementById('qFilterShift').innerHTML = '<option value="">全部班次</option>' + shifts.map(s=>'<option value="'+esc(s)+'">'+esc(s)+'</option>').join('');
+}
+function applyLastNoteShift(){
+  document.getElementById('eNote').value = DB.lastNote || '';
+  document.getElementById('eShift').value = DB.lastShift || '';
+}
+function renderCatMapBox(){
+  const entries=Object.entries(DB.catMap||{}).filter(([k,v])=>k && v).sort((a,b)=>a[0].localeCompare(b[0],'zh-CN',{numeric:true}));
+  const box=document.getElementById('catMapBox');
+  if(!entries.length){ box.innerHTML='<div class="empty">还没有类别记忆，录入时填一次类别即可自动记住</div>'; return; }
+  let h='<div class="tblwrap" style="max-height:260px;overflow:auto"><table><thead><tr><th>胶名</th><th>类别</th><th>操作</th></tr></thead><tbody>';
+  entries.forEach(([k,v])=>{ h+='<tr><td><span class="tag rub">'+esc(k)+'</span></td><td>'+catTag(v)+'</td><td><button class="btn ghost sm" onclick="delCatMap(\''+esc(k).replace(/'/g,"\\'")+'\')">删除</button></td></tr>'; });
+  h+='</tbody></table></div>';
+  box.innerHTML=h;
+}
+function setCatMap(){
+  const k=document.getElementById('cmRubber').value.trim().toUpperCase();
+  const v=document.getElementById('cmCat').value.trim();
+  if(!k||!v) return toast('请填写胶名和类别',true);
+  if(!DB.catMap) DB.catMap={};
+  DB.catMap[k]=v;
+  // 同步回填到已有记录
+  DB.records.forEach(r=>{ if(r.rubber===k) r.cat=v; });
+  markDirty(); persist(); refreshCatList(); refreshRubberLists(); renderCatMapBox(); refreshAll();
+  document.getElementById('cmRubber').value=''; document.getElementById('cmCat').value='';
+  toast('已记住：'+k+' → '+v);
+}
+function delCatMap(k){
+  if(!confirm('删除 '+k+' 的类别记忆？')) return;
+  delete DB.catMap[k];
+  markDirty(); persist(); refreshCatList(); renderCatMapBox(); refreshAll();
+  toast('已删除 '+k+' 的类别记忆');
+}
+function updateBanner(){
+  const n = sampleCount();
+  document.getElementById('sampleBanner').style.display = n? 'flex':'none';
+  document.getElementById('sampleCount').textContent = n;
+  document.getElementById('statNote').textContent = '当前共 '+DB.records.length+' 条记录，'+distinctRubbers().length+' 个胶种，'+distinctCats().length+' 个类别，'+distinctDates().length+' 个日期。本地最近更新：'+new Date(DB.ts||Date.now()).toLocaleString('zh-CN');
+}
+function switchPage(p){
+  if(!['board','entry','summary'].includes(p) || p===curPage) return;
+  if(curPage==='entry') saveLocal();        // 离开录入页前保存当前台账数据
+  curPage=p;
+  document.body.classList.toggle('mode-board', p==='board');
+  document.body.classList.toggle('mode-summary', p==='summary');
+  document.querySelectorAll('.booktab').forEach(x=>x.classList.toggle('on', x.dataset.p===p));
+  const t=todayStr();
+  if(p==='board'){
+    document.getElementById('appIcon').textContent='◈';
+    document.getElementById('appTitle').textContent='发出回丝';
+    document.getElementById('bookBarTip').textContent='当日发炼胶 / 当班产出 / 对比';
+    document.getElementById('bDate').value=t;
+    switchView('board');
+    renderBoard();
+    pullBoardCloud().then(renderBoard);
+  } else if(p==='summary'){
+    document.getElementById('appIcon').textContent='◈';
+    document.getElementById('appTitle').textContent='发出回丝';
+    document.getElementById('bookBarTip').textContent='日 / 周 / 月汇总 · 先分工序再总汇总';
+    document.getElementById('sDate').value=t;
+    switchView('summary');
+    renderSummary();
+    pullBoardCloud().then(renderSummary);
+  } else {
+    document.documentElement.style.setProperty('--accent', book().color);
+    document.getElementById('appIcon').textContent='◈';
+    document.getElementById('appTitle').textContent='发出回丝';
+    document.getElementById('entryTitle').textContent='录入'+book().name;
+    document.getElementById('bookBarTip').textContent='当前台账：'+book().name+' · 两台账数据独立';
+    ['eDate','eViewDate','dDate','impDate'].forEach(id=>document.getElementById(id).value=t);
+    document.getElementById('cA').value=shiftDate(t,-1);
+    document.getElementById('cB').value=shiftDate(t,-2);
+    loadLocal();
+    applyLastNoteShift();
+    resetGrid();
+    switchView('entry');
+    refreshAll();
+    pullCloud().then(refreshAll);
+  }
+}
+function switchBook(b){
+  if(!BOOKS[b] || b===curBook) return;
+  if(curPage==='entry') saveLocal();        // 切换台账前保存当前台账数据
+  curBook=b;
+  document.documentElement.style.setProperty('--accent', book().color);
+  document.getElementById('appIcon').textContent='◈';
+  document.getElementById('appTitle').textContent='发出回丝';
+  document.getElementById('entryTitle').textContent='录入'+book().name;
+  document.getElementById('bookBarTip').textContent='当前台账：'+book().name+' · 两台账数据独立';
+  document.querySelectorAll('.subtab').forEach(x=>x.classList.toggle('on', x.dataset.b===b));
+  loadLocal();
+  applyLastNoteShift();
+  resetGrid();
+  switchView('entry');
+  refreshAll();
+  pullCloud().then(refreshAll);
+}
+
+/* ============ 录入（表格：类别+胶名，一行一胶种，一格一架） ============ */
+const INIT_COLS = 16;
+let grid = [];
+function newRow(){ return {cat:'', rubber:'', cells:Array(INIT_COLS).fill('')}; }
+function resetGrid(){ grid=[newRow(), newRow(), newRow()]; renderGrid(); }
+function addGridRow(){ grid.push(newRow()); renderGrid(); const inp=document.querySelector('#gridBox .cat-in[data-r="'+(grid.length-1)+'"]'); if(inp) inp.focus(); }
+function clearGridInput(){ grid=[newRow(), newRow(), newRow()]; applyLastNoteShift(); document.getElementById('dupBar').classList.remove('show'); renderGrid(); }
+function rowWeights(g){ return g.cells.map(c=>Number(String(c).trim())).filter(v=>!isNaN(v)&&v>0&&String(v).trim()!==''); }
+function ensureCols(c){
+  let changed=false;
+  grid.forEach(g=>{ while(g.cells.length<=c){ g.cells.push(''); changed=true; } });
+  if(changed) renderGrid();
+}
+function focusCell(r,c){
+  if(r<0) r=0; if(r>=grid.length) r=grid.length-1;
+  if(c<0) c=0;
+  ensureCols(c);
+  const ni=document.querySelector('#gridBox .cell-in[data-r="'+r+'"][data-c="'+c+'"]');
+  if(ni){ ni.focus(); ni.select(); }
+}
+function focusRubber(r){
+  if(r<0) r=0; if(r>=grid.length) r=grid.length-1;
+  const ni=document.querySelector('#gridBox .rub-in[data-r="'+r+'"]');
+  if(ni){ ni.focus(); ni.select(); }
+}
+function focusCat(r){
+  if(r<0) r=0; if(r>=grid.length) r=grid.length-1;
+  const ni=document.querySelector('#gridBox .cat-in[data-r="'+r+'"]');
+  if(ni){ ni.focus(); ni.select(); }
+}
+function catEdit(r,val){
+  grid[r].cat=val;
+  const key=grid[r].rubber.trim().toUpperCase();
+  if(key && val.trim()){
+    if(!DB.catMap) DB.catMap={};
+    DB.catMap[key]=val.trim();
+    refreshCatList(); renderCatMapBox();
+    saveLocal();
+  }
+  updateGridStats();
+}
+function rubEdit(r,val){
+  grid[r].rubber=val;
+  const key=val.trim().toUpperCase();
+  // 自动带出已记忆的类别（仅当本行类别为空）
+  if(key && !grid[r].cat.trim() && DB.catMap && DB.catMap[key]){
+    grid[r].cat=DB.catMap[key];
+    const cin=document.querySelector('#gridBox .cat-in[data-r="'+r+'"]');
+    if(cin) cin.value=grid[r].cat;
+  }
+  updateGridStats();
+}
+function catKey(r,e){
+  const k=e.key;
+  if(k==='ArrowDown'){ e.preventDefault(); focusCat(r+1); }
+  else if(k==='ArrowUp'){ e.preventDefault(); focusCat(r-1); }
+  else if(k==='Enter'||k==='Tab'){ e.preventDefault(); focusRubber(r); }
+  else if(k==='ArrowRight'){ if(e.target.selectionStart===e.target.value.length && e.target.selectionEnd===e.target.value.length){ e.preventDefault(); focusRubber(r); } }
+}
+function rubKey(r,e){
+  const k=e.key, el=e.target;
+  if(k==='ArrowDown'){ e.preventDefault(); focusRubber(r+1); }
+  else if(k==='ArrowUp'){ e.preventDefault(); focusRubber(r-1); }
+  else if(k==='Enter'||k==='Tab'){ e.preventDefault(); if(e.shiftKey && k==='Tab') focusCat(r); else focusCell(r,0); }
+  else if(k==='ArrowLeft'){ if((el.selectionStart||0)===0 && (el.selectionEnd||0)===0){ e.preventDefault(); focusCat(r); } }
+  else if(k==='ArrowRight'){ if(el.selectionStart===el.value.length && el.selectionEnd===el.value.length){ e.preventDefault(); focusCell(r,0); } }
+}
+function cellEdit(r,c,val){
+  grid[r].cells[c]=val;
+  if(c>=grid[r].cells.length-1 && String(val).trim()!==''){
+    grid[r].cells.push(''); renderGrid(); focusCell(r,c+1); return;
+  }
+  updateGridStats();
+}
+function cellKey(r,c,e){
+  const k=e.key, el=e.target;
+  if(k==='Enter' || k==='Tab'){
+    e.preventDefault();
+    const nc = e.shiftKey && k==='Tab' ? c-1 : c+1;
+    if(nc<0) focusRubber(r); else focusCell(r, nc);
+  } else if(k==='ArrowDown'){
+    e.preventDefault(); focusCell(r+1, c);
+  } else if(k==='ArrowUp'){
+    e.preventDefault(); focusCell(r-1, c);
+  } else if(k==='ArrowLeft'){
+    if((el.selectionStart||0)===0 && (el.selectionEnd||0)===0){
+      e.preventDefault();
+      if(c===0) focusRubber(r); else focusCell(r, c-1);
+    }
+  } else if(k==='ArrowRight'){
+    if(el.selectionStart===el.value.length && el.selectionEnd===el.value.length){ e.preventDefault(); focusCell(r, c+1); }
+  }
+}
+function cellPaste(r,c,e){
+  const txt=(e.clipboardData||window.clipboardData).getData('text');
+  const w=parseWeights(txt);
+  if(w.length>1 && /[+＋,，、;\s\n\r\t]/.test(txt)){
+    e.preventDefault();
+    while(grid[r].cells.length < c+w.length+1) grid[r].cells.push('');
+    w.forEach((v,i)=>{ grid[r].cells[c+i]=String(v); });
+    renderGrid(); focusCell(r, c+w.length); return;
+  }
+}
+function addCell(r){ grid[r].cells.push(''); renderGrid(); const ni=document.querySelector('#gridBox .cell-in[data-r="'+r+'"][data-c="'+(grid[r].cells.length-1)+'"]'); if(ni) ni.focus(); }
+function delLastCell(r){ if(grid[r].cells.length<=INIT_COLS) return; grid[r].cells.pop(); renderGrid(); }
+function delGridRow(r){ grid.splice(r,1); if(!grid.length) grid=[newRow()]; renderGrid(); }
+function updateGridStats(){
+  let rows=0, frames=0, wt=0;
+  grid.forEach((g,r)=>{
+    const w=rowWeights(g);
+    if(g.rubber.trim()||w.length){ rows++; frames+=w.length; wt+=w.reduce((a,b)=>a+b,0); }
+    const sf=document.getElementById('sumF_'+r), sw=document.getElementById('sumW_'+r);
+    if(sf) sf.textContent=w.length;
+    if(sw) sw.textContent=fmtW(w.reduce((a,b)=>a+b,0));
+  });
+  document.getElementById('gRows').textContent=rows;
+  document.getElementById('gFrames').textContent=frames;
+  document.getElementById('gWeight').textContent=fmtW(wt);
+}
+function renderGrid(){
+  const cols = Math.max(INIT_COLS, ...grid.map(g=>g.cells.length));
+  let h='<table class="grid-tbl"><thead><tr><th class="cat-col">类别</th><th class="rub-col">胶名</th>';
+  for(let c=0;c<cols;c++) h+='<th>第'+(c+1)+'架</th>';
+  h+='<th class="sum-col">架数</th><th class="sum-col">重量 kg</th><th class="op-col">操作</th></tr></thead><tbody>';
+  grid.forEach((g,r)=>{
+    const w=rowWeights(g);
+    h+='<tr><td class="cat-col"><input class="cat-in" list="catList" data-r="'+r+'" value="'+esc(g.cat)+'" placeholder="类别" oninput="catEdit('+r+',this.value)" onkeydown="catKey('+r+',event)"></td>';
+    h+='<td class="rub-col"><input class="rub-in" list="rubberList" data-r="'+r+'" value="'+esc(g.rubber)+'" placeholder="胶名" oninput="rubEdit('+r+',this.value)" onkeydown="rubKey('+r+',event)"></td>';
+    for(let c=0;c<cols;c++){
+      const v = c<g.cells.length? g.cells[c]:'';
+      h+='<td><input class="cell-in" type="text" inputmode="decimal" data-r="'+r+'" data-c="'+c+'" value="'+esc(v)+'" placeholder="—" oninput="cellEdit('+r+','+c+',this.value)" onkeydown="cellKey('+r+','+c+',event)" onpaste="cellPaste('+r+','+c+',event)"></td>';
+    }
+    h+='<td class="sum-col" id="sumF_'+r+'">'+w.length+'</td><td class="sum-col" id="sumW_'+r+'">'+fmtW(w.reduce((a,b)=>a+b,0))+'</td>';
+    h+='<td class="op-col"><button class="mini-btn add" title="加一架" onclick="addCell('+r+')">＋</button><button class="mini-btn" title="减最后一格" onclick="delLastCell('+r+')">－</button><button class="mini-btn del" title="删除该行" onclick="delGridRow('+r+')">✕</button></td></tr>';
+  });
+  h+='</tbody></table>';
+  document.getElementById('gridBox').innerHTML=h;
+  updateGridStats();
+}
+function collectGrid(){
+  const date=document.getElementById('eDate').value;
+  const note=document.getElementById('eNote').value.trim();
+  const shift=document.getElementById('eShift').value.trim();
+  const out=[];
+  grid.forEach(g=>{
+    const rubber=g.rubber.trim().toUpperCase();
+    const cat=g.cat.trim() || (DB.catMap && DB.catMap[rubber]) || '';
+    const w=rowWeights(g);
+    if(!rubber && w.length) return {error:'有一行填了重量但没填胶名'};
+    if(!rubber) return;
+    out.push({rubber, cat, weights:w, note, shift});
+  });
+  return {date, note, shift, rows:out};
+}
+function findExisting(date, rubber, shift){ return DB.records.find(r=>r.date===date && r.rubber===rubber && String(r.shift||'')===String(shift||'')); }
+function saveGrid(mode){
+  const c=collectGrid();
+  if(c.error) return toast(c.error,true);
+  if(!c.date) return toast('请选择日期',true);
+  if(!c.rows.length) return toast('请至少填一行胶名和重量',true);
+  const empty=c.rows.filter(r=>!r.weights.length);
+  if(empty.length) return toast('胶种 '+empty.map(r=>r.rubber).join('、')+' 还没填重量',true);
+  const seen={}; for(const r of c.rows){ if(seen[r.rubber]) return toast('表格中胶种 '+r.rubber+' 重复了，请合并成一行',true); seen[r.rubber]=1; }
+  const conflicts=c.rows.filter(r=>findExisting(c.date,r.rubber,c.shift));
+  if(conflicts.length && mode==='new'){
+    document.getElementById('dupMsg').innerHTML = '<b>'+c.date+'</b> 有 '+conflicts.length+' 个胶种当天已有记录（'+conflicts.map(r=>esc(r.rubber)).join('、')+'），请选择处理方式：';
+    document.getElementById('dupBar').classList.add('show');
+    return;
+  }
+  let add=0, merge=0;
+  if(!DB.catMap) DB.catMap={};
+  c.rows.forEach(r=>{
+    if(r.cat) DB.catMap[r.rubber]=r.cat;   // 记忆类别
+    const ex=findExisting(c.date,r.rubber,c.shift);
+    if(ex && mode==='append'){ ex.weights=ex.weights.concat(r.weights); if(r.cat) ex.cat=r.cat; if(r.note) ex.note=(ex.note?ex.note+' / ':'')+r.note; if(r.shift) ex.shift=r.shift; delete ex.sample; merge++; }
+    else if(ex && mode==='overwrite'){ ex.weights=r.weights; ex.cat=r.cat||ex.cat; ex.note=r.note; ex.shift=r.shift; delete ex.sample; merge++; }
+    else { DB.records.push({id:uid(), date:c.date, rubber:r.rubber, cat:r.cat, weights:r.weights, note:r.note, shift:r.shift, ts:nowMs()}); add++; }
+  });
+  if(c.note) DB.lastNote=c.note;   // 记忆工序，下次录入自动带出
+  if(c.shift) DB.lastShift=c.shift; // 记忆班次
+  markDirty(); persist(); refreshRubberLists(); refreshCatList(); refreshNoteList(); refreshShiftList(); renderCatMapBox(); updateBanner();
+  document.getElementById('dupBar').classList.remove('show');
+  document.getElementById('eViewDate').value=c.date;
+  clearGridInput(); renderEntryDay();
+  const tf=c.rows.reduce((a,r)=>a+r.weights.length,0), tw=c.rows.reduce((a,r)=>a+r.weights.reduce((x,y)=>x+y,0),0);
+  toast('已保存 '+c.rows.length+' 个胶种 / '+tf+' 架 / '+fmtW(tw)+' kg'+(merge? '（合并 '+merge+' 条）':''));
+}
+function recalcPreview(){ updateGridStats(); }
+function delRecord(id){
+  if(!confirm('确定删除这条记录？')) return;
+  DB.records = DB.records.filter(r=>r.id!==id);
+  markDirty(); persist(); refreshRubberLists(); refreshCatList(); renderCatMapBox(); updateBanner(); renderEntryDay(); toast('已删除');
+}
+function editRecord(id){
+  const r = DB.records.find(x=>x.id===id); if(!r) return;
+  document.getElementById('eDate').value = r.date;
+  document.getElementById('eNote').value = r.note||'';
+  document.getElementById('eShift').value = r.shift||'';
+  grid = [newRow(), newRow(), newRow()];
+  const row = newRow(); row.rubber = r.rubber; row.cat = catOf(r)==='未分类'?'':catOf(r);
+  row.cells = (r.weights||[]).slice(); row.cells.push('');
+  grid[0] = row;
+  renderGrid();
+  document.getElementById('eViewDate').value = r.date;
+  window.scrollTo({top:0,behavior:'smooth'});
+  toast('已载入到表格第一行，改好后点「保存全部」→ 选「全部覆盖原记录」');
+}
+function fillDayNoteShift(){
+  const date = document.getElementById('eViewDate').value || todayStr();
+  const note = document.getElementById('eNote').value.trim();
+  const shift = document.getElementById('eShift').value.trim();
+  if(!note && !shift) return toast('请先在上方填好工序或班次',true);
+  const rs = dayRecords(date);
+  let n=0;
+  rs.forEach(r=>{
+    if(note && !String(r.note||'').trim()){ r.note=note; n++; }
+    if(shift && !String(r.shift||'').trim()){ r.shift=shift; n++; }
+  });
+  if(!n) return toast('这一天的记录工序/班次都已填好，无需补齐');
+  if(note) DB.lastNote=note;
+  if(shift) DB.lastShift=shift;
+  markDirty(); persist(); refreshNoteList(); refreshShiftList(); renderEntryDay();
+  toast('已补齐 '+n+' 处（'+date+'）');
+}
+function renderEntryDay(){
+  const date = document.getElementById('eViewDate').value || todayStr();
+  document.getElementById('entryDayLabel').textContent = '· '+date;
+  const rs = dayRecords(date);
+  if(!rs.length){ document.getElementById('entryDayBox').innerHTML = '<div class="empty"><span class="big">▤</span>这一天还没有录入回丝记录</div>'; return; }
+  let h = '<div class="tblwrap"><table><thead><tr><th>胶名</th><th>工序</th><th>明细（每架重量）</th><th class="num">架数</th><th class="num">重量 kg</th><th>类别</th><th>班次</th><th>操作</th></tr></thead><tbody>';
+  rs.forEach(r=>{
+    h += '<tr><td><span class="tag rub">'+esc(r.rubber)+'</span></td><td class="muted">'+esc(r.note||'')+(r.sample?' <span class="tag flat">演示</span>':'')+'</td><td class="mono">'+esc(detailStr(r))+'</td><td class="num">'+frames(r)+'</td><td class="num">'+fmtW(weight(r))+'</td><td>'+catTag(catOf(r))+'</td><td>'+shiftTag(r.shift)+'</td><td><button class="btn ghost sm" onclick="editRecord(\''+r.id+'\')">编辑</button> <button class="btn ghost sm" onclick="delRecord(\''+r.id+'\')">删除</button></td></tr>';
+  });
+  h += '</tbody><tfoot><tr><td>合计（'+new Set(rs.map(r=>r.rubber)).size+' 个胶种 · '+rs.length+' 条）</td><td></td><td></td><td class="num">'+rs.reduce((a,r)=>a+frames(r),0)+'</td><td class="num">'+fmtW(rs.reduce((a,r)=>a+weight(r),0))+'</td><td colspan="2"></td></tr></tfoot></table></div>';
+  document.getElementById('entryDayBox').innerHTML = h;
+}
+
+/* ============ 日合计 ============ */
+function renderDaily(){
+  const date = document.getElementById('dDate').value || todayStr();
+  const st = dayStat(date);
+  document.getElementById('dailyTitle').textContent = '· '+date;
+  document.getElementById('catDailyTitle').textContent = '· '+date;
+  document.getElementById('dailyKpis').innerHTML =
+    kpi('当日胶种数量', st.rubbers, '种', '不同胶种', 'c1') +
+    kpi('当日总架数', fmt(st.frames), '架', '各胶种合计', 'c2') +
+    kpi('当日总重量', fmtW(st.weight), 'kg', '各胶种合计', 'c3') +
+    kpi('平均每架重量', st.frames? fmtW(st.weight/st.frames):'0', 'kg', st.frames? '总重 ÷ 架数':'无数据', 'c4');
+  // 按类别汇总
+  const cs = catStat(date);
+  if(!cs.length) document.getElementById('catDailyBox').innerHTML = '<div class="empty">这一天没有回丝数据</div>';
+  else {
+    const maxW = Math.max(1, ...cs.map(x=>x.weight));
+    let ch = '<div class="tblwrap"><table><thead><tr><th>类别</th><th class="num">胶种数</th><th class="num">架数</th><th class="num">重量 kg</th><th class="num">重量占比</th><th style="width:30%">占比条</th></tr></thead><tbody>';
+    cs.forEach(x=>{ ch += '<tr><td>'+catTag(x.cat)+'</td><td class="num">'+x.rubbers+'</td><td class="num">'+fmt(x.frames)+'</td><td class="num"><b>'+fmtW(x.weight)+'</b></td><td class="num">'+(st.weight?(x.weight/st.weight*100).toFixed(1):'0')+'%</td><td><div class="bar-wrap"><div class="bar-fill" style="width:'+(x.weight/maxW*100).toFixed(1)+'%"></div></div></td></tr>'; });
+    ch += '</tbody><tfoot><tr><td>合计（'+cs.length+' 类）</td><td class="num">'+st.rubbers+'</td><td class="num">'+fmt(st.frames)+'</td><td class="num">'+fmtW(st.weight)+'</td><td class="num">100%</td><td></td></tr></tfoot></table></div>';
+    document.getElementById('catDailyBox').innerHTML = ch;
+  }
+  if(!st.rows.length){
+    document.getElementById('dailyTable').innerHTML = '<div class="empty"><span class="big">▦</span>这一天没有回丝数据</div>';
+    document.getElementById('dailyDiff').innerHTML = '';
+    return;
+  }
+  // 汇总按「胶名 + 工序」分组，工序分开；同胶名同工序的早夜班合并
+  const mg={};
+  st.rows.forEach(r=>{
+    const note=(r.note||'').trim();
+    const k=r.rubber+'||'+note;
+    if(!mg[k]) mg[k]={rubber:r.rubber, note:note, weights:[], shifts:[], cat:catOf(r)};
+    mg[k].weights = mg[k].weights.concat(r.weights||[]);
+    if(r.shift && !mg[k].shifts.includes(r.shift)) mg[k].shifts.push(r.shift);
+  });
+  let h = '<div class="tblwrap"><table><thead><tr><th>胶名</th><th>工序</th><th>明细（每架重量 kg，同工序早夜班合并）</th><th class="num">架数</th><th class="num">合计重量 kg</th><th>类别</th><th>班次</th></tr></thead><tbody>';
+  Object.values(mg).forEach(r=>{
+    const wsum=r.weights.reduce((a,b)=>a+b,0);
+    h += '<tr><td><span class="tag rub">'+esc(r.rubber)+'</span></td><td class="muted">'+esc(r.note||'—')+'</td><td class="mono">'+esc(r.weights.join('+'))+'</td><td class="num">'+r.weights.length+'</td><td class="num">'+fmtW(wsum)+'</td><td>'+catTag(r.cat)+'</td><td>'+(r.shifts.length? shiftTag(r.shifts.join('+')) : '<span class="muted">—</span>')+'</td></tr>';
+  });
+  h += '</tbody><tfoot><tr><td>日合计（'+st.rubbers+' 种 · '+Object.keys(mg).length+' 组 · 早夜班汇总）</td><td></td><td></td><td class="num">'+fmt(st.frames)+'</td><td class="num">'+fmtW(st.weight)+'</td><td></td><td></td></tr></tfoot></table></div>';
+  document.getElementById('dailyTable').innerHTML = h;
+
+  const prev = dayStat(shiftDate(date,-1));
+  const dRub = st.rubbers-prev.rubbers, dFra = st.frames-prev.frames, dW = st.weight-prev.weight;
+  document.getElementById('dailyDiff').innerHTML =
+    '<div class="row" style="gap:10px">'+
+    diffChip('胶种数', dRub, prev.rubbers, st.rubbers)+
+    diffChip('架数', dFra, prev.frames, st.frames)+
+    diffChip('重量 kg', dW, prev.weight, st.weight)+
+    '</div><div class="hint">对比日期：'+shiftDate(date,-1)+'（胶种 '+prev.rubbers+' / 架数 '+fmt(prev.frames)+' / 重量 '+fmtW(prev.weight)+' kg）</div>';
+}
+function kpi(t,v,unit,sub,cls){
+  return '<div class="kpi '+cls+'"><div class="k-t">'+t+'</div><div class="k-v">'+v+'<small>'+unit+'</small></div><div class="k-sub">'+sub+'</div></div>';
+}
+function diffChip(name, delta, base, cur){
+  const cls = delta>0?'up':delta<0?'down':'flat';
+  const sign = delta>0?'+':'';
+  const pct = base? ' ('+sign+(delta/base*100).toFixed(1)+'%)':'';
+  return '<div style="background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 13px;min-width:150px"><div style="font-size:12px;color:var(--sub)">'+name+'</div><div class="delta '+cls+'" style="font-size:17px;margin-top:2px">'+sign+fmt(delta)+' <span style="font-size:11px">'+pct+'</span></div><div class="hint" style="margin-top:0">'+fmt(base)+' → '+fmt(cur)+'</div></div>';
+}
+function exportDayCSV(){
+  const date = document.getElementById('dDate').value || todayStr();
+  const rows = dayRecords(date);
+  if(!rows.length) return toast('当日无数据',true);
+  const lines = [['日期','胶名','类别','明细','架数','重量kg','工序','班次'].join(',')];
+  rows.forEach(r=>lines.push([r.date,r.rubber,catOf(r),'"'+detailStr(r)+'"',frames(r),weight(r),'"'+(r.note||'')+'"','"'+(r.shift||'')+'"'].join(',')));
+  lines.push(['日合计',new Set(rows.map(r=>r.rubber)).size+'种','','',rows.reduce((a,r)=>a+frames(r),0),rows.reduce((a,r)=>a+weight(r),0),'',''].join(','));
+  downloadCSV(book().name+'_日报_'+date+'.csv', lines.join('\r\n'));
+}
+
+/* ============ 日对比 ============ */
+function swapCompare(){ const a=document.getElementById('cA'), b=document.getElementById('cB'); const t=a.value; a.value=b.value; b.value=t; renderCompare(); }
+function setComparePrevDay(){ const a=document.getElementById('cA').value||todayStr(); document.getElementById('cB').value=shiftDate(a,-1); renderCompare(); }
+function renderCompare(){
+  const A=document.getElementById('cA').value, B=document.getElementById('cB').value;
+  const sa=dayStat(A), sb=dayStat(B);
+  const dR=sa.rubbers-sb.rubbers, dF=sa.frames-sb.frames, dW=sa.weight-sb.weight;
+  document.getElementById('compareKpis').innerHTML =
+    kpi('胶种数 A / B', sa.rubbers+' / '+sb.rubbers, '种', deltaTxt(dR,'种'), 'c1') +
+    kpi('架数 A / B', fmt(sa.frames)+' / '+fmt(sb.frames), '架', deltaTxt(dF,'架'), 'c2') +
+    kpi('重量 A / B', fmtW(sa.weight)+' / '+fmtW(sb.weight), 'kg', deltaTxt(dW,'kg'), 'c3');
+  const mapA={}, mapB={};
+  sa.rows.forEach(r=>{ if(!mapA[r.rubber]) mapA[r.rubber]={rubber:r.rubber,frames:0,weight:0}; mapA[r.rubber].frames+=frames(r); mapA[r.rubber].weight+=weight(r); });
+  sb.rows.forEach(r=>{ if(!mapB[r.rubber]) mapB[r.rubber]={rubber:r.rubber,frames:0,weight:0}; mapB[r.rubber].frames+=frames(r); mapB[r.rubber].weight+=weight(r); });
+  const all=[...new Set([...Object.keys(mapA),...Object.keys(mapB)])].sort((x,y)=>x.localeCompare(y,'zh-CN',{numeric:true}));
+  if(!all.length){ document.getElementById('compareTable').innerHTML='<div class="empty">两天都没有数据</div>'; return; }
+  let h='<div class="tblwrap"><table><thead><tr><th>胶名</th><th>类别</th><th class="num">'+A+' 架数</th><th class="num">'+A+' 重量</th><th class="num">'+B+' 架数</th><th class="num">'+B+' 重量</th><th class="num">架数差</th><th class="num">重量差 kg</th><th>状态</th></tr></thead><tbody>';
+  all.forEach(rb=>{
+    const ra=mapA[rb], rb2=mapB[rb];
+    const fa=ra?ra.frames:0, wa=ra?ra.weight:0, fb=rb2?rb2.frames:0, wb=rb2?rb2.weight:0;
+    let tag='<span class="tag flat">持平</span>';
+    if(ra&&!rb2) tag='<span class="tag new">B 日停送</span>';
+    else if(!ra&&rb2) tag='<span class="tag new">A 日新增</span>';
+    else if(fa!==fb||wa!==wb) tag='<span class="tag up">有变化</span>';
+    const df=fa-fb, dw=wa-wb;
+    const cat = (DB.catMap&&DB.catMap[rb]) || '未分类';
+    h+='<tr><td><span class="tag rub">'+esc(rb)+'</span></td><td>'+catTag(cat)+'</td><td class="num">'+fa+'</td><td class="num">'+fmtW(wa)+'</td><td class="num">'+fb+'</td><td class="num">'+fmtW(wb)+'</td><td class="num" style="color:'+(df>0?'var(--green)':df<0?'var(--red)':'inherit')+'">'+(df>0?'+':'')+df+'</td><td class="num" style="color:'+(dw>0?'var(--green)':dw<0?'var(--red)':'inherit')+'">'+(dw>0?'+':'')+fmtW(dw)+'</td><td>'+tag+'</td></tr>';
+  });
+  h+='</tbody><tfoot><tr><td>合计</td><td></td><td class="num">'+fmt(sa.frames)+'</td><td class="num">'+fmtW(sa.weight)+'</td><td class="num">'+fmt(sb.frames)+'</td><td class="num">'+fmtW(sb.weight)+'</td><td class="num">'+(dF>0?'+':'')+fmt(dF)+'</td><td class="num">'+(dW>0?'+':'')+fmtW(dW)+'</td><td></td></tr></tfoot></table></div>';
+  document.getElementById('compareTable').innerHTML=h;
+}
+function deltaTxt(d,unit){ const cls=d>0?'up':d<0?'down':'flat'; return 'A 比 B <span class="delta '+cls+'">'+(d>0?'+':'')+fmt(d)+' '+unit+'</span>'; }
+function renderTrend(){
+  const dates=distinctDates().slice(-14);
+  const box=document.getElementById('trendBox');
+  if(!dates.length){ box.innerHTML='<div class="empty">暂无数据</div>'; return; }
+  const stats=dates.map(d=>dayStat(d));
+  const maxW=Math.max(1,...stats.map(s=>s.weight)), maxF=Math.max(1,...stats.map(s=>s.frames));
+  let h='<div class="tblwrap"><table><thead><tr><th>日期</th><th class="num">胶种</th><th class="num">架数</th><th class="num">重量 kg</th><th style="width:34%">重量条</th><th style="width:24%">架数条</th></tr></thead><tbody>';
+  stats.forEach((s,i)=>{
+    h+='<tr><td>'+dates[i]+'</td><td class="num">'+s.rubbers+'</td><td class="num">'+fmt(s.frames)+'</td><td class="num">'+fmtW(s.weight)+'</td><td><div class="bar-wrap"><div class="bar-fill" style="width:'+(s.weight/maxW*100).toFixed(1)+'%"></div></div></td><td><div class="bar-wrap"><div class="bar-fill b" style="width:'+(s.frames/maxF*100).toFixed(1)+'%"></div></div></td></tr>';
+  });
+  h+='</tbody></table></div>';
+  box.innerHTML=h;
+}
+
+/* ============ 明细查询 ============ */
+function runQuickQuery(){
+  const rubber=document.getElementById('qQuickRubber').value.trim().toUpperCase();
+  const box=document.getElementById('quickQueryRes');
+  if(!rubber) return box.innerHTML='<div class="muted">请输入胶名，如 J172</div>';
+  const rs=DB.records.filter(r=>r.rubber===rubber).sort((a,b)=>b.date.localeCompare(a.date));
+  if(!rs.length) return box.innerHTML='<div class="empty"><span class="big">🔍</span>没有查到 '+esc(rubber)+' 的送胶明细</div>';
+  const tf=rs.reduce((a,r)=>a+frames(r),0), tw=rs.reduce((a,r)=>a+weight(r),0);
+  const dates=new Set(rs.map(r=>r.date));
+  let h='<div style="background:var(--violet-soft);border:1px solid var(--line);border-radius:10px;padding:10px 13px;margin-bottom:8px"><b>'+esc(rubber)+'</b>　'+catTag(catOf(rs[0]))+'　共 <b>'+dates.size+'</b> 天 · <b>'+fmt(tf)+'</b> 架 · <b>'+fmtW(tw)+'</b> kg</div>';
+  h+='<div class="tblwrap" style="max-height:420px;overflow:auto"><table><thead><tr><th>日期</th><th>工序</th><th class="num">架数</th><th class="num">重量 kg</th><th>明细（每架重量）</th><th>类别</th><th>班次</th></tr></thead><tbody>';
+  rs.forEach(r=>{
+    const chips=r.weights.map((v,i)=>'<span class="chip">#'+(i+1)+' '+fmtW(v)+'</span>').join('');
+    h+='<tr><td>'+r.date+'</td><td class="muted">'+esc(r.note||'')+(r.sample?' <span class="tag flat">演示</span>':'')+'</td><td class="num">'+frames(r)+'</td><td class="num">'+fmtW(weight(r))+'</td><td class="mono">'+esc(detailStr(r))+'<details><summary>展开每架</summary><div class="chips">'+chips+'</div></details></td><td>'+catTag(catOf(r))+'</td><td>'+shiftTag(r.shift)+'</td></tr>';
+  });
+  h+='</tbody><tfoot><tr><td colspan="2">合计（'+rs.length+' 条 · '+dates.size+' 天）</td><td class="num">'+fmt(tf)+'</td><td class="num">'+fmtW(tw)+'</td><td colspan="3"></td></tr></tfoot></table></div>';
+  box.innerHTML=h;
+}
+function qPreset(p){
+  const t=todayStr();
+  if(p==='yesterday'){ document.getElementById('qFrom').value=shiftDate(t,-1); document.getElementById('qTo').value=shiftDate(t,-1); }
+  else if(p==='7d'){ document.getElementById('qFrom').value=shiftDate(t,-6); document.getElementById('qTo').value=t; }
+  else if(p==='month'){ document.getElementById('qFrom').value=t.slice(0,7)+'-01'; document.getElementById('qTo').value=t; }
+  else { document.getElementById('qFrom').value=''; document.getElementById('qTo').value=''; }
+  runQuery();
+}
+function runQuery(){
+  const cat=document.getElementById('qFilterCat').value;
+  const rubber=document.getElementById('qFilterRubber').value;
+  const shift=document.getElementById('qFilterShift').value;
+  const from=document.getElementById('qFrom').value, to=document.getElementById('qTo').value;
+  const kw=document.getElementById('qKw').value.trim().toLowerCase();
+  let rs=DB.records.filter(r=>{
+    if(cat && catOf(r)!==cat) return false;
+    if(rubber && r.rubber!==rubber) return false;
+    if(shift && (r.shift||'')!==shift) return false;
+    if(from && r.date<from) return false;
+    if(to && r.date>to) return false;
+    if(kw && !(detailStr(r)+' '+(r.note||'')+' '+(r.shift||'')+' '+catOf(r)).toLowerCase().includes(kw)) return false;
+    return true;
+  }).sort((a,b)=> b.date.localeCompare(a.date) || a.rubber.localeCompare(b.rubber,'zh-CN',{numeric:true}));
+  const dates=new Set(rs.map(r=>r.date)), rubs=new Set(rs.map(r=>r.rubber));
+  const tf=rs.reduce((a,r)=>a+frames(r),0), tw=rs.reduce((a,r)=>a+weight(r),0);
+  document.getElementById('querySummary').innerHTML =
+    kpi('符合条件的记录', rs.length, '条', dates.size+' 天 / '+rubs.size+' 种', 'c1') +
+    kpi('合计架数', fmt(tf), '架', '', 'c2') +
+    kpi('合计重量', fmtW(tw), 'kg', '', 'c3');
+  if(!rs.length){ document.getElementById('queryTable').innerHTML='<div class="empty"><span class="big">🔍</span>没有符合条件的记录</div>'; return; }
+  let h='<div class="tblwrap"><table><thead><tr><th>日期</th><th>胶名</th><th>工序</th><th>明细（每架重量）</th><th class="num">架数</th><th class="num">重量 kg</th><th>类别</th><th>班次</th></tr></thead><tbody>';
+  rs.forEach(r=>{
+    const chips = r.weights.map((v,i)=>'<span class="chip">#'+(i+1)+' '+fmtW(v)+'</span>').join('');
+    h+='<tr><td>'+r.date+'</td><td><span class="tag rub">'+esc(r.rubber)+'</span></td><td class="muted">'+esc(r.note||'')+(r.sample?' <span class="tag flat">演示</span>':'')+'</td><td class="mono">'+esc(detailStr(r))+'<details><summary>展开每架</summary><div class="chips">'+chips+'</div></details></td><td class="num">'+frames(r)+'</td><td class="num">'+fmtW(weight(r))+'</td><td>'+catTag(catOf(r))+'</td><td>'+shiftTag(r.shift)+'</td></tr>';
+  });
+  h+='</tbody><tfoot><tr><td colspan="4">合计（'+rs.length+' 条 · '+rubs.size+' 个胶种 · '+dates.size+' 天）</td><td class="num">'+fmt(tf)+'</td><td class="num">'+fmtW(tw)+'</td><td></td><td></td></tr></tfoot></table></div>';
+  document.getElementById('queryTable').innerHTML=h;
+}
+function renderCatLedger(){
+  const cs=allCatStat();
+  if(!cs.length){ document.getElementById('catLedger').innerHTML='<div class="empty">暂无数据</div>'; return; }
+  const totF=cs.reduce((a,x)=>a+x.frames,0), totW=cs.reduce((a,x)=>a+x.weight,0);
+  const maxW=Math.max(1,...cs.map(x=>x.weight));
+  let h='<div class="tblwrap"><table><thead><tr><th>类别</th><th class="num">胶种数</th><th class="num">出现天数</th><th class="num">总架数</th><th class="num">总重量 kg</th><th class="num">重量占比</th><th style="width:22%">占比条</th><th>操作</th></tr></thead><tbody>';
+  cs.forEach(x=>{
+    h+='<tr><td>'+catTag(x.cat)+'</td><td class="num">'+x.rubbers+'</td><td class="num">'+x.days+'</td><td class="num">'+fmt(x.frames)+'</td><td class="num"><b>'+fmtW(x.weight)+'</b></td><td class="num">'+(totW?(x.weight/totW*100).toFixed(1):'0')+'%</td><td><div class="bar-wrap"><div class="bar-fill" style="width:'+(x.weight/maxW*100).toFixed(1)+'%"></div></div></td><td><button class="btn ghost sm" onclick="jumpCat(\''+esc(x.cat).replace(/'/g,"\\'")+'\')">查明细</button></td></tr>';
+  });
+  h+='</tbody><tfoot><tr><td>全部类别（'+cs.length+' 类）</td><td class="num">'+distinctRubbers().length+'</td><td class="num">'+distinctDates().length+'</td><td class="num">'+fmt(totF)+'</td><td class="num">'+fmtW(totW)+'</td><td class="num">100%</td><td colspan="2"></td></tr></tfoot></table></div>';
+  document.getElementById('catLedger').innerHTML=h;
+}
+function jumpCat(c){
+  switchView('query');
+  document.getElementById('qFilterCat').value=c;
+  document.getElementById('qFilterRubber').value='';
+  document.getElementById('qFilterShift').value='';
+  document.getElementById('qFrom').value=''; document.getElementById('qTo').value=''; document.getElementById('qKw').value='';
+  runQuery();
+}
+function renderRubberLedger(){
+  const rubbers=distinctRubbers();
+  if(!rubbers.length){ document.getElementById('rubberLedger').innerHTML='<div class="empty">暂无数据</div>'; return; }
+  let h='<div class="tblwrap"><table><thead><tr><th>胶名</th><th>类别</th><th class="num">送胶天数</th><th class="num">总架数</th><th class="num">总重量 kg</th><th class="num">平均每架 kg</th><th>最近一次</th><th>操作</th></tr></thead><tbody>';
+  const stats = rubbers.map(rb=>{
+    const rs=DB.records.filter(r=>r.rubber===rb);
+    return {rb, cat:catOf(rs[0]), days:new Set(rs.map(r=>r.date)).size, frames:rs.reduce((a,r)=>a+frames(r),0), weight:rs.reduce((a,r)=>a+weight(r),0), last:rs.map(r=>r.date).sort().slice(-1)[0]};
+  }).sort((a,b)=>b.weight-a.weight);
+  stats.forEach(s=>{
+    h+='<tr><td><span class="tag rub">'+esc(s.rb)+'</span></td><td>'+catTag(s.cat)+'</td><td class="num">'+s.days+'</td><td class="num">'+fmt(s.frames)+'</td><td class="num"><b>'+fmtW(s.weight)+'</b></td><td class="num">'+fmtW(s.frames?s.weight/s.frames:0)+'</td><td>'+s.last+'</td><td><button class="btn ghost sm" onclick="jumpRubber(\''+esc(s.rb)+'\')">查明细</button></td></tr>';
+  });
+  const tf=stats.reduce((a,s)=>a+s.frames,0), tw=stats.reduce((a,s)=>a+s.weight,0);
+  h+='</tbody><tfoot><tr><td>全部胶种（'+stats.length+' 种）</td><td></td><td class="num"></td><td class="num">'+fmt(tf)+'</td><td class="num">'+fmtW(tw)+'</td><td class="num">'+fmtW(tf?tw/tf:0)+'</td><td colspan="2"></td></tr></tfoot></table></div>';
+  document.getElementById('rubberLedger').innerHTML=h;
+}
+function jumpRubber(rb){
+  switchView('query');
+  document.getElementById('qFilterRubber').value=rb;
+  document.getElementById('qFilterCat').value='';
+  document.getElementById('qFilterShift').value='';
+  document.getElementById('qFrom').value=''; document.getElementById('qTo').value=''; document.getElementById('qKw').value='';
+  runQuery();
+  document.getElementById('qQuickRubber').value=rb; runQuickQuery();
+}
+
+/* ============ 数据管理 ============ */
+function fillImpSample(){
+  document.getElementById('impDate').value=todayStr();
+  document.getElementById('impText').value='J172\t658+782+745+763+712+756+654+589+623+712+653+745+786\nJ101\t510+490+523';
+}
+function doImportText(){
+  const date=document.getElementById('impDate').value;
+  const shift=document.getElementById('eShift').value.trim();
+  const txt=document.getElementById('impText').value.trim();
+  if(!date) return toast('请选择归属日期',true);
+  if(!txt) return toast('请粘贴内容',true);
+  let add=0, merge=0;
+  txt.split(/\r?\n/).forEach(line=>{
+    line=line.trim(); if(!line) return;
+    const m=line.match(/^([^\t,，;]+)[\t,，;]+(.+)$/);
+    if(!m) return;
+    const rubber=m[1].trim().toUpperCase(), w=parseWeights(m[2]);
+    if(!rubber||!w.length) return;
+    const cat=(DB.catMap&&DB.catMap[rubber])||'';
+    const ex=findExisting(date,rubber,shift);
+    if(ex){ ex.weights=ex.weights.concat(w); if(cat&&!ex.cat) ex.cat=cat; if(shift) ex.shift=shift; delete ex.sample; merge++; }
+    else { DB.records.push({id:uid(),date,rubber,cat,weights:w,note:'',shift,ts:nowMs()}); add++; }
+  });
+  if(!add&&!merge) return toast('未识别到有效行，请检查「胶名 + 明细」格式',true);
+  markDirty(); persist(); refreshRubberLists(); refreshCatList(); renderCatMapBox(); updateBanner(); toast('导入完成：新增 '+add+' 条，合并 '+merge+' 条');
+  document.getElementById('impText').value='';
+}
+function downloadCSV(name, content){
+  const blob=new Blob(['\ufeff'+content],{type:'text/csv;charset=utf-8;'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function exportAllCSV(){
+  const lines=[['日期','胶名','类别','明细','架数','重量kg','工序','班次'].join(',')];
+  sortedRecords().forEach(r=>lines.push([r.date,r.rubber,catOf(r),'"'+detailStr(r)+'"',frames(r),weight(r),'"'+(r.note||'')+'"','"'+(r.shift||'')+'"'].join(',')));
+  downloadCSV(book().name+'_明细_全部_'+todayStr()+'.csv', lines.join('\r\n'));
+  toast('已导出 CSV');
+}
+function exportJSON(){
+  const blob=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=book().name+'_备份_'+todayStr()+'.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  toast('已导出 JSON 备份');
+}
+function importJSON(ev){
+  const f=ev.target.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    try{ const o=normalizeDB(JSON.parse(rd.result)); if(!o) throw 0;
+      if(!confirm('导入将覆盖「'+book().name+'」当前全部数据（共 '+o.records.length+' 条），确定？')) return;
+      DB=o; markDirty(); persist(); refreshAll(); toast('已导入备份');
+    }catch(e){ toast('文件格式不正确',true); }
+    ev.target.value='';
+  };
+  rd.readAsText(f);
+}
+function clearSample(){
+  if(!sampleCount()) return toast('没有演示数据');
+  if(!confirm('清空全部 '+sampleCount()+' 条演示数据？正式数据不受影响。')) return;
+  DB.records=DB.records.filter(r=>!r.sample); markDirty(); persist(); refreshAll(); toast('已清空演示数据');
+}
+function clearAll(){
+  if(!confirm('⚠ 确定清空「'+book().name+'」全部 '+DB.records.length+' 条记录？此操作不可撤销，建议先导出 JSON 备份。')) return;
+  DB.records=[]; markDirty(); persist(); refreshAll(); toast('已清空全部数据');
+}
+async function manualSync(){ if(!cloudOK) await pullCloud(); await pushCloud(); toast(cloudOK?'已同步云端':'当前不在台账服务环境，仅本地存储', !cloudOK); }
+
+/* ============ 回丝看板（跨两台账：发炼胶回丝=发往炼胶，当班产出回丝=当班产生） ============ */
+function boardReadBook(key){
+  try{ const raw=localStorage.getItem(key); if(raw){ const o=normalizeDB(JSON.parse(raw)); if(o) return o; } }catch(e){}
+  return {records:[],catMap:{},ts:0};
+}
+async function pullBoardCloud(){
+  try{
+    const keys=[BOOKS.song.key, BOOKS.ban.key].join(',');
+    const r=await fetch('/api/ls/get?keys='+encodeURIComponent(keys),{cache:'no-store'});
+    if(!r.ok) return;
+    const j=await r.json();
+    if(j && j.serverNow) serverOffset=j.serverNow-Date.now();
+    cloudOK=true;
+    ['song','ban'].forEach(b=>{
+      const k=BOOKS[b].key, it=j&&j.data&&j.data[k];
+      if(it&&it.v){
+        const o=normalizeDB(JSON.parse(it.v));
+        if(o){
+          const cloudTs=Number(o.ts)||Number(it.ts)||0;
+          let localTs=0;
+          try{ localTs=Number(JSON.parse(localStorage.getItem(k)||'{}').ts)||0; }catch(e){}
+          if(cloudTs>=localTs) localStorage.setItem(k, JSON.stringify(o));
+        }
+      }
+    });
+    setBadge();
+  }catch(e){ cloudOK=false; }
+}
+async function boardPull(){
+  await pullBoardCloud();
+  renderBoard();
+  toast(cloudOK?'已同步云端两页数据':'当前不在台账服务环境，仅本地存储', !cloudOK);
+}
+function boardDayAgg(db, date){
+  const rs=(db.records||[]).filter(r=>r.date===date);
+  const m={};
+  rs.forEach(r=>{
+    const n=(r.note||'').trim()||'未填工序';
+    if(!m[n]) m[n]={note:n, rubbers:new Set(), frames:0, weight:0};
+    m[n].rubbers.add(r.rubber); m[n].frames+=frames(r); m[n].weight+=weight(r);
+  });
+  return {
+    rubbers:new Set(rs.map(r=>r.rubber)).size,
+    frames:rs.reduce((a,r)=>a+frames(r),0),
+    weight:rs.reduce((a,r)=>a+weight(r),0),
+    byNote:Object.values(m).map(o=>({note:o.note,rubbers:o.rubbers.size,frames:o.frames,weight:o.weight})).sort((a,b)=>b.weight-a.weight),
+    noteMap:m
+  };
+}
+// 周期汇总：先按工序分组，末行总汇总；发炼胶+当班产出两口径
+function boardPeriodAgg(song, ban, dates){
+  const ds=new Set(dates);
+  const m={};
+  const add=(db,isSong)=>(db.records||[]).forEach(r=>{
+    if(!ds.has(r.date)) return;
+    const n=(r.note||'').trim()||'未填工序';
+    if(!m[n]) m[n]={note:n, sF:0, sW:0, pF:0, pW:0};
+    if(isSong){ m[n].sF+=frames(r); m[n].sW+=weight(r); }
+    else { m[n].pF+=frames(r); m[n].pW+=weight(r); }
+  });
+  add(song,true); add(ban,false);
+  const notes=Object.values(m).sort((a,b)=>(b.sW+b.pW)-(a.sW+a.pW));
+  return {
+    notes,
+    sF:notes.reduce((a,x)=>a+x.sF,0), sW:notes.reduce((a,x)=>a+x.sW,0),
+    pF:notes.reduce((a,x)=>a+x.pF,0), pW:notes.reduce((a,x)=>a+x.pW,0)
+  };
+}
+function boardPeriodTable(agg, emptyMsg){
+  if(!agg.notes.length) return '<div class="empty"><span class="big">▦</span>'+emptyMsg+'</div>';
+  let h='<div class="tblwrap"><table><thead><tr><th>工序</th><th class="num">发炼胶 kg</th><th class="num">产出 kg</th><th class="num">合计 kg</th></tr></thead><tbody>';
+  agg.notes.forEach(x=>{
+    h+='<tr><td><b>'+esc(x.note)+'</b></td><td class="num">'+fmtW(x.sW)+'</td><td class="num">'+fmtW(x.pW)+'</td><td class="num"><b>'+fmtW(x.sW+x.pW)+'</b></td></tr>';
+  });
+  const gap=agg.pW-agg.sW;
+  h+='</tbody><tfoot><tr><td>总汇总</td><td class="num">'+fmtW(agg.sW)+'</td><td class="num">'+fmtW(agg.pW)+'</td><td class="num">'+fmtW(agg.sW+agg.pW)+'</td></tr></tfoot></table></div>';
+  h+='<div class="hint" style="margin-top:6px">发炼胶 '+fmt(agg.sF)+' 架 · 产出 '+fmt(agg.pF)+' 架 · 产出−发炼胶 <b style="color:'+(gap>0?'var(--red)':gap<0?'var(--green)':'inherit')+'">'+(gap>0?'+':'')+fmtW(gap)+' kg</b></div>';
+  return h;
+}
+function boardDatesIn(song, ban, pred){
+  const ds=new Set();
+  [...(song.records||[]),...(ban.records||[])].forEach(r=>{ if(r.date && pred(r.date)) ds.add(r.date); });
+  return [...ds];
+}
+async function summaryPull(){
+  await pullBoardCloud();
+  renderSummary();
+  toast(cloudOK?'已同步云端两台账数据':'当前不在台账服务环境，仅本地存储', !cloudOK);
+}
+function renderSummary(){
+  const date=document.getElementById('sDate').value || todayStr();
+  document.getElementById('summaryDateLabel').textContent='· '+date;
+  const song=boardReadBook(BOOKS.song.key), ban=boardReadBook(BOOKS.ban.key);
+  // 日：基准当天
+  const dDates=boardDatesIn(song,ban,d=>d===date);
+  document.getElementById('pDayLabel').textContent='· '+date;
+  document.getElementById('sumDay').innerHTML=boardPeriodTable(boardPeriodAgg(song,ban,dDates),'当日无数据');
+  // 周：基准日期所在周（周一~周日）
+  const dow=(new Date(date+'T00:00:00').getDay()+6)%7; // 周一=0
+  const wkStart=shiftDate(date,-dow), wkEnd=shiftDate(wkStart,6);
+  const wDates=boardDatesIn(song,ban,d=>d>=wkStart&&d<=wkEnd);
+  document.getElementById('pWeekLabel').textContent='· '+wkStart+' ~ '+wkEnd;
+  document.getElementById('sumWeek').innerHTML=boardPeriodTable(boardPeriodAgg(song,ban,wDates),'本周无数据');
+  // 月：基准日期所在月
+  const ym=date.slice(0,7);
+  const mDates=boardDatesIn(song,ban,d=>d.slice(0,7)===ym);
+  document.getElementById('pMonthLabel').textContent='· '+ym+'（'+mDates.length+' 天）';
+  document.getElementById('sumMonth').innerHTML=boardPeriodTable(boardPeriodAgg(song,ban,mDates),'本月无数据');
+  // 日总量流水（按日 · 不分工序）
+  const dates=[...new Set([...(song.records||[]),...(ban.records||[])].map(r=>r.date))].filter(Boolean).sort((a,b)=>b.localeCompare(a));
+  const box=document.getElementById('sumFlow');
+  if(!dates.length){ box.innerHTML='<div class="empty"><span class="big">▦</span>两台账暂无日总量数据</div>'; return; }
+  let h='<div class="tblwrap"><table><thead><tr><th>日期</th><th class="num">发炼胶架数</th><th class="num">发炼胶重量 kg</th><th class="num">当班产出架数</th><th class="num">当班产出重量 kg</th><th class="num">产出−发炼胶 kg</th></tr></thead><tbody>';
+  let tfS=0,twS=0,tfP=0,twP=0;
+  dates.forEach(d=>{
+    const s=boardDayAgg(song,d), p=boardDayAgg(ban,d), gap=p.weight-s.weight;
+    tfS+=s.frames; twS+=s.weight; tfP+=p.frames; twP+=p.weight;
+    h+='<tr><td><b>'+d+'</b></td><td class="num">'+fmt(s.frames)+'</td><td class="num">'+fmtW(s.weight)+'</td><td class="num">'+fmt(p.frames)+'</td><td class="num">'+fmtW(p.weight)+'</td><td class="num" style="color:'+(gap>0?'var(--red)':gap<0?'var(--green)':'inherit')+'">'+(gap>0?'+':'')+fmtW(gap)+'</td></tr>';
+  });
+  const gapAll=twP-twS;
+  h+='</tbody><tfoot><tr><td>日总量合计（'+dates.length+' 天）</td><td class="num">'+fmt(tfS)+'</td><td class="num">'+fmtW(twS)+'</td><td class="num">'+fmt(tfP)+'</td><td class="num">'+fmtW(twP)+'</td><td class="num" style="color:'+(gapAll>0?'var(--red)':gapAll<0?'var(--green)':'inherit')+'">'+(gapAll>0?'+':'')+fmtW(gapAll)+'</td></tr></tfoot></table></div>';
+  box.innerHTML=h;
+}
+function renderBoard(){
+  const date=document.getElementById('bDate').value || todayStr();
+  const prev=shiftDate(date,-1);
+  document.getElementById('boardDateLabel').textContent='· '+date;
+  const song=boardReadBook(BOOKS.song.key), ban=boardReadBook(BOOKS.ban.key);
+  const sendT=boardDayAgg(song,date), sendP=boardDayAgg(song,prev), prodT=boardDayAgg(ban,date);
+  const diffW=sendT.weight-sendP.weight, diffF=sendT.frames-sendP.frames, diffR=sendT.rubbers-sendP.rubbers;
+  const gap=prodT.weight-sendT.weight;
+
+  // 顶部 KPI（两个台账都还没有记录时：提示去数据录入开始用——演示数据改成在数据管理页手动载入）
+  document.getElementById('boardKpis').innerHTML =
+    (!((song.records||[]).length || (ban.records||[]).length))
+      ? '<div class="empty" style="grid-column:1/-1"><span class="big">▤</span>还没有数据，去「数据录入」开始用</div>'
+      : kpi('发炼胶回丝量', fmtW(sendT.weight), 'kg', sendT.frames+' 架 · '+sendT.rubbers+' 种', 'c1') +
+        kpi('当班产出回丝量', fmtW(prodT.weight), 'kg', prodT.frames+' 架 · '+prodT.rubbers+' 种', 'c2') +
+        kpi('发炼胶较前一日', (diffW>0?'+':'')+fmtW(diffW), 'kg', '前一日 '+fmtW(sendP.weight)+' kg', 'c3');
+
+  // 卡片1：发炼胶回丝量 · 按工序（成型/半制品）
+  const notes=sendT.byNote;
+  if(!notes.length) document.getElementById('boardSendNote').innerHTML='<div class="empty"><span class="big">▦</span>这一天没有发炼胶回丝记录</div>';
+  else{
+    const maxW=Math.max(1,...notes.map(x=>x.weight));
+    let h='<div class="tblwrap"><table><thead><tr><th>工序</th><th class="num">胶种数</th><th class="num">架数</th><th class="num">重量 kg</th><th class="num">占比</th><th style="width:28%">占比条</th></tr></thead><tbody>';
+    notes.forEach(x=>{
+      h+='<tr><td><b>'+esc(x.note)+'</b></td><td class="num">'+x.rubbers+'</td><td class="num">'+fmt(x.frames)+'</td><td class="num"><b>'+fmtW(x.weight)+'</b></td><td class="num">'+(sendT.weight?(x.weight/sendT.weight*100).toFixed(1):'0')+'%</td><td><div class="bar-wrap"><div class="bar-fill" style="width:'+(x.weight/maxW*100).toFixed(1)+'%"></div></div></td></tr>';
+    });
+    h+='</tbody><tfoot><tr><td>日总量（'+notes.length+' 道工序）</td><td class="num">'+sendT.rubbers+'</td><td class="num">'+fmt(sendT.frames)+'</td><td class="num">'+fmtW(sendT.weight)+'</td><td class="num">100%</td><td></td></tr></tfoot></table></div>';
+    document.getElementById('boardSendNote').innerHTML=h;
+  }
+
+  // 卡片2：日对比（总量 + 按工序）
+  let d='<div class="row" style="gap:10px">'+
+    diffChip('发炼胶重量 kg', diffW, sendP.weight, sendT.weight)+
+    diffChip('发炼胶架数', diffF, sendP.frames, sendT.frames)+
+    diffChip('发炼胶胶种数', diffR, sendP.rubbers, sendT.rubbers)+
+    '</div>';
+  const allNotes=[...new Set([...Object.keys(sendT.noteMap),...Object.keys(sendP.noteMap)])].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  if(allNotes.length){
+    d+='<div class="divider"></div><div class="tblwrap"><table><thead><tr><th>工序</th><th class="num">'+prev+' 重量 kg</th><th class="num">'+date+' 重量 kg</th><th class="num">增减 kg</th><th class="num">'+prev+' 架数</th><th class="num">'+date+' 架数</th></tr></thead><tbody>';
+    allNotes.forEach(n=>{
+      const a=sendP.noteMap[n], b=sendT.noteMap[n];
+      const wa=a?a.weight:0, wb=b?b.weight:0, dw=wb-wa;
+      d+='<tr><td><b>'+esc(n)+'</b></td><td class="num">'+fmtW(wa)+'</td><td class="num">'+fmtW(wb)+'</td><td class="num" style="color:'+(dw>0?'var(--green)':dw<0?'var(--red)':'inherit')+'">'+(dw>0?'+':'')+fmtW(dw)+'</td><td class="num">'+(a?a.frames:0)+'</td><td class="num">'+(b?b.frames:0)+'</td></tr>';
+    });
+    d+='</tbody><tfoot><tr><td>合计</td><td class="num">'+fmtW(sendP.weight)+'</td><td class="num">'+fmtW(sendT.weight)+'</td><td class="num">'+(diffW>0?'+':'')+fmtW(diffW)+'</td><td class="num">'+fmt(sendP.frames)+'</td><td class="num">'+fmt(sendT.frames)+'</td></tr></tfoot></table></div>';
+  }
+  document.getElementById('boardDayDiff').innerHTML=d;
+
+  // 卡片3：当班产出量 vs 发炼胶回丝量
+  const pn=[...new Set([...Object.keys(prodT.noteMap),...Object.keys(sendT.noteMap)])].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  const maxC=Math.max(1, prodT.weight, sendT.weight);
+  // 两条对比条
+  let c='<div class="tblwrap"><table><thead><tr><th>口径</th><th class="num">胶种数</th><th class="num">架数</th><th class="num">重量 kg</th><th style="width:34%">对比条</th></tr></thead><tbody>'+
+    '<tr><td><b>当班产出回丝</b>（第二页）</td><td class="num">'+prodT.rubbers+'</td><td class="num">'+fmt(prodT.frames)+'</td><td class="num"><b>'+fmtW(prodT.weight)+'</b></td><td><div class="bar-wrap"><div class="bar-fill b" style="width:'+(prodT.weight/maxC*100).toFixed(1)+'%"></div></div></td></tr>'+
+    '<tr><td><b>发炼胶回丝</b>（第一页）</td><td class="num">'+sendT.rubbers+'</td><td class="num">'+fmt(sendT.frames)+'</td><td class="num"><b>'+fmtW(sendT.weight)+'</b></td><td><div class="bar-wrap"><div class="bar-fill" style="width:'+(sendT.weight/maxC*100).toFixed(1)+'%"></div></div></td></tr>'+
+    '</tbody><tfoot><tr><td>差额（产出 − 发炼胶）</td><td></td><td></td><td class="num" style="color:'+(gap>0?'var(--red)':gap<0?'var(--green)':'inherit')+'">'+(gap>0?'+':'')+fmtW(gap)+'</td><td></td></tr></tfoot></table></div>';
+  if(pn.length){
+    c+='<div class="divider"></div><div class="tblwrap"><table><thead><tr><th>工序</th><th class="num">产出架数</th><th class="num">产出重量 kg</th><th class="num">发炼胶架数</th><th class="num">发炼胶重量 kg</th><th class="num">产出−发炼胶 kg</th></tr></thead><tbody>';
+    pn.forEach(n=>{
+      const a=prodT.noteMap[n], b=sendT.noteMap[n];
+      const wa=a?a.weight:0, wb=b?b.weight:0, dw=wa-wb;
+      c+='<tr><td><b>'+esc(n)+'</b></td><td class="num">'+(a?a.frames:0)+'</td><td class="num">'+fmtW(wa)+'</td><td class="num">'+(b?b.frames:0)+'</td><td class="num">'+fmtW(wb)+'</td><td class="num" style="color:'+(dw>0?'var(--red)':dw<0?'var(--green)':'inherit')+'">'+(dw>0?'+':'')+fmtW(dw)+'</td></tr>';
+    });
+    c+='</tbody><tfoot><tr><td>合计</td><td class="num">'+fmt(prodT.frames)+'</td><td class="num">'+fmtW(prodT.weight)+'</td><td class="num">'+fmt(sendT.frames)+'</td><td class="num">'+fmtW(sendT.weight)+'</td><td class="num">'+(gap>0?'+':'')+fmtW(gap)+'</td></tr></tfoot></table></div>';
+  }
+  document.getElementById('boardProdVsSend').innerHTML=c;
+}
+
+/* ============ 视图切换与初始化 ============ */
+function switchView(v){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.v===v));
+  document.querySelectorAll('.view').forEach(s=>s.classList.toggle('on', s.id==='v-'+v));
+  if(v==='daily') renderDaily();
+  if(v==='compare'){ renderCompare(); renderTrend(); }
+  if(v==='query'){ runQuery(); renderCatLedger(); renderRubberLedger(); }
+  if(v==='entry') renderEntryDay();
+  if(v==='data'){ updateBanner(); renderCatMapBox(); }
+  if(v==='board') renderBoard();
+  if(v==='summary') renderSummary();
+}
+function refreshAll(){ refreshRubberLists(); refreshCatList(); refreshNoteList(); refreshShiftList(); renderCatMapBox(); updateBanner(); renderEntryDay(); renderDaily(); renderCompare(); renderTrend(); runQuery(); renderCatLedger(); renderRubberLedger(); }
+
+function init(){
+  const t=todayStr();
+  ['eDate','eViewDate','dDate','impDate','bDate','sDate'].forEach(id=>document.getElementById(id).value=t);
+  document.getElementById('cA').value=shiftDate(t,-1);
+  document.getElementById('cB').value=shiftDate(t,-2);
+  document.getElementById('eDate').addEventListener('change',()=>{ document.getElementById('eViewDate').value=document.getElementById('eDate').value; renderEntryDay(); });
+  document.getElementById('eViewDate').addEventListener('change',renderEntryDay);
+  document.getElementById('dDate').addEventListener('change',renderDaily);
+  document.getElementById('bDate').addEventListener('change',renderBoard);
+  document.getElementById('sDate').addEventListener('change',renderSummary);
+  document.getElementById('cA').addEventListener('change',renderCompare);
+  document.getElementById('cB').addEventListener('change',renderCompare);
+  document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>switchView(b.dataset.v));
+  // 默认进入看板页
+  curPage='board';
+  document.body.classList.add('mode-board');
+  document.getElementById('appIcon').textContent='◈';
+  document.getElementById('appTitle').textContent='发出回丝';
+  document.documentElement.style.setProperty('--accent', 'var(--leaf-text)');
+  document.getElementById('bookBarTip').textContent='当日发炼胶 / 当班产出 / 对比';
+  document.getElementById('entryTitle').textContent='录入'+book().name;
+  applyLastNoteShift();
+  resetGrid();
+  refreshAll();
+  renderBoard();
+  pullBoardCloud().then(renderBoard);
+  setInterval(()=>{ if(cloudOK) pullCloud().then(()=>{ if(curPage==='board') renderBoard(); else if(curPage==='summary') renderSummary(); else refreshAll(); }); }, 30000);
+}
+init();
+</script>
+</body>
+</html>

@@ -960,6 +960,9 @@ const PAGE = {
   "/glm": ["glm.html", "text/html; charset=utf-8"],
   "/kaoqin": ["kaoqin.html", "text/html; charset=utf-8"],
   "/huisi-fhj": ["huisi-fhj.html", "text/html; charset=utf-8"],
+  // 意见 #35：物料收发存加「返回胶收进」「发出回丝」两模块，领导版布局 + V2 主题 + 云同步（数据键 fanhuijiao_shoujin_v1 / fhj_songhuisi_v1 / fhj_banhuisi_v1）
+  "/fhj-shoujin": ["fhj-shoujin.html", "text/html; charset=utf-8"],
+  "/fhj-songhui": ["fhj-songhui.html", "text/html; charset=utf-8"],
   // 二合一页面：考勤统计 + 岗效报表（combo.html，按路径选择组合）
   "/kaoqin-gangxiao": ["combo.html", "text/html; charset=utf-8"],
   // 工时核对 · 加班管控：原「加班预警看板」「工序班次KPI汇总」合并成的统一页面（旧地址 /kaoqin-warn、/kpi 在下方 302 到这里）
