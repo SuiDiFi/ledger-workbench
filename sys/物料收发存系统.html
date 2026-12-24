@@ -772,7 +772,7 @@ const FABRIC_SEED = [
 function defaultFabricSpecs(){
   return FABRIC_SEED.map((f,i)=>({
     code:'FB-'+String(i+1).padStart(2,'0'),
-    name:f.name, unit:'kg', init:0, safe:0, cat:'通用', price:f.price
+    name:f.name, unit:'卷', init:0, safe:0, cat:'通用', price:f.price
   }));
 }
 /* 压延钢丝规格：按 2026-11 提供的清单固定（勿随意改动顺序）；箱数/重量/金额（金额=重量×单价） */
@@ -791,7 +791,7 @@ const STEEL_SEED = [
 function defaultSteelSpecs(){
   return STEEL_SEED.map((f,i)=>({
     code:'GS-'+String(i+1).padStart(2,'0'),
-    name:f.name, unit:'kg', init:0, safe:0, cat:'通用', price:null
+    name:f.name, unit:'箱', init:0, safe:0, cat:'通用', price:null
   }));
 }
 /* 钢丝圈钢丝规格：按 2026-11 提供的清单固定；托/重量/金额（金额=重量×单价） */
@@ -802,22 +802,23 @@ const BEAD_SEED = [
 function defaultBeadSpecs(){
   return BEAD_SEED.map((f,i)=>({
     code:'GQ-'+String(i+1).padStart(2,'0'),
-    name:f.name, unit:'kg', init:0, safe:0, cat:'通用', price:null
+    name:f.name, unit:'托', init:0, safe:0, cat:'通用', price:null
   }));
 }
-/* 原材料（领料）规格：按 2026-11 提供的清单固定；数量/金额（金额=数量×单价） */
+/* 原材料（领料）规格：按 2026-11 提供的清单固定；数量/金额（金额=数量×单价）
+   v19：喷码液 / 色标液按瓶，塔线按 kg（重量口径，挂在「钢丝」品种下录入） */
 const MAT_SEED = [
-  { name:'喷码液' },
-  { name:'色标液（红色）' },
-  { name:'色标液（黄色）' },
-  { name:'色标液（绿色）' },
-  { name:'色标液（白色）' },
-  { name:'塔线' }
+  { name:'喷码液', unit:'瓶' },
+  { name:'色标液（红色）', unit:'瓶' },
+  { name:'色标液（黄色）', unit:'瓶' },
+  { name:'色标液（绿色）', unit:'瓶' },
+  { name:'色标液（白色）', unit:'瓶' },
+  { name:'塔线', unit:'kg' }
 ];
 function defaultMatSpecs(){
   return MAT_SEED.map((f,i)=>({
     code:'YL-'+String(i+1).padStart(2,'0'),
-    name:f.name, unit:'个', init:0, safe:0, cat:'通用', price:null
+    name:f.name, unit:f.unit||'个', init:0, safe:0, cat:'通用', price:null
   }));
 }
 function defaultSpecs(){
@@ -946,7 +947,8 @@ function migrate(db){
 function normalize(db){
   if(!db || typeof db!=='object') db = emptyDB();
   const oldVer = db.version || 1;      // 升级前的版本号，用于只清洗一次
-  db.version = 18;
+  db.version = 19;
+  // v19：品种录入表加「单位」列、默认单位定稿（白坯布=卷、1.3/1.55 钢丝圈钢丝=托、压延钢丝=箱、喷码液/色标液=瓶）——见下方规格单位迁移
   // v18：称重看板加「当班总架数」→ 覆盖率 / 未查架数（键：'YYYY-MM-DD|白班'，班次空记「全天」）
   if(!db.weighPlan || typeof db.weighPlan!=='object' || Array.isArray(db.weighPlan)) db.weighPlan = {};
   // v17：胶料自动汇总看板数据（导入《胶料计划与进仓对比明细》xlsx）
@@ -994,7 +996,7 @@ function normalize(db){
     if(oldVer < 9) (db.records||[]).forEach(r=>{ if(r.m==='steel') r.m='steel_arch'; });
   }
   (db.specs.steel||[]).forEach(s=>{
-    s.unit = 'kg';
+    if(!s.unit) s.unit = '箱';          // v19：压延钢丝默认按箱（旧库单位由下方 v19 迁移按规则改）
     if(!s.cat) s.cat = '通用';
     if(s.price === undefined) s.price = null;
   });
@@ -1002,7 +1004,7 @@ function normalize(db){
   // v10：新增「钢丝圈钢丝领用」模块（托/重量/金额，同台账款式）
   if(!db.specs.bead || !db.specs.bead.length) db.specs.bead = defaultBeadSpecs();
   (db.specs.bead||[]).forEach(s=>{
-    s.unit = 'kg';
+    if(!s.unit) s.unit = '托';          // v19：钢丝圈钢丝默认按托（旧库单位由下方 v19 迁移按规则改）
     if(!s.cat) s.cat = '通用';
     if(s.price === undefined) s.price = null;
   });
@@ -1067,6 +1069,26 @@ function normalize(db){
         });
       });
     }
+  }
+  // v19：规格默认单位定稿 —— 只改还是旧默认值（'kg' / '个'）的规格，用户手动改过别的单位的不动
+  //   原材料：白坯布（FB / 坯布）=卷、喷码液 / 色标液=瓶、塔线=kg（塔线在「钢丝」品种里按重量录）
+  //   压延钢丝（GS）=箱；钢丝圈钢丝（1.3 / 1.55，GQ）=托
+  if(oldVer < 19){
+    const isOldUnit = u => u==null || u==='' || u==='kg' || u==='个';
+    (db.specs.mat||[]).forEach(s=>{
+      if(!isOldUnit(s.unit)) return;
+      const n = String(s.name||''), c = String(s.code||'');
+      if(/^FB/i.test(c) || /坯布/.test(n)) s.unit = '卷';
+      else if(/喷码/.test(n) || /色标/.test(n)) s.unit = '瓶';
+      else if(/塔线/.test(n)) s.unit = 'kg';
+    });
+    (db.specs.steel||[]).forEach(s=>{
+      if(isOldUnit(s.unit) && /^GS/i.test(String(s.code||''))) s.unit = '箱';
+    });
+    (db.specs.bead||[]).forEach(s=>{
+      if(!isOldUnit(s.unit)) return;
+      if(/1\.3|1\.55/.test(String(s.name||'')) || /^GQ/i.test(String(s.code||''))) s.unit = '托';
+    });
   }
   // v16：原材料品种分类定稿 —— 隔离膜 / 白坯布 / 钢丝 / 喷码液 / 色标液
   // （压延钢丝 + 钢丝圈钢丝 合并为「钢丝」；「色标液喷码液」拆成「喷码液」「色标液」两类）
@@ -6306,7 +6328,8 @@ function ledSoft(){
   });
   Object.keys(t).forEach(c=>{ const el=document.getElementById('ledTot-'+c); if(el) el.textContent=fq(t[c]); });
   const taEl=document.getElementById('ledTotAmt'); if(taEl) taEl.textContent= ta? n2(ta,2):'—';
-  const kw=document.getElementById('ledKpiW'); if(kw) kw.innerHTML=fq(t.w)+(LK0.kg===false?'':'<span>kg</span>');
+  const kw=document.getElementById('ledKpiW');
+  if(kw) kw.innerHTML=fq(t.w)+(kw.dataset.unit!==undefined?'<span>'+esc(kw.dataset.unit)+'</span>':(LK0.kg===false?'':'<span>kg</span>'));
   const ka=document.getElementById('ledKpiAmt'); if(ka) ka.innerHTML= ta? n2(ta,2)+'<span>元</span>' : '<span class="muted">—</span>';
   const la=document.getElementById('ledKpiAvgAmt');
   if(la){
@@ -6615,30 +6638,32 @@ function renderOutmat(host){ renderLedgerTab(host,'outmat'); }
    - 喷码液 / 色标液 = 原材料台账 YL 编码按规格名拆开（原「色标液喷码液」一类拆成两类）
    每个品种 = 独立录入表 + 独立周/月汇总 + 独立指标；数据仍存在各台账里 */
 const MAT_TPLS = [
+  /* unit=旧口径兜底（金额/导出等代码仍在引用）；unitLbl=录入表「单位」列与 KPI 后缀显示的单位名
+     （v19：白坯布=卷、钢丝=箱/托、喷码液/色标液=瓶；钢丝每行再按规格来源分 托/箱，见 matRowUnit） */
   { key:'film',   name:'隔离膜', color:'var(--red-text)', dateKey:'matDate',   actPre:'mat',
     srcs:[{ mod:'mat', ledger:'matLedger', match:s=>/^GM/i.test(String(s.code||'')) || /隔离膜/.test(String(s.name||'')) }],
-    cols:[{f:'w',l:'重量(kg)',w:120}], wlab:'重量', unit:'kg' },
+    cols:[{f:'w',l:'重量(kg)',w:120}], wlab:'重量', unit:'kg', unitLbl:'kg' },
   { key:'fabric', name:'白坯布', color:'#7c3aed', dateKey:'matDate',   actPre:'mat',
     srcs:[{ mod:'mat', ledger:'matLedger', match:s=>/^FB/i.test(String(s.code||'')) || /坯布/.test(String(s.name||'')) }],
-    cols:[{f:'w',l:'重量(kg)',w:120}], wlab:'重量', unit:'kg' },
+    cols:[{f:'w',l:'重量(kg)',w:120}], wlab:'重量', unit:'kg', unitLbl:'卷' },
   { key:'steel',  name:'钢丝',   color:'#0f9d58', dateKey:'steelDate', actPre:'steel',
     srcs:[
       { mod:'steel', ledger:'steelLedger', match:null },
       { mod:'bead',  ledger:'beadLedger',  match:null },
       { mod:'mat',   ledger:'matLedger',   match:s=>/塔线/.test(String(s.name||'')) }
     ],
-    cols:[{f:'j',l:'箱/托',w:90},{f:'w',l:'重量(kg)',w:110}], wlab:'重量', unit:'kg' },
+    cols:[{f:'j',l:'箱/托',w:90},{f:'w',l:'重量(kg)',w:110}], wlab:'重量', unit:'kg', unitLbl:'箱/托' },
   { key:'spray',  name:'喷码液', color:'#0e7490', dateKey:'matDate',   actPre:'mat',
     srcs:[{ mod:'mat', ledger:'matLedger', match:s=>/喷码/.test(String(s.name||'')) }],
-    cols:[{f:'w',l:'数量(个)',w:110}], wlab:'数量', unit:'个' },
+    cols:[{f:'w',l:'数量(个)',w:110}], wlab:'数量', unit:'瓶', unitLbl:'瓶' },
   { key:'color',  name:'色标液', color:'#d97706', dateKey:'matDate',   actPre:'mat',
     srcs:[{ mod:'mat', ledger:'matLedger', match:s=>/色标/.test(String(s.name||'')) }],
-    cols:[{f:'w',l:'数量(个)',w:110}], wlab:'数量', unit:'个' },
+    cols:[{f:'w',l:'数量(个)',w:110}], wlab:'数量', unit:'瓶', unitLbl:'瓶' },
   /* 兜底：上面 5 类都没归进去的原材料规格（比如临时加的新物料）不会消失，归到「其他」；
      没有这类规格时「其他」页签自动隐藏 */
   { key:'other',  name:'其他',   color:'#64748b', dateKey:'matDate',   actPre:'mat',
     srcs:[{ mod:'mat', ledger:'matLedger', match:s=>!matClassified(s) }],
-    cols:[{f:'w',l:'数量',w:110}], wlab:'数量', unit:'个' }
+    cols:[{f:'w',l:'数量',w:110}], wlab:'数量', unit:'个', unitLbl:'个' }
 ];
 
 /** 原材料规格是否已归入 隔离膜/白坯布/钢丝(塔线)/喷码液/色标液 */
@@ -6667,6 +6692,11 @@ function tplSpecs(tpl){
     });
   });
   return out;
+}
+/** 品种录入表每行显示的单位：钢丝按规格来源分（钢丝圈钢丝=托，压延钢丝/塔线=箱）；其余取规格自己的单位，没设时用模板 unitLbl */
+function matRowUnit(T, sp){
+  if(T.key==='steel') return sp.__mod==='bead' ? '托' : '箱';
+  return sp.unit || T.unitLbl || '';
 }
 /** 模板周期汇总：{agg:[{sp,j,v,w,amt}], days:{日期:{j,v,w,amt}}}（跨多个台账按规格所属分别取数） */
 function tplAgg(tpl, from, to){
@@ -6778,14 +6808,14 @@ function renderMatSum(host){
     const rateTxt = r.target>0 ? (r.rate==null?'—':n2(r.rate,1)+'%') : '未设指标';
     return `<div class="tpl-card" style="border-top-color:${r.t.color}" data-mtpl="${r.t.key}" title="点开进入${esc(r.t.name)}录入 / 汇总">
       <div class="tc-name" style="color:${r.t.color}">${esc(r.t.name)}</div>
-      <div class="tc-row">今日 <b>${r.dS.amt? n2(r.dS.amt,2)+' 元' : '—'}</b>${r.dS.w? ' · '+fq(r.dS.w)+(r.t.unit==='个'?' 个':' kg'):''}</div>
+      <div class="tc-row">今日 <b>${r.dS.amt? n2(r.dS.amt,2)+' 元' : '—'}</b>${r.dS.w? ' · '+fq(r.dS.w)+' '+(r.t.unitLbl||r.t.unit):''}</div>
       <div class="tc-row">本周 <b>${r.wS.amt? n2(r.wS.amt,2)+' 元' : '—'}</b> · 本月 <b>${r.mS.amt? n2(r.mS.amt,2)+' 元' : '—'}</b></div>
       <div class="tc-row">月指标 <b>${r.target? n2(r.target/10000,2)+' 万' : '—'}</b> · 完成 <b>${rateTxt}</b> <span class="tag ${r.tagCls}" style="margin-left:4px">${r.tagTxt}</span></div>
     </div>`;
   }).join('');
   const bodyRows = rows.map(r=>`<tr>
       <td style="font-weight:700;color:${r.t.color}">${esc(r.t.name)}</td>
-      <td class="r">${r.dS.w? fq(r.dS.w)+(r.t.unit==='个'?' 个':' kg') : '<span class="muted">—</span>'}</td>
+      <td class="r">${r.dS.w? fq(r.dS.w)+' '+(r.t.unitLbl||r.t.unit) : '<span class="muted">—</span>'}</td>
       <td class="r">${r.dS.amt? n2(r.dS.amt,2) : '<span class="muted">—</span>'}</td>
       <td class="r">${r.wS.amt? n2(r.wS.amt,2) : '<span class="muted">—</span>'}</td>
       <td class="r">${r.mS.amt? n2(r.mS.amt,2) : '<span class="muted">—</span>'}</td>
@@ -6913,6 +6943,7 @@ function renderMatTpl(host, T){
     const colTds = T.cols.map(c=>`<td class="r"><input class="cell-film" type="number" min="0" step="any"${ro} data-ff="${c.f}" data-mod="${sp.__mod}" data-dk="${T.dateKey}" data-code="${sp.code}" value="${e[c.f]!=null?e[c.f]:''}" placeholder="0"></td>`).join('');
     dayHtml += `<tr data-code="${sp.code}" data-name="${esc(sp.name)}">
       <td class="cell-code">${esc(sp.name)}</td>
+      <td class="c" style="width:46px">${esc(matRowUnit(T, sp))}</td>
       <td class="r"><span class="price-lock" title="单价已锁定，请在「规格管理」页签里修改">${sp.price==null?'<span class="muted">未设</span>':n2(sp.price,2)}</span></td>
       ${colTds}
       <td class="r" id="amt-${sp.code}">${amt==null?'<span class="muted">—</span>':n2(amt,2)}</td>
@@ -6951,7 +6982,7 @@ function renderMatTpl(host, T){
     <div class="kpis" style="grid-template-columns:repeat(4,1fr)">
       <div class="kpi k3">
         <div class="kpi-label">${date} 领进${T.wlab}</div>
-        <div class="kpi-val" id="ledKpiW">${fq(tTot.w)}<span>${T.unit}</span></div>
+        <div class="kpi-val" id="ledKpiW" data-unit="${esc(T.unitLbl||T.unit)}">${fq(tTot.w)}<span>${esc(T.unitLbl||T.unit)}</span></div>
         <div class="kpi-sub" id="ledKpiWSub" data-mode="tab">${kpiSub} · 已填 ${filled}/${specs.length} 个规格</div>
       </div>
       <div class="kpi k2">
@@ -6962,7 +6993,7 @@ function renderMatTpl(host, T){
       <div class="kpi k4">
         <div class="kpi-label">本期（${isWk?'周':'月'}）收进金额</div>
         <div class="kpi-val">${wsum.amt?n2(wsum.amt,2)+'<span>元</span>':'<span class="muted">—</span>'}</div>
-        <div class="kpi-sub">${perLabel} · ${T.wlab} ${fq(wsum.w)} ${T.unit} · 完成率 ${pg.rate==null?'—':n2(pg.rate,1)+'%'}</div>
+        <div class="kpi-sub">${perLabel} · ${T.wlab} ${fq(wsum.w)} ${esc(T.unitLbl||T.unit)} · 完成率 ${pg.rate==null?'—':n2(pg.rate,1)+'%'}</div>
       </div>
       <div class="kpi k5">
         <div class="kpi-label">本期（${isWk?'周':'月'}）指标 <button class="lnkbtn" data-act="mattpl-target-edit" data-tpl="${T.key}" data-per="${isWk?'wk':'mo'}" title="修改${isWk?'每周':'每月'}指标（万元）${isWk?'；留空或输 0 = 按月度指标折算':''}">改</button></div>
@@ -6995,11 +7026,11 @@ function renderMatTpl(host, T){
       <div class="tbl-scroll">
         <table>
           <thead>
-            <tr><th rowspan="2" style="width:110px">规格</th><th rowspan="2" class="r" style="width:96px">单价(元)</th><th colspan="${T.cols.length+1}" class="c">领进数</th><th rowspan="2" class="c" style="width:56px">笔</th></tr>
+            <tr><th rowspan="2" style="width:110px">规格</th><th rowspan="2" class="c" style="width:46px">单位</th><th rowspan="2" class="r" style="width:96px">单价(元)</th><th colspan="${T.cols.length+1}" class="c">领进数</th><th rowspan="2" class="c" style="width:56px">笔</th></tr>
             <tr>${colHead}<th class="r" style="width:100px">金额(元)</th></tr>
           </thead>
           <tbody id="ledDayBody">${dayHtml}
-            <tr class="total-row"><td colspan="2">当日合计</td>${T.cols.map(c=>`<td class="r" id="ledTot-${c.f}">${fq(tTot[c.f])}</td>`).join('')}<td class="r" id="ledTotAmt">${ta?n2(ta,2):'—'}</td><td></td></tr>
+            <tr class="total-row"><td colspan="3">当日合计</td>${T.cols.map(c=>`<td class="r" id="ledTot-${c.f}">${fq(tTot[c.f])}</td>`).join('')}<td class="r" id="ledTotAmt">${ta?n2(ta,2):'—'}</td><td></td></tr>
           </tbody>
         </table>
       </div>
@@ -7028,7 +7059,7 @@ function renderMatTpl(host, T){
         </table>
       </div>
       <div class="card-head" style="flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);padding-top:12px">
-        <div class="card-title">按日明细（${T.wlab}${T.unit==='个'?'（个）':' kg'}）</div>
+        <div class="card-title">按日明细（${T.wlab}${T.unitLbl==='kg'?' kg':'（'+esc(T.unitLbl||T.unit)+'）'}）</div>
       </div>
       <div class="tbl-scroll half">
         <table>
@@ -7058,7 +7089,7 @@ function exportMattpl(key){
   L.push([]);
   L.push([`本期指标`, tgt.mo? (tgt.mo/10000).toFixed(2)+' 万元/月'+(tgt.wk>0? '（周指标手动 '+ (tgt.wk/10000).toFixed(2)+' 万）':'') : '未设']);
   L.push([]);
-  L.push([`按日明细（${T.wlab}${T.unit==='个'?'（个）':' kg'}）`]);
+  L.push([`按日明细（${T.wlab}${T.unitLbl==='kg'?' kg':'（'+(T.unitLbl||T.unit)+'）'}）`]);
   L.push(['日期'].concat(specs.map(s=>s.name)).concat(['当日合计']));
   Object.keys(days).sort().forEach(d=>{
     L.push([d].concat(specs.map(sp=>{ const w=(((DB[sp.__ledger]||{})[d]||{})[sp.code]||{}).w; return w==null?'':Number(w); })).concat([days[d].w]));
