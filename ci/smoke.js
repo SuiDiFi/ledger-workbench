@@ -1827,6 +1827,25 @@ function checkComposed(name, viewFile, engineFile, body) {
       const ole = (stream) => Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(64), Buffer.from(stream, "utf16le"), Buffer.alloc(16)]);
       const DOC = ole("WordDocument"), XLS = ole("Workbook");
       const file = (name, buf) => ({ name, data: "data:application/octet-stream;base64," + buf.toString("base64") });   // 页面传文件时不带 mime（类型由服务端按扩展名认）
+      // 2026-12-24 新收的类型：pptx 存出来也是 zip 包（里面要有演示文稿）；ppt 是 OLE 包（流名 PowerPoint Document）；网页、文本就是文本；
+      // 空的 zip 包只有一条目录结束记录；7z / rar 服务端只认文件头，拼上文件头和几个字节就行
+      const PPTX = zipStore("ppt/presentation.xml", '<?xml version="1.0"?><presentation/>'), PPT = ole("PowerPoint Document");
+      const WEB = Buffer.from('<!DOCTYPE html>\n<html lang="zh-CN"><head><meta charset="utf-8"><title>看板样板</title></head><body><table><tr><td>甲班</td><td>C105</td><td>1280</td></tr></table></body></html>\n');
+      const EOCD = Buffer.alloc(22); EOCD.writeUInt32LE(0x06054b50, 0);
+      const NEWDOC = {
+        "汇报演示.pptx": PPTX, "汇报演示.ppt": PPT, "看板样板.html": WEB, "看板样板.htm": WEB, "接口说明.txt": Buffer.from("接口说明\n1. 先登录，再取数据\n"), "开发备注.md": Buffer.from("# 开发备注\n\n- 表头以样板为准\n"),
+        "接口返回.json": Buffer.from('{\n  "ok": true,\n  "items": [{ "name": "甲班", "value": 1280 }]\n}\n'), "配置.xml": Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n<config><theme>light</theme></config>\n'),
+        "样板文件包.zip": zipStore("说明.txt", "这个包里有一个文本文件"), "空压缩包.zip": EOCD,
+        "样板文件包.rar": Buffer.concat([Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00]), Buffer.alloc(64, 0x42)]), "样板文件包.7z": Buffer.concat([Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]), Buffer.alloc(64, 0x41)]),
+      };
+      // 总大小正好 total 个字节的 zip（里面一个叫 data.bin 的条目）：用来试上限的边
+      const zipSized = (total) => {
+        const nb = Buffer.from("data.bin"), n = total - (30 + 46 + 22 + 2 * nb.length), cb = Buffer.alloc(n, 65), crc = crc32(cb), lh = Buffer.alloc(30), ch = Buffer.alloc(46), eo = Buffer.alloc(22);
+        lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(n, 18); lh.writeUInt32LE(n, 22); lh.writeUInt16LE(nb.length, 26);
+        ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(n, 20); ch.writeUInt32LE(n, 24); ch.writeUInt16LE(nb.length, 28);
+        eo.writeUInt32LE(0x06054b50, 0); eo.writeUInt16LE(1, 8); eo.writeUInt16LE(1, 10); eo.writeUInt32LE(46 + nb.length, 12); eo.writeUInt32LE(30 + nb.length + n, 16);
+        return Buffer.concat([lh, nb, cb, ch, nb, eo]);
+      };
 
       // 「板块」下拉的名称、两个工作台左侧栏的板块名，都只有登记表 assets/modules.js 一份：这里核对三处对的是同一批板块
       // （和导入令牌的可导入范围同一条规矩：按板块选的地方，名称 = 左侧栏显示的简称）
@@ -1838,9 +1857,11 @@ function checkComposed(name, viewFile, engineFile, body) {
         && shellsFb.every((s) => s.hooked && !s.literals.length && s.ids.includes("feedback")))
         ok("GET /api/feedback/meta（类型 / 期望 / 状态 / 板块；板块名取自登记表，两个工作台的侧栏也从登记表取、都挂着「意见反馈」入口；只读账号可读）");
       else fail("feedback meta", JSON.stringify({ metaNames, want: wantNames, s1: shellsFb[0], s2: shellsFb[1] }).slice(0, 400));
-      if (meta.s === 200 && meta.j.docMax === 3 && meta.j.docSize === 8 * 1024 * 1024 && (meta.j.docTypes || []).map((d) => d.ext).join() === "xlsx,xls,csv,docx,doc,pdf")
-        ok("GET /api/feedback/meta 带着参考文件的上限（一次最多 3 个、每个不超过 8 MB）和能收的类型（xlsx xls csv docx doc pdf）");
-      else fail("feedback meta docs", JSON.stringify({ max: meta.j && meta.j.docMax, size: meta.j && meta.j.docSize, types: meta.j && meta.j.docTypes }).slice(0, 200));
+      const NEW_LABEL = { xlsx: "Excel", xls: "Excel", csv: "CSV", docx: "Word", doc: "Word", pdf: "PDF", pptx: "PPT", ppt: "PPT", html: "网页", htm: "网页", txt: "文本", md: "文本", json: "文本", xml: "文本", zip: "压缩包", rar: "压缩包", "7z": "压缩包" };
+      if (meta.s === 200 && meta.j.docMax === 3 && meta.j.docSize === 10 * 1024 * 1024 && (meta.j.docTypes || []).map((d) => d.ext).join() === Object.keys(NEW_LABEL).join()
+        && (meta.j.docTypes || []).every((d) => d.label === NEW_LABEL[d.ext]))
+        ok("GET /api/feedback/meta 带着参考文件的上限（一次最多 3 个、每个不超过 10 MB）和能收的类型（xlsx xls csv docx doc pdf pptx ppt html htm txt md json xml zip rar 7z，各叫什么也对）");
+      else fail("feedback meta docs", JSON.stringify({ max: meta.j && meta.j.docMax, size: meta.j && meta.j.docSize, types: meta.j && meta.j.docTypes }).slice(0, 400));
 
       const anonApi = await fetch(BASE + "/api/feedback", { redirect: "manual" }), anonPage = await fetch(BASE + "/feedback", { redirect: "manual" });
       const tokFb = (await tokGet("/api/feedback")).status, tokCnt = (await tokGet("/api/feedback/count")).status, tokPage = (await tokGet("/feedback")).status;
@@ -1879,7 +1900,9 @@ function checkComposed(name, viewFile, engineFile, body) {
       // 参考文件：和截图存在同一张表里，取的时候一律当「附件」（Content-Disposition: attachment，浏览器只下载、不打开）；
       // 中文文件名按 RFC 5987 编码、另给一个纯英文名兜底；不带 ?p=full 取到的就是文件本身（没有缩略图）；看不到这条意见的人取不到（403），管理员能取
       const MIME = { xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        xls: "application/vnd.ms-excel", doc: "application/msword", pdf: "application/pdf", csv: "text/csv" };
+        xls: "application/vnd.ms-excel", doc: "application/msword", pdf: "application/pdf", csv: "text/csv",
+        pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", ppt: "application/vnd.ms-powerpoint", html: "text/html", htm: "text/html", txt: "text/plain", md: "text/markdown",
+        json: "application/json", xml: "application/xml", zip: "application/zip", rar: "application/vnd.rar", "7z": "application/x-7z-compressed" };
       const wantDocs = [["班组统计表.xlsx", XLSX], ["需求说明.docx", DOCX], ["接口流程.pdf", PDF]], docAtts = (c2.j && c2.j.atts) || [];
       const docRes = [];
       for (let i = 0; i < wantDocs.length; i++) {
@@ -1901,7 +1924,8 @@ function checkComposed(name, viewFile, engineFile, body) {
         seven: { kind: "bug", module: "", title: "t", atts: Array(7).fill(img()) }, htmlImg: { kind: "bug", module: "", title: "t", atts: [img({ mime: "text/html" })] },
         fakePng: { kind: "bug", module: "", title: "t", atts: [img({ data: Buffer.from("not a png").toString("base64") })] },
         bigThumb: { kind: "bug", module: "", title: "t", atts: [img({ thumb: Buffer.alloc(90 * 1024).toString("base64") })] }, noUser: { kind: "bug", module: "", title: "t", forUser: "nobody" },
-        // 参考文件的校验：超过 3 个；内容和扩展名对不上（假 xlsx、程序改名成 pdf、OLE 包里不是 Word、Word 文档冒充 xls、带宏的、二进制的 csv）；不收的类型；超过 8 MB（413）
+        // 参考文件的校验：超过 3 个；内容和扩展名对不上（假 xlsx、程序改名成 pdf、OLE 包里不是 Word、Word 文档冒充 xls、带宏的、二进制的 csv；
+        // 新类型里对不上的：假压缩包、Word / Excel 改名成 pptx、带宏的 pptx、里面是 Word 的 ppt、二进制的网页、假的 7z / rar）；不收的类型；超过 10 MB（413）
         fourDocs: { kind: "bug", module: "", title: "t", atts: [file("a.xlsx", XLSX), file("b.docx", DOCX), file("c.pdf", PDF), file("d.csv", CSV)] },
         fakeXlsx: { kind: "bug", module: "", title: "t", atts: [file("统计.xlsx", Buffer.from("这不是 zip 包"))] },
         exeAsPdf: { kind: "bug", module: "", title: "t", atts: [file("安装包.pdf", Buffer.from([0x4d, 0x5a, 0x90, 0x00]))] },
@@ -1909,14 +1933,22 @@ function checkComposed(name, viewFile, engineFile, body) {
         docAsXls: { kind: "bug", module: "", title: "t", atts: [file("表.xls", DOC)] },
         macroXlsx: { kind: "bug", module: "", title: "t", atts: [file("带宏.xlsx", Buffer.concat([XLSX, Buffer.from("xl/vbaProject.bin")]))] },
         binCsv: { kind: "bug", module: "", title: "t", atts: [file("名单.csv", Buffer.concat([Buffer.from("a,b\n"), Buffer.from([0, 1, 0])]))] },
-        pptx: { kind: "bug", module: "", title: "t", atts: [file("演示.pptx", zipStore("ppt/presentation.xml", "<p/>"))] },
+        exe: { kind: "bug", module: "", title: "t", atts: [file("安装包.exe", Buffer.from([0x4d, 0x5a, 0x90, 0x00]))] },
+        fakeZip: { kind: "bug", module: "", title: "t", atts: [file("假包.zip", Buffer.from("这不是压缩包"))] },
+        fakePptx: { kind: "bug", module: "", title: "t", atts: [file("假演示.pptx", DOCX)] },
+        xlsxAsPptx: { kind: "bug", module: "", title: "t", atts: [file("表格改名.pptx", XLSX)] },
+        macroPptx: { kind: "bug", module: "", title: "t", atts: [file("带宏的演示.pptx", Buffer.concat([PPTX, Buffer.from("ppt/vbaProject.bin")]))] },
+        fakePpt: { kind: "bug", module: "", title: "t", atts: [file("假演示.ppt", DOC)] },
+        binHtml: { kind: "bug", module: "", title: "t", atts: [file("网页.html", Buffer.concat([Buffer.from("<html>"), Buffer.from([0, 1, 0])]))] },
+        fake7z: { kind: "bug", module: "", title: "t", atts: [file("假包.7z", Buffer.from("不是 7z"))] }, fakeRar: { kind: "bug", module: "", title: "t", atts: [file("假包.rar", Buffer.from("不是 rar"))] },
         oddExt: { kind: "bug", module: "", title: "t", atts: [file("x.constructor", Buffer.from("x"))] },
-        bigDoc: { kind: "bug", module: "", title: "t", atts: [file("大表.xlsx", Buffer.concat([XLSX, Buffer.alloc(8 * 1024 * 1024, 65)]))] },
+        bigDoc: { kind: "bug", module: "", title: "t", atts: [file("大表.xlsx", Buffer.concat([XLSX, Buffer.alloc(10 * 1024 * 1024, 65)]))] },
       })) val[k] = await call("/api/feedback", b);
       const wantCode = { noTitle: 400, badKind: 400, badModule: 400, seven: 400, htmlImg: 400, fakePng: 400, bigThumb: 413, noUser: 400,
-        fourDocs: 400, fakeXlsx: 400, exeAsPdf: 400, msiAsDoc: 400, docAsXls: 400, macroXlsx: 400, binCsv: 400, pptx: 400, oddExt: 400, bigDoc: 413 };
+        fourDocs: 400, fakeXlsx: 400, exeAsPdf: 400, msiAsDoc: 400, docAsXls: 400, macroXlsx: 400, binCsv: 400, exe: 400, oddExt: 400, bigDoc: 413,
+        fakeZip: 400, fakePptx: 400, xlsxAsPptx: 400, macroPptx: 400, fakePpt: 400, binHtml: 400, fake7z: 400, fakeRar: 400 };
       const badVal = Object.keys(wantCode).filter((k) => !(val[k].j && val[k].j.ok === false && val[k].s === wantCode[k]));
-      if (!badVal.length) ok("提交时的校验（没写一句话 / 类型不对 / 板块不对 / 超过 6 张图 / 不是图片类型 / 冒充分区头的假图 / 缩略图太大 413 / 代提交的账号不存在）；参考文件：超过 3 个、假 xlsx、程序改名成 pdf、OLE 包里不是 Word、Word 文档冒充 xls、带宏的、二进制的 csv、不收的类型（pptx）、超过 8 MB 413 都被挡");
+      if (!badVal.length) ok("提交时的校验（没写一句话 / 类型不对 / 板块不对 / 超过 6 张图 / 不是图片类型 / 冒充分区头的假图 / 缩略图太大 413 / 代提交的账号不存在）；参考文件：超过 3 个、假 xlsx、程序改名成 pdf、OLE 包里不是 Word、Word 文档冒充 xls、带宏的、二进制的 csv、不收的类型（exe）、超过 10 MB 413 都被挡；新类型里对不上的也挡（假压缩包、Word / Excel 改名成 pptx、带宏的 pptx、里面是 Word 的 ppt、二进制的网页、假的 7z / rar）");
       else fail("feedback validation", badVal.map((k) => k + "=" + val[k].s).join(" "));
 
       // 一条意见走完全程：确认卡 → 提出人确认 → 改了确认卡退回重确认 → 确认 → 开始做 → 上线 → 验收没通过 → 再上线 → 验收通过
@@ -2017,6 +2049,29 @@ function checkComposed(name, viewFile, engineFile, body) {
         && (ldQueue.j.items || []).length === (ldList.j.items || []).length && (await fetch(BASE + "/api/feedback/" + LB, { headers: hdr })).status === 200)
         ok("管理员账号里不是开发者的（领导用的那种）：看得到全部、自己提的能确认能改，但写确认卡 / 改状态 / 改别人的内容 / 删除别人的都是 403，角标只数自己提的；开发者照常；普通账号不变");
       else fail("feedback leader role", JSON.stringify({ cap: ldCap.j && ldCap.j.cap, capA: capA.j && capA.j.cap, own: ldOwn.j && ldOwn.j.moves, spec: ldSpec.s, hold: ldHold.s, edit: ldEdit.s, del: ldDel.status, agree: ldAgree.j && ldAgree.j.status, cnt: ldCnt.j && [ldCnt.j.todo, ldCnt.j.admin], q: (ldQueue.j.items || []).length, all: (ldList.j.items || []).length }).slice(0, 500));
+
+      // 2026-12-24 新收的 11 种类型各自走一遍「留言里带上 → 原样存 → 取出来一字不差、类型对、当附件下发」（外加一个空压缩包、一个正好 10 MB 的压缩包）。
+      // 一次最多 3 个文件、同一个账号 2 秒内只能留一次言：先由还没留过言的两个账号各留一条，等 2.1 秒（前面管理员、提出人刚留过言）再各留一条，最后领导账号再留一条（正好 10 MB 的那个，不超过上限、能传）
+      const newAll = Object.keys(NEWDOC).concat(["正好10MB.zip"]), bufOf = (nm) => nm === "正好10MB.zip" ? zipSized(10 * 1024 * 1024) : NEWDOC[nm];
+      const newAcct = [[ID1, ldH], [LB, mbH], [ID1, hdr], [ID1, vwH], [ID1, ldH]], newNotes = [], newBad = [];
+      for (let i = 0, k = 0; i < newAll.length; i += 3, k++) {
+        if (k === 2) await sleep(2100);   // 接下来是管理员和提出人的留言：等节流（2 秒）过去
+        newNotes.push(await call("/api/feedback/" + newAcct[k][0] + "/notes", { body: "新类型的参考文件（" + (k + 1) + "）", atts: newAll.slice(i, i + 3).map((nm) => file(nm, bufOf(nm))) }, newAcct[k][1]));
+      }
+      for (const r of newNotes) {
+        const j = r.j || {}, note = j.notes && j.notes[j.notes.length - 1];
+        if (!j.ok || !note) { newBad.push("留言没成功：" + r.s + " " + (j.error || "")); continue; }
+        for (const a of j.atts.filter((x) => x.noteId === note.id)) {
+          const ext = a.name.split(".").pop(), buf = bufOf(a.name), rs = await fetch(BASE + "/api/feedback/atts/" + a.id, { headers: hdr }), body = Buffer.from(await rs.arrayBuffer()), cd = rs.headers.get("content-disposition") || "";
+          if (!(rs.status === 200 && body.equals(buf) && a.size === buf.length && a.mime === MIME[ext] && rs.headers.get("content-type") === MIME[ext]
+            && rs.headers.get("x-content-type-options") === "nosniff" && cd.startsWith("attachment; filename=" + JSON.stringify("feedback-att-" + a.id + "." + ext) + "; filename*=UTF-8" + "''" + encodeURIComponent(a.name))))
+            newBad.push(a.name + "=" + rs.status);
+        }
+      }
+      const newCount = newNotes.reduce((n, r) => n + (((r.j || {}).atts || []).filter((a) => { const notes = (r.j || {}).notes || []; return notes.length && a.noteId === notes[notes.length - 1].id; }).length), 0);
+      if (!newBad.length && newNotes.length === 5 && newCount === 13)
+        ok("新收的类型：pptx、ppt、html、htm、txt、md、json、xml、zip（含空包）、rar、7z 在留言里各带一个——原样存、取出来一字不差、按真实类型 + nosniff + attachment 下发；正好 10 MB 的压缩包能传（四个账号，含非开发者的管理员）");
+      else fail("feedback new doc types", JSON.stringify({ bad: newBad, n: newNotes.map((r) => r.s), count: newCount }).slice(0, 500));
     }
     await jpost("/api/admin/tokens/revoke", { id: tk.tokenInfo.id });
     if ((await tokGet("/api/import/schema")).status === 401) ok("吊销令牌后立刻失效（401）"); else fail("token revoke", "status " + (await tokGet("/api/import/schema")).status);

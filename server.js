@@ -5785,9 +5785,9 @@ const FB_ATT = {   // 截图在浏览器里压好再传来；这里按压缩后�
   max: 6, thumbMax: 80 * 1024, dataMax: 450 * 1024,
   types: { "image/jpeg": [[0, 0xff], [1, 0xd8], [2, 0xff]], "image/png": [[0, 0x89], [1, 0x50], [2, 0x4e], [3, 0x47]],
     "image/webp": [[0, 0x52], [1, 0x49], [2, 0x46], [3, 0x46], [8, 0x57], [9, 0x45], [10, 0x42], [11, 0x50]] },
-  // 参考文件（做系统时要照着做的表格、文档）：原样存、不压缩。按扩展名认类型，再按文件头核对内容和扩展名对得上（见 fbDocOk）。
+  // 参考文件（做系统时要照着做的表格、文档、网页、文本、压缩包）：原样存、不压缩、不解压。按扩展名认类型，再按文件头核对内容和扩展名对得上（见 fbDocOk）。
   // 要收别的类型：在 docs 里加一行，并在 fbDocOk 里写清怎么核对
-  docMax: 3, docSize: 8 * 1024 * 1024, docName: 80,
+  docMax: 3, docSize: 10 * 1024 * 1024, docName: 80,
   docs: {
     xlsx: { label: "Excel", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
     xls: { label: "Excel", mime: "application/vnd.ms-excel" },
@@ -5795,9 +5795,20 @@ const FB_ATT = {   // 截图在浏览器里压好再传来；这里按压缩后�
     docx: { label: "Word", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
     doc: { label: "Word", mime: "application/msword" },
     pdf: { label: "PDF", mime: "application/pdf" },
+    pptx: { label: "PPT", mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation" },
+    ppt: { label: "PPT", mime: "application/vnd.ms-powerpoint" },
+    html: { label: "网页", mime: "text/html" },
+    htm: { label: "网页", mime: "text/html" },
+    txt: { label: "文本", mime: "text/plain" },
+    md: { label: "文本", mime: "text/markdown" },
+    json: { label: "文本", mime: "application/json" },
+    xml: { label: "文本", mime: "application/xml" },
+    zip: { label: "压缩包", mime: "application/zip" },
+    rar: { label: "压缩包", mime: "application/vnd.rar" },
+    "7z": { label: "压缩包", mime: "application/x-7z-compressed" },
   },
 };
-const FB_BODY_MAX = 40e6;   // 提交意见 / 留言的请求体上限：附件都转成 base64 放在同一个请求里，6 张截图 + 3 个 8 MB 的文件约 37 MB
+const FB_BODY_MAX = 48e6;   // 提交意见 / 留言的请求体上限：附件都转成 base64 放在同一个请求里，6 张截图 + 3 个 10 MB 的文件约 46.3 MB（nginx 那边是 50 MB）
 const FB_ORDER_SQL = "CASE f.status " + Object.entries(FB_RANK).map(([k, v]) => "WHEN '" + k + "' THEN " + v).join(" ") + " END, f.id DESC";
 
 function fbErr(status, message) { const e = new Error(message); e.status = status; return e; }
@@ -5857,26 +5868,37 @@ const fbExtOf = (name) => { const m = /\.([a-z0-9]+)$/i.exec(String(name || "").
 const fbOwn = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);   // 查类型表只认自己的键（不然 "constructor" 这种扩展名会撞上原型上的东西）
 const fbHasSig = (buf, sig) => sig.every(([i, v]) => buf[i] === v);
 const FB_DOC_SIG = {
-  zip: [[0, 0x50], [1, 0x4b], [2, 0x03], [3, 0x04]],                                       // docx / xlsx：zip 包
-  ole: [[0, 0xd0], [1, 0xcf], [2, 0x11], [3, 0xe0], [4, 0xa1], [5, 0xb1], [6, 0x1a], [7, 0xe1]],   // doc / xls：老式的 OLE 复合文档
+  zip: [[0, 0x50], [1, 0x4b], [2, 0x03], [3, 0x04]],                                       // docx / xlsx / pptx：zip 包
+  zipEmpty: [[0, 0x50], [1, 0x4b], [2, 0x05], [3, 0x06]],                                  // 什么都没放的 zip 包（「新建压缩文件夹」）
+  zipSpan: [[0, 0x50], [1, 0x4b], [2, 0x07], [3, 0x08]],                                   // 分卷的 zip 包
+  ole: [[0, 0xd0], [1, 0xcf], [2, 0x11], [3, 0xe0], [4, 0xa1], [5, 0xb1], [6, 0x1a], [7, 0xe1]],   // doc / xls / ppt：老式的 OLE 复合文档
   pdf: [[0, 0x25], [1, 0x50], [2, 0x44], [3, 0x46]],                                       // %PDF
+  rar4: [[0, 0x52], [1, 0x61], [2, 0x72], [3, 0x21], [4, 0x1a], [5, 0x07], [6, 0x00]],      // Rar!…
+  rar5: [[0, 0x52], [1, 0x61], [2, 0x72], [3, 0x21], [4, 0x1a], [5, 0x07], [6, 0x01], [7, 0x00]],
+  "7z": [[0, 0x37], [1, 0x7a], [2, 0xbc], [3, 0xaf], [4, 0x27], [5, 0x1c]],
 };
+const FB_TEXT_EXTS = ["html", "htm", "txt", "md", "json", "xml"];   // 当文本收的类型：不解析，只要求不是二进制
 // 参考文件的内容和扩展名对不对得上：
-// · docx / xlsx 都是 zip 包，包里必须有 Word 的正文 / Excel 的工作簿；带宏的（xlsm、docm 改了名）不算
-// · doc / xls 的目录里记着流的名字（UTF-16）：Word 文档有 WordDocument，Excel 工作簿有 Workbook 或 Book
-// · pdf 开头是 %PDF；csv 是文本，开头不能有二进制的 0 字节
+// · docx / xlsx / pptx 都是 zip 包，包里必须有 Word 的正文 / Excel 的工作簿 / 演示文稿；带宏的（xlsm、docm 改了名）不算
+// · doc / xls / ppt 的目录里记着流的名字（UTF-16）：Word 文档有 WordDocument，Excel 工作簿有 Workbook 或 Book，演示文稿有 PowerPoint Document
+// · pdf 开头是 %PDF；csv、网页、文本是文本，开头不能有二进制的 0 字节
+// · zip / rar / 7z 只认文件头（和 pdf 一样）：加密的压缩包文件头相同，照收；这里不解压
 function fbDocOk(buf, ext) {
   if (ext === "pdf") return fbHasSig(buf, FB_DOC_SIG.pdf);
-  if (ext === "docx" || ext === "xlsx") {
+  if (ext === "docx" || ext === "xlsx" || ext === "pptx") {
     if (!fbHasSig(buf, FB_DOC_SIG.zip) || buf.includes("vbaProject.bin")) return false;
-    return buf.includes(ext === "docx" ? "word/document.xml" : "xl/workbook.xml");
+    return buf.includes(ext === "docx" ? "word/document.xml" : ext === "pptx" ? "ppt/presentation.xml" : "xl/workbook.xml");
   }
-  if (ext === "doc" || ext === "xls") {
+  if (ext === "doc" || ext === "xls" || ext === "ppt") {
     if (!fbHasSig(buf, FB_DOC_SIG.ole)) return false;
-    return ext === "doc" ? buf.includes(Buffer.from("WordDocument", "utf16le"))
-      : buf.includes(Buffer.from("Workbook", "utf16le")) || buf.includes(Buffer.from("Book", "utf16le"));
+    if (ext === "doc") return buf.includes(Buffer.from("WordDocument", "utf16le"));
+    if (ext === "ppt") return buf.includes(Buffer.from("PowerPoint Document", "utf16le"));
+    return buf.includes(Buffer.from("Workbook", "utf16le")) || buf.includes(Buffer.from("Book", "utf16le"));
   }
-  if (ext === "csv") return !buf.subarray(0, 4096).includes(0);
+  if (ext === "csv" || FB_TEXT_EXTS.includes(ext)) return !buf.subarray(0, 4096).includes(0);
+  if (ext === "zip") return fbHasSig(buf, FB_DOC_SIG.zip) || fbHasSig(buf, FB_DOC_SIG.zipEmpty) || fbHasSig(buf, FB_DOC_SIG.zipSpan);
+  if (ext === "rar") return fbHasSig(buf, FB_DOC_SIG.rar4) || fbHasSig(buf, FB_DOC_SIG.rar5);
+  if (ext === "7z") return fbHasSig(buf, FB_DOC_SIG["7z"]);
   return false;
 }
 // 参考文件的文件名：去掉路径和控制字符，超长时截前面、留扩展名（下载时用它）
@@ -5908,7 +5930,7 @@ function fbAttIn(raw, where) {
   const head = /^data:([\w.+-]+\/[\w.+-]+);base64,/i.exec(data);
   const mime = fbText(raw.mime || (head ? head[1] : ""), 40).toLowerCase();
   const sig = fbOwn(FB_ATT.types, mime);
-  if (!sig) throw fbErr(400, where + "：附件只支持截图（JPEG / PNG / WebP）和参考文件（Excel、CSV、Word、PDF）");
+  if (!sig) throw fbErr(400, where + "：附件只支持截图（JPEG / PNG / WebP）和参考文件（Excel、CSV、Word、PDF、PPT、网页、文本、压缩包）");
   const dec = (s, what) => {
     const b64 = String(s || "").replace(/^data:[^,]*,/i, "");
     if (!/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) throw fbErr(400, where + "：" + what + "不是 base64");

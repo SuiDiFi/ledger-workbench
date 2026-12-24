@@ -1,4 +1,4 @@
-// 真浏览器（无头 Edge + 临时配置目录）里复核「意见反馈的附件」：提意见、留言时除了截图还能带参考文件（Excel、CSV、Word、PDF）。
+// 真浏览器（无头 Edge + 临时配置目录）里复核「意见反馈的附件」：提意见、留言时除了截图还能带参考文件（Excel、CSV、Word、PDF、PPT、网页、文本、压缩包）。
 // 真的从文件选框里选文件 → 看它变成带类型标签的小条、能去掉 → 提交后详情里是点一下就下载的链接 → 下载下来的和原来的文件一字不差；
 // 太大的、类型不对的、内容和扩展名对不上的各自被挡；带文件的提交走能看到上传进度的那条路；在新版工作台里也能下载。只打本地测试服务。
 // 用法：node feedback-file-check.js <browser.exe> <base> <管理员账号> <管理员密码> <录入员账号> <录入员密码> [截图输出目录]
@@ -44,8 +44,15 @@ const F = {
   "班组名单.csv": Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("班组,姓名\n甲队,张三\n")]),
   "看板截图.png": Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64"),
   "假表.xlsx": Buffer.from("这不是 zip 包，只是名字叫 xlsx"),
-  "大文件.pdf": Buffer.concat([Buffer.from("%PDF-1.4\n"), crypto.randomBytes(9 * 1024 * 1024)]),
-  "说明.txt": Buffer.from("纯文本，不收的类型"),
+  "大文件.pdf": Buffer.concat([Buffer.from("%PDF-1.4\n"), crypto.randomBytes(11 * 1024 * 1024)]),
+  "说明.txt": Buffer.from("纯文本，收的类型"),
+  "样板文件包.zip": zipStore("说明.txt", "这个包里有一个文本文件"),
+  "看板样板.html": Buffer.from("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>看板样板</title></head><body><h1>回丝率看板样板</h1><p>照这个页面做</p></body></html>"),
+  "汇报演示.pptx": zipStore("ppt/presentation.xml", '<?xml version="1.0"?><presentation/>'),
+  "样板文件包.7z": Buffer.concat([Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]), crypto.randomBytes(40)]),
+  "样板文件包.rar": Buffer.concat([Buffer.from([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00]), crypto.randomBytes(40)]),
+  "假包.zip": Buffer.from("这不是压缩包，只是名字叫 zip"),
+  "程序.exe": Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00]),
 };
 // 很长的文件名（服务端最多留 80 个字）：窄屏下不能把面板撑出横向滚动条
 const LONG = "回丝率看板2026年12月按班组按机台按班次统计的报表样式参考终版领导改过请照这个做（1）（1）.xlsx";
@@ -122,7 +129,8 @@ const src = (name) => path.join(fileDir, name);
   const SHEET_OPEN = `!document.getElementById("sheet").hidden`;
   // 文字和它背后实际底色的对比度（半透明的底一层层往上叠着算；小字 4.5 才看得清）。渐变的花底算不出准数：把它每个色档各算一种可能，取最差的那个。
   // 起因：文件条第一版的底色用错了变量，浅色外观下成了深底配深字——元素都在、就是看不清，只查「在不在」的检查查不出来
-  const CONTRAST = (sel) => `(() => {
+  // cls 不传：量每个文件条上的文件名和大小；传了（如 "fb-file-badge"）：量那些元素本身的字和它背后的底色（半透明的底一层层往上叠着算）
+  const CONTRAST = (sel, cls) => `(() => {
     const parse = (s) => { const m = /rgba?\\(([^)]+)\\)/.exec(s || ""); if (!m) return null; const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(parseFloat); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
     const mix = (t, u) => ({ r: t.r * t.a + u.r * (1 - t.a), g: t.g * t.a + u.g * (1 - t.a), b: t.b * t.a + u.b * (1 - t.a), a: 1 });
     const bgOf = (el) => {
@@ -137,14 +145,18 @@ const src = (name) => path.join(fileDir, name);
     };
     const lum = (c) => { const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return .2126 * f(c.r) + .7152 * f(c.g) + .0722 * f(c.b); };
     const ratio = (a, b) => { const x = lum(a), y = lum(b); return Math.round(((Math.max(x, y) + .05) / (Math.min(x, y) + .05)) * 100) / 100; };
-    return Array.from(document.querySelectorAll(${JSON.stringify(sel)})).map((chip) => ["fb-file-name", "fb-file-size"].map((cls) => {
-      const t = chip.querySelector("." + cls), bgs = bgOf(t);
-      return { text: t.textContent, ratio: bgs.length ? Math.round(Math.min(...bgs.map((b) => ratio(parse(getComputedStyle(t).color), b))) * 100) / 100 : 0 };
+    const cls = ${JSON.stringify(cls || "")};
+    return Array.from(document.querySelectorAll(${JSON.stringify(sel)})).map((chip) => (cls ? [cls] : ["fb-file-name", "fb-file-size"]).map((c) => {
+      const t = chip.querySelector("." + c) || chip, bgs = bgOf(t);
+      return { text: t.textContent, cls: t.className, ratio: bgs.length ? Math.round(Math.min(...bgs.map((b) => ratio(parse(getComputedStyle(t).color), b))) * 100) / 100 : 0 };
     }));
   })()`;
   const CHIP_SEL = "#sheet [data-docthumbs] .fb-file", LINK_SEL = ".fb-d-content a.fb-file";
   const readable = (rows) => rows.length > 0 && rows.every((r) => r.length === 2 && r.every((x) => x.ratio >= 4.5));   // ratio 0 = 底色没算出来，也算没过
   const worst = (rows) => Math.min(...rows.flat().map((x) => x.ratio));
+  // 新配色标签的对比度：CONTRAST 传了 class 时，每个文件条对应一行一个对象；这里按标签的配色 class 归到 { zip/web/ppt/csv: 各文件条里最差的那个比值 }
+  const badgeRatio = (rows) => { const m = {}; for (const r of rows.flat()) { const k = (String(r.cls || "").match(/\bis-[a-z]+/) || [""])[0].slice(3); if (!k) continue; if (m[k] === undefined || r.ratio < m[k]) m[k] = r.ratio; } return m; };
+  const addBadge = (dest, rows) => { const m = badgeRatio(rows); for (const k of Object.keys(m)) dest[k] = dest[k] === undefined ? m[k] : Math.min(dest[k], m[k]); return dest; };
   let adminCookie = "";
   // 等下载目录里出现指定的文件（浏览器先写成 .crdownload，写完才改名）
   const waitDownload = async (name, ms) => {
@@ -172,7 +184,7 @@ const src = (name) => path.join(fileDir, name);
     await sleep(500);
     let sh = await A.ev(`(() => { const q = (s) => document.querySelector("#sheet " + s); return { open: ${SHEET_OPEN}, shot: q("[data-drop]") ? q("[data-drop]").textContent : "", doc: q("[data-dropdoc]") ? q("[data-dropdoc]").textContent : "",
       labels: Array.from(document.querySelectorAll("#sheet .fb-label")).map((x) => x.textContent).filter((t) => /截图|参考文件/.test(t)), accept: document.getElementById("docPick").getAttribute("accept") }; })()`);
-    check("面板里截图、参考文件各有一个投放区，写明能传什么、最多几个、多大", sh.open && /Ctrl \+ V/.test(sh.shot) && /Excel、CSV、Word、PDF/.test(sh.doc) && sh.labels.some((t) => /截图/.test(t) && /最多 6 张/.test(t)) && sh.labels.some((t) => /参考文件/.test(t) && /最多 3 个/.test(t) && /8 MB/.test(t)) && sh.accept === ".pdf,.doc,.docx,.xls,.xlsx,.csv", sh);
+    check("面板里截图、参考文件各有一个投放区，写明能传什么、最多几个、多大", sh.open && /Ctrl \+ V/.test(sh.shot) && /Excel、CSV、Word、PDF、PPT、网页、文本、压缩包/.test(sh.doc) && sh.labels.some((t) => /截图/.test(t) && /最多 6 张/.test(t)) && sh.labels.some((t) => /参考文件/.test(t) && /最多 3 个/.test(t) && /10 MB/.test(t)) && sh.accept === ".xlsx,.xls,.csv,.docx,.doc,.pdf,.pptx,.ppt,.html,.htm,.txt,.md,.json,.xml,.zip,.rar,.7z", sh);
 
     /* ---------- 选文件 ---------- */
     const picked = await A.pickVia(`document.querySelector("#sheet [data-dropdoc]")`, [src("班组统计表.xlsx"), src("接口流程.pdf"), src("班组名单.csv"), src("需求说明.docx")], "docPick");
@@ -184,12 +196,12 @@ const src = (name) => path.join(fileDir, name);
     await sleep(250);
     chips = await A.ev(CHIPS);
     check("去掉后剩 2 个，顺序不变", chips.map((c) => c.name).join() === "班组统计表.xlsx,班组名单.csv", chips);
-    await A.setFiles("#docPick", [src("说明.txt")]);
+    await A.setFiles("#docPick", [src("程序.exe")]);
     t1 = await A.ev(TOAST); chips = await A.ev(CHIPS);
-    check("选了不收的类型（.txt）：提示一句，没有加", /Excel、CSV、Word、PDF/.test(t1) && chips.length === 2, { toast: t1, n: chips.length });
+    check("选了不收的类型（.exe）：提示一句，没有加", /Excel、CSV、Word、PDF、PPT、网页、文本、压缩包/.test(t1) && chips.length === 2, { toast: t1, n: chips.length });
     await A.setFiles("#docPick", [src("大文件.pdf")]);
     t1 = await A.ev(TOAST); chips = await A.ev(CHIPS);
-    check("选了超过 8 MB 的：提示超过 8 MB，没有加（还没开始传就挡下）", /大文件\.pdf」超过 8 MB/.test(t1) && chips.length === 2, { toast: t1, n: chips.length });
+    check("选了超过 10 MB 的：提示超过 10 MB，没有加（还没开始传就挡下）", /大文件\.pdf」超过 10 MB/.test(t1) && chips.length === 2, { toast: t1, n: chips.length });
     const pickedImg = await A.pickVia(`document.querySelector("#sheet [data-drop]")`, [src("看板截图.png")], "filePick");
     const thumbs = await A.ev(`(() => ({ imgs: document.querySelectorAll("#sheet [data-thumbs] .fb-thumb img").length, docs: document.querySelectorAll("#sheet [data-docthumbs] .fb-file").length }))()`);
     check("真实鼠标点「截图」投放区（弹出的还是截图那个选框）选一张图：缩略图画在截图那个投放区下面，和参考文件各归各的", pickedImg.ok === true && thumbs.imgs === 1 && thumbs.docs === 2, { pickedImg, thumbs });
@@ -200,6 +212,42 @@ const src = (name) => path.join(fileDir, name);
     await A.shot("fbfile-sheet");
     let cr = await A.ev(CONTRAST(CHIP_SEL));
     check("浅色外观：面板里文件条上的文件名、大小和底色对比够，看得清（≥ 4.5）", readable(cr), { worst: cr.length ? worst(cr) : 0, rows: cr });
+
+    /* ---------- 新收的类型（压缩包、网页、演示文稿、文本）：先清掉原来的 3 个参考文件，再选新的 ---------- */
+    for (let k = 0; k < 3; k++) { await A.clickEl(`document.querySelector("#sheet [data-docthumbs] .fb-file:nth-child(1) .fb-file-x")`); await sleep(250); }
+    chips = await A.ev(CHIPS);
+    check("清掉原来的 3 个参考文件（真实鼠标点 ×），截图还在", chips.length === 0 && (await A.ev(`document.querySelectorAll("#sheet [data-thumbs] .fb-thumb img").length`)) === 1, chips);
+    const pickedNew = await A.pickVia(`document.querySelector("#sheet [data-dropdoc]")`, [src("样板文件包.zip"), src("看板样板.html"), src("汇报演示.pptx")], "docPick");
+    check("真实鼠标点投放区，选 样板文件包.zip、看板样板.html、汇报演示.pptx：弹出的是参考文件的选框，3 个都落了进去", pickedNew.ok === true, pickedNew);
+    for (let i = 0; i < 20 && (await A.ev(CHIPS)).length < 3; i++) await sleep(150);
+    chips = await A.ev(CHIPS);
+    check("新类型的三个小条：标签和配色依次 ZIP / is-zip、HTML / is-web、PPTX / is-ppt，文件名对，大小是 B 或 KB", JSON.stringify(chips.map((c) => [c.badge, c.ext, c.name])) === JSON.stringify([["ZIP", "is-zip", "样板文件包.zip"], ["HTML", "is-web", "看板样板.html"], ["PPTX", "is-ppt", "汇报演示.pptx"]]) && chips.every((c) => /^[\d.]+ (B|KB)$/.test(c.size)), chips);
+    const lightBadge = {}, darkBadge = {};
+    addBadge(lightBadge, await A.ev(CONTRAST(CHIP_SEL, "fb-file-badge")));
+    await A.ev(`V2_APPEARANCE.set({ theme: "dark" })`).catch(() => {});
+    await sleep(700);
+    addBadge(darkBadge, await A.ev(CONTRAST(CHIP_SEL, "fb-file-badge")));
+    await A.ev(`V2_APPEARANCE.set({ theme: "light" })`).catch(() => {});
+    await sleep(700);
+    await A.shot("fbfile-sheet");
+    await A.setFiles("#docPick", [src("样板文件包.7z"), src("样板文件包.rar")]);
+    t1 = await A.ev(TOAST); chips = await A.ev(CHIPS);
+    check("已经 3 个时再选 7z、rar：受「一次最多 3 个」限制，后选的没有加，提示一句", /一次最多带 3 个参考文件/.test(t1) && chips.length === 3 && chips.every((c) => !/\.(7z|rar)$/i.test(c.name)), { toast: t1, chips });
+    check("真实鼠标点「×」去掉 PPTX 那条", await A.clickEl(`document.querySelector("#sheet [data-docthumbs] .fb-file:nth-child(3) .fb-file-x")`));
+    for (let i = 0; i < 20 && (await A.ev(CHIPS)).length > 2; i++) await sleep(150);
+    await A.setFiles("#docPick", [src("说明.txt")]);
+    for (let i = 0; i < 20 && (await A.ev(CHIPS)).length < 3; i++) await sleep(150);
+    chips = await A.ev(CHIPS);
+    check("再选 说明.txt（现在收的类型）：能加进来，标签 TXT、配色 is-csv", chips.length === 3 && JSON.stringify(chips.map((c) => [c.badge, c.ext, c.name])) === JSON.stringify([["ZIP", "is-zip", "样板文件包.zip"], ["HTML", "is-web", "看板样板.html"], ["TXT", "is-csv", "说明.txt"]]), chips);
+    addBadge(lightBadge, await A.ev(CONTRAST(CHIP_SEL, "fb-file-badge")));
+    await A.ev(`V2_APPEARANCE.set({ theme: "dark" })`).catch(() => {});
+    await sleep(700);
+    addBadge(darkBadge, await A.ev(CONTRAST(CHIP_SEL, "fb-file-badge")));
+    await A.ev(`V2_APPEARANCE.set({ theme: "light" })`).catch(() => {});
+    await sleep(700);
+    const needBadges = ["zip", "web", "ppt", "csv"];
+    check("浅色外观：新配色的类型标签（ZIP / HTML / PPTX / TXT）字和标签底色对比够，看得清（≥ 4.5）", needBadges.every((k) => lightBadge[k] >= 4.5), lightBadge);
+    check("深色外观：新配色的类型标签（ZIP / HTML / PPTX / TXT）字和标签底色对比够，看得清（≥ 4.5）", needBadges.every((k) => darkBadge[k] >= 4.5), darkBadge);
 
     /* ---------- 提交 ---------- */
     await A.ev(`(() => {
@@ -224,7 +272,7 @@ const src = (name) => path.join(fileDir, name);
     check("点「提交」：面板关掉，进了这条意见的详情", !(await A.ev(SHEET_OPEN)) && detail.title === TITLE, detail.title);
     check("带参考文件的提交走 XMLHttpRequest、挂着上传进度监听（fetch 拿不到进度）", net.xhr.some((r) => r.m === "POST" && r.u === "/api/feedback" && r.prog) && !net.fetch.some((r) => r.u === "/api/feedback" && r.m === "POST"), net);
     check("详情里：一行截图缩略图 + 3 个参考文件链接（点了下载），类型标签、文件名、大小都对", detail.imgs === 1 && detail.links.length === 3 &&
-      JSON.stringify(detail.links.map((l) => [l.badge, l.name, l.download])) === JSON.stringify([["XLSX", "班组统计表.xlsx", true], ["CSV", "班组名单.csv", true], ["DOCX", "需求说明.docx", true]]) &&
+      JSON.stringify(detail.links.map((l) => [l.badge, l.name, l.download])) === JSON.stringify([["ZIP", "样板文件包.zip", true], ["HTML", "看板样板.html", true], ["TXT", "说明.txt", true]]) &&
       detail.links.every((l) => /^\/api\/feedback\/atts\/\d+\?p=full$/.test(l.href) && !l.inNote), detail);
     const list = await A.ev(`fetch("/api/feedback").then((r) => r.json())`);
     const item = (list.items || []).find((x) => x.title === TITLE) || null;
@@ -245,9 +293,9 @@ const src = (name) => path.join(fileDir, name);
 
     /* ---------- 下载 ---------- */
     fs.readdirSync(dlDir).forEach((n) => fs.unlinkSync(path.join(dlDir, n)));
-    check("真实鼠标点详情里的 Excel 链接", await A.clickEl(`document.querySelector('.fb-d-content a.fb-file[href$=".xlsx?p=full"], .fb-d-content a.fb-file')`));
-    const got = await waitDownload("班组统计表.xlsx", 8000);
-    check("浏览器把它当附件下载了：下载下来的文件名就是原来的名字，内容一字不差；页面没有跳走", got && got.equals(F["班组统计表.xlsx"]) && (await A.ev(`location.pathname + location.search`)) === "/feedback", { got: got && got.length, want: F["班组统计表.xlsx"].length, files: fs.readdirSync(dlDir) });
+    check("真实鼠标点详情里的 样板文件包.zip 链接", await A.clickEl(`Array.from(document.querySelectorAll(".fb-d-content a.fb-file")).find((a) => a.querySelector(".fb-file-name").textContent === "样板文件包.zip")`));
+    const got = await waitDownload("样板文件包.zip", 8000);
+    check("浏览器把它当附件下载了：文件名就是 样板文件包.zip，内容和原来一字不差；页面没有跳走", got && got.equals(F["样板文件包.zip"]) && (await A.ev(`location.pathname + location.search`)) === "/feedback", { got: got && got.length, want: F["样板文件包.zip"].length, files: fs.readdirSync(dlDir) });
 
     /* ---------- 留言里带参考文件 ---------- */
     const pickedNote = await A.pickVia(`document.getElementById("compDoc")`, [src("接口流程.pdf")], "docPick");
@@ -260,6 +308,16 @@ const src = (name) => path.join(fileDir, name);
     let noteLinks = await A.ev(LINKS);
     check("发送后：这个文件跟在那条留言下面（点开就是下载）", noteLinks.filter((l) => l.inNote).length === 1 && noteLinks.find((l) => l.inNote).name === "接口流程.pdf" && noteLinks.length === 4, noteLinks);
     await A.shot("fbfile-note");
+    const pickedNote2 = await A.pickVia(`document.getElementById("compDoc")`, [src("样板文件包.7z")], "docPick");
+    check("留言框上点「添加参考文件」按钮：弹出的是文件选框（参考文件那个），选的 7z 落了进去", pickedNote2.ok === true, pickedNote2);
+    await A.ev(`(() => { const ta = document.getElementById("compText"); ta.value = "压缩包也放这儿，里面是说明。"; ta.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    const compChip2 = await A.ev(`Array.from(document.querySelectorAll(".fb-comp .fb-thumbs .fb-file")).map((x) => [x.querySelector(".fb-file-badge").textContent, x.querySelector(".fb-file-badge").className, x.querySelector(".fb-file-name").textContent])`);
+    check("留言框里选一个 7z：待发送的小条画在输入框上面，标签 7Z、配色 is-zip", JSON.stringify(compChip2) === JSON.stringify([["7Z", "fb-file-badge is-zip", "样板文件包.7z"]]), compChip2);
+    check("点「发送」（带 7z 的留言）", await A.clickEl(`document.getElementById("compSend")`));
+    await sleep(1500);
+    noteLinks = await A.ev(LINKS);
+    check("发送后：这个 7z 也跟在那条留言下面（点开就是下载），详情里共 5 个文件链接", noteLinks.filter((l) => l.inNote).length === 2 && noteLinks.filter((l) => l.inNote).some((l) => l.name === "样板文件包.7z" && l.badge === "7Z") && noteLinks.length === 5, noteLinks);
+    await A.shot("fbfile-note2");
 
     /* ---------- 内容和扩展名对不上的：服务端挡下，面板还开着 ---------- */
     await A.clickEl(`document.getElementById("btnNew")`); await sleep(500);
@@ -270,12 +328,20 @@ const src = (name) => path.join(fileDir, name);
     const bad = await A.ev(`fetch("/api/feedback").then((r) => r.json()).then((d) => (d.items || []).some((x) => x.title === "这条不该提交成功（假表）"))`);
     check("选了「名字叫 xlsx、内容不是 Excel」的文件：提示内容和扩展名对不上，面板还开着、没有提交", /假表\.xlsx」的内容不是 Excel 文件/.test(t2) && open2 && bad === false, { toast: t2, open: open2, submitted: bad });
     await A.ev(`document.querySelector("#sheet [data-x]").click()`); await sleep(400);
+    await A.clickEl(`document.getElementById("btnNew")`); await sleep(500);
+    await A.setFiles("#docPick", [src("假包.zip")]);
+    await A.ev(`(() => { document.getElementById("fbTitle").value = "这条不该提交成功（假包）"; })()`);
+    await A.clickEl(`document.querySelector("#sheet [data-save]")`); await sleep(900);
+    const t3 = await A.ev(TOAST), open3 = await A.ev(SHEET_OPEN);
+    const badZip = await A.ev(`fetch("/api/feedback").then((r) => r.json()).then((d) => (d.items || []).some((x) => x.title === "这条不该提交成功（假包）"))`);
+    check("选了「名字叫 zip、内容不是压缩包」的文件：提示假包.zip 和 压缩包，面板还开着、没有提交", /假包\.zip/.test(t3) && /压缩包/.test(t3) && open3 && badZip === false, { toast: t3, open: open3, submitted: badZip });
+    await A.ev(`document.querySelector("#sheet [data-x]").click()`); await sleep(400);
 
     /* ---------- 窄屏 ---------- */
     await A.viewport(390, 800);
     await sleep(500);
     const narrow = await A.ev(`(() => ({ links: ${LINKS}.length, over: document.documentElement.scrollWidth > innerWidth, shown: Array.from(document.querySelectorAll(".fb-d-content a.fb-file")).filter((a) => a.getBoundingClientRect().width > 0).length }))()`);
-    check("390 宽：详情里的参考文件链接都在、没有横向溢出", narrow.links === 4 && narrow.over === false && narrow.shown === 4, narrow);
+    check("390 宽：详情里的参考文件链接都在、没有横向溢出", narrow.links === 5 && narrow.over === false && narrow.shown === 5, narrow);
     await A.shot("fbfile-390");
     check("390 宽：点「返回列表」", await A.clickEl(`document.querySelector(".fb-d-back")`));   // 窄屏看详情时「提意见」是收起的，先回列表
     await sleep(400);
@@ -295,7 +361,7 @@ const src = (name) => path.join(fileDir, name);
     await sleep(700);
     await A.shot("fbfile-dark");
     cr = await A.ev(CONTRAST(LINK_SEL));
-    check("深色外观：详情里文件链接上的字和底色对比够，看得清（≥ 4.5）", readable(cr) && cr.length === 4, { worst: cr.length ? worst(cr) : 0, rows: cr });
+    check("深色外观：详情里文件链接上的字和底色对比够，看得清（≥ 4.5）", readable(cr) && cr.length === 5, { worst: cr.length ? worst(cr) : 0, rows: cr });
     await A.ev(`V2_APPEARANCE.set({ theme: "light" })`).catch(() => {});
     await A.close();
 
@@ -314,11 +380,11 @@ const src = (name) => path.join(fileDir, name);
     const rowB = await inPane(`Array.from(d.querySelectorAll("#list .fb-item")).find((x) => x.textContent.indexOf(${JSON.stringify(TITLE.slice(0, 10))}) >= 0)`);
     check("新版：列表里有这条意见，真实鼠标点开它", Boolean(rowB) && rowB.w > 0 && (await B.click(rowB.x, rowB.y), await sleep(1200), true));
     const paneBefore = await B.ev(`document.querySelector("#pane-feedback iframe").contentWindow.location.href`);
-    const linkB = await inPane(`Array.from(d.querySelectorAll(".fb-d-content a.fb-file")).find((a) => a.textContent.indexOf("需求说明.docx") >= 0)`);
+    const linkB = await inPane(`Array.from(d.querySelectorAll(".fb-d-content a.fb-file")).find((a) => a.textContent.indexOf("样板文件包.zip") >= 0)`);
     check("新版：详情里有参考文件链接，真实鼠标点它", Boolean(linkB) && linkB.w > 0 && (await B.click(linkB.x, linkB.y), true));
-    const got2 = await waitDownload("需求说明.docx", 8000);
+    const got2 = await waitDownload("样板文件包.zip", 8000);
     const paneAfter = await B.ev(`document.querySelector("#pane-feedback iframe").contentWindow.location.href`);
-    check("新版：下载下来的文件一字不差；内嵌页面没有跳走（还在意见页里）", got2 && got2.equals(F["需求说明.docx"]) && paneBefore === paneAfter, { got: got2 && got2.length, same: paneBefore === paneAfter });
+    check("新版：下载下来的文件一字不差；内嵌页面没有跳走（还在意见页里）", got2 && got2.equals(F["样板文件包.zip"]) && paneBefore === paneAfter, { got: got2 && got2.length, same: paneBefore === paneAfter });
     await B.close();
   } catch (e) {
     check("检查脚本自己跑完了（没有中途出错）", false, String(e && e.message || e).slice(0, 300));

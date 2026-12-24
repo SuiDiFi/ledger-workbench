@@ -305,7 +305,7 @@ html.fb-in-shell .fb-back { display: none; }
   width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; color: var(--plate-ink); background: var(--plate-bg);
 }
 .fb-thumb-x svg { width: 11px; height: 11px; }
-/* 参考文件（Excel、CSV、Word、PDF）：待发送的是一个带类型标签的小条，详情里的是点一下就下载的链接；都不在浏览器里打开 */
+/* 参考文件（Excel、CSV、Word、PDF、PPT、网页、文本、压缩包）：待发送的是一个带类型标签的小条，详情里的是点一下就下载的链接；都不在浏览器里打开 */
 .fb-file {
   display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 4px 6px 4px 5px; border-radius: 10px;
   border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink); font-size: 12.5px; line-height: 1.4; text-decoration: none;   /* 底色用输入框那种浅底：--plate-bg 是深色浮层，浅色外观下会和深色字叠在一起看不清 */
@@ -317,6 +317,10 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
 .fb-file-badge.is-doc { background: var(--blue-soft); color: var(--blue-text); }
 .fb-file-badge.is-pdf { background: var(--red-soft); color: var(--red-text); }
 .fb-file-badge.is-csv { background: var(--pill-bg); color: var(--ink-soft); }
+.fb-file-badge.is-ppt { background: var(--blue-soft); color: var(--blue-text); }
+.fb-file-badge.is-web { background: var(--violet-soft); color: var(--violet-text); }
+.fb-file-badge.is-zip { background: var(--amber-soft); color: var(--amber-text); }
+:root[data-theme="dark"] .fb-file-badge.is-csv { color: var(--ink); }   /* 深色下 --ink-soft 压在 --pill-bg 上只有 3.4，换主题里现成的字色（浅色不变） */
 .fb-file-name { min-width: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-file-size { flex: none; font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }   /* 比 --ink-faint 深一档：深色外观下小条比卡片亮一点，faint 那档只有 4.4 */
 .fb-file-x {
@@ -455,7 +459,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
 </div>
 <div class="fb-toast" id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="filePick" accept="image/*" multiple hidden>
-<input type="file" id="docPick" accept=".pdf,.doc,.docx,.xls,.xlsx,.csv" multiple hidden>
+<input type="file" id="docPick" accept=".xlsx,.xls,.csv,.docx,.doc,.pdf,.pptx,.ppt,.html,.htm,.txt,.md,.json,.xml,.zip,.rar,.7z" multiple hidden>
 <script src="/assets/v2-appearance.js"></script>
 <script>
 (function () {
@@ -464,7 +468,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
   /* ===== 意见反馈页面 =====
      数据都在服务端（/api/feedback/*，规则见 server.js「意见反馈」一节），这里只做三件事：
        1. 列表 + 详情：一条意见 = 原话 / 截图和参考文件 + 需求确认卡 + 讨论（留言和系统动作按时间排）；
-       2. 收：提意见（只有「一句话」必填，截图和参考文件——Excel、CSV、Word、PDF——可以直接粘贴或拖进来）、留言（也能带）；
+       2. 收：提意见（只有「一句话」必填，截图和参考文件——Excel、CSV、Word、PDF、PPT、网页、文本、压缩包——可以直接粘贴或拖进来）、留言（也能带）；
        3. 流转：提出人确认 / 验收，开发者写确认卡、改状态。按钮按服务端返回的 moves 画，页面不自己定规则。
      用户填的文字一律按纯文本显示（esc），不解析里面的标签。 */
 
@@ -498,8 +502,8 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
   const coarse = window.matchMedia("(pointer: coarse)");
   const DRAFT_KEY = "ledger.feedback.draft.v1";   // 没提交的草稿只存在本机（文字；截图不存）
   const MAX_ATT = 6;
-  let MAX_DOC = 3, DOC_MB = 8;   // 参考文件（Excel、CSV、Word、PDF）一次最多几个、每个最大几 MB：打开页面时从服务端拿（拿不到就用这两个数）
-  const DOC_LABEL = { xlsx: "XLSX", xls: "XLS", csv: "CSV", docx: "DOCX", doc: "DOC", pdf: "PDF" };   // 能传的参考文件类型 = 这张表的键；文件卡片上的类型标签
+  let MAX_DOC = 3, DOC_MB = 10;   // 参考文件（Excel、CSV、Word、PDF、PPT、网页、文本、压缩包）一次最多几个、每个最大几 MB：打开页面时从服务端拿（拿不到就用这两个数）
+  const DOC_LABEL = { xlsx: "XLSX", xls: "XLS", csv: "CSV", docx: "DOCX", doc: "DOC", pdf: "PDF", pptx: "PPTX", ppt: "PPT", html: "HTML", htm: "HTM", txt: "TXT", md: "MD", json: "JSON", xml: "XML", zip: "ZIP", rar: "RAR", "7z": "7Z" };   // 能传的参考文件类型 = 这张表的键；文件卡片上的类型标签
   const S = { me: null, meta: null, users: [], items: [], pool: [], counts: {}, tab: "open", kind: "", module: "", q: "", cur: null };
   // 这个账号在意见反馈里能做什么，由服务端说了算（/api/feedback/meta 里的 cap）：
   //   isDev   开发者：写确认卡、改状态、删除任何意见
@@ -742,7 +746,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
       '<div class="fb-comp"><div class="fb-thumbs"></div>' +
         '<div class="fb-comp-box" data-drop><textarea id="compText" rows="1" maxlength="2000" aria-label="写留言" placeholder="补充说明、追问都写在这里"></textarea>' +
           '<div class="fb-comp-bar"><button type="button" class="fb-icobtn" id="compClip" title="添加截图" aria-label="添加截图">' + ico("clip") + "</button>" +
-            '<button type="button" class="fb-icobtn" id="compDoc" title="添加参考文件（Excel、CSV、Word、PDF）" aria-label="添加参考文件">' + ico("doc") + "</button>" +
+            '<button type="button" class="fb-icobtn" id="compDoc" title="添加参考文件（Excel、CSV、Word、PDF、PPT、网页、文本、压缩包）" aria-label="添加参考文件">' + ico("doc") + "</button>" +
             '<span class="fb-comp-hint">' + (coarse.matches ? "截图、文件可以直接粘贴到这里" : "Enter 发送，Shift + Enter 换行；截图、文件可以直接粘贴") + "</span>" +
             '<button type="button" class="fb-btn is-primary is-sm" id="compSend">' + ico("send") + "发送</button></div>" +
         "</div></div></div>";
@@ -921,8 +925,8 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
         '<div class="fb-field"><span class="fb-label">截图（可不填，最多 ' + MAX_ATT + " 张）</span>" +
           '<div class="fb-drop" data-drop tabindex="0" role="button" aria-label="添加截图">' + ico("clip") + "<span>点这里选图，或者直接 <b>Ctrl + V</b> 粘贴截图、把图拖进来</span></div>" +
           '<div class="fb-thumbs" data-thumbs></div></div>' +
-        '<div class="fb-field"><span class="fb-label">参考文件（文档、表格，可不填，最多 ' + MAX_DOC + " 个，每个不超过 " + DOC_MB + " MB）</span>" +
-          '<div class="fb-drop" data-dropdoc tabindex="0" role="button" aria-label="添加参考文件">' + ico("doc") + "<span>点这里选文件，或者把文件拖进来：<b>Excel、CSV、Word、PDF</b></span></div>" +
+        '<div class="fb-field"><span class="fb-label">参考文件（文档、表格、网页、压缩包等，可不填，最多 ' + MAX_DOC + " 个，每个不超过 " + DOC_MB + " MB）</span>" +
+          '<div class="fb-drop" data-dropdoc tabindex="0" role="button" aria-label="添加参考文件">' + ico("doc") + "<span>点这里选文件，或者把文件拖进来：<b>Excel、CSV、Word、PDF、PPT、网页、文本、压缩包</b></span></div>" +
           '<div class="fb-thumbs" data-docthumbs></div></div>') +
         (seeAll() && !d && users.length ? '<div class="fb-field"><label class="fb-label" for="fbFor">替谁提交</label><span class="fb-selwrap"><select class="fb-select fb-input-full" id="fbFor"><option value="">我自己提的</option>' +
           users.map((u) => opt(u.username, u.display_name)).join("") + '</select></span><span class="fb-hint">' + (isDev() ? "领导口头说的可以替他记下来，之后由他确认、验收。" : "替别人提的，之后由他确认、验收。") + '</span></div>' : "") +
@@ -989,7 +993,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
       '<button type="button" class="fb-textbtn" data-open="' + h.it.id + '">查看</button></div>').join("") : "";
   }
 
-  /* ---------- 附件：截图（粘贴 / 拖入 / 选图 → 在浏览器里压成 WebP，另带一张缩略图）和参考文件（Excel、CSV、Word、PDF，原样传） → 随表单提交 ---------- */
+  /* ---------- 附件：截图（粘贴 / 拖入 / 选图 → 在浏览器里压成 WebP，另带一张缩略图）和参考文件（Excel、CSV、Word、PDF、PPT、网页、文本、压缩包，原样传） → 随表单提交 ---------- */
   let sheetPending = [];
   const pending = () => (sheetCfg ? sheetPending : compPending);
   const extOf = (name) => { const m = /\.([a-z0-9]+)$/i.exec(String(name || "").trim()); return m ? m[1].toLowerCase() : ""; };
@@ -998,7 +1002,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
   const isImageFile = (f) => /^image\//.test(f.type || "") || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || "");
   const isDocFile = (f) => !isImageFile(f) && own(DOC_LABEL, extOf(f.name));
   const fmtSize = (n) => (n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + " MB");
-  const DOC_BADGE = { xlsx: "xls", xls: "xls", csv: "csv", docx: "doc", doc: "doc", pdf: "pdf" };   // 类型标签配色按大类：Excel 绿、Word 蓝、PDF 红、CSV 中性
+  const DOC_BADGE = { xlsx: "xls", xls: "xls", csv: "csv", docx: "doc", doc: "doc", pdf: "pdf", pptx: "ppt", ppt: "ppt", html: "web", htm: "web", txt: "csv", md: "csv", json: "csv", xml: "csv", zip: "zip", rar: "zip", "7z": "zip" };   // 类型标签配色按大类：Excel 绿、Word 和 PPT 蓝（PPT 本来想和 PDF 一样用红色，浅色外观下字和底色的对比度只有 4.3，不够看清）、PDF 红、网页紫、压缩包琥珀、CSV 和文本中性
   const docBadge = (a) => "is-" + (own(DOC_BADGE, extOf(a.name)) ? DOC_BADGE[extOf(a.name)] : "csv");
   // 参考文件的小条：类型标签 + 文件名 + 大小。i 是它在待发送列表里的序号（给了就带「去掉」）；attr 是外面那层 a 标签的属性（给了就渲染成下载链接）
   const fileChip = (a, i, attr) => "<" + (attr ? "a" : "span") + ' class="fb-file"' + (attr || "") + ">" +
@@ -1038,7 +1042,7 @@ a.fb-file:hover { border-color: var(--blue); background: var(--blue-soft); }
   function addFiles(list) {
     const all = Array.prototype.slice.call(list || []);
     const pics = all.filter(isImageFile), docs = all.filter(isDocFile);
-    if (!pics.length && !docs.length) { if (all.length) toast("只能贴图片（截图、照片），或者传 Excel、CSV、Word、PDF 文件", true); return; }
+    if (!pics.length && !docs.length) { if (all.length) toast("只能贴图片（截图、照片），或者传 Excel、CSV、Word、PDF、PPT、网页、文本、压缩包这样的文件", true); return; }
     if (pics.length) addImages(pics);
     if (docs.length) addDocs(docs);
   }
