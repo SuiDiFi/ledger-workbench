@@ -959,6 +959,8 @@ const PAGE = {
   // 旧页面 sys/隔离膜台账看板.html 与其 gelimo_ledger_v1 数据保留备查（回退时把这里改回去即可）。
   "/glm": ["glm.html", "text/html; charset=utf-8"],
   "/kaoqin": ["kaoqin.html", "text/html; charset=utf-8"],
+  // 返回胶汇总：2026-12-25 换成领导做的「回丝与返回胶管理系统」（五段数据看板 + 三张录入表 + 预警与数据设置），
+  // 套 V2 主题、数据走云同步（键 huisi_fhj_fg_v1）；旧版「回丝与返回胶库存汇总」huisi_fhj_v1 的月份数据首次打开自动迁入，旧键原值另存备份。
   "/huisi-fhj": ["huisi-fhj.html", "text/html; charset=utf-8"],
   // 意见 #35：物料收发存加「返回胶收进」「发出回丝」两模块，领导版布局 + V2 主题 + 云同步（数据键 fanhuijiao_shoujin_v1 / fhj_songhuisi_v1 / fhj_banhuisi_v1）
   "/fhj-shoujin": ["fhj-shoujin.html", "text/html; charset=utf-8"],
