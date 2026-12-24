@@ -448,6 +448,8 @@ body.wv-legacy-view .wv-legacy-tag { display: inline-flex; }
     <button type="button" class="vtab" data-view="specs">规格管理</button>
     <button type="button" class="vtab" data-view="weigh">原料称重管理</button>
     <a class="vtab is-link" href="/weigh?view=registry" title="打开逐格可编辑、可按日期筛选、可导出 Excel 的原料登记表">原料登记表<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+    <a class="vtab is-link" href="/fhj-shoujin" title="返回胶收进系统：按日期 + 胶名记录收进架数与重量，看板与日 / 周 / 月汇总">返回胶收进<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
+    <a class="vtab is-link" href="/fhj-songhui" title="发出回丝系统：发炼胶回丝 + 当班产生回丝两本台账，一格一架录每架重量">发出回丝<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></a>
     <span class="wv-legacy-tag" id="legacyTag">原版界面 · 还没换新</span>
   </nav>
 
@@ -740,7 +742,6 @@ body.wv-legacy-view .wv-legacy-tag { display: inline-flex; }
         <p>点「导入汇总表」选择每天自动生成的《胶料计划与进仓对比明细(N月自动更新).xlsx》，系统自动读取「每日胶种明细」，生成 4 个指标与三张汇总表（当日 / 周汇总 / 月汇总），不用再一行一行手填。</p>
         <div class="wv-empty-acts">
           <button type="button" class="wv-btn is-primary" data-act="jl-import">导入汇总表 (xlsx)</button>
-          <button type="button" class="wv-btn" data-act="jl-mode-manual">改用手工录入（旧版）</button>
         </div>${fileInp}</section>`;
       jlBind(host);
       return;
@@ -805,7 +806,6 @@ body.wv-legacy-view .wv-legacy-tag { display: inline-flex; }
           <div class="wv-head-side">
             <span class="wv-meta">已导入 <b>${days.length}</b> 天 · ${days[0]} ~ ${days[days.length - 1]}${esc(lastImport)}${JLB_VER ? " · 页面版本 " + esc(JLB_VER) : ""}</span>
             <button type="button" class="wv-btn is-primary" data-act="jl-import" title="选择《胶料计划与进仓对比明细(N月自动更新).xlsx》，自动解析当日及历史数据">${ico("upload")}导入汇总表 (xlsx)</button>
-            <button type="button" class="wv-btn" data-act="jl-mode-manual" title="切回旧的 92 行手工录入表">${ico("edit")}手工录入（旧版）</button>
           </div>
         </div>
 

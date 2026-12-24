@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* 外观先于首屏生效（不然会先闪一下浅色）：读出本机存的外观设置，直接写到 <html> 上。完整的逻辑在 /assets/v2-appearance.js */
+(function () {
+  var KEY = "ledger.v2.appearance", OLD = "ledger.adminV2.appearance", a = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (!raw && localStorage.getItem(OLD)) { raw = localStorage.getItem(OLD); localStorage.setItem(KEY, raw); }
+    a = JSON.parse(raw || "null") || {};
+  } catch (e) {}
+  var t = a.theme === "dark" || a.theme === "auto" ? a.theme : "light";
+  if (t === "auto" && !window.matchMedia("(prefers-color-scheme: dark)").matches) t = "light";
+  var r = document.documentElement;
+  r.dataset.theme = t;
+  r.dataset.density = a.density === "comfy" || a.density === "compact" ? a.density : "regular";
+})();
+/* 被工作台外壳（含嵌套）内嵌时给根节点打标记：页头里的品牌文字藏起来，外壳的面包屑已经有页面名 */
+try{ if(window.self!==window.top && window.top.document.documentElement.hasAttribute('data-ledger-shell')) document.documentElement.classList.add('ph-in-shell'); }catch(e){}
+</script>
+<title>返回胶收进</title>
+<link rel="stylesheet" href="/assets/v2-theme.css">
+<style>
+/* 2026-12-25 意见 #35：换 V2.0 主题（与工作台、管理页同一套取值，浅色 / 深色跟着外观设置）——页头与页签 / 视图条用主题文件里的 .ph-top / .ph-views，
+   下面只把原来写死的颜色换成主题变量；表格、卡片、按钮、KPI、toast 的规则与结构、脚本逻辑都没动。 */
+:root{
+  --bg:var(--canvas); --card:var(--surface); --sub:var(--ink-muted); --head:var(--ink); --head2:var(--ink);
+  --accent:var(--blue); --accent2:var(--blue); --green:var(--leaf-text); --red:var(--red-text); --amber:var(--amber-text);
+  --soft:var(--hover-bg); --shadow:var(--e1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+header.ph-top{padding-left:16px;padding-right:16px}   /* 与内容区左右留白对齐 */
+.ph-views{padding:0 16px}
+#viewBar{top:98px}   /* 页签行（.bookbar，56 起 42 高）之下：录入页里两条都在，视图条叠在页签行下面吸顶 */
+.badge{font-size:12px;font-weight:600;padding:4px 11px;border-radius:999px;background:var(--lime-soft);color:var(--leaf-text);white-space:nowrap}
+.badge.local{background:var(--hover-bg);color:var(--ink-muted)}
+body.mode-board nav{display:none!important}
+main{max-width:1280px;margin:0 auto;padding:18px 16px 60px}
+.view{display:none}
+.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:18px 20px;box-shadow:var(--e1),var(--edge);margin-bottom:16px}
+.card h2{font-size:15px;font-weight:600;margin-bottom:14px;display:flex;align-items:center;gap:8px;color:var(--head)}
+.card h2 .bar{width:4px;height:16px;border-radius:2px;background:var(--accent);display:inline-block}
+.row{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.field label{font-size:12px;color:var(--sub);font-weight:600}
+input,select,textarea{font-family:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:9px;background:var(--input-bg);color:var(--ink);outline:none;box-shadow:var(--edge);transition:.15s}
+input:focus,select:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+textarea{resize:vertical;min-height:78px;line-height:1.6}
+button.btn{font-family:inherit;font-size:14px;padding:9px 17px;border:none;border-radius:9px;cursor:pointer;font-weight:600;transition:.15s;white-space:nowrap}
+.btn.pri{background:var(--accent);color:var(--on-blue);box-shadow:var(--e-accent)}
+.btn.pri:hover{filter:brightness(1.07)}
+.btn.sec{background:var(--pill-bg);color:var(--ink-muted);border:1px solid var(--line-strong);box-shadow:var(--e1),var(--edge-strong)}
+.btn.sec:hover{color:var(--ink);border-color:rgba(var(--shade),.2)}
+.btn.ok{background:var(--green);color:var(--on-blue)}
+.btn.danger{background:var(--red);color:var(--on-blue);box-shadow:var(--e-danger)}
+.btn.sm{padding:5px 11px;font-size:12px}
+.btn.ghost{background:none;color:var(--sub);border:1px solid var(--line)}
+.btn.ghost:hover{color:var(--head);background:var(--soft)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:13px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--r-md);padding:16px 18px;box-shadow:var(--e1),var(--edge);position:relative;overflow:hidden}
+.kpi .k-t{font-size:12px;color:var(--sub);font-weight:600;letter-spacing:.3px}
+.kpi .k-v{font-size:32px;font-weight:700;margin-top:4px;line-height:1.15;color:var(--head)}
+.kpi .k-v small{font-size:13px;font-weight:500;color:var(--sub);margin-left:3px}
+.kpi .k-sub{font-size:12px;color:var(--sub);margin-top:5px}
+.kpi::after{content:"";position:absolute;right:-14px;top:-14px;width:60px;height:60px;border-radius:50%;opacity:.12}
+.kpi.c1::after{background:var(--accent)} .kpi.c2::after{background:var(--blue)} .kpi.c3::after{background:var(--green)} .kpi.c4::after{background:var(--amber)}
+.board-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.board-panel{margin-bottom:0}
+.board-panel.span2{grid-column:1/-1}
+.board-panel .tblwrap table{min-width:420px}
+@media(max-width:980px){.board-grid{grid-template-columns:1fr}.board-panel.span2{grid-column:auto}}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:9px 11px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid);color:var(--ink-muted);font-weight:600;font-size:12px;white-space:nowrap;position:sticky;top:0}
+tr:nth-child(even) td{background:var(--hover-bg)}
+tr:hover td{background:var(--press-bg)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+tfoot td{background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid)!important;font-weight:700;color:var(--head);border-top:2px solid var(--line-strong)}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-sm)}
+.tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:10px;font-weight:600;white-space:nowrap}
+.tag.up{background:var(--lime-soft);color:var(--green)}.tag.down{background:var(--red-soft);color:var(--red)}.tag.flat{background:var(--hover-bg);color:var(--ink-muted)}
+.tag.new{background:var(--blue-soft);color:var(--blue-text)}.tag.gone{background:var(--red-soft);color:var(--red)}
+.tag.rub{background:var(--blue-soft);color:var(--blue-text)}
+.hint{font-size:12px;color:var(--sub);margin-top:6px}
+.banner{background:var(--amber-soft);border:1px solid color-mix(in srgb,var(--amber-text) 36%,transparent);color:var(--amber);border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.banner .spacer{flex:1}
+.empty{text-align:center;color:var(--sub);padding:34px 12px;font-size:13.5px}
+.empty .big{font-size:34px;opacity:.35;display:block;margin-bottom:6px}
+.toast{position:fixed;right:22px;bottom:22px;background:var(--plate-bg);color:var(--plate-ink);border:1px solid var(--plate-line);padding:11px 18px;border-radius:10px;font-size:13.5px;box-shadow:var(--e3);z-index:999;opacity:0;transform:translateY(10px);transition:.25s;pointer-events:none}
+.toast.show{opacity:1;transform:translateY(0)}
+.toast.err{background:var(--red);color:var(--on-blue);border-color:transparent}
+.preview{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--blue-soft);border:1px solid color-mix(in srgb,var(--blue) 24%,transparent);border-radius:10px;padding:10px 14px;margin-top:10px}
+.preview b{color:var(--accent)}
+.dupbar{background:var(--amber-soft);border:1px solid color-mix(in srgb,var(--amber-text) 30%,transparent);border-radius:10px;padding:10px 14px;margin-top:10px;display:none;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+.dupbar.show{display:flex}
+.divider{height:1px;background:var(--line);margin:14px 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+.bar-wrap{background:var(--groove-bg);border-radius:4px;height:9px;overflow:hidden;min-width:60px}
+.bar-fill{height:100%;background:var(--accent);border-radius:4px;transition:width .3s}
+.bar-fill.b{background:var(--blue)}
+.muted{color:var(--sub)}
+.small-note{font-size:12px;color:var(--sub);background:var(--soft);padding:8px 11px;border-radius:8px;margin-top:8px}
+.delta{font-size:12px;font-weight:600}
+.delta.up{color:var(--green)}.delta.down{color:var(--red)}.delta.flat{color:var(--sub)}
+.section-title{font-size:13px;font-weight:600;color:var(--head);margin:16px 0 8px;display:flex;align-items:center;gap:6px}
+.section-title::before{content:"";width:3px;height:14px;background:var(--accent);border-radius:2px}
+/* 表格录入：一行一胶种，列 胶名/架数/重量 */
+.grid-tbl{border-collapse:collapse;font-size:13px;min-width:100%}
+.grid-tbl th,.grid-tbl td{border:1px solid var(--line);padding:0;height:36px}
+.grid-tbl th{background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid);color:var(--ink-muted);font-size:11.5px;font-weight:600;text-align:center;padding:4px 6px;white-space:nowrap}
+.grid-tbl td.rub-col{background:var(--hover-bg);padding:0 6px}
+.grid-tbl td.num-col{background:var(--surface-solid);text-align:right;padding:0 8px}
+.grid-tbl input.rub-in{width:100%;border:none;background:transparent;padding:6px 4px;font-weight:700;color:var(--accent);font-size:13.5px;outline:none}
+.grid-tbl input.num-in{width:100%;border:none;background:transparent;padding:6px 4px;text-align:right;font-family:var(--font-mono);font-size:13.5px;outline:none;color:var(--ink)}
+.grid-tbl input.rub-in:focus,.grid-tbl input.num-in:focus{background:var(--surface-solid);box-shadow:inset 0 0 0 2px var(--blue)}
+.grid-tbl input::placeholder{color:var(--ink-faint)}
+.grid-tbl tr:hover td{background:var(--hover-bg)}
+.mini-btn{border:none;background:none;color:var(--ink-faint);cursor:pointer;font-size:12px;padding:2px 5px;border-radius:4px}
+.mini-btn:hover{background:var(--hover-bg);color:var(--head)}
+.mini-btn.add:hover{color:var(--green)}
+.mini-btn.del:hover{color:var(--red)}
+@media print{
+  header,.bookbar,nav,.banner,.no-print,.toast{display:none!important}
+  body{background:#fff}
+  main{max-width:none;padding:0;margin:0}
+  .card{border:none;box-shadow:none;padding:0;margin:0;background:#fff}
+  .view{display:none!important}
+  .view.on{display:block!important}
+}
+</style>
+</head>
+<body class="mode-board">
+<header class="topbar ph-top">
+  <div class="ph-brand">
+    <span class="ph-mark" aria-hidden="true">返</span>
+    <div class="ph-txt"><span class="ph-name">返回胶收进</span><small class="ph-sub">按日期 + 胶名记架数与重量 · 收进看板 / 数据录入 / 周期汇总</small></div>
+  </div>
+  <div class="ph-acts"><span id="syncBadge" class="badge local">本地存储</span></div>
+</header>
+<div class="bookbar ph-views" id="bookBar">
+  <button class="booktab on" data-p="board" onclick="switchPage('board')">收进看板</button>
+  <button class="booktab" data-p="entry" onclick="switchPage('entry')">数据录入</button>
+  <button class="booktab" data-p="summary" onclick="switchPage('summary')">周期汇总</button>
+  <span class="ph-meta" id="bookBarTip">当日收进明细 · 日 / 周 / 月汇总与对比</span>
+</div>
+<nav class="ph-views" id="viewBar">
+  <button class="on" data-v="entry">✎ 录入明细</button>
+  <button data-v="daily">▦ 日合计 / 日报</button>
+  <button data-v="compare">⇄ 日对比</button>
+  <button data-v="query">🔍 明细查询（后台）</button>
+  <button data-v="data">⚙ 数据管理</button>
+</nav>
+<main>
+
+<!-- ============ 看板 ============ -->
+<section class="view on" id="v-board">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0"><span class="bar"></span>收进看板 <span id="boardDateLabel" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+      <div class="row">
+        <div class="field"><label>看板日期</label><input type="date" id="bDate"></div>
+        <button class="btn sec sm" onclick="renderBoard()">刷新</button>
+        <button class="btn ghost sm" onclick="boardPull()">☁ 同步云端</button>
+      </div>
+    </div>
+    <div id="boardKpis" class="kpis" style="margin-top:14px"></div>
+    <div class="small-note">口径说明：按「日期 + 胶名」记录每笔收进的架数与重量；看板显示所选日期的收进总量、较前一日增减，以及近 14 日走势。</div>
+  </div>
+  <div class="board-grid">
+    <div class="card board-panel">
+      <h2><span class="bar"></span>当日收进明细 · 按胶名</h2>
+      <div id="boardDetail"></div>
+    </div>
+    <div class="card board-panel">
+      <h2><span class="bar"></span>收进量日对比（当日 vs 前一日）</h2>
+      <div id="boardDayDiff"></div>
+    </div>
+    <div class="card board-panel span2">
+      <h2><span class="bar"></span>近 14 日收进走势</h2>
+      <div id="boardTrend"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 录入页 ============ -->
+<section class="view" id="v-entry">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0" id="entryTitle"><span class="bar"></span>录入返回胶收进</h2>
+      <div class="row">
+        <div class="field"><label>收进日期</label><input type="date" id="eDate"></div>
+      </div>
+    </div>
+    <div class="section-title">逐笔录入（一行一个胶名）</div>
+    <div class="tblwrap"><table class="grid-tbl">
+      <thead><tr><th style="width:34%">胶名</th><th style="width:22%">架数</th><th style="width:26%">重量 kg</th><th style="width:18%">操作</th></tr></thead>
+      <tbody id="gridBody"></tbody>
+      <tfoot><tr>
+        <td style="padding:0 9px;font-weight:600;color:var(--head);background:var(--hover-bg)">本批合计</td>
+        <td class="num-col" id="sumF" style="font-weight:700;color:var(--head);background:var(--hover-bg)">0</td>
+        <td class="num-col" id="sumW" style="font-weight:700;color:var(--head);background:var(--hover-bg)">0</td>
+        <td></td>
+      </tr></tfoot>
+    </table></div>
+    <div class="preview" id="gridPreview"></div>
+    <div class="dupbar" id="dupBar"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn pri" onclick="saveGrid('new')">保存（新增 / 同日同胶名追加）</button>
+      <button class="btn sec" onclick="saveGrid('overwrite')">覆盖同日同胶名</button>
+      <button class="btn ghost" onclick="resetGrid()">清空录入表</button>
+      <button class="btn ghost" onclick="addRow()">+ 加一行</button>
+    </div>
+    <div class="small-note">支持 ↑ ↓ ← → 光标在表格内上下左右移动，Enter / Tab 右移、Shift+Tab 左移，到行末自动加行；胶名输入过会自动记忆带出。同一天同一胶名可早夜班分别录入（按录入时间追加或覆盖）。</div>
+    <datalist id="rubberList"></datalist>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0"><span class="bar"></span>当日已录入</h2>
+      <div class="field"><label>查看日期</label><input type="date" id="eViewDate"></div>
+    </div>
+    <div id="entryDayBox" style="margin-top:12px"></div>
+  </div>
+</section>
+
+<!-- ============ 录入页：日合计 ============ -->
+<section class="view" id="v-daily">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0"><span class="bar"></span>日合计 / 日报</h2>
+      <div class="row">
+        <div class="field"><label>日期</label><input type="date" id="dDate"></div>
+        <button class="btn ghost sm" onclick="exportDailyCSV()">导出当日 CSV</button>
+      </div>
+    </div>
+    <div id="dailyKpis" class="kpis" style="margin-top:14px"></div>
+    <div id="dailyTable"></div>
+  </div>
+</section>
+
+<!-- ============ 录入页：日对比 ============ -->
+<section class="view" id="v-compare">
+  <div class="card">
+    <h2><span class="bar"></span>日对比（A 日 vs B 日）</h2>
+    <div class="compare-head">
+      <div class="field"><label>A 日</label><input type="date" id="cA"></div>
+      <div class="field"><label>B 日</label><input type="date" id="cB"></div>
+    </div>
+    <div id="compareKpis" class="kpis"></div>
+    <div id="compareTable"></div>
+  </div>
+</section>
+
+<!-- ============ 录入页：明细查询 ============ -->
+<section class="view" id="v-query">
+  <div class="card">
+    <h2><span class="bar"></span>明细查询（后台）</h2>
+    <div class="row">
+      <div class="field"><label>胶名</label><input id="qRubber" list="rubberList" placeholder="如 RE-J172" onkeydown="if(event.key==='Enter')runQuery()"></div>
+      <div class="field"><label>起始日期</label><input type="date" id="qFrom"></div>
+      <div class="field"><label>截止日期</label><input type="date" id="qTo"></div>
+      <button class="btn pri sm" onclick="runQuery()">查询</button>
+      <button class="btn ghost sm" onclick="resetQuery()">重置</button>
+    </div>
+    <div id="queryRes" style="margin-top:14px"></div>
+  </div>
+</section>
+
+<!-- ============ 录入页：数据管理 ============ -->
+<section class="view" id="v-data">
+  <div class="card">
+    <h2><span class="bar"></span>数据管理</h2>
+    <div class="row">
+      <button class="btn sec" onclick="exportAllCSV()">导出全部明细 CSV</button>
+      <button class="btn ghost" onclick="seedDemo()">载入演示数据</button>
+      <button class="btn danger" onclick="clearAll()">清空全部数据</button>
+    </div>
+    <div class="divider"></div>
+    <div class="section-title">从 Excel / 文本粘贴导入（每行：日期,胶名,架数,重量）</div>
+    <textarea id="impText" placeholder="2026-12-24,RE-J172,4,3586&#10;2026-12-24,RE-J101,3,2710"></textarea>
+    <div class="row" style="margin-top:10px">
+      <div class="field"><label>导入日期（文本无日期时用）</label><input type="date" id="impDate"></div>
+      <button class="btn pri sm" onclick="importText()">导入</button>
+    </div>
+    <div class="small-note" id="dataInfo"></div>
+  </div>
+</section>
+
+<!-- ============ 汇总页 ============ -->
+<section class="view" id="v-summary">
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0"><span class="bar"></span>周期汇总 <span id="sumDateLabel" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+      <div class="row">
+        <div class="field"><label>基准日期</label><input type="date" id="sDate"></div>
+        <button class="btn sec sm" onclick="renderSummary()">刷新</button>
+        <button class="btn ghost sm" onclick="summaryPull()">☁ 同步云端</button>
+      </div>
+    </div>
+    <div class="small-note">以「基准日期」为锚点：日汇总=当天，周汇总=所在自然周（周一至周日），月汇总=所在自然月；各周期均先按胶名分项汇总，末行给出总汇总。对比为 当日 vs 前一日、本周 vs 上周、本月 vs 上月。</div>
+  </div>
+  <div class="board-grid">
+    <div class="card board-panel">
+      <h2><span class="bar"></span>日汇总 <span id="lblDay" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+      <div id="sumDay"></div>
+    </div>
+    <div class="card board-panel">
+      <h2><span class="bar"></span>日对比 <span class="muted" style="font-size:12px;font-weight:400">当日 vs 前一日</span></h2>
+      <div id="cmpDay"></div>
+    </div>
+    <div class="card board-panel">
+      <h2><span class="bar"></span>周汇总 <span id="lblWeek" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+      <div id="sumWeek"></div>
+    </div>
+    <div class="card board-panel">
+      <h2><span class="bar"></span>周对比 <span class="muted" style="font-size:12px;font-weight:400">本周 vs 上周</span></h2>
+      <div id="cmpWeek"></div>
+    </div>
+    <div class="card board-panel">
+      <h2><span class="bar"></span>月汇总 <span id="lblMonth" class="muted" style="font-size:12px;font-weight:400"></span></h2>
+      <div id="sumMonth"></div>
+    </div>
+    <div class="card board-panel">
+      <h2><span class="bar"></span>月对比 <span class="muted" style="font-size:12px;font-weight:400">本月 vs 上月</span></h2>
+      <div id="cmpMonth"></div>
+    </div>
+  </div>
+</section>
+
+</main>
+<div id="toast" class="toast"></div>
+<script src="/assets/v2-appearance.js"></script>
+<script>
+/* ============ 常量与存储 ============ */
+const LSK_KEY = 'fanhuijiao_shoujin_v1';
+let DB = { records: [], ts: 0, dirtyAt: 0 };
+let cloudOK = false, serverOffset = 0;
+let curPage = 'board', curView = 'entry';
+
+function todayStr(d){ d = d || new Date(); const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0'); return y+'-'+m+'-'+day; }
+function shiftDate(str, n){ const [y,m,d]=str.split('-').map(Number); const dt=new Date(y,m-1,d+n); return todayStr(dt); }
+function nowMs(){ return Date.now() + serverOffset; }
+function uid(){ return 'fh'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmt(n){ if(n==null||isNaN(n)) return '0'; const r=Math.round(n*100)/100; return r.toLocaleString('zh-CN',{maximumFractionDigits:2}); }
+function fmtW(n){ return fmt(n); }
+function toast(msg, err){ const t=document.getElementById('toast'); t.textContent=msg; t.className='toast show'+(err?' err':''); clearTimeout(t._tm); t._tm=setTimeout(()=>t.className='toast',2200); }
+function kpi(t,v,unit,sub,c){ return '<div class="kpi '+(c||'c1')+'"><div class="k-t">'+t+'</div><div class="k-v">'+v+(unit?'<small>'+unit+'</small>':'')+'</div>'+(sub?'<div class="k-sub">'+sub+'</div>':'')+'</div>'; }
+function deltaTag(d, unit){ const cls=d>0?'up':d<0?'down':'flat'; return '<span class="delta '+cls+'">'+(d>0?'+':'')+fmtW(d)+(unit||'')+'</span>'; }
+
+function normalizeDB(o){
+  if(!o || !Array.isArray(o.records)) return null;
+  o.records.forEach(r=>{ r.frames=Number(r.frames)||0; r.weight=Number(r.weight)||0; });
+  return o;
+}
+function loadLocal(){
+  try{ const raw=localStorage.getItem(LSK_KEY); if(raw){ const o=normalizeDB(JSON.parse(raw)); if(o){ DB=o; return true; } } }catch(e){}
+  return false;
+}
+function saveLocal(){ DB.ts = nowMs(); localStorage.setItem(LSK_KEY, JSON.stringify(DB)); }
+function persist(){ saveLocal(); if(cloudOK) pushCloud(); }
+function markDirty(){ DB.dirtyAt = nowMs(); }
+
+async function pullCloud(){
+  try{
+    const r = await fetch('/api/ls/get?keys='+encodeURIComponent(LSK_KEY), {cache:'no-store'});
+    if(!r.ok) return;
+    const j = await r.json();
+    if(j && j.serverNow){ serverOffset = j.serverNow - Date.now(); }
+    const it = j && j.data && j.data[LSK_KEY];
+    cloudOK = true;
+    if(it && it.v){
+      const o = normalizeDB(JSON.parse(it.v));
+      if(o){
+        const cloudTs = Number(o.ts)||Number(it.ts)||0;
+        const localDirty = Number(DB.dirtyAt)||0;
+        if(cloudTs > DB.ts || cloudTs > localDirty){ DB = o; saveLocal(); }
+      }
+    }
+    setBadge();
+  }catch(e){ cloudOK=false; setBadge(); }
+}
+async function pushCloud(){
+  try{
+    const body = JSON.stringify({k:LSK_KEY, v: JSON.stringify(DB)});
+    const r = await fetch('/api/ls/put', {method:'POST', headers:{'Content-Type':'application/json'}, body});
+    if(!r.ok) throw new Error('push fail');
+    cloudOK = true; setBadge();
+  }catch(e){ cloudOK=false; setBadge(); }
+}
+function setBadge(){
+  const b = document.getElementById('syncBadge');
+  if(cloudOK){ b.textContent='云端已连接'; b.className='badge'; }
+  else if(location.protocol==='file:'){ b.textContent='本地存储（双击版）'; b.className='badge local'; }
+  else { b.textContent='本地存储'; b.className='badge local'; }
+}
+async function pullBoardCloud(){ await pullCloud(); }
+async function summaryPull(){ await pullCloud(); renderSummary(); toast(cloudOK?'已同步云端':'当前仅本地存储',!cloudOK); }
+async function boardPull(){ await pullCloud(); renderBoard(); toast(cloudOK?'已同步云端':'当前仅本地存储',!cloudOK); }
+
+/* ============ 业务计算 ============ */
+function dayRecords(date){ return DB.records.filter(r=>r.date===date).sort((a,b)=>a.rubber.localeCompare(b.rubber,'zh-CN',{numeric:true})); }
+function dayStat(date){
+  const rs = dayRecords(date);
+  const byRubber = rs.map(r=>({rubber:r.rubber, frames:Number(r.frames||0), weight:Number(r.weight||0)}));
+  return { rubbers: byRubber.length, frames: byRubber.reduce((a,r)=>a+r.frames,0), weight: byRubber.reduce((a,r)=>a+r.weight,0), rows: rs, byRubber };
+}
+function distinctRubbers(){ return [...new Set(DB.records.map(r=>r.rubber).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true})); }
+function distinctDates(){ return [...new Set(DB.records.map(r=>r.date).filter(Boolean))].sort(); }
+function weekRange(date){
+  const dow=(new Date(date+'T00:00:00').getDay()+6)%7; // 周一=0
+  const start=shiftDate(date,-dow);
+  return { start, end: shiftDate(start,6) };
+}
+function monthRange(date){
+  const ym=date.slice(0,7);
+  const [y,m]=ym.split('-').map(Number);
+  const last=new Date(y,m,0).getDate();
+  return { start: ym+'-01', end: ym+'-'+String(last).padStart(2,'0'), ym };
+}
+function prevMonthYm(date){
+  const [y,m]=date.slice(0,7).split('-').map(Number);
+  const dt=new Date(y,m-2,1);
+  return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0');
+}
+function periodAgg(start, end){
+  const rs = DB.records.filter(r=>r.date>=start && r.date<=end);
+  const m={};
+  rs.forEach(r=>{
+    const k=r.rubber;
+    if(!m[k]) m[k]={rubber:k, frames:0, weight:0, days:new Set()};
+    m[k].frames += Number(r.frames||0);
+    m[k].weight += Number(r.weight||0);
+    m[k].days.add(r.date);
+  });
+  const byRubber = Object.values(m).sort((a,b)=>b.weight-a.weight || a.rubber.localeCompare(b.rubber,'zh-CN',{numeric:true}));
+  return {
+    byRubber,
+    rubbers: byRubber.length,
+    frames: byRubber.reduce((a,r)=>a+r.frames,0),
+    weight: byRubber.reduce((a,r)=>a+r.weight,0),
+    days: new Set(rs.map(r=>r.date)).size,
+    rows: rs
+  };
+}
+function periodTable(agg, emptyTip){
+  if(!agg.byRubber.length) return '<div class="empty"><span class="big">▦</span>'+(emptyTip||'该周期暂无收进记录')+'</div>';
+  let h='<div class="tblwrap"><table><thead><tr><th>胶名</th><th class="num">架数</th><th class="num">重量 kg</th><th class="num">占比</th></tr></thead><tbody>';
+  agg.byRubber.forEach(r=>{
+    const pct = agg.weight? (r.weight/agg.weight*100).toFixed(1) : '0.0';
+    h+='<tr><td><span class="tag rub">'+esc(r.rubber)+'</span></td><td class="num">'+fmt(r.frames)+'</td><td class="num"><b>'+fmtW(r.weight)+'</b></td><td class="num">'+pct+'%</td></tr>';
+  });
+  h+='</tbody><tfoot><tr><td>总汇总（'+agg.rubbers+' 种 · '+agg.days+' 天）</td><td class="num">'+fmt(agg.frames)+'</td><td class="num">'+fmtW(agg.weight)+'</td><td class="num">100%</td></tr></tfoot></table></div>';
+  return h;
+}
+function compareTable(cur, prev, unitName){
+  const dW=cur.weight-prev.weight, dF=cur.frames-prev.frames, dR=cur.rubbers-prev.rubbers;
+  let h='<div class="kpis" style="margin-bottom:12px">'+
+    kpi(unitName+'重量 kg', fmtW(cur.weight), '', '上期 '+fmtW(prev.weight)+' · '+deltaTag(dW,' kg'), 'c1')+
+    kpi(unitName+'架数', fmt(cur.frames), '架', '上期 '+fmt(prev.frames)+' · '+deltaTag(dF,' 架'), 'c2')+
+    '</div>';
+  const keys=[...new Set([...cur.byRubber.map(r=>r.rubber),...prev.byRubber.map(r=>r.rubber)])].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));
+  if(!keys.length) return h+'<div class="empty">两期均无数据</div>';
+  const cm={}, pm={};
+  cur.byRubber.forEach(r=>cm[r.rubber]=r); prev.byRubber.forEach(r=>pm[r.rubber]=r);
+  h+='<div class="tblwrap"><table><thead><tr><th>胶名</th><th class="num">本期架数</th><th class="num">本期重量 kg</th><th class="num">上期重量 kg</th><th class="num">增减 kg</th></tr></thead><tbody>';
+  keys.forEach(k=>{
+    const a=cm[k], b=pm[k], wa=a?a.weight:0, wb=b?b.weight:0, dw=wa-wb;
+    const tag = !b? '<span class="tag new">新增</span>' : !a? '<span class="tag gone">减少</span>' : '';
+    h+='<tr><td><span class="tag rub">'+esc(k)+'</span> '+tag+'</td><td class="num">'+(a?fmt(a.frames):0)+'</td><td class="num">'+fmtW(wa)+'</td><td class="num">'+fmtW(wb)+'</td><td class="num">'+deltaTag(dw,'')+'</td></tr>';
+  });
+  h+='</tbody><tfoot><tr><td>合计</td><td class="num">'+fmt(cur.frames)+'</td><td class="num">'+fmtW(cur.weight)+'</td><td class="num">'+fmtW(prev.weight)+'</td><td class="num">'+deltaTag(dW,'')+'</td></tr></tfoot></table></div>';
+  return h;
+}
+
+/* ============ 录入表格 ============ */
+let grid = [];
+function newRow(){ return {rubber:'', frames:'', weight:''}; }
+function resetGrid(){ grid=[newRow(),newRow(),newRow(),newRow(),newRow()]; renderGrid(); }
+function addRow(){ grid.push(newRow()); renderGrid(); const last=grid.length-1; const el=document.getElementById('g_rub_'+last); if(el) el.focus(); }
+function renderGrid(){
+  const body=document.getElementById('gridBody');
+  let h='';
+  grid.forEach((r,i)=>{
+    h+='<tr>'+
+      '<td class="rub-col"><input class="rub-in" id="g_rub_'+i+'" list="rubberList" value="'+esc(r.rubber)+'" placeholder="胶名 如 RE-J172" oninput="gridEdit('+i+',0,this.value)" onkeydown="gridKey(event,'+i+',0)" onpaste="gridPaste(event,'+i+',0)"></td>'+
+      '<td class="num-col"><input class="num-in" id="g_frm_'+i+'" value="'+esc(r.frames)+'" placeholder="架数" oninput="gridEdit('+i+',1,this.value)" onkeydown="gridKey(event,'+i+',1)"></td>'+
+      '<td class="num-col"><input class="num-in" id="g_wt_'+i+'" value="'+esc(r.weight)+'" placeholder="重量 kg" oninput="gridEdit('+i+',2,this.value)" onkeydown="gridKey(event,'+i+',2)"></td>'+
+      '<td style="text-align:center;white-space:nowrap"><button class="mini-btn add" title="下方插入" onclick="insRow('+(i+1)+')">＋</button> <button class="mini-btn del" title="删除" onclick="delRow('+i+')">✕</button></td>'+
+    '</tr>';
+  });
+  body.innerHTML=h;
+  updateGridPreview();
+}
+function insRow(at){ grid.splice(at,0,newRow()); renderGrid(); const el=document.getElementById('g_rub_'+at); if(el) el.focus(); }
+function delRow(i){ if(grid.length<=1){ grid=[newRow()]; } else grid.splice(i,1); renderGrid(); }
+function collectGrid(){
+  return grid.map(r=>({rubber:String(r.rubber||'').trim().toUpperCase(), frames:Number(r.frames)||0, weight:Number(r.weight)||0}))
+    .filter(r=>r.rubber && (r.frames>0 || r.weight>0));
+}
+function updateGridPreview(){
+  const rows=collectGrid();
+  const tf=rows.reduce((a,r)=>a+r.frames,0), tw=rows.reduce((a,r)=>a+r.weight,0);
+  document.getElementById('sumF').textContent=fmt(tf);
+  document.getElementById('sumW').textContent=fmtW(tw);
+  document.getElementById('gridPreview').innerHTML = rows.length
+    ? '<b>本批 '+rows.length+' 个胶名：</b>'+rows.map(r=>esc(r.rubber)+' '+fmt(r.frames)+'架/'+fmtW(r.weight)+'kg').join('　·　')
+    : '<span class="muted">填写胶名、架数、重量后自动汇总</span>';
+}
+function gridEdit(i,c,v){
+  const key=['rubber','frames','weight'][c];
+  grid[i][key]=v;
+  // 仅在本行最后一格填完时补一行，避免整表重绘导致焦点跳动
+  if(c===2 && v && i===grid.length-1){ grid.push(newRow()); renderGrid(); const el=document.getElementById('g_wt_'+i); if(el) el.focus(); }
+  else updateGridPreview();
+}
+function cellId(i,c){ return 'g_'+['rub','frm','wt'][c]+'_'+i; }
+function focusGrid(i,c){
+  if(i<0){ document.getElementById('eDate').focus(); return; }
+  if(i>=grid.length){ for(let k=grid.length;k<=i;k++) grid.push(newRow()); renderGrid(); }
+  const el=document.getElementById(cellId(i,c));
+  if(el){ el.focus(); if(el.select) el.select(); }
+}
+function gridKey(e,i,c){
+  const k=e.key;
+  if(k==='ArrowUp'){ e.preventDefault(); focusGrid(i-1,c); }
+  else if(k==='ArrowDown'){ e.preventDefault(); focusGrid(i+1,c); }
+  else if(k==='ArrowLeft'){
+    const el=e.target; const atStart = el.selectionStart===0 && el.selectionEnd===0;
+    if(atStart){ e.preventDefault(); if(c>0) focusGrid(i,c-1); else focusGrid(i-1,2); }
+  }
+  else if(k==='ArrowRight'){
+    const el=e.target; const atEnd = el.selectionStart===el.value.length && el.selectionEnd===el.value.length;
+    if(atEnd){ e.preventDefault(); if(c<2) focusGrid(i,c+1); else focusGrid(i+1,0); }
+  }
+  else if(k==='Enter' || k==='Tab'){
+    e.preventDefault();
+    if(e.shiftKey){ if(c>0) focusGrid(i,c-1); else focusGrid(i-1,2); }
+    else { if(c<2) focusGrid(i,c+1); else focusGrid(i+1,0); }
+  }
+}
+function gridPaste(e,i,c){
+  // 支持从 Excel 粘贴多行多列
+  const txt=(e.clipboardData||window.clipboardData).getData('text');
+  if(!txt || !/[\t\n\r]/.test(txt)) return;
+  e.preventDefault();
+  const lines=txt.replace(/\r/g,'').split('\n').filter(x=>x!=='');
+  const mat=lines.map(l=>l.split('\t'));
+  let r=i, col=c;
+  mat.forEach(row=>{
+    for(let k=0;k<row.length && col+k<3;k++){
+      while(grid.length<=r) grid.push(newRow());
+      grid[r][['rubber','frames','weight'][col+k]]=String(row[k]).trim();
+    }
+    r++; col=c;
+  });
+  renderGrid();
+}
+function findExisting(date, rubber){ return DB.records.find(r=>r.date===date && r.rubber===rubber); }
+function saveGrid(mode){
+  const date=document.getElementById('eDate').value || todayStr();
+  const rows=collectGrid();
+  if(!rows.length){ toast('请先填写至少一条有效明细',true); return; }
+  const conflicts=rows.filter(r=>findExisting(date,r.rubber));
+  const dup=document.getElementById('dupBar');
+  if(conflicts.length && mode==='new'){
+    dup.className='dupbar show';
+    dup.innerHTML='<b>同日已有这些胶名：</b>'+conflicts.map(r=>esc(r.rubber)).join('、')+'　<button class="btn pri sm" onclick="saveGrid(\'append\')">追加重量/架数</button> <button class="btn sec sm" onclick="saveGrid(\'overwrite\')">覆盖原记录</button>';
+    return;
+  }
+  dup.className='dupbar';
+  markDirty();
+  rows.forEach(r=>{
+    const ex=findExisting(date,r.rubber);
+    if(ex && mode==='append'){ ex.frames=Number(ex.frames)+r.frames; ex.weight=Number(ex.weight)+r.weight; ex.ts=nowMs(); }
+    else if(ex && mode==='overwrite'){ ex.frames=r.frames; ex.weight=r.weight; ex.ts=nowMs(); }
+    else DB.records.push({id:uid(), date, rubber:r.rubber, frames:r.frames, weight:r.weight, ts:nowMs()});
+  });
+  persist();
+  refreshRubberList();
+  renderEntryDay();
+  toast('已保存 '+rows.length+' 条收进明细');
+  resetGrid();
+}
+function editRecord(id){
+  const r=DB.records.find(x=>x.id===id); if(!r) return;
+  switchView('entry');
+  document.getElementById('eDate').value=r.date;
+  document.getElementById('eViewDate').value=r.date;
+  grid=[{rubber:r.rubber, frames:r.frames, weight:r.weight}, newRow()];
+  renderGrid();
+  // 删除原记录由覆盖保存完成：先标记待替换
+  grid._editId=id;
+  toast('已载入到录入表，点「覆盖同日同胶名」即可保存修改');
+  const el=document.getElementById('g_rub_0'); if(el) el.focus();
+}
+function delRecord(id){
+  if(!window.confirm('确定删除这条记录？')) return;
+  markDirty();
+  DB.records=DB.records.filter(r=>r.id!==id);
+  persist();
+  renderEntryDay(); refreshAll();
+  toast('已删除');
+}
+function renderEntryDay(){
+  const date=document.getElementById('eViewDate').value || todayStr();
+  const rs=dayRecords(date);
+  const box=document.getElementById('entryDayBox');
+  const st=dayStat(date);
+  if(!rs.length){ box.innerHTML='<div class="empty"><span class="big">▦</span>'+date+' 暂无收进记录</div>'; return; }
+  let h='<div class="kpis" style="margin-bottom:12px">'+
+    kpi('当日收进重量', fmtW(st.weight), 'kg', date, 'c1')+
+    kpi('当日总架数', fmt(st.frames), '架', '', 'c2')+
+    kpi('收进胶种数', st.rubbers, '种', '', 'c3')+
+    '</div>';
+  h+='<div class="tblwrap"><table><thead><tr><th>胶名</th><th class="num">架数</th><th class="num">重量 kg</th><th>操作</th></tr></thead><tbody>';
+  rs.forEach(r=>{
+    h+='<tr><td><span class="tag rub">'+esc(r.rubber)+'</span></td><td class="num">'+fmt(r.frames)+'</td><td class="num"><b>'+fmtW(r.weight)+'</b></td><td><button class="btn ghost sm" onclick="editRecord(\''+r.id+'\')">编辑</button> <button class="btn ghost sm" onclick="delRecord(\''+r.id+'\')">删除</button></td></tr>';
+  });
+  h+='</tbody><tfoot><tr><td>当日合计（'+st.rubbers+' 种）</td><td class="num">'+fmt(st.frames)+'</td><td class="num">'+fmtW(st.weight)+'</td><td></td></tr></tfoot></table></div>';
+  box.innerHTML=h;
+}
+
+/* ============ 日合计 / 日报 ============ */
+function renderDaily(){
+  const date=document.getElementById('dDate').value || todayStr();
+  const st=dayStat(date);
+  document.getElementById('dailyKpis').innerHTML=
+    kpi('当日胶种数量', st.rubbers, '种', date, 'c1')+
+    kpi('当日总架数', fmt(st.frames), '架', '各胶种合计', 'c2')+
+    kpi('当日总重量', fmtW(st.weight), 'kg', '各胶种合计', 'c3')+
+    kpi('平均每架重量', st.frames? fmtW(st.weight/st.frames):'0', 'kg', st.frames?'总重 ÷ 架数':'无数据', 'c4');
+  if(!st.rows.length){ document.getElementById('dailyTable').innerHTML='<div class="empty"><span class="big">▦</span>这一天暂无收进记录</div>'; return; }
+  let h='<div class="tblwrap"><table><thead><tr><th>胶名</th><th class="num">架数</th><th class="num">重量 kg</th><th class="num">占比</th></tr></thead><tbody>';
+  st.rows.forEach(r=>{
+    const pct=st.weight?(r.weight/st.weight*100).toFixed(1):'0.0';
+    h+='<tr><td><span class="tag rub">'+esc(r.rubber)+'</span></td><td class="num">'+fmt(r.frames)+'</td><td class="num">'+fmtW(r.weight)+'</td><td class="num">'+pct+'%</td></tr>';
+  });
+  h+='</tbody><tfoot><tr><td>日合计（'+st.rubbers+' 种）</td><td class="num">'+fmt(st.frames)+'</td><td class="num">'+fmtW(st.weight)+'</td><td class="num">100%</td></tr></tfoot></table></div>';
+  document.getElementById('dailyTable').innerHTML=h;
+}
+function exportDailyCSV(){
+  const date=document.getElementById('dDate').value || todayStr();
+  const st=dayStat(date);
+  if(!st.rows.length){ toast('当日无数据可导出',true); return; }
+  const rows=[['日期','胶名','架数','重量kg']];
+  st.rows.forEach(r=>rows.push([date,r.rubber,r.frames,r.weight]));
+  rows.push(['日合计',st.rubbers+'种',st.frames,st.weight]);
+  downloadCSV('返回胶收进_日报_'+date+'.csv', rows);
+}
+function exportAllCSV(){
+  if(!DB.records.length){ toast('暂无数据可导出',true); return; }
+  const rows=[['日期','胶名','架数','重量kg']];
+  DB.records.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.rubber.localeCompare(b.rubber,'zh-CN',{numeric:true}))
+    .forEach(r=>rows.push([r.date,r.rubber,r.frames,r.weight]));
+  downloadCSV('返回胶收进_全部明细.csv', rows);
+}
+function downloadCSV(name, rows){
+  const bom='\ufeff';
+  const csv=bom+rows.map(r=>r.map(x=>'"'+String(x==null?'':x).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  toast('已导出 '+name);
+}
+
+/* ============ 日对比 ============ */
+function renderCompare(){
+  const a=document.getElementById('cA').value || todayStr();
+  const b=document.getElementById('cB').value || shiftDate(a,-1);
+  const sa=dayStat(a), sb=dayStat(b);
+  const dW=sa.weight-sb.weight, dF=sa.frames-sb.frames, dR=sa.rubbers-sb.rubbers;
+  document.getElementById('compareKpis').innerHTML=
+    kpi('胶种数 A / B', sa.rubbers+' / '+sb.rubbers, '种', deltaTag(dR,' 种'), 'c1')+
+    kpi('架数 A / B', fmt(sa.frames)+' / '+fmt(sb.frames), '架', deltaTag(dF,' 架'), 'c2')+
+    kpi('重量 A / B', fmtW(sa.weight)+' / '+fmtW(sb.weight), 'kg', deltaTag(dW,' kg'), 'c3');
+  const ma={}, mb={};
+  sa.rows.forEach(r=>ma[r.rubber]=r); sb.rows.forEach(r=>mb[r.rubber]=r);
+  const all=[...new Set([...Object.keys(ma),...Object.keys(mb)])].sort((x,y)=>x.localeCompare(y,'zh-CN',{numeric:true}));
+  if(!all.length){ document.getElementById('compareTable').innerHTML='<div class="empty">两天均无数据</div>'; return; }
+  let h='<div class="tblwrap"><table><thead><tr><th>胶名</th><th class="num">'+a+' 架数</th><th class="num">'+a+' 重量 kg</th><th class="num">'+b+' 架数</th><th class="num">'+b+' 重量 kg</th><th class="num">增减 kg</th></tr></thead><tbody>';
+  all.forEach(k=>{
+    const ra=ma[k], rb=mb[k], wa=ra?ra.weight:0, wb=rb?rb.weight:0, dw=wa-wb;
+    const tag=!rb?'<span class="tag new">新增</span>':!ra?'<span class="tag gone">消失</span>':'';
+    h+='<tr><td><span class="tag rub">'+esc(k)+'</span> '+tag+'</td><td class="num">'+(ra?fmt(ra.frames):0)+'</td><td class="num">'+fmtW(wa)+'</td><td class="num">'+(rb?fmt(rb.frames):0)+'</td><td class="num">'+fmtW(wb)+'</td><td class="num">'+deltaTag(dw,'')+'</td></tr>';
+  });
+  h+='</tbody><tfoot><tr><td>合计</td><td class="num">'+fmt(sa.frames)+'</td><td class="num">'+fmtW(sa.weight)+'</td><td class="num">'+fmt(sb.frames)+'</td><td class="num">'+fmtW(sb.weight)+'</td><td class="num">'+deltaTag(dW,'')+'</td></tr></tfoot></table></div>';
+  document.getElementById('compareTable').innerHTML=h;
+}
+
+/* ============ 明细查询 ============ */
+function runQuery(){
+  const rub=document.getElementById('qRubber').value.trim().toUpperCase();
+  const from=document.getElementById('qFrom').value;
+  const to=document.getElementById('qTo').value;
+  let rs=DB.records.slice().filter(r=>(!rub||r.rubber===rub)&&(!from||r.date>=from)&&(!to||r.date<=to))
+    .sort((a,b)=>b.date.localeCompare(a.date)||a.rubber.localeCompare(b.rubber,'zh-CN',{numeric:true}));
+  const box=document.getElementById('queryRes');
+  if(!rs.length){ box.innerHTML='<div class="empty"><span class="big">🔍</span>没有符合条件的记录</div>'; return; }
+  const tf=rs.reduce((a,r)=>a+Number(r.frames||0),0), tw=rs.reduce((a,r)=>a+Number(r.weight||0),0);
+  const days=new Set(rs.map(r=>r.date)).size, rubs=new Set(rs.map(r=>r.rubber)).size;
+  let h='<div class="kpis" style="margin-bottom:12px">'+
+    kpi('符合条件记录', rs.length, '条', days+' 天 / '+rubs+' 种', 'c1')+
+    kpi('合计架数', fmt(tf), '架', '', 'c2')+
+    kpi('合计重量', fmtW(tw), 'kg', '', 'c3')+
+    '</div>';
+  h+='<div class="tblwrap" style="max-height:460px;overflow:auto"><table><thead><tr><th>日期</th><th>胶名</th><th class="num">架数</th><th class="num">重量 kg</th><th>操作</th></tr></thead><tbody>';
+  rs.forEach(r=>{
+    h+='<tr><td>'+r.date+'</td><td><span class="tag rub">'+esc(r.rubber)+'</span></td><td class="num">'+fmt(r.frames)+'</td><td class="num"><b>'+fmtW(r.weight)+'</b></td><td><button class="btn ghost sm" onclick="delRecord(\''+r.id+'\')">删除</button></td></tr>';
+  });
+  h+='</tbody><tfoot><tr><td>合计</td><td></td><td class="num">'+fmt(tf)+'</td><td class="num">'+fmtW(tw)+'</td><td></td></tr></tfoot></table></div>';
+  box.innerHTML=h;
+}
+function resetQuery(){ ['qRubber','qFrom','qTo'].forEach(id=>document.getElementById(id).value=''); document.getElementById('queryRes').innerHTML=''; }
+
+/* ============ 看板 ============ */
+function renderBoard(){
+  const date=document.getElementById('bDate').value || todayStr();
+  const prev=shiftDate(date,-1);
+  document.getElementById('boardDateLabel').textContent='· '+date;
+  const cur=dayStat(date), pre=dayStat(prev);
+  const dW=cur.weight-pre.weight, dF=cur.frames-pre.frames;
+  document.getElementById('boardKpis').innerHTML=
+    kpi('当日收进重量', fmtW(cur.weight), 'kg', cur.rubbers+' 种 · '+fmt(cur.frames)+' 架', 'c1')+
+    kpi('当日总架数', fmt(cur.frames), '架', '较前一日 '+deltaTag(dF,' 架'), 'c2')+
+    kpi('收进胶种数', cur.rubbers, '种', date, 'c3')+
+    kpi('收进量较前一日', (dW>0?'+':'')+fmtW(dW), 'kg', '前一日 '+fmtW(pre.weight)+' kg', 'c4');
+  // 当日收进明细
+  if(!cur.rows.length) document.getElementById('boardDetail').innerHTML='<div class="empty"><span class="big">▦</span>这一天暂无收进记录</div>';
+  else{
+    let h='<div class="tblwrap"><table><thead><tr><th>胶名</th><th class="num">架数</th><th class="num">重量 kg</th><th class="num">占比</th></tr></thead><tbody>';
+    cur.rows.forEach(r=>{
+      const pct=cur.weight?(r.weight/cur.weight*100).toFixed(1):'0.0';
+      h+='<tr><td><span class="tag rub">'+esc(r.rubber)+'</span></td><td class="num">'+fmt(r.frames)+'</td><td class="num"><b>'+fmtW(r.weight)+'</b></td><td class="num">'+pct+'%</td></tr>';
+    });
+    h+='</tbody><tfoot><tr><td>日总量（'+cur.rubbers+' 种）</td><td class="num">'+fmt(cur.frames)+'</td><td class="num">'+fmtW(cur.weight)+'</td><td class="num">100%</td></tr></tfoot></table></div>';
+    document.getElementById('boardDetail').innerHTML=h;
+  }
+  // 日对比
+  document.getElementById('boardDayDiff').innerHTML=compareTable(cur,pre,'收进');
+  // 近14日走势
+  const days=[];
+  for(let i=13;i>=0;i--){ const d=shiftDate(date,-i); days.push({d, ...dayStat(d)}); }
+  const maxW=Math.max(1,...days.map(x=>x.weight));
+  let t='<div class="tblwrap"><table><thead><tr><th>日期</th><th class="num">架数</th><th class="num">重量 kg</th><th style="width:46%">走势</th></tr></thead><tbody>';
+  days.forEach(x=>{
+    t+='<tr'+(x.d===date?' style="background:var(--blue-soft)"':'')+'><td>'+x.d+(x.d===date?' <span class="tag up">当日</span>':'')+'</td><td class="num">'+fmt(x.frames)+'</td><td class="num">'+fmtW(x.weight)+'</td><td><div class="bar-wrap"><div class="bar-fill" style="width:'+(x.weight/maxW*100).toFixed(1)+'%"></div></div></td></tr>';
+  });
+  t+='</tbody></table></div>';
+  document.getElementById('boardTrend').innerHTML=t;
+}
+
+/* ============ 汇总页 ============ */
+function renderSummary(){
+  const date=document.getElementById('sDate').value || todayStr();
+  document.getElementById('sumDateLabel').textContent='· 基准 '+date;
+  // 日
+  document.getElementById('lblDay').textContent='· '+date;
+  document.getElementById('sumDay').innerHTML=periodTable(periodAgg(date,date),'当日无收进记录');
+  // 日对比
+  document.getElementById('cmpDay').innerHTML=compareTable(dayStat(date),dayStat(shiftDate(date,-1)),'当日');
+  // 周
+  const wk=weekRange(date), pwk=weekRange(shiftDate(wk.start,-7));
+  document.getElementById('lblWeek').textContent='· '+wk.start+' ~ '+wk.end;
+  document.getElementById('sumWeek').innerHTML=periodTable(periodAgg(wk.start,wk.end),'本周无收进记录');
+  document.getElementById('cmpWeek').innerHTML=compareTable(periodAgg(wk.start,wk.end),periodAgg(pwk.start,pwk.end),'本周');
+  // 月
+  const mo=monthRange(date), pmo=monthRange(prevMonthYm(date)+'-01');
+  document.getElementById('lblMonth').textContent='· '+mo.ym;
+  document.getElementById('sumMonth').innerHTML=periodTable(periodAgg(mo.start,mo.end),'本月无收进记录');
+  document.getElementById('cmpMonth').innerHTML=compareTable(periodAgg(mo.start,mo.end),periodAgg(pmo.start,pmo.end),'本月');
+}
+
+/* ============ 辅助与数据管理 ============ */
+function refreshRubberList(){
+  const rs=distinctRubbers();
+  document.getElementById('rubberList').innerHTML=rs.map(r=>'<option value="'+esc(r)+'">').join('');
+}
+function refreshAll(){
+  refreshRubberList();
+  renderEntryDay(); renderDaily(); renderCompare(); renderTrendOld(); runQuery(); updateDataInfo();
+}
+function renderTrendOld(){ /* 趋势已在看板渲染，保留接口 */ }
+function updateDataInfo(){
+  const dates=distinctDates();
+  document.getElementById('dataInfo').textContent='当前共 '+DB.records.length+' 条记录 · '+distinctRubbers().length+' 个胶名 · '+dates.length+' 个日期'+(dates.length?'（'+dates[0]+' ~ '+dates[dates.length-1]+'）':'');
+}
+function seedDemo(){
+  if(!window.confirm('追加示例记录（可随时删除），继续？')) return;
+  markDirty();
+  const t=todayStr(), y1=shiftDate(t,-1), y2=shiftDate(t,-2), y8=shiftDate(t,-8), y32=shiftDate(t,-32);
+  const demo=[
+    [t,'RE-J172',4,3586],[t,'RE-J101',3,2710],[t,'RE-J205',2,1980],
+    [y1,'RE-J172',5,4460],[y1,'RE-J308',2,1750],
+    [y2,'RE-J172',3,2680],[y2,'RE-J101',4,3610],
+    [y8,'RE-J172',6,5340],[y8,'RE-J205',3,2890],
+    [y32,'RE-J101',5,4500]
+  ];
+  demo.forEach(([d,r,f,w])=>DB.records.push({id:uid(),date:d,rubber:r,frames:f,weight:w,ts:nowMs()}));
+  persist(); refreshAll(); renderBoard(); renderSummary();
+  toast('已载入演示数据');
+}
+function clearAll(){
+  if(!window.confirm('确定清空全部收进数据？此操作不可撤销，建议先导出 CSV 备份。')) return;
+  markDirty(); DB.records=[]; persist();
+  refreshAll(); renderBoard(); renderSummary();
+  toast('已清空全部数据');
+}
+function importText(){
+  const raw=document.getElementById('impText').value.trim();
+  if(!raw){ toast('请先粘贴要导入的内容',true); return; }
+  const defDate=document.getElementById('impDate').value || todayStr();
+  let ok=0, bad=0;
+  markDirty();
+  raw.replace(/\r/g,'').split('\n').forEach(line=>{
+    const p=line.split(/[,\t，]+/).map(s=>s.trim());
+    let date, rub, f, w;
+    if(p.length>=4 && /^\d{4}-\d{2}-\d{2}$/.test(p[0])){ date=p[0]; rub=p[1].toUpperCase(); f=Number(p[2])||0; w=Number(p[3])||0; }
+    else if(p.length>=3){ date=defDate; rub=p[0].toUpperCase(); f=Number(p[1])||0; w=Number(p[2])||0; }
+    else { bad++; return; }
+    if(!rub || (f<=0&&w<=0)){ bad++; return; }
+    DB.records.push({id:uid(),date,rubber:rub,frames:f,weight:w,ts:nowMs()});
+    ok++;
+  });
+  persist();
+  document.getElementById('impText').value='';
+  refreshAll(); renderBoard(); renderSummary();
+  toast('成功导入 '+ok+' 条'+(bad?'，跳过 '+bad+' 行格式错误':''));
+}
+
+/* ============ 页面与视图切换 ============ */
+function switchPage(p){
+  if(curPage==='entry') saveLocal();
+  curPage=p;
+  document.body.classList.toggle('mode-board', p==='board');
+  document.body.classList.toggle('mode-summary', p==='summary');
+  document.querySelectorAll('.booktab').forEach(x=>x.classList.toggle('on', x.dataset.p===p));
+  const t=todayStr();
+  if(p==='board'){
+    document.getElementById('bDate').value=t;
+    switchView('board'); renderBoard(); pullBoardCloud().then(renderBoard);
+  } else if(p==='summary'){
+    document.getElementById('sDate').value=t;
+    switchView('summary'); renderSummary(); pullBoardCloud().then(renderSummary);
+  } else {
+    ['eDate','eViewDate','dDate','impDate','qFrom','qTo'].forEach(id=>{ if(!document.getElementById(id).value) document.getElementById(id).value=t; });
+    document.getElementById('cA').value=t;
+    document.getElementById('cB').value=shiftDate(t,-1);
+    if(!grid.length) resetGrid();
+    switchView(curView); refreshAll(); pullCloud().then(refreshAll);
+  }
+}
+function switchView(v){
+  if(curPage==='entry') curView=v;
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on', b.dataset.v===v));
+  document.querySelectorAll('main .view').forEach(s=>s.classList.toggle('on', s.id==='v-'+v));
+  if(v==='entry') renderEntryDay();
+  if(v==='daily') renderDaily();
+  if(v==='compare') renderCompare();
+  if(v==='query') runQuery();
+  if(v==='data') updateDataInfo();
+}
+function init(){
+  loadLocal();
+  const t=todayStr();
+  ['bDate','sDate','eDate','eViewDate','dDate','impDate'].forEach(id=>document.getElementById(id).value=t);
+  document.getElementById('cA').value=t;
+  document.getElementById('cB').value=shiftDate(t,-1);
+  document.getElementById('eDate').addEventListener('change',()=>{ document.getElementById('eViewDate').value=document.getElementById('eDate').value; renderEntryDay(); });
+  document.getElementById('eViewDate').addEventListener('change',renderEntryDay);
+  document.getElementById('dDate').addEventListener('change',renderDaily);
+  document.getElementById('bDate').addEventListener('change',renderBoard);
+  document.getElementById('sDate').addEventListener('change',renderSummary);
+  document.getElementById('cA').addEventListener('change',renderCompare);
+  document.getElementById('cB').addEventListener('change',renderCompare);
+  document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>switchView(b.dataset.v));
+  setBadge();
+  resetGrid();
+  refreshAll();
+  renderBoard();
+  renderSummary();
+  pullCloud().then(()=>{ refreshAll(); renderBoard(); renderSummary(); });
+  setInterval(()=>{ if(cloudOK) pullCloud().then(()=>{ if(curPage==='board') renderBoard(); else if(curPage==='summary') renderSummary(); else refreshAll(); }); }, 30000);
+}
+init();
+</script>
+</body>
+</html>
