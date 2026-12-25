@@ -71,6 +71,11 @@ button.btn{font-family:inherit;font-size:14px;padding:9px 17px;border:none;borde
 .kpi .k-sub{font-size:12px;color:var(--sub);margin-top:5px}
 .kpi::after{content:"";position:absolute;right:-14px;top:-14px;width:60px;height:60px;border-radius:50%;opacity:.12}
 .kpi.c1::after{background:var(--accent)} .kpi.c2::after{background:var(--blue)} .kpi.c3::after{background:var(--green)} .kpi.c4::after{background:var(--amber)}
+.kpis.big2{grid-template-columns:repeat(2,1fr)}
+.kpis.sm4{grid-template-columns:repeat(4,1fr)}
+.kpi.big .k-v{font-size:46px}
+.kpi.sm .k-v{font-size:24px}
+@media (max-width:900px){.kpis.big2,.kpis.sm4{grid-template-columns:repeat(2,1fr)}.kpi.big .k-v{font-size:34px}}
 /* 看板横向模板网格 */
 .board-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 .board-panel{margin-bottom:0}
@@ -254,7 +259,7 @@ details[open] summary{margin-bottom:4px}
       </div>
     </div>
   </div>
-  <div class="kpis" id="dailyKpis"></div>
+  <div id="dailyKpis"></div>
   <div class="card">
     <h2><span class="bar"></span>当日按类别汇总 <span id="catDailyTitle" class="muted" style="font-size:12px;font-weight:400"></span></h2>
     <div id="catDailyBox"></div>
@@ -1008,11 +1013,24 @@ function renderDaily(){
   const st = dayStat(date);
   document.getElementById('dailyTitle').textContent = '· '+date;
   document.getElementById('catDailyTitle').textContent = '· '+date;
+  // KPI 区：上面两个大的（当日总架数 / 当日总重量），下面四个小的按工序拆分（半制品 / 成型 各自的架数与重量）
+  const byNote = {bz:{fr:0,w:0}, cx:{fr:0,w:0}};
+  dayRecords(date).forEach(r=>{
+    const n = (r.note||'').trim();
+    if(n==='半制品'){ byNote.bz.fr += frames(r); byNote.bz.w += weight(r); }
+    else if(n==='成型'){ byNote.cx.fr += frames(r); byNote.cx.w += weight(r); }
+  });
   document.getElementById('dailyKpis').innerHTML =
-    kpi('当日胶种数量', st.rubbers, '种', '不同胶种', 'c1') +
-    kpi('当日总架数', fmt(st.frames), '架', '各胶种合计', 'c2') +
-    kpi('当日总重量', fmtW(st.weight), 'kg', '各胶种合计', 'c3') +
-    kpi('平均每架重量', st.frames? fmtW(st.weight/st.frames):'0', 'kg', st.frames? '总重 ÷ 架数':'无数据', 'c4');
+    '<div class="kpis big2">' +
+      kpi('当日总架数', fmt(st.frames), '架', '全部工序合计', 'c2 big') +
+      kpi('当日总重量', fmtW(st.weight), 'kg', '全部工序合计', 'c3 big') +
+    '</div>' +
+    '<div class="kpis sm4">' +
+      kpi('当日半制品架数', fmt(byNote.bz.fr), '架', '工序=半制品', 'c1 sm') +
+      kpi('当日半制品重量', fmtW(byNote.bz.w), 'kg', '工序=半制品', 'c1 sm') +
+      kpi('当日成型架数', fmt(byNote.cx.fr), '架', '工序=成型', 'c4 sm') +
+      kpi('当日成型重量', fmtW(byNote.cx.w), 'kg', '工序=成型', 'c4 sm') +
+    '</div>';
   // 按类别汇总
   const cs = catStat(date);
   if(!cs.length) document.getElementById('catDailyBox').innerHTML = '<div class="empty">这一天没有回丝数据</div>';
