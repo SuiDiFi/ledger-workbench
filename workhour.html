@@ -307,7 +307,9 @@ const VIEWS=['kpi','detail','postsum','kaoqin-warn'];
 const PROCS=['压出','帘布','带束','钢丝圈','钢丝压延','纤维压延'];
 const SHIFTS=['白班','夜班'];
 const APPR=['学徒','徒弟','新员工','实习','见学'];
-const AUX=['物流','叉车','收发'];
+const AUX=['物流','叉车','收发','维修不良','维修'];
+// 新识别的维修类岗位自动归入「辅助」行，不挂到机台主手列（2026-12-25 用户口径）
+const isAuxRole=r=>AUX.includes(r)||/维修/.test(String(r||''));
 const FIXED_MACHINES={};   // 意见 #16：机台名称对照表以外也要固定列出的机台写在这里（现在没有；压出的 B403 / B303 对照表里本来就有；#15 第一步的写法由 M.machines 全量固定取代）
 /* 辅助岗标红仅限「物流」（意见 #19，领导 2026-12-12：只有物流是多余安排的岗位，让它显示红色，其他正常颜色）。
    之前（意见 #15 第二步）是压出这道工序整个辅助行标红 —— 现在收窄到只标「物流」这个岗位的岗位名和姓名 */
@@ -1412,7 +1414,7 @@ function dayView(){
     const gm=new Map(),aux=[];
     for(const e of r.entries){
       if(e.role==='组长')continue; // 组长单独成行，不进机台岗位列
-      if(AUX.includes(e.role)){aux.push(e);continue} // 辅助岗不挂机台，另起一行
+      if(isAuxRole(e.role)){aux.push(e);continue} // 辅助岗不挂机台，另起一行
       const m=e.machine||'—';
       if(!gm.has(m))gm.set(m,[]);
       gm.get(m).push(e);
