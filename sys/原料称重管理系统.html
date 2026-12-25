@@ -11188,6 +11188,12 @@ function buildDailyReportDoc(){
   const dRows=dc.daily.filter(x=>x.d<=ref&&(Math.abs(x.kg)>0||x.tot>0));
   const dSum=dRows.reduce((a,x)=>({kg:a.kg+x.kg,ym:a.ym+x.ym,hm:a.hm+x.hm,tot:a.tot+x.tot}),{kg:0,ym:0,hm:0,tot:0});
   const diffTrs=dRows.map(x=>`<tr>${td}${x.d.slice(5)}</td>${td}${weekdayCN(x.d)}</td>${tdR}${Math.abs(x.kg)>0?n2(x.kg,1):'—'}</td>${tdR}${x.ym>0?n2(x.ym,2):'—'}</td>${tdR}${x.hm>0?n2(x.hm,2):'—'}</td>${tdR}<b>${x.tot>0?n2(x.tot,2):'—'}</b></td></tr>`).join('');
+  /* 均值=合计÷有数天数；本月预计=合计÷已过天数×当月天数（与页内「每日差异与收入」表同口径） */
+  const dDays=dRows.length;
+  const moDim=new Date(Number(mS.slice(0,4)),Number(mS.slice(5,7)),0).getDate();
+  const dElapsed=Math.max(1,Number(ref.slice(8)));
+  const exTrs=diffTrs?`<tr style="background:#fafbfd;color:#777"><td style="font-style:italic" title="合计 ÷ 有数天数（${dDays} 天）">均值</td><td></td>${tdR}${n2(dSum.kg/dDays,1)}</td>${tdR}${n2(dSum.ym/dDays,2)}</td>${tdR}${n2(dSum.hm/dDays,2)}</td>${tdR}${n2(dSum.tot/dDays,2)}</td></tr>
+  <tr style="background:#fafbfd;color:#777"><td style="font-style:italic" title="合计 ÷ 已过天数（${dElapsed} 天）× 当月天数（${moDim} 天）">本月预计</td><td></td>${tdR}${n2(dSum.kg/dElapsed*moDim,1)}</td>${tdR}${n2(dSum.ym/dElapsed*moDim,2)}</td>${tdR}${n2(dSum.hm/dElapsed*moDim,2)}</td>${tdR}${n2(dSum.tot/dElapsed*moDim,2)}</td></tr>`:'';
   UI.wDate=_oD; UI.wShift=_oS;
   const doc=`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>汇总日报 ${d}</title>
   <style>body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;color:#222;margin:28px}
@@ -11218,7 +11224,7 @@ function buildDailyReportDoc(){
   ${rdDiffChart(dc.daily,ref)}
   <table style="margin-top:8px"><thead><tr>${th}日期</th>${th}星期</th>${th}差异重量(kg)</th>${th}原料补差(元)</th>${th}回丝(元)</th>${th}当日收入(元)</th></tr></thead>
   <tbody>${diffTrs||`<tr>${td}本月无差异数据</td>${td}</td>${td}</td>${td}</td>${td}</td>${td}</td></tr>`}
-  ${diffTrs?`<tr class="tot">${td}合计</td><td></td>${tdR}${n2(dSum.kg,1)}</td>${tdR}${n2(dSum.ym,2)}</td>${tdR}${n2(dSum.hm,2)}</td>${tdR}${n2(dSum.tot,2)}</td></tr>`:''}</tbody></table>
+  ${diffTrs?`<tr class="tot">${td}合计</td><td></td>${tdR}${n2(dSum.kg,1)}</td>${tdR}${n2(dSum.ym,2)}</td>${tdR}${n2(dSum.hm,2)}</td>${tdR}${n2(dSum.tot,2)}</td></tr>`+exTrs:''}</tbody></table>
   ${diffRep?`<div class="pre">${esc(diffRep)}</div>`:''}
   <div class="sub" style="margin-top:10px">口径：差异重量=班次平均差异kg×收进架数；原料补差=差异kg×${SJ_PRICE}元/kg；当日收入=原料补差＋回丝金额。</div>
   <div class="noprint" style="margin-top:16px"><button onclick="window.print()" style="padding:8px 20px;font-size:14px;cursor:pointer">打印 / 保存为 PDF</button></div>
