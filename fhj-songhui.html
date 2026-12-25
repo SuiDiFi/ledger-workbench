@@ -742,7 +742,9 @@ function switchBook(b){
   document.getElementById('entryTitle').textContent='录入'+book().name;
   document.getElementById('bookBarTip').textContent='当前台账：'+book().name+' · 两台账数据独立';
   document.querySelectorAll('.subtab').forEach(x=>x.classList.toggle('on', x.dataset.b===b));
-  loadLocal();
+  /* 本机没有该台账的数据时必须清空内存库：否则上一台账的记录会残留显示，
+     且此时保存会把上一台账的数据整包写进本台账（云端 / 本机都被污染） */
+  if(!loadLocal()){ DB = { records: [], catMap: {}, lastNote:'半制品', lastShift:'早班', ts: 0, dirtyAt: 0 }; }
   applyLastNoteShift();
   resetGrid();
   switchView('entry');
