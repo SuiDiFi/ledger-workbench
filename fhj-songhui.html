@@ -1000,7 +1000,19 @@ function renderDaily(){
     const maxW = Math.max(1, ...cs.map(x=>x.weight));
     let ch = '<div class="tblwrap"><table><thead><tr><th>类别</th><th class="num">胶种数</th><th class="num">架数</th><th class="num">重量 kg</th><th class="num">重量占比</th><th style="width:30%">占比条</th></tr></thead><tbody>';
     cs.forEach(x=>{ ch += '<tr><td>'+catTag(x.cat)+'</td><td class="num">'+x.rubbers+'</td><td class="num">'+fmt(x.frames)+'</td><td class="num"><b>'+fmtW(x.weight)+'</b></td><td class="num">'+(st.weight?(x.weight/st.weight*100).toFixed(1):'0')+'%</td><td><div class="bar-wrap"><div class="bar-fill" style="width:'+(x.weight/maxW*100).toFixed(1)+'%"></div></div></td></tr>'; });
-    ch += '</tbody><tfoot><tr><td>合计（'+cs.length+' 类）</td><td class="num">'+st.rubbers+'</td><td class="num">'+fmt(st.frames)+'</td><td class="num">'+fmtW(st.weight)+'</td><td class="num">100%</td><td></td></tr></tfoot></table></div>';
+    // 半钢 / 全钢 / 剥胶 大类日合计：按类别名关键字归组（含「半钢」「全钢」「剥胶」），从当日原始记录聚合
+    const grpOfCat = c => c.indexOf('半钢')>=0 ? '半钢' : c.indexOf('全钢')>=0 ? '全钢' : c.indexOf('剥胶')>=0 ? '剥胶' : '';
+    const gAgg = {};
+    dayRecords(date).forEach(r=>{
+      const g = grpOfCat(catOf(r)); if(!g) return;
+      if(!gAgg[g]) gAgg[g] = {rub:new Set(), fr:0, w:0};
+      gAgg[g].rub.add(r.rubber); gAgg[g].fr += frames(r); gAgg[g].w += weight(r);
+    });
+    const gRow = g => {
+      const a = gAgg[g], rub = a?a.rub.size:0, fr = a?a.fr:0, w = a?a.w:0;
+      return '<tr><td><span class="muted" style="font-style:italic" title="当日类别名含「'+g+'」的记录合计（'+g+'合计）">'+g+'合计</span></td><td class="num muted">'+rub+'</td><td class="num muted">'+fmt(fr)+'</td><td class="num muted">'+fmtW(w)+'</td><td class="num muted">'+(st.weight?(w/st.weight*100).toFixed(1):'0')+'%</td><td><div class="bar-wrap"><div class="bar-fill" style="width:'+(w/maxW*100).toFixed(1)+'%;opacity:.4"></div></div></td></tr>';
+    };
+    ch += '</tbody><tfoot><tr><td>合计（'+cs.length+' 类）</td><td class="num">'+st.rubbers+'</td><td class="num">'+fmt(st.frames)+'</td><td class="num">'+fmtW(st.weight)+'</td><td class="num">100%</td><td></td></tr>'+gRow('半钢')+gRow('全钢')+gRow('剥胶')+'</tfoot></table></div>';
     document.getElementById('catDailyBox').innerHTML = ch;
   }
   if(!st.rows.length){
