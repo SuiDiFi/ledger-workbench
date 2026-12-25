@@ -987,7 +987,9 @@ function renderEntryDay(){
     if(!mg[k].cat && catOf(r)!=='未分类') mg[k].cat=catOf(r);
     if(r.sample) mg[k].sample=true;
   });
-  Object.values(mg).forEach(g=>{
+  /* 按工序分开排序：同工序的排在一起（组间按工序名拼音序，组内保持胶名顺序），不再按胶名交错 */
+  const groups=Object.values(mg).sort((a,b)=>(a.note||'').localeCompare(b.note||'','zh')||a.rubber.localeCompare(b.rubber));
+  groups.forEach(g=>{
     const weights=[].concat.apply([], g.items.map(r=>r.weights||[]));
     const shifts=[...new Set(g.items.map(r=>(r.shift||'').trim()).filter(Boolean))];
     const ops=g.items.map(r=>{
