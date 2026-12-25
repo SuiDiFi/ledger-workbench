@@ -977,8 +977,24 @@ function renderEntryDay(){
   const rs = dayRecords(date);
   if(!rs.length){ document.getElementById('entryDayBox').innerHTML = '<div class="empty"><span class="big">▤</span>这一天还没有录入回丝记录</div>'; return; }
   let h = '<div class="tblwrap"><table><thead><tr><th>胶名</th><th>工序</th><th>明细（每架重量）</th><th class="num">架数</th><th class="num">重量 kg</th><th>类别</th><th>班次</th><th>操作</th></tr></thead><tbody>';
+  /* 同胶名同工序的早夜班合并成一行：明细拼接、架数/重量合计、班次写「早班+夜班」；编辑/删除仍按原始记录操作（带班次标注） */
+  const mg={};
   rs.forEach(r=>{
-    h += '<tr><td><span class="tag rub">'+esc(r.rubber)+'</span></td><td class="muted">'+esc(r.note||'')+(r.sample?' <span class="tag flat">演示</span>':'')+'</td><td class="mono">'+esc(detailStr(r))+'</td><td class="num">'+frames(r)+'</td><td class="num">'+fmtW(weight(r))+'</td><td>'+catTag(catOf(r))+'</td><td>'+shiftTag(r.shift)+'</td><td><button class="btn ghost sm" onclick="editRecord(\''+r.id+'\')">编辑</button> <button class="btn ghost sm" onclick="delRecord(\''+r.id+'\')">删除</button></td></tr>';
+    const note=(r.note||'').trim();
+    const k=r.rubber+'||'+note;
+    if(!mg[k]) mg[k]={rubber:r.rubber, note:note, cat:'', sample:false, items:[]};
+    mg[k].items.push(r);
+    if(!mg[k].cat && catOf(r)!=='未分类') mg[k].cat=catOf(r);
+    if(r.sample) mg[k].sample=true;
+  });
+  Object.values(mg).forEach(g=>{
+    const weights=[].concat.apply([], g.items.map(r=>r.weights||[]));
+    const shifts=[...new Set(g.items.map(r=>(r.shift||'').trim()).filter(Boolean))];
+    const ops=g.items.map(r=>{
+      const lab=g.items.length>1 ? '<span class="muted" style="font-size:11px">'+esc((r.shift||'—').trim()||'—')+'</span> ' : '';
+      return lab+'<button class="btn ghost sm" onclick="editRecord(\''+r.id+'\')">编辑</button> <button class="btn ghost sm" onclick="delRecord(\''+r.id+'\')">删除</button>';
+    }).join('<span class="muted"> · </span>');
+    h += '<tr><td><span class="tag rub">'+esc(g.rubber)+'</span></td><td class="muted">'+esc(g.note||'')+(g.sample?' <span class="tag flat">演示</span>':'')+'</td><td class="mono">'+esc(weights.join('+'))+'</td><td class="num">'+weights.length+'</td><td class="num">'+fmtW(weights.reduce((a,b)=>a+b,0))+'</td><td>'+catTag(g.cat||'未分类')+'</td><td>'+(shifts.length?shiftTag(shifts.join('+')):'<span class="muted">—</span>')+'</td><td>'+ops+'</td></tr>';
   });
   h += '</tbody><tfoot><tr><td>合计（'+new Set(rs.map(r=>r.rubber)).size+' 个胶种 · '+rs.length+' 条）</td><td></td><td></td><td class="num">'+rs.reduce((a,r)=>a+frames(r),0)+'</td><td class="num">'+fmtW(rs.reduce((a,r)=>a+weight(r),0))+'</td><td colspan="2"></td></tr></tfoot></table></div>';
   document.getElementById('entryDayBox').innerHTML = h;
