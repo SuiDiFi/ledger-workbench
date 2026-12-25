@@ -897,7 +897,9 @@ function collectGrid(){
   });
   return {date, note, shift, rows:out};
 }
-function findExisting(date, rubber, shift){ return DB.records.find(r=>r.date===date && r.rubber===rubber && String(r.shift||'')===String(shift||'')); }
+/* 判重键：日期 + 胶名 + 班次；传了 note（工序）就一起比——不同工序不算重复，
+   各存各的记录，看板的分工序合计各自归口（粘贴导入不带工序，仍按 日期+胶名+班次 合并） */
+function findExisting(date, rubber, shift, note){ return DB.records.find(r=>r.date===date && r.rubber===rubber && String(r.shift||'')===String(shift||'') && (note===undefined || String(r.note||'')===String(note))); }
 function saveGrid(mode){
   const c=collectGrid();
   if(c.error) return toast(c.error,true);
@@ -906,9 +908,9 @@ function saveGrid(mode){
   const empty=c.rows.filter(r=>!r.weights.length);
   if(empty.length) return toast('胶种 '+empty.map(r=>r.rubber).join('、')+' 还没填重量',true);
   const seen={}; for(const r of c.rows){ if(seen[r.rubber]) return toast('表格中胶种 '+r.rubber+' 重复了，请合并成一行',true); seen[r.rubber]=1; }
-  const conflicts=c.rows.filter(r=>findExisting(c.date,r.rubber,c.shift));
+  const conflicts=c.rows.filter(r=>findExisting(c.date,r.rubber,c.shift,c.note));
   if(conflicts.length && mode==='new'){
-    document.getElementById('dupMsg').innerHTML = '<b>'+c.date+'</b> 有 '+conflicts.length+' 个胶种当天已有记录（'+conflicts.map(r=>esc(r.rubber)).join('、')+'），请选择处理方式：';
+    document.getElementById('dupMsg').innerHTML = '<b>'+c.date+'</b> 有 '+conflicts.length+' 个胶种当天同一工序（'+esc(c.note||'未填工序')+'）已有记录（'+conflicts.map(r=>esc(r.rubber)).join('、')+'），请选择处理方式：不同工序不算重复，会自动另存一条；';
     document.getElementById('dupBar').classList.add('show');
     return;
   }
@@ -916,8 +918,8 @@ function saveGrid(mode){
   if(!DB.catMap) DB.catMap={};
   c.rows.forEach(r=>{
     if(r.cat) DB.catMap[r.rubber]=r.cat;   // 记忆类别
-    const ex=findExisting(c.date,r.rubber,c.shift);
-    if(ex && mode==='append'){ ex.weights=ex.weights.concat(r.weights); if(r.cat) ex.cat=r.cat; if(r.note) ex.note=(ex.note?ex.note+' / ':'')+r.note; if(r.shift) ex.shift=r.shift; delete ex.sample; merge++; }
+    const ex=findExisting(c.date,r.rubber,c.shift,c.note);
+    if(ex && mode==='append'){ ex.weights=ex.weights.concat(r.weights); if(r.cat) ex.cat=r.cat; if(r.note && ex.note!==r.note) ex.note=(ex.note?ex.note+' / ':'')+r.note; if(r.shift) ex.shift=r.shift; delete ex.sample; merge++; }
     else if(ex && mode==='overwrite'){ ex.weights=r.weights; ex.cat=r.cat||ex.cat; ex.note=r.note; ex.shift=r.shift; delete ex.sample; merge++; }
     else { DB.records.push({id:uid(), date:c.date, rubber:r.rubber, cat:r.cat, weights:r.weights, note:r.note, shift:r.shift, ts:nowMs()}); add++; }
   });
