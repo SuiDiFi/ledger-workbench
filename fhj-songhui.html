@@ -505,7 +505,7 @@ function loadLocal(){
   return false;
 }
 function saveLocal(){ DB.ts = nowMs(); localStorage.setItem(LSK(), JSON.stringify(DB)); }
-function persist(){ saveLocal(); if(cloudOK) pushCloud(); }
+function persist(){ saveLocal(); if(cloudOK) pushCloud().then(ok=>{ if(!ok) toast('这条已保存到本机，但云端同步没成功——稍后点「☁ 立即同步云端」重试，换设备前务必同步成功', true); }); }
 
 async function pullCloud(){
   if(curPage!=='entry') return pullBoardCloud();
@@ -528,13 +528,14 @@ async function pullCloud(){
   }catch(e){ cloudOK=false; setBadge(); }
 }
 async function pushCloud(){
-  if(curPage!=='entry') return;
+  if(curPage!=='entry') return false;
   try{
     const body = JSON.stringify({k:CLOUD_KEY(), v: JSON.stringify(DB)});
     const r = await fetch('/api/ls/put', {method:'POST', headers:{'Content-Type':'application/json'}, body});
     if(!r.ok) throw new Error('push fail');
     cloudOK = true; setBadge();
-  }catch(e){ cloudOK=false; setBadge(); }
+    return true;
+  }catch(e){ cloudOK=false; setBadge(); return false; }
 }
 function setBadge(){
   const b = document.getElementById('syncBadge');
@@ -887,14 +888,14 @@ function collectGrid(){
   const note=document.getElementById('eNote').value.trim();
   const shift=document.getElementById('eShift').value.trim();
   const out=[];
-  grid.forEach(g=>{
+  for(const g of grid){
     const rubber=g.rubber.trim().toUpperCase();
     const cat=g.cat.trim() || (DB.catMap && DB.catMap[rubber]) || '';
     const w=rowWeights(g);
-    if(!rubber && w.length) return {error:'有一行填了重量但没填胶名'};
-    if(!rubber) return;
+    if(!rubber && w.length) return {error:'有一行填了重量但没填胶名，请补上胶名再保存（否则这一行不会存进去）'};
+    if(!rubber) continue;
     out.push({rubber, cat, weights:w, note, shift});
-  });
+  }
   return {date, note, shift, rows:out};
 }
 /* 判重键：日期 + 胶名 + 班次；传了 note（工序）就一起比——不同工序不算重复，
@@ -912,6 +913,7 @@ function saveGrid(mode){
   if(conflicts.length && mode==='new'){
     document.getElementById('dupMsg').innerHTML = '<b>'+c.date+'</b> 有 '+conflicts.length+' 个胶种当天同一工序（'+esc(c.note||'未填工序')+'）已有记录（'+conflicts.map(r=>esc(r.rubber)).join('、')+'），请选择处理方式：不同工序不算重复，会自动另存一条；';
     document.getElementById('dupBar').classList.add('show');
+    document.getElementById('dupBar').scrollIntoView({behavior:'smooth',block:'center'});
     return;
   }
   let add=0, merge=0;
