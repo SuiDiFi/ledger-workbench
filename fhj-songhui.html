@@ -90,6 +90,7 @@ tr:hover td{background:var(--press-bg)}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 td.mono{font-family:var(--font-mono);font-size:12.5px;word-break:break-all;max-width:520px}
 tfoot td{background:linear-gradient(var(--groove-bg),var(--groove-bg)),var(--surface-solid)!important;font-weight:700;color:var(--head);border-top:2px solid var(--line-strong)}
+#entryDayBox tr.note-sum td{background:var(--soft);font-weight:600;color:var(--head);border-top:1px solid var(--line)}
 .tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-sm)}
 .tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:10px;font-weight:600;white-space:nowrap}
 .tag.up{background:var(--lime-soft);color:var(--green)}.tag.down{background:var(--red-soft);color:var(--red)}.tag.flat{background:var(--hover-bg);color:var(--ink-muted)}
@@ -994,7 +995,14 @@ function renderEntryDay(){
   });
   /* 按工序分开排序：同工序的排在一起（组间按工序名拼音序，组内保持胶名顺序），不再按胶名交错 */
   const groups=Object.values(mg).sort((a,b)=>(a.note||'').localeCompare(b.note||'','zh')||a.rubber.localeCompare(b.rubber));
+  /* 每个工序分组末尾插一行小计（胶种数 / 条数 / 架数 / 重量），最后 tfoot 为全部工序总计 */
+  let curNote=null, sum=null;
+  const flushSum=()=>{
+    if(!curNote) return;
+    h += '<tr class="note-sum"><td>'+esc((curNote||'未填工序')+'合计')+'（'+sum.rub.size+' 个胶种 · '+sum.cnt+' 条）</td><td></td><td></td><td class="num">'+sum.fr+'</td><td class="num">'+fmtW(sum.w)+'</td><td colspan="3"></td></tr>';
+  };
   groups.forEach(g=>{
+    if(g.note!==curNote){ flushSum(); curNote=g.note; sum={rub:new Set(), cnt:0, fr:0, w:0}; }
     const weights=[].concat.apply([], g.items.map(r=>r.weights||[]));
     const shifts=[...new Set(g.items.map(r=>(r.shift||'').trim()).filter(Boolean))];
     const ops=g.items.map(r=>{
@@ -1002,8 +1010,10 @@ function renderEntryDay(){
       return lab+'<button class="btn ghost sm" onclick="editRecord(\''+r.id+'\')">编辑</button> <button class="btn ghost sm" onclick="delRecord(\''+r.id+'\')">删除</button>';
     }).join('<span class="muted"> · </span>');
     h += '<tr><td><span class="tag rub">'+esc(g.rubber)+'</span></td><td class="muted">'+esc(g.note||'')+(g.sample?' <span class="tag flat">演示</span>':'')+'</td><td class="mono">'+esc(weights.join('+'))+'</td><td class="num">'+weights.length+'</td><td class="num">'+fmtW(weights.reduce((a,b)=>a+b,0))+'</td><td>'+catTag(g.cat||'未分类')+'</td><td>'+(shifts.length?shiftTag(shifts.join('+')):'<span class="muted">—</span>')+'</td><td>'+ops+'</td></tr>';
+    sum.rub.add(g.rubber); sum.cnt+=g.items.length; sum.fr+=weights.length; sum.w+=weights.reduce((a,b)=>a+b,0);
   });
-  h += '</tbody><tfoot><tr><td>合计（'+new Set(rs.map(r=>r.rubber)).size+' 个胶种 · '+rs.length+' 条）</td><td></td><td></td><td class="num">'+rs.reduce((a,r)=>a+frames(r),0)+'</td><td class="num">'+fmtW(rs.reduce((a,r)=>a+weight(r),0))+'</td><td colspan="2"></td></tr></tfoot></table></div>';
+  flushSum();
+  h += '</tbody><tfoot><tr><td>总计（'+new Set(rs.map(r=>r.rubber)).size+' 个胶种 · '+rs.length+' 条）</td><td></td><td></td><td class="num">'+rs.reduce((a,r)=>a+frames(r),0)+'</td><td class="num">'+fmtW(rs.reduce((a,r)=>a+weight(r),0))+'</td><td colspan="2"></td></tr></tfoot></table></div>';
   document.getElementById('entryDayBox').innerHTML = h;
 }
 
