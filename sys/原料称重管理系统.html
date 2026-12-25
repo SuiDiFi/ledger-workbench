@@ -10585,6 +10585,16 @@ function renderGoalPage(host){
   const dRows=dc.daily.filter(x=>x.d<=ref&&(Math.abs(x.kg)>0||x.tot>0));
   const dSum=dRows.reduce((a,x)=>({kg:a.kg+x.kg,ym:a.ym+x.ym,hm:a.hm+x.hm,tot:a.tot+x.tot}),{kg:0,ym:0,hm:0,tot:0});
   const dTop=dRows.length?[...dRows].sort((a,b)=>b.tot-a.tot)[0]:null;
+  /* 均值=合计÷有数天数；本月预计=合计÷已过天数×当月天数（与页内既有 perFcast 口径一致） */
+  const dDays=dRows.length;
+  const moDim=new Date(Number(start.slice(0,4)),Number(start.slice(5,7)),0).getDate();
+  const dElapsed=Math.max(1,Number(ref.slice(8)));
+  const avgTr=`<tr style="background:#f7f9fc"><td class="c muted" style="font-style:italic" title="合计 ÷ 有数天数（${dDays} 天）">均值</td><td></td>
+    <td class="r muted">${n2(dSum.kg/dDays,1)}</td><td class="r muted">${n2(dSum.ym/dDays,2)}</td>
+    <td class="r muted">${n2(dSum.hm/dDays,2)}</td><td class="r muted">${n2(dSum.tot/dDays,2)}</td></tr>`;
+  const fcTr=`<tr style="background:#f7f9fc"><td class="c muted" style="font-style:italic" title="合计 ÷ 已过天数（${dElapsed} 天）× 当月天数（${moDim} 天）">本月预计</td><td></td>
+    <td class="r muted">${n2(dSum.kg/dElapsed*moDim,1)}</td><td class="r muted">${n2(dSum.ym/dElapsed*moDim,2)}</td>
+    <td class="r muted">${n2(dSum.hm/dElapsed*moDim,2)}</td><td class="r muted">${n2(dSum.tot/dElapsed*moDim,2)}</td></tr>`;
   const diffTr=dRows.map(x=>`<tr>
     <td class="cell-code">${x.d.slice(5)}</td><td class="c muted">${weekdayCN(x.d)}</td>
     <td class="r ${x.kg<0?'diff-neg':'diff-pos'}">${Math.abs(x.kg)>0?n2(x.kg,1):'<span class="muted">—</span>'}</td>
@@ -10604,7 +10614,7 @@ function renderGoalPage(host){
           <th class="r">差异重量(kg)</th><th class="r">原料补差(元)</th><th class="r">回丝(元)</th><th class="r" style="color:#c00">当日收入(元)</th></tr></thead>
         <tbody>${diffTr?diffTr+`<tr style="background:#f7f9fc"><td><b>本月合计</b></td><td></td>
           <td class="r"><b>${n2(dSum.kg,1)}</b></td><td class="r"><b>${n2(dSum.ym,2)}</b></td>
-          <td class="r"><b>${n2(dSum.hm,2)}</b></td><td class="r"><b style="color:#c00">${n2(dSum.tot,2)}</b></td></tr>`
+          <td class="r"><b>${n2(dSum.hm,2)}</b></td><td class="r"><b style="color:#c00">${n2(dSum.tot,2)}</b></td></tr>`+avgTr+fcTr
           :`<tr><td colspan="6"><div class="empty"><b>${label} 还没有差异数据</b></div></td></tr>`}</tbody>
       </table>
     </div>
@@ -11082,6 +11092,16 @@ function renderDailyReport(host){
     <td class="r">${x.hm>0?n2(x.hm,2):'<span class="muted">—</span>'}</td>
     <td class="r"><b style="color:#c00">${x.tot>0?n2(x.tot,2):'—'}</b></td></tr>`).join('');
   const dSum=dRows.reduce((a,x)=>({kg:a.kg+x.kg,ym:a.ym+x.ym,hm:a.hm+x.hm,tot:a.tot+x.tot}),{kg:0,ym:0,hm:0,tot:0});
+  /* 均值=合计÷有数天数；本月预计=合计÷已过天数×当月天数（与页内既有 perFcast 口径一致） */
+  const dDays=dRows.length;
+  const moDim=new Date(Number(mS.slice(0,4)),Number(mS.slice(5,7)),0).getDate();
+  const dElapsed=Math.max(1,Number(ref.slice(8)));
+  const avgTr=`<tr style="background:#f7f9fc"><td class="c muted" style="font-style:italic" title="合计 ÷ 有数天数（${dDays} 天）">均值</td><td></td>
+    <td class="r muted">${n2(dSum.kg/dDays,1)}</td><td class="r muted">${n2(dSum.ym/dDays,2)}</td>
+    <td class="r muted">${n2(dSum.hm/dDays,2)}</td><td class="r muted">${n2(dSum.tot/dDays,2)}</td></tr>`;
+  const fcTr=`<tr style="background:#f7f9fc"><td class="c muted" style="font-style:italic" title="合计 ÷ 已过天数（${dElapsed} 天）× 当月天数（${moDim} 天）">本月预计</td><td></td>
+    <td class="r muted">${n2(dSum.kg/dElapsed*moDim,1)}</td><td class="r muted">${n2(dSum.ym/dElapsed*moDim,2)}</td>
+    <td class="r muted">${n2(dSum.hm/dElapsed*moDim,2)}</td><td class="r muted">${n2(dSum.tot/dElapsed*moDim,2)}</td></tr>`;
   const sec3=`<div class="card" style="margin-top:14px">
     <div class="card-head"><div class="card-title">三、每日差异与收入（${mS.slice(0,7)}）</div>
       <span class="card-sub">柱=差异重量(kg·左轴) · 线=当日收入(元·右轴) · 悬停看明细</span></div>
@@ -11092,7 +11112,7 @@ function renderDailyReport(host){
           <th class="r">差异重量(kg)</th><th class="r">原料补差(元)</th><th class="r">回丝(元)</th><th class="r" style="color:#c00">当日收入(元)</th></tr></thead>
         <tbody>${dTr?dTr+`<tr style="background:#f7f9fc"><td><b>合计</b></td><td></td>
           <td class="r"><b>${n2(dSum.kg,1)}</b></td><td class="r"><b>${n2(dSum.ym,2)}</b></td>
-          <td class="r"><b>${n2(dSum.hm,2)}</b></td><td class="r"><b style="color:#c00">${n2(dSum.tot,2)}</b></td></tr>`
+          <td class="r"><b>${n2(dSum.hm,2)}</b></td><td class="r"><b style="color:#c00">${n2(dSum.tot,2)}</b></td></tr>`+avgTr+fcTr
           :`<tr><td colspan="6"><div class="empty"><b>${mS.slice(0,7)} 还没有差异数据</b></div></td></tr>`}</tbody>
       </table>
     </div>
