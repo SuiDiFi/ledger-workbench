@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>胶料收进明细</title>
+<script src="/assets/v2-appearance.js"></script>
+<link rel="stylesheet" href="/assets/v2-theme.css">
+<style>
+  html,body{height:100%;margin:0}
+  body{display:flex;flex-direction:column;background:var(--canvas);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .jl-bar{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--surface-solid);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .jl-title{font-weight:700;font-size:15px;color:var(--ink)}
+  .seg{display:flex;gap:6px}
+  .seg button{border:1px solid var(--line);background:var(--surface-solid);color:var(--text-2);border-radius:8px;padding:6px 16px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}
+  .seg button.on{background:var(--blue);border-color:var(--blue-text);color:#fff}
+  .seg button:not(.on):hover{border-color:color-mix(in srgb,var(--blue-text) 38%,transparent);background:var(--hover-bg);color:var(--text)}
+  .jl-tip{font-size:12px;color:var(--ink-muted)}
+  .jl-body{flex:1;position:relative}
+  .jl-body iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:var(--canvas)}
+  .jl-body iframe.on{display:block}
+</style>
+</head>
+<body>
+<div class="jl-bar">
+  <div class="jl-title">胶料收进明细</div>
+  <div class="seg">
+    <button type="button" id="btn-shoujin" title="返回胶收进系统：按日期 + 胶名记录收进架数与重量">收进返回胶</button>
+    <button type="button" id="btn-songhui" title="发出回丝系统：发炼胶回丝 + 当班产生回丝两本台账，一格一架录每架重量">发出回丝</button>
+  </div>
+  <span class="jl-tip">收进 = 返回胶收进台账 · 发出 = 发炼胶回丝台账 · 切换会记住上次选择</span>
+</div>
+<div class="jl-body">
+  <iframe id="frame-shoujin" src="/fhj-shoujin" title="收进返回胶"></iframe>
+  <iframe id="frame-songhui" data-src="/fhj-songhui" title="发出回丝"></iframe>
+</div>
+<script>
+/* 页签状态：URL ?tab=shoujin|songhui 优先，其次记住上次选择，默认收进返回胶；发出回丝首次切换才加载（懒加载，互不打扰） */
+const KEY='jiaoliao.lastTab';
+const q=new URLSearchParams(location.search).get('tab');
+let cur=(q==='songhui'||q==='shoujin')?q:(localStorage.getItem(KEY)||'shoujin');
+const frames={shoujin:document.getElementById('frame-shoujin'),songhui:document.getElementById('frame-songhui')};
+function show(t){
+  cur=t;
+  try{ localStorage.setItem(KEY,t); }catch(e){}
+  document.getElementById('btn-shoujin').classList.toggle('on',t==='shoujin');
+  document.getElementById('btn-songhui').classList.toggle('on',t==='songhui');
+  Object.entries(frames).forEach(([k,f])=>{
+    if(k===t && !f.getAttribute('src') && f.dataset.src) f.setAttribute('src',f.dataset.src);
+    f.classList.toggle('on',k===t);
+  });
+}
+document.getElementById('btn-shoujin').addEventListener('click',()=>show('shoujin'));
+document.getElementById('btn-songhui').addEventListener('click',()=>show('songhui'));
+window.addEventListener('storage',e=>{ if(e.key===KEY && e.newValue && e.newValue!==cur) show(e.newValue); });
+show(cur);
+</script>
+</body>
+</html>
