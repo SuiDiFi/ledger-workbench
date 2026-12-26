@@ -1123,7 +1123,7 @@ const WORKHOUR_DEFAULTS = { shiftHours: { "白班": 12, "夜班": 12 }, remindDa
    给「每日出勤名单」的管理岗卡片和当日 KPI 汇报框用；工时核对页另外把它算成「标准工时核对」里的「管理岗 · 全天」一行（页面侧合成，见 workhour.html 的 mgAgg）；加班管控不算管理岗。
    某天某岗位的实到取数顺序（页面 mgmtInfo）：录了名单按名单人数 → 群名单里当天有这个岗位的记录按记录数 → 早先手填的实到。 */
 const WH_MGMT_ROLES = ["担当", "值班长"];
-const WH_MGMT_DEFAULT = { quotas: { "担当": 2, "值班长": 1 }, actual: {}, pool: { "担当": [], "值班长": [] }, people: {}, hours: {}, def: {} };
+const WH_MGMT_DEFAULT = { quotas: { "担当": 2, "值班长": 2 }, actual: {}, pool: { "担当": [], "值班长": [] }, people: {}, hours: {}, def: {} };   // 值班长 2 = 白夜班各 1（意见 #34，用户 2026-12-23 留言）
 const WH_MGMT_SHORT = 8, WH_MGMT_DEFAULT_HOURS = 12;   // 管理岗里上 8 小时班的人按 8 小时计，其余按 12 小时（管理岗都是长白班，用户 2026-12-10）
 /* 管理岗「8 小时」标记里的姓名键：1~20 个字，不带几个人的分隔符 */
 function whMgmtShortName(nm) { return typeof nm === "string" && nm.length > 0 && nm.length <= 20 && !/[\u0000-\u001f\u007f、,，;；/|]/.test(nm); }
