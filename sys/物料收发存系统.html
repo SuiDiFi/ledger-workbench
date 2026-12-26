@@ -4777,6 +4777,75 @@ function sjSeed1109(){
 }
 
 /* ---------- 看板渲染 ---------- */
+/* ---------- 返回胶：当日收进（返回胶收进台账） vs 当日发出（发出回丝·发炼胶台账） ---------- */
+/* 两个台账的正本分别在「返回胶收进」「发出回丝」页，这里只读；打开看板时顺带从云端拉最新 */
+const HS_CMP_KEYS = { sj:'fanhuijiao_shoujin_v1', song:'fhj_songhuisi_v1' };
+function hsCmpRead(k){
+  try{ const raw=localStorage.getItem(k); if(raw){ const o=JSON.parse(raw); if(o&&Array.isArray(o.records)) return o; } }catch(e){}
+  return {records:[]};
+}
+function hsCmpStat(db, date){
+  const rs=(db.records||[]).filter(r=>r.date===date);
+  const fOf=r=> r.frames!=null ? (Number(r.frames)||0) : (r.weights||[]).length;
+  const wOf=r=> r.weight!=null ? (Number(r.weight)||0) : (r.weights||[]).reduce((a,x)=>a+(Number(x)||0),0);
+  return { frames:rs.reduce((a,r)=>a+fOf(r),0), weight:rs.reduce((a,r)=>a+wOf(r),0) };
+}
+async function hsCmpPull(){
+  try{
+    const r=await fetch('/api/ls/get?keys='+encodeURIComponent(HS_CMP_KEYS.sj+','+HS_CMP_KEYS.song),{cache:'no-store'});
+    if(!r.ok) return;
+    const j=await r.json();
+    Object.values(HS_CMP_KEYS).forEach(k=>{
+      const it=j&&j.data&&j.data[k];
+      if(it&&it.v){
+        let o=null; try{ o=JSON.parse(it.v); }catch(e){}
+        if(o&&Array.isArray(o.records)){
+          const cts=Number(o.ts)||Number(it.ts)||0;
+          let lts=0; try{ lts=Number(JSON.parse(localStorage.getItem(k)||'{}').ts)||0; }catch(e){}
+          if(cts>=lts) localStorage.setItem(k, JSON.stringify(o));
+        }
+      }
+    });
+  }catch(e){}
+}
+function hsCmpFill(host, date){
+  const box=host.querySelector('#hsCmpBody');
+  if(!box) return;
+  const paint=()=>{
+    const sj=hsCmpRead(HS_CMP_KEYS.sj), song=hsCmpRead(HS_CMP_KEYS.song);
+    const d=hsCmpStat(sj,date), s=hsCmpStat(song,date);
+    const gap=d.weight-s.weight;
+    const gc=gap>0?'var(--red-text)':gap<0?'var(--leaf-text)':'';
+    const ds=[...new Set([...(sj.records||[]),...(song.records||[])].map(r=>r.date))].filter(Boolean).sort((a,b)=>b.localeCompare(a)).slice(0,14);
+    let tb='';
+    if(ds.length){
+      let rH='';
+      ds.forEach(x=>{
+        const a=hsCmpStat(sj,x), b=hsCmpStat(song,x), g=a.weight-b.weight;
+        rH+=`<tr${x===date?' style="background:var(--hover-bg)"':''}><td>${x}${x===date?' <span class="muted">（当日）</span>':''}</td>
+          <td class="r">${n2(a.weight,0)}<span class="muted" style="font-size:11px"> / ${a.frames}架</span></td>
+          <td class="r">${n2(b.weight,0)}<span class="muted" style="font-size:11px"> / ${b.frames}架</span></td>
+          <td class="r" style="${g>0?'color:var(--red-text)':g<0?'color:var(--leaf-text)':''}">${g>0?'+':''}${n2(g,0)}</td></tr>`;
+      });
+      tb=`<table class="jl-proc-tbl" style="margin-top:8px"><thead><tr><th>日期</th><th class="r">收进返回胶 kg</th><th class="r">发出回丝 kg</th><th class="r">收进−发出 kg</th></tr></thead><tbody>${rH}</tbody></table>
+      <div class="muted" style="font-size:11.5px;margin-top:6px">只列最近 ${ds.length} 天（正/负 = 收进多/发出多）；每周的类别与周对比明细在「发出回丝 › 周期汇总」里看。</div>`;
+    }
+    box.innerHTML=`
+      <div class="kpis" style="grid-template-columns:repeat(3,1fr);margin:10px 0 4px">
+        <div class="kpi k7"><div class="kpi-label">当日收进（返回胶）</div>
+          <div class="kpi-val">${n2(d.weight,0)}<span>kg</span></div>
+          <div class="kpi-sub">${d.frames} 架 · ${date}</div></div>
+        <div class="kpi k2"><div class="kpi-label">当日发出（回丝·发炼胶）</div>
+          <div class="kpi-val">${n2(s.weight,0)}<span>kg</span></div>
+          <div class="kpi-sub">${s.frames} 架 · ${date}</div></div>
+        <div class="kpi"><div class="kpi-label" title="收进返回胶 − 发出回丝">差值（收进−发出）</div>
+          <div class="kpi-val" style="${gc?'color:'+gc:''}">${gap>0?'+':''}${n2(gap,0)}<span>kg</span></div>
+          <div class="kpi-sub">${gap>0?'收进多于发出':gap<0?'发出多于收进':'当日持平'}</div></div>
+      </div>${tb}`;
+  };
+  paint();
+  hsCmpPull().then(paint);
+}
 function renderJlSum(host){
   const days = jlDays();
   const fileInp = `<input type="file" id="jlFileInp" accept=".xlsx" hidden>`;
@@ -4880,6 +4949,13 @@ function renderJlSum(host){
         <div class="kpi-val" style="color:var(--violet-text)">${n2(jlRound(dt.us),3)}<span>吨</span></div>
         <div class="kpi-sub">当日使用合计（N日使用数口径）</div></div>
     </div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-head" style="flex-wrap:wrap;gap:8px">
+        <div class="card-title">返回胶 · 当日收进 vs 当日发出</div>
+        <span class="muted" style="font-size:12px">收进取「返回胶收进」台账 · 发出取「发出回丝」（发炼胶）台账 · 只读，随看板自动拉云端最新</span>
+      </div>
+      <div id="hsCmpBody" style="padding:0 14px 12px"><div class="muted" style="font-size:12px;padding:8px 0">读取中…</div></div>
+    </div>
     <div class="card jl-card">
       <div class="jl-card-head">
         <div class="seg jl-tabs">${jtabs}</div>
@@ -4894,6 +4970,7 @@ function renderJlSum(host){
     </div>
     ${fileInp}`;
   jlBind(host);
+  hsCmpFill(host, UI.jlDate);
 }
 /** 点汇总表进仓数：弹该类别各胶种进仓明细 */
 function jlCatDetailModal(cat){

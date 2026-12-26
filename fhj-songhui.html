@@ -403,7 +403,7 @@ details[open] summary{margin-bottom:4px}
       <div id="boardSendNote"></div>
     </div>
     <div class="card board-panel">
-      <h2><span class="bar"></span>当班产出量 vs 发炼胶回丝量</h2>
+      <h2><span class="bar"></span>当日收进（返回胶） vs 当日发出（回丝）</h2>
       <div id="boardProdVsSend"></div>
     </div>
     <div class="card board-panel span2">
@@ -424,7 +424,7 @@ details[open] summary{margin-bottom:4px}
         <button class="btn ghost sm" onclick="summaryPull()">☁ 同步云端</button>
       </div>
     </div>
-    <div class="small-note">分「日 / 周 / 月」三个周期，各周期先按工序（成型 / 半制品等）分项汇总，末行给出总汇总；均为发炼胶与当班产出两口径合计，早夜班已合并。基准日期决定日、所在周（周一至周日）、所在月。</div>
+    <div class="small-note">分「日 / 周 / 月」三个周期，各周期先按工序（成型 / 半制品等）分项汇总，末行给出总汇总；<b>汇总只取「发炼胶（发出）」台账口径</b>，「当班产生」台账仅作登记、不参与汇总。日 / 周汇总顶部给出<b>发出回丝总量与全钢 / 半钢拆分</b>，周汇总另含<b>日均与上周对比</b>；页面底部为<b>发出回丝 vs 收进返回胶</b>的每日明细与周对比（全钢 / 半钢按类别名关键字归组，与日合计页口径一致）。基准日期决定日、所在周（周一至周日）、所在月。</div>
   </div>
   <div class="board-grid">
     <div class="card board-panel">
@@ -443,6 +443,10 @@ details[open] summary{margin-bottom:4px}
       <h2><span class="bar"></span>日总量流水 <span class="muted" style="font-size:12px;font-weight:400">· 按日不分工序</span></h2>
       <div id="sumFlow"></div>
     </div>
+    <div class="card board-panel span2">
+      <h2><span class="bar"></span>发出回丝 vs 收进返回胶 <span class="muted" style="font-size:12px;font-weight:400">· 每日明细 + 周对比（返回胶数据来自「返回胶收进」台账，只读）</span></h2>
+      <div id="sumVsBack"></div>
+    </div>
   </div>
 </section>
 
@@ -458,6 +462,8 @@ const BOOKS = {
   song: { key:'fhj_songhuisi_v1', name:'发炼胶回丝',   icon:'◈', color:'var(--violet-text)' },
   ban:  { key:'fhj_banhuisi_v1',  name:'当班产生回丝', icon:'◆', color:'var(--blue)' }
 };
+/* 返回胶收进台账（发出回丝 vs 收回返回胶对比用，本页只读不写，正本在「返回胶收进」页） */
+const SJ_KEY = 'fanhuijiao_shoujin_v1';
 let curBook = 'song';
 let curPage = 'board';   // board | entry | summary
 function book(){ return BOOKS[curBook]; }
@@ -1349,14 +1355,14 @@ function boardReadBook(key){
 }
 async function pullBoardCloud(){
   try{
-    const keys=[BOOKS.song.key, BOOKS.ban.key].join(',');
+    const keys=[BOOKS.song.key, BOOKS.ban.key, SJ_KEY].join(',');
     const r=await fetch('/api/ls/get?keys='+encodeURIComponent(keys),{cache:'no-store'});
     if(!r.ok) return;
     const j=await r.json();
     if(j && j.serverNow) serverOffset=j.serverNow-Date.now();
     cloudOK=true;
-    ['song','ban'].forEach(b=>{
-      const k=BOOKS[b].key, it=j&&j.data&&j.data[k];
+    [BOOKS.song.key, BOOKS.ban.key, SJ_KEY].forEach(k=>{
+      const it=j&&j.data&&j.data[k];
       if(it&&it.v){
         const o=normalizeDB(JSON.parse(it.v));
         if(o){
@@ -1391,40 +1397,152 @@ function boardDayAgg(db, date){
     noteMap:m
   };
 }
-// 周期汇总：先按工序分组，末行总汇总；发炼胶+当班产出两口径
-function boardPeriodAgg(song, ban, dates){
-  const ds=new Set(dates);
-  const m={};
-  const add=(db,isSong)=>(db.records||[]).forEach(r=>{
+// 周期汇总：先按工序分组，末行总汇总；只取发炼胶（发出）口径，当班产出仅作登记、不参与汇总
+function boardPeriodAgg(song, dates){
+  const ds=new Set(dates), m={};
+  (song.records||[]).forEach(r=>{
     if(!ds.has(r.date)) return;
     const n=(r.note||'').trim()||'未填工序';
-    if(!m[n]) m[n]={note:n, sF:0, sW:0, pF:0, pW:0};
-    if(isSong){ m[n].sF+=frames(r); m[n].sW+=weight(r); }
-    else { m[n].pF+=frames(r); m[n].pW+=weight(r); }
+    if(!m[n]) m[n]={note:n, sF:0, sW:0};
+    m[n].sF+=frames(r); m[n].sW+=weight(r);
   });
-  add(song,true); add(ban,false);
-  const notes=Object.values(m).sort((a,b)=>(b.sW+b.pW)-(a.sW+a.pW));
+  const notes=Object.values(m).sort((a,b)=>b.sW-a.sW);
   return {
     notes,
-    sF:notes.reduce((a,x)=>a+x.sF,0), sW:notes.reduce((a,x)=>a+x.sW,0),
-    pF:notes.reduce((a,x)=>a+x.pF,0), pW:notes.reduce((a,x)=>a+x.pW,0)
+    sF:notes.reduce((a,x)=>a+x.sF,0), sW:notes.reduce((a,x)=>a+x.sW,0)
   };
 }
 function boardPeriodTable(agg, emptyMsg){
   if(!agg.notes.length) return '<div class="empty"><span class="big">▦</span>'+emptyMsg+'</div>';
-  let h='<div class="tblwrap"><table><thead><tr><th>工序</th><th class="num">发炼胶 kg</th><th class="num">产出 kg</th><th class="num">合计 kg</th></tr></thead><tbody>';
+  let h='<div class="tblwrap"><table><thead><tr><th>工序</th><th class="num">发炼胶 kg</th></tr></thead><tbody>';
   agg.notes.forEach(x=>{
-    h+='<tr><td><b>'+esc(x.note)+'</b></td><td class="num">'+fmtW(x.sW)+'</td><td class="num">'+fmtW(x.pW)+'</td><td class="num"><b>'+fmtW(x.sW+x.pW)+'</b></td></tr>';
+    h+='<tr><td><b>'+esc(x.note)+'</b></td><td class="num"><b>'+fmtW(x.sW)+'</b></td></tr>';
   });
-  const gap=agg.pW-agg.sW;
-  h+='</tbody><tfoot><tr><td>总汇总</td><td class="num">'+fmtW(agg.sW)+'</td><td class="num">'+fmtW(agg.pW)+'</td><td class="num">'+fmtW(agg.sW+agg.pW)+'</td></tr></tfoot></table></div>';
-  h+='<div class="hint" style="margin-top:6px">发炼胶 '+fmt(agg.sF)+' 架 · 产出 '+fmt(agg.pF)+' 架 · 产出−发炼胶 <b style="color:'+(gap>0?'var(--red)':gap<0?'var(--green)':'inherit')+'">'+(gap>0?'+':'')+fmtW(gap)+' kg</b></div>';
+  h+='</tbody><tfoot><tr><td>总汇总</td><td class="num">'+fmtW(agg.sW)+'</td></tr></tfoot></table></div>';
   return h;
 }
-function boardDatesIn(song, ban, pred){
+function bookDates(db, pred){
   const ds=new Set();
-  [...(song.records||[]),...(ban.records||[])].forEach(r=>{ if(r.date && pred(r.date)) ds.add(r.date); });
+  (db.records||[]).forEach(r=>{ if(r.date && pred(r.date)) ds.add(r.date); });
   return [...ds];
+}
+/* ---- 类别 / 全钢·半钢 归组（口径同日合计页：按类别名关键字归组） ---- */
+function steelGrpOf(c){ c=(c||'').trim(); if(c.indexOf('半钢')>=0) return '半钢'; if(c.indexOf('全钢')>=0) return '全钢'; if(c.indexOf('剥胶')>=0) return '剥胶'; return '其他'; }
+function catAgg(db, dates){
+  const ds=new Set(dates), m={}, grp={半钢:0,全钢:0,剥胶:0,其他:0}, grpF={半钢:0,全钢:0,剥胶:0,其他:0};
+  let fN=0, wN=0;
+  (db.records||[]).forEach(r=>{
+    if(!ds.has(r.date)) return;
+    const f=frames(r), w=weight(r);
+    const c=(r.cat&&r.cat.trim())||(db.catMap&&db.catMap[r.rubber])||'未分类';
+    if(!m[c]) m[c]={cat:c,frames:0,weight:0};
+    m[c].frames+=f; m[c].weight+=w;
+    const g=steelGrpOf(c); grp[g]+=w; grpF[g]+=f;
+    fN+=f; wN+=w;
+  });
+  const byCat=Object.values(m).sort((a,b)=>b.weight-a.weight);
+  return {byCat, grp, grpF, frames:fN, weight:wN};
+}
+function dayWeight(db, date){
+  const rs=(db.records||[]).filter(r=>r.date===date);
+  return {frames:rs.reduce((a,r)=>a+frames(r),0), weight:rs.reduce((a,r)=>a+weight(r),0)};
+}
+function shoujinRead(){
+  try{
+    const raw=localStorage.getItem(SJ_KEY);
+    if(raw){ const o=JSON.parse(raw); if(o&&Array.isArray(o.records)){ o.records.forEach(r=>{ r.frames=Number(r.frames)||0; r.weight=Number(r.weight)||0; }); return o; } }
+  }catch(e){}
+  return {records:[]};
+}
+function shoujinDay(sj, date){
+  const rs=(sj.records||[]).filter(r=>r.date===date);
+  return {frames:rs.reduce((a,r)=>a+(Number(r.frames)||0),0), weight:rs.reduce((a,r)=>a+(Number(r.weight)||0),0)};
+}
+function rangeRecords(db, pred){ return (db.records||[]).filter(r=>r.date&&pred(r.date)); }
+function sumRecs(recs, wf){ return recs.reduce((a,r)=>{ const x=wf(r); return {frames:a.frames+x.f, weight:a.weight+x.w}; }, {frames:0,weight:0}); }
+function deltaTd(d, neg){
+  const col=d>0?(neg?'var(--red)':'var(--green)'):d<0?(neg?'var(--green)':'var(--red)'):'inherit';
+  return '<td class="num" style="color:'+col+'">'+(d>0?'+':'')+fmtW(d)+'</td>';
+}
+/* 日汇总 / 周汇总顶部指标：发出总量 + 全钢 / 半钢 */
+function catChips(a, title){
+  const items=[
+    kpi(title, fmtW(a.weight), 'kg', fmt(a.frames)+' 架', 'c1'),
+    kpi('全钢', fmtW(a.grp['全钢']), 'kg', fmt(a.grpF['全钢'])+' 架 · 占 '+(a.weight?(a.grp['全钢']/a.weight*100).toFixed(1):'0.0')+'%', 'c2'),
+    kpi('半钢', fmtW(a.grp['半钢']), 'kg', fmt(a.grpF['半钢'])+' 架 · 占 '+(a.weight?(a.grp['半钢']/a.weight*100).toFixed(1):'0.0')+'%', 'c3')
+  ];
+  if(a.grp['剥胶']||a.grp['其他']) items.push(kpi('剥胶 / 其他', fmtW(a.grp['剥胶']+a.grp['其他']), 'kg', fmt(a.grpF['剥胶']+a.grpF['其他'])+' 架', 'c4'));
+  return '<div class="kpis" style="grid-template-columns:repeat('+items.length+',1fr);margin:10px 0 12px">'+items.join('')+'</div>';
+}
+/* 类别明细表（末行给全钢 / 半钢小计） */
+function catBreakdownHTML(a){
+  if(!a.byCat.length) return '';
+  const pct=x=>(a.weight?(x/a.weight*100).toFixed(1):'0.0')+'%';
+  let h='<div class="divider"></div><div class="tblwrap"><table><thead><tr><th>类别</th><th class="num">架数</th><th class="num">重量 kg</th><th class="num">占比</th></tr></thead><tbody>';
+  a.byCat.forEach(x=>{ h+='<tr><td>'+catTag(x.cat)+'</td><td class="num">'+fmt(x.frames)+'</td><td class="num"><b>'+fmtW(x.weight)+'</b></td><td class="num">'+pct(x.weight)+'</td></tr>'; });
+  h+='</tbody><tfoot>';
+  ['全钢','半钢','剥胶','其他'].forEach(g=>{ if((g==='剥胶'||g==='其他')&&!a.grp[g]) return; h+='<tr><td>'+g+'小计</td><td class="num">'+fmt(a.grpF[g])+'</td><td class="num">'+fmtW(a.grp[g])+'</td><td class="num">'+pct(a.grp[g])+'</td></tr>'; });
+  h+='<tr><td>发出合计</td><td class="num">'+fmt(a.frames)+'</td><td class="num">'+fmtW(a.weight)+'</td><td class="num">100%</td></tr></tfoot></table></div>';
+  return h;
+}
+/* 类别周对比：类别 | 本周 | 上周 | 增减（发出口径，增发为绿 / 减发为红） */
+function catCompareHTML(cur, prev, curLabel, prevLabel){
+  const keys=[...new Set([...cur.byCat.map(x=>x.cat),...prev.byCat.map(x=>x.cat)])].sort((a,b)=>{
+    const wa=(cur.byCat.find(x=>x.cat===a)||{}).weight||0, wb=(cur.byCat.find(x=>x.cat===b)||{}).weight||0;
+    const pa=(prev.byCat.find(x=>x.cat===a)||{}).weight||0, pb=(prev.byCat.find(x=>x.cat===b)||{}).weight||0;
+    return (wb+pb)-(wa+pa);
+  });
+  if(!keys.length) return '';
+  const row=(name,c,p)=>{
+    const d=c-p;
+    return '<tr><td>'+name+'</td><td class="num">'+fmtW(c)+'</td><td class="num">'+fmtW(p)+'</td>'+deltaTd(d,false)+'</tr>';
+  };
+  let h='<div class="divider"></div><div class="tblwrap"><table><thead><tr><th>类别</th><th class="num">'+esc(curLabel)+' kg</th><th class="num">'+esc(prevLabel)+' kg</th><th class="num">增减 kg</th></tr></thead><tbody>';
+  keys.forEach(k=>{
+    const c=(cur.byCat.find(x=>x.cat===k)||{}).weight||0, p=(prev.byCat.find(x=>x.cat===k)||{}).weight||0;
+    h+=row(catTag(k),c,p);
+  });
+  h+='</tbody><tfoot>';
+  ['全钢','半钢','剥胶','其他'].forEach(g=>{ if((g==='剥胶'||g==='其他')&&!(cur.grp[g]||prev.grp[g])) return; h+=row(g+'小计',cur.grp[g]||0,prev.grp[g]||0); });
+  h+=row('发出合计',cur.weight,prev.weight)+'</tfoot></table></div>';
+  return h;
+}
+/* 发出回丝 vs 收进返回胶：每日明细 + 周对比 */
+function renderSumVsBack(song, wkStart, wkEnd, pwkStart, pwkEnd){
+  const box=document.getElementById('sumVsBack');
+  const sj=shoujinRead();
+  const sDates=new Set((song.records||[]).map(r=>r.date).filter(Boolean));
+  const bDates=new Set((sj.records||[]).map(r=>r.date).filter(Boolean));
+  const dates=[...new Set([...sDates,...bDates])].sort((a,b)=>b.localeCompare(a));
+  if(!dates.length){ box.innerHTML='<div class="empty"><span class="big">▦</span>发出回丝与收进返回胶均暂无数据</div>'; return; }
+  const inWk=d=>d>=wkStart&&d<=wkEnd, inPWk=d=>d>=pwkStart&&d<=pwkEnd;
+  let h='<div class="tblwrap"><table><thead><tr><th>日期</th><th class="num">发出回丝 kg</th><th class="num">发出架数</th><th class="num">收进返回胶 kg</th><th class="num">收进架数</th><th class="num">收回−发出 kg</th></tr></thead><tbody>';
+  let tS=0,tSF=0,tB=0,tBF=0;
+  dates.forEach(d=>{
+    const s=dayWeight(song,d), b=shoujinDay(sj,d), gap=b.weight-s.weight;
+    tS+=s.weight; tSF+=s.frames; tB+=b.weight; tBF+=b.frames;
+    const wk=inWk(d)?' <span class="tag flat">本周</span>':'';
+    h+='<tr><td><b>'+d+'</b>'+wk+'</td><td class="num">'+fmtW(s.weight)+'</td><td class="num">'+fmt(s.frames)+'</td><td class="num">'+fmtW(b.weight)+'</td><td class="num">'+fmt(b.frames)+'</td><td class="num" style="color:'+(gap>0?'var(--red)':gap<0?'var(--green)':'inherit')+'">'+(gap>0?'+':'')+fmtW(gap)+'</td></tr>';
+  });
+  const gapAll=tB-tS;
+  h+='</tbody><tfoot><tr><td>合计（'+dates.length+' 天）</td><td class="num">'+fmtW(tS)+'</td><td class="num">'+fmt(tSF)+'</td><td class="num">'+fmtW(tB)+'</td><td class="num">'+fmt(tBF)+'</td><td class="num" style="color:'+(gapAll>0?'var(--red)':gapAll<0?'var(--green)':'inherit')+'">'+(gapAll>0?'+':'')+fmtW(gapAll)+'</td></tr></tfoot></table></div>';
+  // 周对比：本周 vs 上周，发出回丝 / 收进返回胶 / 收回−发出
+  const cS=sumRecs(rangeRecords(song,inWk), r=>({f:frames(r),w:weight(r)}));
+  const pS=sumRecs(rangeRecords(song,inPWk), r=>({f:frames(r),w:weight(r)}));
+  const cB=sumRecs((sj.records||[]).filter(r=>r.date&&inWk(r.date)), r=>({f:Number(r.frames)||0,w:Number(r.weight)||0}));
+  const pB=sumRecs((sj.records||[]).filter(r=>r.date&&inPWk(r.date)), r=>({f:Number(r.frames)||0,w:Number(r.weight)||0}));
+  const rowVs=(name,c,p,unit,neg)=>{
+    const d=c-p;
+    return '<tr><td>'+name+'</td><td class="num"><b>'+fmtW(c)+'</b> '+unit+'</td><td class="num">'+fmtW(p)+' '+unit+'</td>'+deltaTd(d,neg)+'</tr>';
+  };
+  h+='<div class="divider"></div><div class="tblwrap"><table><thead><tr><th>周对比</th><th class="num">本周（'+wkStart+' ~ '+wkEnd+'）</th><th class="num">上周（'+pwkStart+' ~ '+pwkEnd+'）</th><th class="num">增减</th></tr></thead><tbody>'
+    +rowVs('发出回丝',cS.weight,pS.weight,'kg',false)
+    +rowVs('发出架数',cS.frames,pS.frames,'架',false)
+    +rowVs('收进返回胶',cB.weight,pB.weight,'kg',false)
+    +rowVs('收进架数',cB.frames,pB.frames,'架',false)
+    +rowVs('收回−发出（重量）',cB.weight-cS.weight,pB.weight-pS.weight,'kg',true)
+    +'</tbody></table></div>';
+  box.innerHTML=h;
 }
 async function summaryPull(){
   await pullBoardCloud();
@@ -1435,34 +1553,47 @@ function renderSummary(){
   const date=document.getElementById('sDate').value || todayStr();
   document.getElementById('summaryDateLabel').textContent='· '+date;
   const song=boardReadBook(BOOKS.song.key), ban=boardReadBook(BOOKS.ban.key);
-  // 日：基准当天
-  const dDates=boardDatesIn(song,ban,d=>d===date);
+  // 日：基准当天（发出回丝 = 发炼胶台账，按类别与全钢 / 半钢拆分）
+  const dDates=bookDates(song,d=>d===date);
   document.getElementById('pDayLabel').textContent='· '+date;
-  document.getElementById('sumDay').innerHTML=boardPeriodTable(boardPeriodAgg(song,ban,dDates),'当日无数据');
-  // 周：基准日期所在周（周一~周日）
+  const dAgg=catAgg(song,dDates);
+  document.getElementById('sumDay').innerHTML=
+    catChips(dAgg,'当日发出回丝')+
+    boardPeriodTable(boardPeriodAgg(song,dDates),'当日无数据')+
+    catBreakdownHTML(dAgg);
+  // 周：基准日期所在周（周一~周日），并与上周同期对比
   const dow=(new Date(date+'T00:00:00').getDay()+6)%7; // 周一=0
   const wkStart=shiftDate(date,-dow), wkEnd=shiftDate(wkStart,6);
-  const wDates=boardDatesIn(song,ban,d=>d>=wkStart&&d<=wkEnd);
+  const wDates=bookDates(song,d=>d>=wkStart&&d<=wkEnd);
   document.getElementById('pWeekLabel').textContent='· '+wkStart+' ~ '+wkEnd;
-  document.getElementById('sumWeek').innerHTML=boardPeriodTable(boardPeriodAgg(song,ban,wDates),'本周无数据');
+  const pwkStart=shiftDate(wkStart,-7), pwkEnd=shiftDate(wkEnd,-7);
+  const pwDates=bookDates(song,d=>d>=pwkStart&&d<=pwkEnd);
+  const wAgg=catAgg(song,wDates), pwAgg=catAgg(song,pwDates);
+  const dwWk=wAgg.weight-pwAgg.weight;
+  document.getElementById('sumWeek').innerHTML=
+    catChips(wAgg,'本周发出回丝')+
+    boardPeriodTable(boardPeriodAgg(song,wDates),'本周无数据')+
+    '<div class="hint" style="margin-top:6px">本周日均发出 <b>'+fmtW(wDates.length?wAgg.weight/wDates.length:0)+'</b> kg / 天（按本周有发出记录 '+wDates.length+' 天平均）· 上周同期发出 '+fmtW(pwAgg.weight)+' kg，增减 <b style="color:'+(dwWk>0?'var(--green)':dwWk<0?'var(--red)':'inherit')+'">'+(dwWk>0?'+':'')+fmtW(dwWk)+' kg</b></div>'+
+    catCompareHTML(wAgg,pwAgg,'本周','上周');
   // 月：基准日期所在月
   const ym=date.slice(0,7);
-  const mDates=boardDatesIn(song,ban,d=>d.slice(0,7)===ym);
+  const mDates=bookDates(song,d=>d.slice(0,7)===ym);
   document.getElementById('pMonthLabel').textContent='· '+ym+'（'+mDates.length+' 天）';
-  document.getElementById('sumMonth').innerHTML=boardPeriodTable(boardPeriodAgg(song,ban,mDates),'本月无数据');
-  // 日总量流水（按日 · 不分工序）
-  const dates=[...new Set([...(song.records||[]),...(ban.records||[])].map(r=>r.date))].filter(Boolean).sort((a,b)=>b.localeCompare(a));
+  document.getElementById('sumMonth').innerHTML=boardPeriodTable(boardPeriodAgg(song,mDates),'本月无数据');
+  // 发出回丝 vs 收进返回胶（每日明细 + 周对比）
+  renderSumVsBack(song, wkStart, wkEnd, pwkStart, pwkEnd);
+  // 日总量流水（按日 · 不分工序，只取发炼胶口径）
+  const dates=bookDates(song,d=>true).sort((a,b)=>b.localeCompare(a));
   const box=document.getElementById('sumFlow');
-  if(!dates.length){ box.innerHTML='<div class="empty"><span class="big">▦</span>两台账暂无日总量数据</div>'; return; }
-  let h='<div class="tblwrap"><table><thead><tr><th>日期</th><th class="num">发炼胶架数</th><th class="num">发炼胶重量 kg</th><th class="num">当班产出架数</th><th class="num">当班产出重量 kg</th><th class="num">产出−发炼胶 kg</th></tr></thead><tbody>';
-  let tfS=0,twS=0,tfP=0,twP=0;
+  if(!dates.length){ box.innerHTML='<div class="empty"><span class="big">▦</span>发炼胶台账暂无日总量数据</div>'; return; }
+  let h='<div class="tblwrap"><table><thead><tr><th>日期</th><th class="num">发炼胶架数</th><th class="num">发炼胶重量 kg</th></tr></thead><tbody>';
+  let tfS=0,twS=0;
   dates.forEach(d=>{
-    const s=boardDayAgg(song,d), p=boardDayAgg(ban,d), gap=p.weight-s.weight;
-    tfS+=s.frames; twS+=s.weight; tfP+=p.frames; twP+=p.weight;
-    h+='<tr><td><b>'+d+'</b></td><td class="num">'+fmt(s.frames)+'</td><td class="num">'+fmtW(s.weight)+'</td><td class="num">'+fmt(p.frames)+'</td><td class="num">'+fmtW(p.weight)+'</td><td class="num" style="color:'+(gap>0?'var(--red)':gap<0?'var(--green)':'inherit')+'">'+(gap>0?'+':'')+fmtW(gap)+'</td></tr>';
+    const s=boardDayAgg(song,d);
+    tfS+=s.frames; twS+=s.weight;
+    h+='<tr><td><b>'+d+'</b></td><td class="num">'+fmt(s.frames)+'</td><td class="num">'+fmtW(s.weight)+'</td></tr>';
   });
-  const gapAll=twP-twS;
-  h+='</tbody><tfoot><tr><td>日总量合计（'+dates.length+' 天）</td><td class="num">'+fmt(tfS)+'</td><td class="num">'+fmtW(twS)+'</td><td class="num">'+fmt(tfP)+'</td><td class="num">'+fmtW(twP)+'</td><td class="num" style="color:'+(gapAll>0?'var(--red)':gapAll<0?'var(--green)':'inherit')+'">'+(gapAll>0?'+':'')+fmtW(gapAll)+'</td></tr></tfoot></table></div>';
+  h+='</tbody><tfoot><tr><td>日总量合计（'+dates.length+' 天）</td><td class="num">'+fmt(tfS)+'</td><td class="num">'+fmtW(twS)+'</td></tr></tfoot></table></div>';
   box.innerHTML=h;
 }
 function renderBoard(){
@@ -1472,7 +1603,6 @@ function renderBoard(){
   const song=boardReadBook(BOOKS.song.key), ban=boardReadBook(BOOKS.ban.key);
   const sendT=boardDayAgg(song,date), sendP=boardDayAgg(song,prev), prodT=boardDayAgg(ban,date);
   const diffW=sendT.weight-sendP.weight, diffF=sendT.frames-sendP.frames, diffR=sendT.rubbers-sendP.rubbers;
-  const gap=prodT.weight-sendT.weight;
 
   // 顶部 KPI（两个台账都还没有记录时：提示去数据录入开始用——演示数据改成在数据管理页手动载入）
   document.getElementById('boardKpis').innerHTML =
@@ -1513,22 +1643,25 @@ function renderBoard(){
   }
   document.getElementById('boardDayDiff').innerHTML=d;
 
-  // 卡片3：当班产出量 vs 发炼胶回丝量
-  const pn=[...new Set([...Object.keys(prodT.noteMap),...Object.keys(sendT.noteMap)])].sort((a,b)=>a.localeCompare(b,'zh-CN'));
-  const maxC=Math.max(1, prodT.weight, sendT.weight);
-  // 两条对比条
+  // 卡片3：当日收进（返回胶收进台账） vs 当日发出（发炼胶台账）
+  const sj=shoujinRead();
+  const sjT=shoujinDay(sj,date);
+  const sjRub=new Set((sj.records||[]).filter(r=>r.date===date).map(r=>r.rubber)).size;
+  const gapBS=sjT.weight-sendT.weight;
+  const maxC=Math.max(1, sjT.weight, sendT.weight);
   let c='<div class="tblwrap"><table><thead><tr><th>口径</th><th class="num">胶种数</th><th class="num">架数</th><th class="num">重量 kg</th><th style="width:34%">对比条</th></tr></thead><tbody>'+
-    '<tr><td><b>当班产出回丝</b>（第二页）</td><td class="num">'+prodT.rubbers+'</td><td class="num">'+fmt(prodT.frames)+'</td><td class="num"><b>'+fmtW(prodT.weight)+'</b></td><td><div class="bar-wrap"><div class="bar-fill b" style="width:'+(prodT.weight/maxC*100).toFixed(1)+'%"></div></div></td></tr>'+
-    '<tr><td><b>发炼胶回丝</b>（第一页）</td><td class="num">'+sendT.rubbers+'</td><td class="num">'+fmt(sendT.frames)+'</td><td class="num"><b>'+fmtW(sendT.weight)+'</b></td><td><div class="bar-wrap"><div class="bar-fill" style="width:'+(sendT.weight/maxC*100).toFixed(1)+'%"></div></div></td></tr>'+
-    '</tbody><tfoot><tr><td>差额（产出 − 发炼胶）</td><td></td><td></td><td class="num" style="color:'+(gap>0?'var(--red)':gap<0?'var(--green)':'inherit')+'">'+(gap>0?'+':'')+fmtW(gap)+'</td><td></td></tr></tfoot></table></div>';
-  if(pn.length){
-    c+='<div class="divider"></div><div class="tblwrap"><table><thead><tr><th>工序</th><th class="num">产出架数</th><th class="num">产出重量 kg</th><th class="num">发炼胶架数</th><th class="num">发炼胶重量 kg</th><th class="num">产出−发炼胶 kg</th></tr></thead><tbody>';
-    pn.forEach(n=>{
-      const a=prodT.noteMap[n], b=sendT.noteMap[n];
-      const wa=a?a.weight:0, wb=b?b.weight:0, dw=wa-wb;
-      c+='<tr><td><b>'+esc(n)+'</b></td><td class="num">'+(a?a.frames:0)+'</td><td class="num">'+fmtW(wa)+'</td><td class="num">'+(b?b.frames:0)+'</td><td class="num">'+fmtW(wb)+'</td><td class="num" style="color:'+(dw>0?'var(--red)':dw<0?'var(--green)':'inherit')+'">'+(dw>0?'+':'')+fmtW(dw)+'</td></tr>';
+    '<tr><td><b>收进返回胶</b>（返回胶收进台账）</td><td class="num">'+sjRub+'</td><td class="num">'+fmt(sjT.frames)+'</td><td class="num"><b>'+fmtW(sjT.weight)+'</b></td><td><div class="bar-wrap"><div class="bar-fill b" style="width:'+(sjT.weight/maxC*100).toFixed(1)+'%"></div></div></td></tr>'+
+    '<tr><td><b>发出回丝</b>（发炼胶台账）</td><td class="num">'+sendT.rubbers+'</td><td class="num">'+fmt(sendT.frames)+'</td><td class="num"><b>'+fmtW(sendT.weight)+'</b></td><td><div class="bar-wrap"><div class="bar-fill" style="width:'+(sendT.weight/maxC*100).toFixed(1)+'%"></div></div></td></tr>'+
+    '</tbody><tfoot><tr><td>差额（收进 − 发出）</td><td></td><td></td><td class="num" style="color:'+(gapBS>0?'var(--red)':gapBS<0?'var(--green)':'inherit')+'">'+(gapBS>0?'+':'')+fmtW(gapBS)+'</td><td></td></tr></tfoot></table></div>';
+  // 近 7 天每日对比
+  const days7=[...new Set([...(sj.records||[]),...(song.records||[])].map(r=>r.date))].filter(Boolean).sort((a,b)=>b.localeCompare(a)).slice(0,7);
+  if(days7.length){
+    c+='<div class="divider"></div><div class="tblwrap"><table><thead><tr><th>日期</th><th class="num">收进返回胶 kg</th><th class="num">发出回丝 kg</th><th class="num">收进−发出 kg</th></tr></thead><tbody>';
+    days7.forEach(x=>{
+      const a=shoujinDay(sj,x), b=dayWeight(song,x), g=a.weight-b.weight;
+      c+='<tr><td><b>'+x+'</b>'+(x===date?' <span class="tag flat">当日</span>':'')+'</td><td class="num">'+fmtW(a.weight)+'</td><td class="num">'+fmtW(b.weight)+'</td><td class="num" style="color:'+(g>0?'var(--red)':g<0?'var(--green)':'inherit')+'">'+(g>0?'+':'')+fmtW(g)+'</td></tr>';
     });
-    c+='</tbody><tfoot><tr><td>合计</td><td class="num">'+fmt(prodT.frames)+'</td><td class="num">'+fmtW(prodT.weight)+'</td><td class="num">'+fmt(sendT.frames)+'</td><td class="num">'+fmtW(sendT.weight)+'</td><td class="num">'+(gap>0?'+':'')+fmtW(gap)+'</td></tr></tfoot></table></div>';
+    c+='</tbody></table></div>';
   }
   document.getElementById('boardProdVsSend').innerHTML=c;
 }
