@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>收进原料</title>
+<script src="/assets/v2-appearance.js"></script>
+<link rel="stylesheet" href="/assets/v2-theme.css">
+<style>
+  :root{--bg:var(--canvas);--card:var(--surface);--sub:var(--ink-muted);--head:var(--ink);--line:var(--line)}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--head);font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:14px}
+  .wrap{max-width:1180px;margin:0 auto;padding:14px 18px 40px}
+  .topbar{display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--card);border:1px solid var(--line);border-radius:12px;flex-wrap:wrap;margin-bottom:14px}
+  .topbar h1{font-size:16px;margin:0;display:flex;align-items:center;gap:8px}
+  .bar-i{width:4px;height:16px;border-radius:2px;background:var(--blue-text);display:inline-block}
+  .seg{display:flex;gap:6px}
+  .seg button{border:1px solid var(--line);background:var(--card);color:var(--sub);border-radius:8px;padding:6px 16px;font-size:13px;font-weight:600;cursor:pointer}
+  .seg button.on{background:var(--blue);border-color:var(--blue-text);color:#fff}
+  .field{display:flex;flex-direction:column;gap:3px}
+  .field label{font-size:11.5px;color:var(--sub)}
+  .field input{border:1px solid var(--line);background:var(--card);color:var(--head);border-radius:8px;padding:6px 10px;font-size:13px}
+  .btn{border:1px solid var(--line);background:var(--card);color:var(--head);border-radius:8px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer}
+  .btn.pri{background:var(--blue);border-color:var(--blue-text);color:#fff}
+  .btn:hover{border-color:color-mix(in srgb,var(--blue-text) 38%,transparent);background:var(--hover-bg)}
+  .badge{font-size:11.5px;color:var(--sub);border:1px solid var(--line);border-radius:99px;padding:3px 10px;background:var(--card)}
+  .badge.ok{color:var(--leaf-text);border-color:color-mix(in srgb,var(--leaf-text) 38%,transparent)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  .card h2{font-size:14.5px;margin:0 0 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .card h2 .muted{font-size:12px;color:var(--sub);font-weight:400}
+  .muted{color:var(--sub)}
+  /* KPI */
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:13px;margin-bottom:14px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;position:relative;overflow:hidden}
+  .kpi::after{content:'';position:absolute;inset:auto 0 0 0;height:3px;background:var(--blue-text)}
+  .kpi.k2::after{background:var(--leaf-text)}
+  .kpi .kt{font-size:12px;color:var(--sub);font-weight:600}
+  .kpi .kv{font-size:32px;font-weight:700;margin-top:4px;line-height:1.15}
+  .kpi .kv small{font-size:13px;font-weight:500;color:var(--sub);margin-left:3px}
+  .kpi .ks{font-size:12px;color:var(--sub);margin-top:5px}
+  /* 柱形图 */
+  .chart{display:flex;align-items:flex-end;gap:8px;height:210px;padding:8px 4px 0;overflow-x:auto}
+  .chart .col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;min-width:34px}
+  .chart .v{font-size:11px;color:var(--sub);white-space:nowrap}
+  .chart .bar{width:72%;max-width:46px;background:linear-gradient(180deg,var(--blue),var(--blue-text));border-radius:6px 6px 2px 2px;min-height:3px}
+  .chart .col.cur .bar{background:linear-gradient(180deg,var(--leaf-text),color-mix(in srgb,var(--leaf-text) 55%,var(--blue-text)))}
+  .chart .lb{font-size:11px;color:var(--sub);white-space:nowrap}
+  /* 录入表（Excel 版式） */
+  .tblwrap{overflow:auto;border:1px solid var(--line);border-radius:10px}
+  table{border-collapse:collapse;width:100%;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:8px 12px;text-align:center}
+  thead .cap{font-size:15px;font-weight:700;padding:10px}
+  th{background:var(--hover-bg);color:var(--sub);font-weight:600}
+  td.date{width:40%}
+  td input{width:100%;box-sizing:border-box;border:1px solid var(--line);background:var(--card);color:var(--head);border-radius:6px;padding:6px 10px;font-size:13.5px;text-align:right}
+  td input:focus{outline:none;border-color:var(--blue-text)}
+  tr.today td.date{color:var(--blue-text);font-weight:700}
+  tfoot td{font-weight:700;background:var(--hover-bg)}
+  .hint{font-size:12px;color:var(--sub);margin-top:8px;line-height:1.7}
+  .empty{color:var(--sub);text-align:center;padding:30px 10px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <h1><span class="bar-i"></span>收进原料</h1>
+    <div class="seg">
+      <button type="button" id="v-dash" class="on">看板</button>
+      <button type="button" id="v-entry">录入</button>
+    </div>
+    <div class="field" id="dashDateF"><label>基准日期</label><input type="date" id="dashDate"></div>
+    <span class="spacer" style="flex:1"></span>
+    <span class="badge" id="syncBadge">本地存储</span>
+    <button type="button" class="btn" onclick="pullNow()">☁ 同步云端</button>
+  </div>
+
+  <!-- ============ 看板 ============ -->
+  <section id="p-dash">
+    <div class="kpis">
+      <div class="kpi"><div class="kt">当日收进量</div><div class="kv" id="kToday">0<small>kg</small></div><div class="ks" id="kTodaySub">--</div></div>
+      <div class="kpi k2"><div class="kt">总收进量</div><div class="kv" id="kTotal">0<small>kg</small></div><div class="ks" id="kTotalSub">--</div></div>
+    </div>
+    <div class="card"><h2><span class="bar-i"></span>日趋势对比 <span class="muted" id="cDayLabel">· 近 14 天每日收进</span></h2><div id="chartDay"></div></div>
+    <div class="card"><h2><span class="bar-i"></span>周对比 <span class="muted">· 近 8 周（周一~周日）收进合计</span></h2><div id="chartWeek"></div></div>
+    <div class="card"><h2><span class="bar-i"></span>月对比 <span class="muted">· 近 6 个月收进合计</span></h2><div id="chartMonth"></div></div>
+  </section>
+
+  <!-- ============ 录入 ============ -->
+  <section id="p-entry" style="display:none">
+    <div class="card">
+      <h2><span class="bar-i"></span>收进原料明细（录入）
+        <span class="spacer" style="flex:1"></span>
+        <div class="field"><label>月份</label><input type="month" id="entryMonth"></div>
+      </h2>
+      <div class="tblwrap">
+        <table>
+          <thead><tr><th class="cap" colspan="2" id="entryCap">收进原料明细</th></tr><tr><th style="width:40%">日期</th><th>重量（kg）</th></tr></thead>
+          <tbody id="entryRows"></tbody>
+          <tfoot><tr><td>本月合计</td><td id="entrySum">0</td></tr></tfoot>
+        </table>
+      </div>
+      <div class="hint">按天填重量，改完即自动保存并同步云端；日期固定为本月每天，当天一行标蓝。总收进量与三张趋势图在「看板」里看。基准数据键：yuanliao_shoujin_v1。</div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" style="position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--surface-solid);border:1px solid var(--line);border-radius:10px;padding:9px 16px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:9"></div>
+
+<script>
+/* ============ 存储与云端同步（与返回胶收进 / 发出回丝同一套 /api/ls 模式） ============ */
+const KEY='yuanliao_shoujin_v1';
+let DB={records:[],ts:0,dirtyAt:0};
+let cloudOK=false,serverOffset=0,pushTm=null;
+
+function todayStr(d){d=d||new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function shiftDate(str,n){const [y,m,d]=str.split('-').map(Number);const dt=new Date(y,m-1,d+n);return todayStr(dt);}
+function nowMs(){return Date.now()+serverOffset;}
+function fmt(n){if(n==null||isNaN(n))return '0';return Number(n).toLocaleString('zh-CN',{maximumFractionDigits:2});}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(t._tm);t._tm=setTimeout(()=>t.style.opacity=0,2200);}
+function normalizeDB(o){if(!o||!Array.isArray(o.records))return null;o.records.forEach(r=>{r.weight=Number(r.weight)||0;});return o;}
+function loadLocal(){try{const raw=localStorage.getItem(KEY);if(raw){const o=normalizeDB(JSON.parse(raw));if(o){DB=o;return true;}}}catch(e){}return false;}
+function saveLocal(){DB.ts=nowMs();localStorage.setItem(KEY,JSON.stringify(DB));}
+function persist(){saveLocal();if(cloudOK){clearTimeout(pushTm);pushTm=setTimeout(pushCloud,1200);}}
+function setBadge(){const b=document.getElementById('syncBadge');if(cloudOK){b.textContent='云端已连接';b.className='badge ok';}else{b.textContent='本地存储';b.className='badge';}}
+async function pullCloud(){
+  try{
+    const r=await fetch('/api/ls/get?keys='+encodeURIComponent(KEY),{cache:'no-store'});
+    if(!r.ok)return;
+    const j=await r.json();
+    if(j&&j.serverNow)serverOffset=j.serverNow-Date.now();
+    cloudOK=true;
+    const it=j&&j.data&&j.data[KEY];
+    if(it&&it.v){
+      const o=normalizeDB(JSON.parse(it.v));
+      if(o){
+        const cloudTs=Number(o.ts)||Number(it.ts)||0;
+        if(cloudTs>Number(DB.ts)||cloudTs>Number(DB.dirtyAt)){DB=o;saveLocal();}
+      }
+    }
+  }catch(e){cloudOK=false;}
+  setBadge();
+}
+async function pushCloud(){
+  try{
+    const r=await fetch('/api/ls/put',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({k:KEY,v:JSON.stringify(DB)})});
+    if(!r.ok)throw 0;
+    cloudOK=true;
+  }catch(e){cloudOK=false;}
+  setBadge();
+}
+async function pullNow(){await pullCloud();render();toast(cloudOK?'已同步云端':'当前不在台账服务环境，仅本地存储');}
+
+/* ============ 业务计算 ============ */
+function wOf(date){const r=DB.records.find(x=>x.date===date);return r?r.weight:0;}
+function sumRange(from,to){return DB.records.filter(r=>r.date>=from&&r.date<=to).reduce((a,r)=>a+r.weight,0);}
+function weekRange(date){const dow=(new Date(date+'T00:00:00').getDay()+6)%7;const s=shiftDate(date,-dow);return{start:s,end:shiftDate(s,6)};}
+function monthRange(date){const ym=date.slice(0,7);const [y,m]=ym.split('-').map(Number);return{start:ym+'-01',end:ym+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0')};}
+
+/* ============ 柱形图 ============ */
+function barChart(items,curKey){
+  if(!items.length)return '<div class="empty">暂无数据</div>';
+  const max=Math.max(1,...items.map(x=>x.v));
+  return '<div class="chart">'+items.map(x=>
+    '<div class="col'+(x.key===curKey?' cur':'')+'" title="'+esc(x.label)+'：'+fmt(x.v)+' kg">'
+    +'<div class="v">'+(x.v?fmt(x.v):'')+'</div>'
+    +'<div class="bar" style="height:'+Math.max(1.5,x.v/max*100).toFixed(1)+'%"></div>'
+    +'<div class="lb">'+esc(x.label)+'</div></div>').join('')+'</div>';
+}
+
+/* ============ 看板渲染 ============ */
+function renderDash(){
+  const date=document.getElementById('dashDate').value||todayStr();
+  const today=wOf(date);
+  document.getElementById('kToday').innerHTML=fmt(today)+'<small>kg</small>';
+  const d=new Date(date+'T00:00:00');
+  document.getElementById('kTodaySub').textContent=(d.getMonth()+1)+'月'+d.getDate()+'日'+(today?'':'（当天未录入）');
+  const total=DB.records.reduce((a,r)=>a+r.weight,0);
+  const days=DB.records.filter(r=>r.weight>0).length;
+  document.getElementById('kTotal').innerHTML=fmt(total)+'<small>kg</small>';
+  document.getElementById('kTotalSub').textContent='全部记录合计 · '+days+' 天有数据';
+  // 日趋势：近 14 天（截至基准日）
+  const dayItems=[];
+  for(let i=13;i>=0;i--){const d2=shiftDate(date,-i);const v=wOf(d2);if(v||i<14)dayItems.push({key:d2,label:(d2.slice(5,7)+'/'+d2.slice(8,10)).replace('/0','/').replace(/^0/,''),v});}
+  document.getElementById('cDayLabel').textContent='· '+shiftDate(date,-13)+' ~ '+date;
+  document.getElementById('chartDay').innerHTML=barChart(dayItems,date);
+  // 周对比：近 8 周（本周在前）
+  const wkItems=[];
+  for(let i=7;i>=0;i--){
+    const s=shiftDate(date,-7*i-dow7(date));   // 本周一
+    const e=shiftDate(s,6);
+    wkItems.push({key:s,label:(s.slice(5,7)+'/'+s.slice(8,10)).replace('/0','/')+'-'+(e.slice(8,10)),v:sumRange(s,e)});
+  }
+  document.getElementById('chartWeek').innerHTML=barChart(wkItems,weekRange(date).start);
+  // 月对比：近 6 个月
+  const mItems=[];
+  for(let i=5;i>=0;i--){
+    const dt=new Date(date.slice(0,4),date.slice(5,7)-1-i,1);
+    const ym=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0');
+    const mr=monthRange(ym+'-01');
+    mItems.push({key:ym,label:ym.slice(5,7)+'月',v:sumRange(mr.start,mr.end)});
+  }
+  document.getElementById('chartMonth').innerHTML=barChart(mItems,date.slice(0,7));
+}
+function dow7(date){const dow=(new Date(date+'T00:00:00').getDay()+6)%7;return dow;}
+
+/* ============ 录入渲染（Excel 版式：本月每天一行） ============ */
+function renderEntry(){
+  const ym=document.getElementById('entryMonth').value||todayStr().slice(0,7);
+  const [y,m]=ym.split('-').map(Number);
+  const last=new Date(y,m,0).getDate();
+  document.getElementById('entryCap').textContent=(m)+'月收进原料明细';
+  const t=todayStr();
+  let h='',sum=0;
+  for(let d=1;d<=last;d++){
+    const date=ym+'-'+String(d).padStart(2,'0');
+    const w=DB.records.find(r=>r.date===date);
+    const v=w?w.weight:'';
+    if(w)sum+=w.weight;
+    const wk='日一二三四五六'[new Date(y,m-1,d).getDay()];
+    h+='<tr'+(date===t?' class="today"':'')+'><td class="date">'+m+'月'+d+'日（周'+wk+'）</td>'
+      +'<td><input type="number" min="0" step="any" inputmode="decimal" data-date="'+date+'" value="'+(v===''?'':v)+'" placeholder="0"></td></tr>';
+  }
+  document.getElementById('entryRows').innerHTML=h;
+  document.getElementById('entrySum').textContent=fmt(sum)+' kg';
+  document.getElementById('entryRows').querySelectorAll('input').forEach(inp=>{
+    inp.addEventListener('change',onEntryChange);
+    inp.addEventListener('input',()=>{clearTimeout(inp._t);inp._t=setTimeout(onEntryChange,600);});
+  });
+}
+function onEntryChange(){
+  const ym=document.getElementById('entryMonth').value||todayStr().slice(0,7);
+  let sum=0,changed=0;
+  document.getElementById('entryRows').querySelectorAll('input').forEach(inp=>{
+    const v=inp.value===''?null:Math.max(0,Number(inp.value)||0);
+    let r=DB.records.find(x=>x.date===inp.dataset.date);
+    if(v===null){if(r){DB.records=DB.records.filter(x=>x!==r);changed++;}}
+    else{
+      if(r){if(r.weight!==v){r.weight=v;changed++;}}
+      else{DB.records.push({date:inp.dataset.date,weight:v});changed++;}
+      sum+=v;
+    }
+  });
+  document.getElementById('entrySum').textContent=fmt(sum)+' kg';
+  if(changed){DB.dirtyAt=nowMs();persist();}
+}
+document.getElementById('entryMonth').addEventListener('change',renderEntry);
+document.getElementById('dashDate').addEventListener('change',renderDash);
+
+/* ============ 视图切换 ============ */
+let cloudPulled=false;
+async function render(){if(!cloudPulled){await pullCloud();cloudPulled=true;}renderDash();renderEntry();}
+function switchView(v){
+  document.getElementById('v-dash').classList.toggle('on',v==='dash');
+  document.getElementById('v-entry').classList.toggle('on',v==='entry');
+  document.getElementById('p-dash').style.display=v==='dash'?'':'none';
+  document.getElementById('p-entry').style.display=v==='entry'?'':'none';
+  if(v==='dash')renderDash();else renderEntry();
+}
+document.getElementById('v-dash').addEventListener('click',()=>switchView('dash'));
+document.getElementById('v-entry').addEventListener('click',()=>switchView('entry'));
+
+/* ============ 初始化 ============ */
+loadLocal();
+document.getElementById('dashDate').value=todayStr();
+document.getElementById('entryMonth').value=todayStr().slice(0,7);
+setBadge();
+render();
+pullCloud().then(()=>{renderDash();renderEntry();});
+setInterval(()=>{if(cloudOK)pullCloud().then(()=>{renderDash();renderEntry();});},30000);
+</script>
+</body>
+</html>

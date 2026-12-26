@@ -27,24 +27,27 @@
   <div class="seg">
     <button type="button" id="btn-shoujin" title="返回胶收进系统：按日期 + 胶名记录收进架数与重量">收进返回胶</button>
     <button type="button" id="btn-songhui" title="发出回丝系统：发炼胶回丝 + 当班产生回丝两本台账，一格一架录每架重量">发出回丝</button>
+    <button type="button" id="btn-yuanliao" title="收进原料：按日录重量 + 看板（当日 / 总收进量 KPI，日 / 周 / 月柱形对比）">收进原料</button>
   </div>
-  <span class="jl-tip">收进 = 返回胶收进台账 · 发出 = 发炼胶回丝台账 · 切换会记住上次选择</span>
+  <span class="jl-tip">收进 = 返回胶收进台账 · 发出 = 发炼胶回丝台账 · 原料 = 收进原料台账 · 切换会记住上次选择</span>
 </div>
 <div class="jl-body">
   <iframe id="frame-shoujin" src="/fhj-shoujin" title="收进返回胶"></iframe>
   <iframe id="frame-songhui" data-src="/fhj-songhui" title="发出回丝"></iframe>
+  <iframe id="frame-yuanliao" data-src="/yuanliao" title="收进原料"></iframe>
 </div>
 <script>
 /* 页签状态：URL ?tab=shoujin|songhui 优先，其次记住上次选择，默认收进返回胶；发出回丝首次切换才加载（懒加载，互不打扰） */
 const KEY='jiaoliao.lastTab';
 const q=new URLSearchParams(location.search).get('tab');
-let cur=(q==='songhui'||q==='shoujin')?q:(localStorage.getItem(KEY)||'shoujin');
-const frames={shoujin:document.getElementById('frame-shoujin'),songhui:document.getElementById('frame-songhui')};
+let cur=(q==='songhui'||q==='shoujin'||q==='yuanliao')?q:(localStorage.getItem(KEY)||'shoujin');
+const frames={shoujin:document.getElementById('frame-shoujin'),songhui:document.getElementById('frame-songhui'),yuanliao:document.getElementById('frame-yuanliao')};
 function show(t){
   cur=t;
   try{ localStorage.setItem(KEY,t); }catch(e){}
-  document.getElementById('btn-shoujin').classList.toggle('on',t==='shoujin');
-  document.getElementById('btn-songhui').classList.toggle('on',t==='songhui');
+  ['shoujin','songhui','yuanliao'].forEach(k=>{
+    document.getElementById('btn-'+k).classList.toggle('on',t===k);
+  });
   Object.entries(frames).forEach(([k,f])=>{
     if(k===t && !f.getAttribute('src') && f.dataset.src) f.setAttribute('src',f.dataset.src);
     f.classList.toggle('on',k===t);
@@ -52,6 +55,7 @@ function show(t){
 }
 document.getElementById('btn-shoujin').addEventListener('click',()=>show('shoujin'));
 document.getElementById('btn-songhui').addEventListener('click',()=>show('songhui'));
+document.getElementById('btn-yuanliao').addEventListener('click',()=>show('yuanliao'));
 window.addEventListener('storage',e=>{ if(e.key===KEY && e.newValue && e.newValue!==cur) show(e.newValue); });
 show(cur);
 </script>

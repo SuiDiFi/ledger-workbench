@@ -967,6 +967,8 @@ const PAGE = {
   "/fhj-songhui": ["fhj-songhui.html", "text/html; charset=utf-8"],
   // 胶料收进明细：把「收进返回胶」「发出回丝」两个界面合成一页（顶部页签切换，iframe 懒加载，记住上次选择）
   "/jiaoliao-detail": ["jiaoliao-detail.html", "text/html; charset=utf-8"],
+  // 收进原料：按日录入重量（对应 Excel「原料领料明细」版式）+ 看板（当日 / 总收进量 KPI 与日 / 周 / 月柱形对比）
+  "/yuanliao": ["yuanliao.html", "text/html; charset=utf-8"],
   // 二合一页面：考勤统计 + 岗效报表（combo.html，按路径选择组合）
   "/kaoqin-gangxiao": ["combo.html", "text/html; charset=utf-8"],
   // 工时核对 · 加班管控：原「加班预警看板」「工序班次KPI汇总」合并成的统一页面（旧地址 /kaoqin-warn、/kpi 在下方 302 到这里）
