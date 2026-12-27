@@ -233,6 +233,31 @@ html.as-in-shell .as-back { display: none; }
 .as-setchev { flex: none; width: 8px; height: 8px; border-right: 1.7px solid var(--ink-soft); border-bottom: 1.7px solid var(--ink-soft); transform: rotate(45deg); transition: transform .15s ease; }
 .as-setcard > details[open] > summary .as-setchev { transform: rotate(-135deg); }
 .as-setrows { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.as-setsep { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line); font-size: 13px; font-weight: 680; }
+.as-setsep span { display: block; margin-top: 2px; font-size: 12px; font-weight: 480; color: var(--ink-faint); }
+.as-chatjudge { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-soft); }
+.as-chatjudge.is-off { opacity: .6; }
+.as-chatjudge input { width: auto; }
+/* 对话页签 */
+.as-chatcard { display: flex; flex-direction: column; gap: 10px; min-height: 420px; }
+.as-chatbar { display: flex; align-items: center; gap: 10px; }
+.as-chattitle { font-weight: 680; font-size: 13.5px; }
+.as-chatstate { font-size: 12px; color: var(--ink-faint); overflow-wrap: anywhere; }
+.as-chatbar .as-btn { margin-left: auto; }
+.as-chatlog { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; max-height: 52vh; padding: 4px 2px; }
+.as-chatmsg { display: flex; }
+.as-chatmsg.is-me { justify-content: flex-end; }
+.as-chatbubble { max-width: 82%; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.55; }
+.is-me .as-chatbubble { background: var(--hover-bg); border: 1px solid var(--line); border-top-right-radius: 4px; }
+.is-bot .as-chatbubble { background: var(--hover-bg); border: 1px solid var(--line); border-top-left-radius: 4px; }
+.is-bot.is-hint .as-chatbubble { color: var(--ink-faint); }
+.is-bot.is-err .as-chatbubble { color: var(--as-red-ink); border-color: var(--as-red-ink); }
+.is-bot.is-pending .as-chatbubble { color: var(--ink-faint); animation: asChatPulse 1.2s ease-in-out infinite; }
+@keyframes asChatPulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+.as-chatfoot { display: flex; gap: 8px; align-items: flex-end; }
+.as-chatin { flex: 1; resize: vertical; min-height: 44px; max-height: 180px; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; }
+.as-chatin:focus { outline: none; border-color: var(--ink-soft); }
+.as-chatin:disabled { opacity: .55; }
 .as-setrow {
   display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
   border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--hover-bg);
@@ -420,8 +445,8 @@ html.as-in-shell .as-back { display: none; }
     <a class="as-btn is-ghost as-back" id="backHome" href="/">返回工作台</a>
     <span class="as-sp"></span>
     <div class="as-seg" id="pageTabs" role="tablist" aria-label="助手功能">
-      <button type="button" role="tab" class="on" aria-selected="true">考勤识别</button>
-      <button type="button" role="tab" aria-selected="false" disabled title="以后开放">对话</button>
+      <button type="button" role="tab" class="on" aria-selected="true" data-tab="ocr">考勤识别</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="chat">对话</button>
     </div>
   </header>
   <main class="as-main" id="main">
@@ -443,6 +468,8 @@ html.as-in-shell .as-back { display: none; }
           <span class="as-setchev" aria-hidden="true"></span>
         </summary>
         <div class="as-setrows" id="provRows"></div>
+        <div class="as-setsep" id="chatSep">对话大模型<span>「对话」页签和识别存疑格子的判断共用这一份；填哪家 OpenAI 兼容的都行，模型要在平台上开通过</span></div>
+        <div class="as-setrows" id="chatRows"></div>
         <div class="as-seterr" id="provErr" hidden></div>
         <div class="as-setfoot">
           <span class="as-setfoothint">key 只存在服务器上，页面和日志里都不留；填过的格子留空就是不改。</span>
@@ -452,6 +479,18 @@ html.as-in-shell .as-back { display: none; }
     </section>
     <div class="as-listbar"><div class="as-seg" id="filters" role="tablist" aria-label="按状态筛选"></div></div>
     <div id="list"><div class="as-empty"><p>读取中…</p></div></div>
+    <section class="as-card as-chatcard" id="chatCard" hidden>
+      <div class="as-chatbar">
+        <span class="as-chattitle" id="chatTitle">和智能助手对话</span>
+        <span class="as-chatstate" id="chatState"></span>
+        <button type="button" class="as-btn is-ghost is-sm" id="chatClear">清空对话</button>
+      </div>
+      <div class="as-chatlog" id="chatLog" aria-live="polite"></div>
+      <div class="as-chatfoot">
+        <textarea class="as-chatin" id="chatIn" rows="2" placeholder="问点什么，比如：这个月考勤统计里「校」是什么意思？回车发送，Shift+回车换行"></textarea>
+        <button type="button" class="as-btn is-primary" id="chatSend">发送</button>
+      </div>
+    </section>
   </main>
 </div>
 <div class="as-toast" id="toast" role="status" aria-live="polite"></div>
@@ -500,6 +539,7 @@ html.as-in-shell .as-back { display: none; }
     uploads: [], queue: [], uploading: false, upSeq: 0,
     fixOff: new Map(),         // id -> 没勾的姓名（名单待改里手动取消勾选的；详情重画时保持）
     busy: false, again: false, pollTimer: 0, errStreak: 0, recentAct: 0,
+    tab: "ocr",
   };
   const rowEls = new Map();      // id -> { el, sig }：列表行按「内容签名」增量重画，问题卡展开时别的行刷新动不了它
   const detailSig = new Map();   // id -> 最后一画详情的签名
@@ -676,6 +716,60 @@ html.as-in-shell .as-back { display: none; }
       });
     }
     el("provSave").addEventListener("click", provSave);
+    // 对话大模型那一节的输入记账 / 清除 / 测一下
+    const cbox = el("chatRows");
+    if (cbox) {
+      cbox.addEventListener("input", (e) => {
+        if (e.target.hasAttribute("data-chatkey")) { if (e.target.value) PROV.clear.delete("chat"); return; }
+        if (e.target.hasAttribute("data-chatmodel")) PROV.dirty.add("chat:model");
+        if (e.target.hasAttribute("data-chatbase")) PROV.dirty.add("chat:base");
+      });
+      cbox.addEventListener("click", (e) => {
+        const row = e.target.closest("[data-chatrow]");
+        if (!row) return;
+        if (e.target.closest("[data-chatclear]")) {
+          // 两段式，和识别接口的清除一样：清除 → 确认清除 → 挂起（可撤销）
+          clearTimeout(PROV.confirmT.get("chat") || 0);
+          if (PROV.clear.has("chat")) PROV.clear.delete("chat");
+          else if (PROV.confirm.has("chat")) { PROV.confirm.delete("chat"); PROV.clear.add("chat"); }
+          else { PROV.confirm.add("chat"); PROV.confirmT.set("chat", setTimeout(() => { PROV.confirm.delete("chat"); chatPaint(); }, 5000)); }
+          chatPaint();
+          return;
+        }
+        const t = e.target.closest("[data-chattest]");
+        if (t) chatTest(t);
+      });
+    }
+    // 页签切换：考勤识别 ↔ 对话
+    el("pageTabs").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-tab]");
+      if (!b || b.dataset.tab === S.tab) return;
+      S.tab = b.dataset.tab;
+      $$("#pageTabs button[data-tab]").forEach((x) => {
+        const on = x === b;
+        x.classList.toggle("on", on);
+        x.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      el("chatCard").hidden = S.tab !== "chat";
+      const ocrIds = ["uploadCard", "provRow", "provCard", "filters"];
+      ocrIds.forEach((id) => { const n = el(id); if (n) n.hidden = S.tab === "chat"; });
+      el("list").hidden = S.tab === "chat";
+      if (S.tab === "chat") chatOpen();
+      else tick(true);
+    });
+    // 对话：发送 / 清空 / 回车
+    el("chatSend").addEventListener("click", chatSendMsg);
+    el("chatIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chatSendMsg(); } });
+    el("chatClear").addEventListener("click", async () => {
+      const now = Date.now();
+      if (now - CHATUI.clearArm > 5000) { CHATUI.clearArm = now; el("chatClear").textContent = "确认清空？"; setTimeout(() => { el("chatClear").textContent = "清空对话"; }, 4000); return; }
+      try { await api("/api/ocr/chat/clear", {}); } catch (e2) { toast(e2.message, true); return; }
+      el("chatClear").textContent = "清空对话";
+      el("chatLog").innerHTML = "";
+      CHATUI.loaded = false;
+      chatPaintEmpty();
+      toast("对话已清空", false, 2500);
+    });
     document.addEventListener("visibilitychange", () => { if (!document.hidden && S.cfg) { clearTimeout(S.pollTimer); tick(true); } });
   }
 
@@ -1216,6 +1310,70 @@ html.as-in-shell .as-back { display: none; }
       row.querySelector('[data-role="verify"]').classList.toggle("on", r.verify === p.id);
       row.querySelector('[data-role="none"]').classList.toggle("on", r.primary !== p.id && r.verify !== p.id);
     });
+    chatPaint();
+  }
+  /* ---------- 对话大模型（设置卡里的对话节） ----------
+     和识别接口同一张卡、同一个「保存」按钮；key 的规矩也一样：页面永远不回填、留空不改、清除两段确认。
+     判断开关是独立的一颗：关掉只停「识别存疑时的大模型判断」，对话照常。 */
+  const CHATUI = { ready: false, loaded: false, sending: false, clearArm: 0, err: "" };
+  function chatRowHTML() {
+    return '<div class="as-setrow" data-chatrow>' +
+      '<div class="as-setfields">' +
+        '<label class="as-setfield"><span class="as-setlab">key</span>' +
+          '<input class="as-input" type="password" data-chatkey autocomplete="off" placeholder="填 key"></label>' +
+        '<button type="button" class="as-btn is-sm" data-chatclear hidden>清除</button>' +
+        '<label class="as-setfield"><span class="as-setlab">模型</span>' +
+          '<input class="as-input" data-chatmodel placeholder="模型名，如 GLM-5.3-Flash"></label>' +
+      "</div>" +
+      '<details class="as-setadv"><summary>高级 · 接口地址</summary>' +
+        '<label class="as-setfield is-base"><span class="as-setlab">接口地址</span>' +
+          '<input class="as-input" data-chatbase placeholder="https://…/v1"></label>' +
+      "</details>" +
+      '<div class="as-setline"><label class="as-chatjudge"><input type="checkbox" data-chatjudge> 识别存疑时让大模型先判断一遍（候选排第一、没见过的记号它点头就直接写）</label>' +
+        '<button type="button" class="as-btn is-sm" data-chattest>测一下</button></div>' +
+      '<div class="as-setresult" data-chatresult hidden></div>' +
+      "</div>";
+  }
+  function chatRowEl() { return el("chatRows").querySelector("[data-chatrow]"); }
+  function chatPaint() {
+    const sep = el("chatSep"), box = el("chatRows"), ad = (S.cfg && S.cfg.chat && S.cfg.chat.admin) || null;
+    if (!isAdmin() || !ad) { sep.hidden = true; box.hidden = true; return; }
+    sep.hidden = false; box.hidden = false;
+    if (!box.childElementCount) box.innerHTML = chatRowHTML();
+    const row = chatRowEl();
+    const hint = ad.configured ? "已配置 " + (ad.keyHint || "") + "（留空不改）" : "填 key";
+    const keyIn = row.querySelector("[data-chatkey]");
+    keyIn.placeholder = PROV.clear.has("chat") ? "保存后清除；填了新 key 就不清了" : hint;
+    const clr = row.querySelector("[data-chatclear]");
+    clr.hidden = !(ad.from === "settings" || PROV.clear.has("chat") || PROV.confirm.has("chat"));
+    clr.textContent = PROV.clear.has("chat") ? "撤销清除" : PROV.confirm.has("chat") ? "确认清除" : "清除";
+    const model = row.querySelector("[data-chatmodel]");
+    if (!PROV.dirty.has("chat:model") && model.value !== String(ad.model || "")) model.value = String(ad.model || "");
+    const base = row.querySelector("[data-chatbase]");
+    if (!PROV.dirty.has("chat:base") && base.value !== String(ad.base || "")) base.value = String(ad.base || "");
+    const judge = row.querySelector("[data-chatjudge]");
+    judge.checked = !!ad.judge;
+    const judgeLab = row.querySelector(".as-chatjudge");
+    judgeLab.classList.toggle("is-off", !(ad.configured && ad.judge));
+    judgeLab.title = ad.configured ? "" : "先填好 key 和模型才生效";
+    const stat = el("chatState");
+    if (stat) stat.textContent = ad.configured ? "模型：" + ad.model + (ad.judge ? " · 判断开" : " · 判断关") : "还没配置";
+  }
+  async function chatTest(btn) {
+    const row = chatRowEl();
+    const out = row.querySelector("[data-chatresult]");
+    const show = (msg, isErr) => { out.hidden = false; out.classList.toggle("is-err", Boolean(isErr)); out.textContent = msg; };
+    btn.disabled = true;
+    btn.textContent = "测试中…";
+    show("测试中…", false);
+    try {
+      const r = await api("/api/ocr/test", { provider: "chat" });
+      const it = (r.items || [])[0];
+      if (!it) show("还没填 key", true);
+      else if (it.ok) show("通 · " + (Number(it.ms) / 1000).toFixed(1) + " 秒 · 模型：" + (it.model || ""), false);
+      else show(it.error || "没测通", true);
+    } catch (e) { show(e.message || "没测通", true); }
+    finally { btn.disabled = false; btn.textContent = "测一下"; }
   }
   function provErr(msg) {
     const b = el("provErr");
@@ -1286,7 +1444,23 @@ html.as-in-shell .as-back { display: none; }
     }
     if (PROV.roles && roles.primary !== S.cfg.primary) body.primary = roles.primary;
     if (PROV.roles && roles.verify !== S.cfg.verify) body.verify = roles.verify;
-    if (!Object.keys(body.providers).length && body.primary === undefined && body.verify === undefined) { toast("没有要保存的改动"); return; }
+    // 对话大模型那一节（同一次保存发出去）
+    const crow = chatRowEl();
+    if (crow) {
+      const ch = {};
+      const key = String(crow.querySelector("[data-chatkey]").value || "").trim();
+      if (key) ch.key = key;
+      else if (PROV.clear.has("chat")) ch.key = "__clear__";
+      const model = String(crow.querySelector("[data-chatmodel]").value || "").trim();
+      if (PROV.dirty.has("chat:model") && model) ch.model = model;
+      const base = String(crow.querySelector("[data-chatbase]").value || "").trim();
+      if (PROV.dirty.has("chat:base") && base) ch.base = base;
+      const judge = crow.querySelector("[data-chatjudge]");
+      const ad = (S.cfg.chat && S.cfg.chat.admin) || null;
+      if (ad && judge.checked !== !!ad.judge) ch.judge = judge.checked;
+      if (Object.keys(ch).length) body.chat = ch;
+    }
+    if (!Object.keys(body.providers).length && body.primary === undefined && body.verify === undefined && !body.chat) { toast("没有要保存的改动"); return; }
     const btn = el("provSave");
     PROV.saving = true;
     btn.disabled = true;
@@ -1296,15 +1470,21 @@ html.as-in-shell .as-back { display: none; }
       S.cfg.primary = r.primary;
       S.cfg.verify = r.verify;
       if (r.config) S.cfg.admin = r.config;
+      if (r.chat && S.cfg.chat) S.cfg.chat.admin = r.chat;
       provSyncProviders();
       // key 框清空：保存过的 key 不在页面上留明文（placeholder 随下面的重画更新）
       $$("[data-key]", el("provRows")).forEach((x) => { x.value = ""; });
+      const cKey = el("chatRows").querySelector("[data-chatkey]");
+      if (cKey) cKey.value = "";
+      S.cfg.chat.configured = r.chat ? r.chat.configured : S.cfg.chat.configured;
+      if (r.chat) S.cfg.chat.model = r.chat.model;
       PROV.dirty.clear();
       PROV.clear.clear();
       PROV.confirm.clear();
       PROV.roles = null;
       provPaint();
       paintBanner();
+      paintChatState();
       toast("已保存", false, 3000);
     } catch (e) {
       provErr(e.message || "保存没有成功");
@@ -1332,9 +1512,84 @@ html.as-in-shell .as-back { display: none; }
       S.cfg.primary = b.primary;
       S.cfg.verify = b.verify;
       if (b.admin) S.cfg.admin = b.admin;
+      if (b.chat) S.cfg.chat = b.chat;
       S.cfg.providers = b.providers || S.cfg.providers;
       provPaint();
+      paintChatState();
     } catch (e) { /* 拉不到就照现在的画 */ }
+  }
+
+  /* ---------- 对话页签：历史按人存在服务端（ocr_chat），这里只管画和发 ---------- */
+  function paintChatState() {
+    const st = el("chatState");
+    if (!st) return;
+    const c = (S.cfg && S.cfg.chat) || {};
+    st.textContent = c.configured ? "模型：" + (c.model || "") : "还没配置";
+    const ok = canChat();
+    el("chatIn").disabled = !ok;
+    el("chatSend").disabled = !ok;
+    el("chatIn").placeholder = ok ? "问点什么，比如：这个月考勤统计里「校」是什么意思？回车发送，Shift+回车换行"
+      : isAdmin() ? "先在上面设置卡里把对话大模型配好（地址、模型、key）" : "管理员还没配置对话大模型";
+  }
+  const canChat = () => Boolean(S.cfg && S.cfg.can && S.cfg.can.chat && S.cfg.chat && S.cfg.chat.configured);
+  function chatPaintEmpty() {
+    const log = el("chatLog");
+    if (log.childElementCount) return;
+    const c = (S.cfg && S.cfg.chat) || {};
+    log.innerHTML = '<div class="as-chatmsg is-bot is-hint"><div class="as-chatbubble">' + esc(
+      c.configured
+        ? "你好，我是台账智能助手。考勤记号、统计口径、系统怎么用这些可以直接问；要查具体数字的话，把页面上的数据贴给我更快。"
+        : isAdmin() ? "对话大模型还没配置：在「识别接口」设置卡最下面的「对话大模型」一节里填接口地址、模型和 key，保存后就能聊了。"
+        : "管理员还没配置对话大模型，配好之后这里就能聊。") + "</div></div>";
+  }
+  function chatBubble(role, text, cls) {
+    const div = document.createElement("div");
+    div.className = "as-chatmsg " + (role === "user" ? "is-me" : "is-bot") + (cls ? " " + cls : "");
+    div.innerHTML = '<div class="as-chatbubble"></div>';
+    div.firstChild.textContent = text;
+    el("chatLog").appendChild(div);
+    el("chatLog").scrollTop = el("chatLog").scrollHeight;
+    return div;
+  }
+  async function chatOpen() {
+    paintChatState();
+    if (CHATUI.loaded) return;
+    CHATUI.loaded = true;
+    el("chatLog").innerHTML = "";
+    try {
+      const r = await api("/api/ocr/chat");
+      if (!S.cfg.chat) S.cfg.chat = {};
+      S.cfg.chat.configured = r.configured;
+      S.cfg.chat.model = r.model;
+      (r.items || []).forEach((m) => chatBubble(m.role, m.content));
+      chatPaintEmpty();
+      paintChatState();
+    } catch (e) { CHATUI.loaded = false; el("chatLog").innerHTML = ""; chatPaintEmpty(); }
+  }
+  async function chatSendMsg() {
+    if (CHATUI.sending || !canChat()) return;
+    const box = el("chatIn");
+    const msg = String(box.value || "").trim();
+    if (!msg) return;
+    box.value = "";
+    chatBubble("user", msg);
+    const pend = chatBubble("bot", "…", "is-pending");
+    CHATUI.sending = true;
+    el("chatSend").disabled = true;
+    try {
+      const r = await api("/api/ocr/chat", { message: msg });
+      pend.remove();
+      chatBubble("bot", r.reply || "");
+      if (r.usage && r.usage.out) el("chatState").textContent = "模型：" + (r.model || "") + " · " + (r.ms / 1000).toFixed(1) + " 秒";
+    } catch (e) {
+      pend.remove();
+      chatBubble("bot", e.message || "没有答上来", "is-err");
+      box.value = msg;   // 没发出去的话填回来，改一改再发
+    } finally {
+      CHATUI.sending = false;
+      el("chatSend").disabled = !canChat();
+      box.focus();
+    }
   }
 
   /* ---------- 刷新：进行中 1.5 秒一次，空闲 15 秒，切回前台立刻一次 ---------- */
