@@ -1,13 +1,14 @@
 name: Auto Merge PR
 
-# 独立分支 PR 在 CI（语法检查 + 启动冒烟）通过后自动合并进 main，
-# 并紧接着同步到 Gitee 镜像 + 触发服务器蓝绿零停机自动更新（随时可在 /admin 一键回滚）。
+# 独立分支 PR 在 CI（语法检查 + 启动冒烟）通过后留言等待管理员审核，
+# 管理员批准后合并进 main，随即自动同步 Gitee 镜像 + 触发服务器蓝绿零停机自动更新（随时可在 /admin 一键回滚）。
 # 安全边界（公开仓库必须严格校验）：
 #   1. workflow_run 始终执行 main 上受信任的工作流代码，不受 PR 改动影响；
 #   2. 仅接受本仓库内分支（拒绝任何外部 Fork PR）；
-#   3. 自动合并白名单仅保留仓库所有者 SuiDiFi 本人（CI 通过即自动合并+部署）；
-#      其他协作者（如 along23618）的 PR 一律不自动合并：CI 通过后留在 PR 里，
-#      由管理员审核确认后人工合并，合并进 main 后仍会自动镜像 + 自动部署上线；
+#   3. 2026-12-28 起 main 分支保护要求至少 1 个 approving review：机器人不再自动合并任何 PR
+#      （自动合并白名单置空），所有 PR（含所有者本人的）CI 通过后留言等待管理员审核；
+#      管理员批准后人工合并（所有者本人的 PR 无自批资格，以管理员身份绕过合并），
+#      合并进 main 后仍会自动镜像 + 自动部署上线；
 #   4. GITHUB_TOKEN 无法合并修改 .github/workflows/* 的 PR，涉及工作流的改动仍需仓库管理员人工合并。
 on:
   workflow_run:
@@ -40,7 +41,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          ALLOWED_USERS: "SuiDiFi"
+          ALLOWED_USERS: ""
         run: |
           set -euo pipefail
           echo "merged=false" >> "$GITHUB_OUTPUT"
