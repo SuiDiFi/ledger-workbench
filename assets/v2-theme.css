@@ -10,6 +10,8 @@
    页面自己的布局尺寸（侧栏宽、页头高等）留在各页面里。
    由服务端原样下发（不缓存），改这个文件，所有页面一起变。
 
+   2026-12-27 正式化调整：色板从「青柠 + 亮蓝」收敛为「藏青 + 石板灰」企业配色，圆角收紧、
+   去掉霓虹光晕与漫射彩光，材质保持原有四种玻璃配方不变。令牌名与用法不变，页面无需改动。
    设计令牌、材质配方、控件语汇、仪器化版式与线性图标移植自
    scaffold-master（https://github.com/wbr664393425-lgtm/scaffold-master），MIT 许可：
 
@@ -37,23 +39,23 @@
   color-scheme: light;
 
   /* 字色：四档 + 承载文字的青柠。弱化的三档都保证在浅色面板上不低于 4.5:1（小字可读） */
-  --ink: #101418;
-  --ink-muted: #465054;
-  --ink-soft: #535d61;
-  --ink-faint: #616b6f;
-  --leaf-text: #58a021;
+  --ink: #131c2b;
+  --ink-muted: #3d4959;
+  --ink-soft: #4b5768;
+  --ink-faint: #5a6575;
+  --leaf-text: #2e7d54;
 
   /* 语义色：蓝 = 选择 / 主操作，青柠 = 能力与状态，红 = 警示，琥珀 / 紫 = 提醒与类别 */
-  --blue: #236de9;
-  --blue-hover: #1d61d5;
-  --blue-text: #1b5fd0;   /* 当文字用的蓝：小字压在浅蓝底（选中态胶囊、角色标签）上也要够 4.5:1；--blue 只用于底色与图标 */
-  --blue-soft: rgba(35, 109, 233, .1);
+  --blue: #1e56a0;
+  --blue-hover: #174680;
+  --blue-text: #164c94;   /* 当文字用的蓝：小字压在浅蓝底（选中态胶囊、角色标签）上也要够 4.5:1；--blue 只用于底色与图标 */
+  --blue-soft: rgba(30, 86, 160, .1);
   --on-blue: #fff;   /* 压在蓝色实心块上的字色 */
-  --lime: #82dd2d;
-  --lime-soft: rgba(130, 221, 45, .14);
-  --red: #ff5a50;
-  --red-text: #cf3830;
-  --red-soft: rgba(255, 90, 80, .11);
+  --lime: #56749a;
+  --lime-soft: rgba(86, 116, 154, .14);
+  --red: #d6493f;
+  --red-text: #bd3d33;
+  --red-soft: rgba(214, 73, 63, .11);
   --amber-text: #94550a;
   --amber-soft: rgba(214, 138, 20, .13);
   --violet-text: #6a3fd8;
@@ -61,11 +63,11 @@
   --focus: rgba(35, 109, 233, .8);
 
   /* 圆角：4px 一档的 5 级（胶囊 999px） */
-  --r-xs: 8px;
-  --r-sm: 12px;
-  --r-md: 16px;
-  --r-lg: 20px;
-  --r-xl: 24px;
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 16px;
 
   /* 描边 */
   --shade: 46, 58, 62;
@@ -78,16 +80,16 @@
   --e1: 0 1px 2px rgba(var(--shade), .05), 0 5px 14px rgba(var(--shade), .04);
   --e2: 0 1px 3px rgba(var(--shade), .06), 0 12px 30px rgba(var(--shade), .055);
   --e3: 0 2px 6px rgba(var(--shade), .07), 0 22px 50px rgba(var(--shade), .08);
-  --e-accent: 0 1px 2px rgba(20, 66, 148, .28), 0 8px 18px rgba(35, 109, 233, .24);
-  --e-accent-hover: 0 1px 2px rgba(20, 66, 148, .32), 0 12px 24px rgba(35, 109, 233, .3);
+  --e-accent: 0 1px 2px rgba(13, 40, 80, .24), 0 8px 18px rgba(30, 86, 160, .18);
+  --e-accent-hover: 0 1px 2px rgba(13, 40, 80, .28), 0 12px 24px rgba(30, 86, 160, .22);
   --e-danger: 0 1px 2px rgba(150, 40, 34, .26), 0 8px 18px rgba(255, 90, 80, .24);
   --edge: inset 0 1px 0 rgba(255, 255, 255, .92);
   --edge-strong: inset 0 1px 0 rgba(255, 255, 255, .98);
 
   /* 场景面：舞台、外框、画布与四种玻璃配方的底色 */
-  --stage: #dfe3e2;
-  --frame: #17191d;
-  --canvas: #f6f8f7;
+  --stage: #e3e6ea;
+  --frame: #10161f;
+  --canvas: #f4f6f9;
   --rail-bg: rgba(250, 251, 250, .92);
   --pill-bg: linear-gradient(145deg, rgba(255, 255, 255, .93), rgba(246, 251, 249, .62));
   --pill-inset: inset 0 -1px 0 rgba(105, 122, 128, .08);
@@ -95,13 +97,13 @@
   --float-inset: inset 0 0 0 1px rgba(120, 132, 135, .13), inset 0 1px 0 rgba(255, 255, 255, .72);
   --surface: linear-gradient(145deg, rgba(255, 255, 255, .97), rgba(249, 252, 251, .93));
   --surface-solid: #fbfcfc;
-  --groove-bg: rgba(225, 231, 229, .5);
+  --groove-bg: rgba(226, 231, 237, .5);
   --groove-inset: inset 0 1px 0 rgba(255, 255, 255, .46);
   --input-bg: rgba(255, 255, 255, .78);
   --hover-bg: rgba(var(--shade), .045);
   --press-bg: rgba(var(--shade), .075);
   --overlay: rgba(16, 20, 24, .3);
-  --dark-surface: #131619;
+  --dark-surface: #1b2531;
 
   /* 字体：界面字体、等宽读数、显示级数字 */
   --font-sans: "SF Pro Display", "SF Pro Text", "PingFang SC", -apple-system, BlinkMacSystemFont, "Noto Sans SC", "Microsoft YaHei", sans-serif;
@@ -131,13 +133,13 @@
   --cat-5-bg: #d8f0dc; --cat-5-ink: #2d7140;
 
   /* 环境光：画布上两团极淡的静态漫射光 */
-  --ambient-a: rgba(130, 221, 45, .07);
-  --ambient-b: rgba(35, 109, 233, .055);
+  --ambient-a: rgba(30, 86, 160, .05);
+  --ambient-b: rgba(30, 86, 160, .04);
 
   /* 关系图（登录画布的神经网络层） */
   --thread: rgba(var(--shade), .2);
-  --graph-accent: 35, 109, 233;
-  --graph-lime: 110, 190, 36;
+  --graph-accent: 30, 86, 160;
+  --graph-lime: 86, 116, 154;
 
   /* 缓动 */
   --ease-premium: cubic-bezier(.16, 1, .3, 1);
@@ -150,25 +152,25 @@
 @media screen {
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink: #eef2f1;
-  --ink-muted: #b0babd;
-  --ink-soft: #8d979a;
-  --ink-faint: #859094;
-  --leaf-text: #9be35a;
+  --ink: #e8edf3;
+  --ink-muted: #a9b4c2;
+  --ink-soft: #8c98a8;
+  --ink-faint: #83909f;
+  --leaf-text: #82c8a0;
 
-  --blue: #4c8dff;
-  --blue-hover: #3d7ff2;
-  --blue-text: #7dabff;
-  --blue-soft: rgba(76, 141, 255, .16);
+  --blue: #5b8fdd;
+  --blue-hover: #4f82d0;
+  --blue-text: #9dbcec;
+  --blue-soft: rgba(91, 143, 221, .16);
   --on-blue: #0a1626;   /* 深色下蓝色更亮，换成深字才有 5.7:1 */
-  --lime-soft: rgba(130, 221, 45, .16);
-  --red-text: #ff7a71;
-  --red-soft: rgba(255, 90, 80, .16);
+  --lime-soft: rgba(122, 148, 178, .16);
+  --red-text: #ef8a80;
+  --red-soft: rgba(239, 110, 100, .16);
   --amber-text: #f0b45a;
   --amber-soft: rgba(240, 170, 70, .16);
   --violet-text: #bda6ff;
   --violet-soft: rgba(160, 125, 255, .18);
-  --focus: rgba(76, 141, 255, .85);
+  --focus: rgba(91, 143, 221, .85);
 
   --shade: 0, 0, 0;
   --line: rgba(255, 255, 255, .07);
@@ -179,15 +181,15 @@
   --e1: 0 1px 2px rgba(0, 0, 0, .3), 0 5px 14px rgba(0, 0, 0, .2);
   --e2: 0 1px 3px rgba(0, 0, 0, .32), 0 12px 30px rgba(0, 0, 0, .28);
   --e3: 0 2px 6px rgba(0, 0, 0, .36), 0 22px 50px rgba(0, 0, 0, .42);
-  --e-accent: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 18px rgba(76, 141, 255, .26);
-  --e-accent-hover: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 24px rgba(76, 141, 255, .34);
+  --e-accent: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 18px rgba(91, 143, 221, .22);
+  --e-accent-hover: 0 1px 2px rgba(0, 0, 0, .4), 0 12px 24px rgba(91, 143, 221, .3);
   --e-danger: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 18px rgba(255, 90, 80, .26);
   --edge: inset 0 1px 0 rgba(255, 255, 255, .06);
   --edge-strong: inset 0 1px 0 rgba(255, 255, 255, .09);
 
-  --stage: #090b0c;
+  --stage: #0a0d11;
   --frame: #000;
-  --canvas: #121517;
+  --canvas: #12161b;
   --rail-bg: rgba(22, 26, 28, .94);
   --pill-bg: linear-gradient(145deg, rgba(255, 255, 255, .11), rgba(255, 255, 255, .05));
   --pill-inset: inset 0 -1px 0 rgba(0, 0, 0, .2);
@@ -213,12 +215,12 @@
   --cat-4-bg: rgba(236, 120, 140, .16); --cat-4-ink: #f2a3b1;
   --cat-5-bg: rgba(110, 200, 130, .15); --cat-5-ink: #94dca6;
 
-  --ambient-a: rgba(130, 221, 45, .05);
-  --ambient-b: rgba(76, 141, 255, .07);
+  --ambient-a: rgba(91, 143, 221, .05);
+  --ambient-b: rgba(91, 143, 221, .07);
 
   --thread: rgba(255, 255, 255, .16);
-  --graph-accent: 110, 160, 255;
-  --graph-lime: 155, 227, 90;
+  --graph-accent: 120, 165, 225;
+  --graph-lime: 130, 160, 195;
 }
 }
 
@@ -259,13 +261,13 @@
 .m-glow { --px: 50%; --py: 50%; position: relative; isolation: isolate; }
 .m-glow > .glow-layer {
   position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; opacity: 0;
-  background: radial-gradient(circle 120px at var(--px) var(--py), rgba(255, 255, 255, .9), rgba(130, 221, 45, .08) 42%, transparent 72%);
+  background: radial-gradient(circle 120px at var(--px) var(--py), rgba(255, 255, 255, .9), rgba(30, 86, 160, .07) 42%, transparent 72%);
   mix-blend-mode: screen;
   transition: opacity .28s ease;
 }
 @media screen {
 :root[data-theme="dark"] .m-glow > .glow-layer {
-  background: radial-gradient(circle 120px at var(--px) var(--py), rgba(255, 255, 255, .07), rgba(130, 221, 45, .05) 42%, transparent 72%);
+  background: radial-gradient(circle 120px at var(--px) var(--py), rgba(255, 255, 255, .07), rgba(120, 165, 225, .06) 42%, transparent 72%);
   mix-blend-mode: normal;
 }
 }
@@ -300,26 +302,26 @@
   display: grid;
   grid-template-columns: var(--rail-w) minmax(0, 1fr);
   overflow: clip;
-  border: 10px solid var(--frame);
-  border-radius: 38px;
+  border: 1px solid rgba(16, 22, 31, .22);
+  border-radius: 14px;
   /* 画布：两团静态漫射光，不参与动画 */
   background:
     radial-gradient(55% 45% at 92% 0%, var(--ambient-a), transparent 70%),
     radial-gradient(45% 40% at 20% 100%, var(--ambient-b), transparent 70%),
     var(--canvas);
-  box-shadow: 0 24px 70px rgba(17, 23, 27, .24), 0 3px 12px rgba(17, 23, 27, .16);
+  box-shadow: 0 16px 48px rgba(15, 23, 42, .16), 0 2px 8px rgba(15, 23, 42, .1);
 }
 .app-frame.is-collapsed { --rail-w: 76px; }
 
 /* 导航轨 */
-.rail { position: relative; z-index: 5; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line-strong); border-radius: 28px 0 0 28px; }
+.rail { position: relative; z-index: 5; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line-strong); border-radius: 10px 0 0 10px; }
 .rail-brand { display: flex; align-items: center; gap: 11px; height: var(--topbar-h); padding: 0 18px; flex: none; }
 .brand-mark {
   display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--r-sm); flex: none;
   color: #fff; background: var(--dark-surface);
   box-shadow: 0 1px 3px rgba(14, 18, 20, .16), 0 6px 16px rgba(14, 18, 20, .16), inset 0 1px 0 rgba(255, 255, 255, .12);
 }
-.brand-mark .brand-dot { width: 9px; height: 9px; border-radius: 999px; background: var(--lime); box-shadow: 0 0 0 4px rgba(130, 221, 45, .2), 0 0 12px rgba(130, 221, 45, .6); }
+.brand-mark .brand-dot { width: 9px; height: 9px; border-radius: 999px; background: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
 .brand-text { min-width: 0; }
 .brand-name { font-size: 15px; font-weight: 720; letter-spacing: -.02em; white-space: nowrap; }
 .brand-sub { font-size: 12px; letter-spacing: .04em; color: var(--ink-soft); white-space: nowrap; }
@@ -548,8 +550,8 @@ html.ph-in-shell .ph-txt{display:none}
 }
 .ph-views button:hover{color:var(--ink,#101418)}
 .ph-views button.on{color:var(--ink,#101418);font-weight:680}
-.ph-views button.on .ic svg{color:var(--blue,#236de9)}
-.ph-views button.on::after{background:var(--blue,#236de9)}
+.ph-views button.on .ic svg{color:var(--blue,#1e56a0)}
+.ph-views button.on::after{background:var(--blue,#1e56a0)}
 .ph-meta{flex:none;margin-left:auto;padding-left:12px;font-size:12px;color:var(--ink-faint,#8898aa);white-space:nowrap}
 /* 工作台里业务页可用宽度 ≈ 窗口 − 268：视图多到要横向滚时，右侧摘要跟着滚会被裁掉，干脆藏掉 */
 @media(max-width:1180px){.ph-meta{display:none}}
