@@ -1069,10 +1069,10 @@ function moveShift(date, from, to, keep, qtyOnly){
     if(!recFilled(src)) return;
     if(qtyOnly && !hasQty) return;   /* 只搬产量模式：没产量的行不动 */
     const cands=(M[to+'|'+t.mid+'|'+(t.pt||'')]||[]).filter(j=>j!==i);
-    if(cands.length!==1){ skipped++; skipList.push(t.mid+'(目标班无唯一对应机台)'); return; }
+    if(cands.length!==1){ skipped++; skipList.push(midLabel(t.mid)+'(目标班无唯一对应机台)'); return; }
     const tk=date+'|'+cands[0];
     const dst=DB.recs[tk]||{};
-    if(qtyOnly ? num(dst.q)>0 : recFilled(dst)){ skipped++; skipList.push(t.mid+'(目标班已填)'); return; }
+    if(qtyOnly ? num(dst.q)>0 : recFilled(dst)){ skipped++; skipList.push(midLabel(t.mid)+'(目标班已填)'); return; }
     if(qtyOnly){
       if(!DB.recs[tk]) DB.recs[tk]={o:'',s:null,r:'',d:null,a1:'',a2:'',a3:''};
       DB.recs[tk].q=src.q;
@@ -1629,6 +1629,12 @@ function entryKpi(dc,sh){
   ]);
 }
 
+/* ---------- 机台号显示名 ----------
+   C105 现场叫「零度带束」：界面上所有出现机台号的地方（今日填报、每日公布、月度汇总、
+   报废数据明细、公布文本、明细 CSV、按机台汇总 CSV、搬班提示、姓名替换弹窗）都显示
+   「零度带束」。纯显示层：内部键与匹配（模板行、抽查机台、搬班对照、产量同步、
+   出勤名单调取）仍用 C105，数据结构零变化。 */
+function midLabel(m){ return m==='C105' ? '零度带束' : String(m==null?'':m); }
 function entryBody(rows,dc,sh){
   let html='', lastPj=null, lastGk=null, rn=0;
   const GRP = grpMap();
@@ -1654,7 +1660,7 @@ function entryBody(rows,dc,sh){
     if(t.rt==='机台') rn++;
     html+=`<tr data-i="${i}" class="${cls}">
       <td class="rn">${t.rt==='机台'? rn : ''}</td>
-      <td class="idc">${esc(t.mid)}</td>
+      <td class="idc">${esc(midLabel(t.mid))}</td>
       <td class="mini" style="color:var(--ink-muted)">${esc(t.pt)}</td>
       <td class="c mini">${isEditor
         ? `<select class="cell" data-i="${i}" data-f="gp" style="width:40px;text-align:center">${['A','B','C'].map(g=>`<option ${(r.gp||t.gp)===g?'selected':''}>${g}</option>`).join('')}</select>`
@@ -1847,7 +1853,7 @@ async function nmOpenPicker(el){
   if(!raw) return;
   const pop=document.createElement('div');
   pop.className='nm-pop'; pop.id='nmPickPop';
-  const rowTitle=(t.rt==='机台'?t.mid:(t.rt==='组长'?'组长·'+t.pt:t.rt||''))+(t.pt&&t.rt==='机台'?' · '+t.pt:'');
+  const rowTitle=(t.rt==='机台'?midLabel(t.mid):(t.rt==='组长'?'组长·'+t.pt:t.rt||''))+(t.pt&&t.rt==='机台'?' · '+t.pt:'');
   pop.innerHTML=`<div class="nm-pop-h">
       <b>「${esc(raw)}」替换候选</b>
       <span class="muted mini">${esc(rowTitle)}</span>
@@ -2564,7 +2570,7 @@ function renderMonth(){
       <th style="width:64px">填报天</th><th style="width:60px">超标天</th><th style="width:80px">合计</th>
     </tr></thead><tbody>
     ${ms.map(m=>`<tr class="${m.bad>m.good?'rowbad':''}">
-      <td class="idc">${esc(m.mid)}</td><td class="mini" style="color:var(--ink-muted)">${esc(m.pt)}</td>
+      <td class="idc">${esc(midLabel(m.mid))}</td><td class="mini" style="color:var(--ink-muted)">${esc(m.pt)}</td>
       <td class="c mini">${esc(m.gp||'')}</td>
       <td class="r n">${nf(m.si)}</td><td class="r n">${nf(m.sq,2)}</td>
       <td class="r n ${m.sq>m.si?'neg':'pos'}">${m.si?money(round2(m.sq-m.si)):'—'}</td>
@@ -2745,7 +2751,7 @@ function renderPerson(){
         <th style="width:56px">脱节指标</th><th style="width:64px">实际脱节</th><th style="width:66px">报废奖惩</th><th style="width:66px">脱节奖惩</th>
       </tr></thead><tbody>
       ${rows.length?rows.map(r=>`<tr>
-        <td>${dmdd(r.d)}</td><td class="c">${r.sh}</td><td class="idc">${esc(r.mid)}</td><td class="mini" style="color:var(--ink-muted)">${esc(r.pt)}</td>
+        <td>${dmdd(r.d)}</td><td class="c">${r.sh}</td><td class="idc">${esc(midLabel(r.mid))}</td><td class="mini" style="color:var(--ink-muted)">${esc(r.pt)}</td>
         <td class="c mini">${r.role}</td>
         <td class="r n">${r.si==null?'—':nf(r.si)}</td><td class="r n">${r.sq==null?'—':nf(r.sq,2)}</td>
         <td class="mini" style="color:var(--ink-muted)">${esc(r.rs)}</td>
@@ -2986,7 +2992,7 @@ function bbText(mode){
           return;
         }
         if(r.c.sa==null && r.c.da==null && !rec.o) return;
-        const parts=[`${t.mid} ${rec.o||''}`.trim()];
+        const parts=[`${midLabel(t.mid)} ${rec.o||''}`.trim()];
         const rsn=rec.r||t.r||'';
         parts.push(`报废 ${rec.s==null?'—':nf(rec.s,2)}/${t.si==null?'—':nf(t.si,0)}kg${rsn?'（'+rsn+'）':''} ${c.sa==null?'':money(c.sa)}`.replace(/\s{2,}/g,' ').trim());
         if(t.di!=null) parts.push(`脱节 ${rec.d==null?'—':nf(rec.d,2)}/${nf(t.di,0)}分 ${c.da==null?'':money(c.da)}`);
@@ -3013,7 +3019,7 @@ function detailRows(dates){
       if(t.rt==='机台' && c.sa==null && c.da==null && !rec.o && !rec.a1) return;
       const subs=[rec.a1,rec.a2,rec.a3].filter(Boolean);
       const nSub=c.nSub!=null?c.nSub:subs.length;   /* 副手按人算：一格两人的算两个（汇总行没有 nSub，按格数） */
-      out.push([d,t.sh,t.pj,t.pt,t.gp,t.mid,t.rt,rec.o||'',rec.q==null?'':rec.q,
+      out.push([d,t.sh,t.pj,t.pt,t.gp,midLabel(t.mid),t.rt,rec.o||'',rec.q==null?'':rec.q,
         t.rt==='机台'?(t.si==null?'':t.si):(r.si==null?'':r.si),
         t.rt==='机台'?(rec.s==null?'':rec.s):(r.sq==null?'':r.sq),
         c.sStat||'', (t.rt==='机台'?(rec.r||t.r||''):''), c.sa==null?'':c.sa,
@@ -4616,7 +4622,7 @@ document.addEventListener('click', e=>{
   else if(act==='machCsv'){
     const ms=machMonth(monthDays(DB.month));
     dlCsv(`按机台月度汇总_${DB.month}.csv`,[['机台','制品','班组','报废指标','实际报废','报废奖惩','脱节指标','实际脱节','脱节奖惩','填报天数','超标天数','合计']]
-      .concat(ms.map(m=>[m.mid,m.pt,m.gp,m.si,round2(m.sq),m.sa,m.di,round2(m.dq),m.da,m.days,m.bad,m.t])));
+      .concat(ms.map(m=>[midLabel(m.mid),m.pt,m.gp,m.si,round2(m.sq),m.sa,m.di,round2(m.dq),m.da,m.days,m.bad,m.t])));
   }
   /* ---------- 报废数据模块 ---------- */
   else if(act==='stab'){ UI.sv=el.dataset.sv; renderScrap(); }
