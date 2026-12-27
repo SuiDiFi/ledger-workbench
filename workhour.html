@@ -315,7 +315,7 @@ const FIXED_MACHINES={};   // 意见 #16：机台名称对照表以外也要固�
    之前（意见 #15 第二步）是压出这道工序整个辅助行标红 —— 现在收窄到只标「物流」这个岗位的岗位名和姓名 */
 const AUX_RED=['物流'];
 const ROLE_ORDER=['主手','供料','卷曲'];
-const MG_ROLES=[['担当',2],['值班长',1]];   // 每日出勤名单的管理岗（意见 #7）：[岗位, 默认定员]；怎么计工时见 mgDay / mgAgg
+const MG_ROLES=[['担当',2],['值班长',2]];   // 每日出勤名单的管理岗（意见 #7）：[岗位, 默认定员]；怎么计工时见 mgDay / mgAgg（意见 #34：值班长白夜班各 1 人，定员 2）
 /* 管理岗计工时（用户 2026-12-10：「管理岗真计工时」）。名单按天录、不分班次，所以算成「标准工时核对」里单独的一行「管理岗 · 全天」：
    每人每天按一个班次的时长（= 白班时长）；某天的定员 = 这天录了名单的岗位的定员之和（只录了担当就算担当的定员，没录的岗位不算，免得把「没录」算成节余）；
    只算录了名单的日子（没录的日子实际、标准、节余都不算）；区间里一天都没录就不列这一行。
@@ -1500,6 +1500,7 @@ function dayView(){
    口径：定岗 = 当天各工序班次已填定员之和（没填的不计入，在说明里单独提醒）；实际出勤 = 当天名单人数（学徒计入，说明里注明几人）；
    管理岗（担当 / 值班长）是另行汇报的岗位，不进这里的定岗和实际；受顶部工序 / 班次筛选影响。 */
 // 区间里每天 · 每个班次的定岗 / 实际加总：days[日期][班次] = {post, act, appr, combos:{工序|班次:{p,n,q,hasQ,appr}}, noQ:[没填定员的工序]}
+// 区间里每天 · 每个班次的定岗 / 实际加总：days[日期][班次] = {post, act, appr, combos:{工序|班次:{p,n,q,hasQ,appr,roles:{岗位:人数}}}, noQ:[没填定员的工序]}
 function shiftDayAgg(from,to){
   const days={};
   for(const r of M.records){
@@ -1511,27 +1512,34 @@ function shiftDayAgg(from,to){
     const k=qkey(r.p,r.s);
     let c=sh.combos[k];
     if(!c){   // 定岗按工序班次加一次（不能按人头加，否则人数越多定岗越大）
-      c=sh.combos[k]={p:r.p,n:0,q:quotaNum(k),hasQ:quotaHas(k),appr:0};
+      c=sh.combos[k]={p:r.p,n:0,q:quotaNum(k),hasQ:quotaHas(k),appr:0,roles:{}};
       if(c.hasQ)sh.post+=c.q;
     }
-    c.n++;if(APPR.includes(r.r)){c.appr++;sh.appr++}
+    c.n++;c.roles[r.r]=(c.roles[r.r]||0)+1;   // 岗位计数：说明要把多出/少掉的人备注到岗位（意见 #32）
+    if(APPR.includes(r.r)){c.appr++;sh.appr++}
     sh.act++;
     if(!c.hasQ)sh.noQ[r.p]=(sh.noQ[r.p]||0)+1;
   }
   return days;
 }
-// 一个班次一行的数字与文字：diff = 实际 − 定岗；说明 = 定员待填提醒 + 多的 / 少的工序逐个列出（学徒注明）
+// 一个班次一行的数字与文字：diff = 实际 − 定岗；说明 = 定员待填提醒 + 多的 / 少的工序逐个列出（备注到岗位、学徒注明；意见 #32）
 function shiftSum(sh){
   if(!sh)return null;
   const diff=sh.act-sh.post,items=[];
   for(const p of Object.keys(sh.noQ))items.push(esc(p)+' 定员待填（实际'+sh.noQ[p]+'人）');
   const ks=Object.keys(sh.combos).sort(comboCmp);
+  const roleTxt=c=>{
+    const rs=Object.keys(c.roles||{}).sort((a,b)=>c.roles[b]-c.roles[a]||a.localeCompare(b,'zh'));
+    if(!rs.length)return '';
+    const s=rs.map(r=>r+' '+c.roles[r]).join('、');
+    return '（'+s+'）';
+  };
   for(const k of ks){
     const c=sh.combos[k];
     if(!c.hasQ)continue;
     const d=c.n-c.q;
-    if(d>0)items.push(esc(c.p)+' 多'+d+'人'+(c.appr?'，其中学徒'+c.appr+'人':''));
-    else if(d<0)items.push(esc(c.p)+' 少'+(-d)+'人'+(c.appr?'，其中学徒'+c.appr+'人':''));
+    if(d>0)items.push(esc(c.p)+' 多'+d+'人'+roleTxt(c)+(c.appr?'，其中学徒'+c.appr+'人':''));
+    else if(d<0)items.push(esc(c.p)+' 少'+(-d)+'人'+roleTxt(c)+(c.appr?'，其中学徒'+c.appr+'人':''));
   }
   return {post:sh.post,act:sh.act,appr:sh.appr,diff,text:items.join('；'),noQN:Object.keys(sh.noQ).length};
 }
@@ -1571,6 +1579,8 @@ function renderPostsum(){
     h+='<tr><td colspan="5" style="white-space:normal;text-align:left;background:var(--amber-soft)"><b>说明：</b>'+(all.text.length?all.text.join('；'):'各工序班次定岗与实际出勤一致')+'</td></tr>';
     h+='</tbody></table></div>';
   }
+  // 对比三块（意见 #32）：班次对比（白班 vs 夜班）→ 日对比（对前一天）→ 周对比（本周 vs 上周）；月对比等数据攒够再加
+  h+=psCompareBlocks(date,from,to);
   // 月度每日趋势：当前范围内每天单独一行（有名单的天才列）；上面带一个每天两根小柱的趋势图
   const mdays=shiftDayAgg(from,to),dates=[];
   for(let d=from;d<=to;d=addDays(d,1))if(mdays[d]&&Object.keys(mdays[d]).length)dates.push(d);
@@ -1598,6 +1608,95 @@ function psMatchRaw(z){
   if(!z)return '';
   const m=z.diff>0?'<span class="over">超出'+z.diff+'人</span>':z.diff<0?'<span class="save">不够'+(-z.diff)+'人</span>':'<span class="save">符合</span>';
   return m+(z.noQN?'<div class="sub muted">'+z.noQN+' 个工序定员待填</div>':'');
+}
+/* ---------- 对比三块（意见 #32，2026-12-27）----------
+   领导原话：「做出班与班次的对比，日对比，周对比。，后续数据全了要加月对比」。
+   口径都跟当日汇总一致（定岗=已填定员之和、实际=名单人数、管理岗不进、服从顶部筛选——都是 shiftDayAgg 出来的数）。
+   月对比先不做：数据攒够再加（函数分开写，到时候照 psWeekStat 的样子加一个 psMonthStat 就行）。 */
+// 一天的合计：{post,act,diff}（没有名单返回 null）
+function psDayTotals(day){
+  if(!day||!Object.keys(day).length)return null;
+  let post=0,act=0;
+  for(const s of Object.keys(day)){const z=shiftSum(day[s]);post+=z.post;act+=z.act}
+  return {post,act,diff:act-post};
+}
+// 班次对比：白班 / 夜班 各自 定岗 / 实际 / 差异 + 一句结论
+function psShiftCompareHtml(day,date){
+  const z1=shiftSum(day['白班']),z2=shiftSum(day['夜班']);
+  if(!z1&&!z2)return '';
+  const row=(name,z)=>{
+    if(!z)return '<tr><td>'+name+'</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td><td class="muted">没有名单</td></tr>';
+    return '<tr><td>'+name+'</td><td>'+z.post+'</td><td>'+z.act+'</td>'+psDiffTd(z.diff)+'<td>'+psMatchRaw(z)+'</td></tr>';
+  };
+  const concl=z1&&z2
+    ?(z1.diff===z2.diff?'白班、夜班差异相同（'+psDiffWord(z1.diff)+'）':'白班'+psDiffWord(z1.diff)+' · 夜班'+psDiffWord(z2.diff)+'，全天合计'+psDiffWord(z1.diff+z2.diff))
+    :(z1?'只有白班有名单，'+psDiffWord(z1.diff):'只有夜班有名单，'+psDiffWord(z2.diff));
+  return '<div class="sec">班次对比 · '+esc(date)+'<span class="meta">白班对夜班：各自的实际出勤 − 定岗</span></div>'
+    +'<div class="wrap"><table class="exp"><thead><tr><th>班次</th><th>定岗（人）</th><th>实际（人）</th><th>差异</th><th>是否符合</th></tr></thead><tbody>'
+    +row('白班',z1)+row('夜班',z2)
+    +'<tr style="font-weight:700"><td>对比结论</td><td colspan="4" style="text-align:left">'+concl+'</td></tr>'
+    +'</tbody></table></div>';
+}
+function psDiffWord(d){return d>0?'超出'+d+'人':d<0?'不够'+(-d)+'人':'±0'}
+// 日对比：今天 vs 前一天（前一天没名单有提示）；列各自全天差异 + 变化量
+function psDayCompareHtml(date){
+  const prev=addDays(date,-1);
+  const a=psDayTotals(shiftDayAgg(date,date)[date]),b=psDayTotals(shiftDayAgg(prev,prev)[prev]);
+  if(!a&&!b)return '';
+  let body,concl;
+  if(a&&b){
+    const dDiff=a.diff-b.diff;
+    body='<tr><td>'+esc(prev)+' '+weekday(prev)+'</td>'+psDiffTd(b.diff)+'</tr>'
+        +'<tr><td>'+esc(date)+' '+weekday(date)+'</td>'+psDiffTd(a.diff)+'</tr>';
+    concl='比前一天'+(dDiff>0?'多超出'+dDiff+'人':dDiff<0?'少超出'+(-dDiff)+'人（更接近定岗）':'差异一样');
+  }else if(a){
+    body='<tr><td>'+esc(prev)+' '+weekday(prev)+'</td><td class="muted">—</td></tr><tr><td>'+esc(date)+' '+weekday(date)+'</td>'+psDiffTd(a.diff)+'</tr>';
+    concl='前一天没有名单，没得比';
+  }else{
+    body='<tr><td>'+esc(prev)+' '+weekday(prev)+'</td>'+psDiffTd(b.diff)+'</tr><tr><td>'+esc(date)+' '+weekday(date)+'</td><td class="muted">—</td></tr>';
+    concl='这一天没有名单';
+  }
+  return '<div class="sec">日对比 · 对前一天<span class="meta">两天的全天差异（实际 − 定岗）</span></div>'
+    +'<div class="wrap"><table class="exp"><thead><tr><th>日期</th><th>全天差异</th></tr></thead><tbody>'+body
+    +'<tr style="font-weight:700"><td>对比结论</td><td style="text-align:left">'+concl+'</td></tr>'
+    +'</tbody></table></div>';
+}
+// 周对比：本周（date 所在周一~周日）vs 上周，各统计有名单天数 / 定岗 / 实际 / 差异
+function psWeekStat(fromD,toD){
+  let days=0,post=0,act=0;
+  for(let d=fromD;d<=toD;d=addDays(d,1)){
+    const t=psDayTotals(shiftDayAgg(d,d)[d]);
+    if(t){days++;post+=t.post;act+=t.act}
+  }
+  return days?{days,post,act,diff:act-post}:null;
+}
+function psWeekCompareHtml(date){
+  const ws=monday(date),we=addDays(ws,6),ps=addDays(ws,-7),pe=addDays(ws,-1);
+  const cur=psWeekStat(ws,we),prev=psWeekStat(ps,pe);
+  if(!cur&&!prev)return '';
+  const row=(label,x)=>{
+    if(!x)return '<tr><td>'+label+'</td><td class="muted">没有名单</td><td class="muted">—</td><td class="muted">—</td><td class="muted">—</td></tr>';
+    return '<tr><td>'+label+'<span class="muted">（'+x.days+' 天有名单）</span></td><td>'+x.post+'</td><td>'+x.act+'</td>'+psDiffTd(x.diff)+'</tr>';
+  };
+  let concl;
+  if(cur&&prev){
+    const dd=cur.diff-prev.diff;
+    concl='比上周'+(dd>0?'多超出'+dd+'人':dd<0?'少超出'+(-dd)+'人':'差异一样')+'（上周'+psDiffWord(prev.diff)+' → 本周'+psDiffWord(cur.diff)+'）';
+  }else if(cur)concl='上周没有名单，没得比（本周'+psDiffWord(cur.diff)+'）';
+  else concl='本周还没有名单（上周'+psDiffWord(prev.diff)+'）';
+  return '<div class="sec">周对比 · 本周对上周<span class="meta">'+ps+' ~ '+pe+'（上周） 对 '+ws+' ~ '+we+'（本周），整周合计</span></div>'
+    +'<div class="wrap"><table class="exp"><thead><tr><th>周</th><th>定岗合计（人）</th><th>实际合计（人）</th><th>差异</th></tr></thead><tbody>'
+    +row('上周 '+md(ps)+' ~ '+md(pe),prev)+row('本周 '+md(ws)+' ~ '+md(we),cur)
+    +'<tr style="font-weight:700"><td>对比结论</td><td colspan="3" style="text-align:left">'+concl+'</td></tr>'
+    +'</tbody></table></div>';
+}
+function psCompareBlocks(date,from,to){
+  let h='';
+  const dayAgg=shiftDayAgg(date,date),day0=dayAgg[date]||{};
+  h+=psShiftCompareHtml(day0,date);
+  h+=psDayCompareHtml(date);
+  h+=psWeekCompareHtml(date);
+  return h;
 }
 // 每日差异小柱图：每天两根（早班 / 夜班的实际 − 定岗），超出朝上、不够朝下、0 是灰点
 function shiftTrendSvg(dates,mdays){
