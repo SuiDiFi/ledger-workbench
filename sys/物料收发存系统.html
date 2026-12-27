@@ -6377,23 +6377,27 @@ function ledSoft(){
   const first=body.querySelector('input.cell-film[data-ff]');
   if(!first) return;
   const LK0=ledOf(first.dataset.mod||'film');
-  const t={}; const labels={};
+  const t={j:0}; const labels={};   /* j 先垫 0：fabric 等有卷列的品种 KPI 要显示卷数（意见#37）；没有 j 列的 LK0 也不会受影响（t.j 保持 0 不显示） */
   LK0.cols.forEach(c=>{ t[c.f]=0; labels[c.f]=c.l; });
   let ta=0, filled=0, total=0;
   body.querySelectorAll('tr[data-code]').forEach(tr=>{
     total++;
     const inp=tr.querySelector('input.cell-film[data-ff]');
     const LK=ledOf((inp&&inp.dataset.mod)||first.dataset.mod||'film');
-    LK.cols.forEach(c=>{ if(!(c.f in t)) t[c.f]=0; labels[c.f]=c.l; });
+    /* 意见#37：以行里实际出现的可填字段为准累加（白坯布模板=卷+重量，但 LEDGERS.mat 只有 w，照 LK.cols 加会漏卷数）；
+       没见过的字段当场补进合计与标签（j 显示为「卷」），模板视图和旧领用表都按各自的列加总 */
+    const ffs=[...new Set([...tr.querySelectorAll('input.cell-film[data-ff]')].map(i=>i.dataset.ff).filter(f=>f&&f!=='price'))];
+    LK.cols.forEach(c=>{ if(!(c.f in t)){ t[c.f]=0; labels[c.f]=c.l; } });
+    ffs.forEach(f=>{ if(!(f in t)){ t[f]=0; labels[f]=(f==='j'?'卷':f); } });
     const sp=(DB.specs[LK.mod]||[]).find(x=>x.code===tr.dataset.code); if(!sp) return;
     const vals={};
-    LK.cols.forEach(c=>{
-      const el=tr.querySelector('input[data-ff="'+c.f+'"]');
+    ffs.forEach(f=>{
+      const el=tr.querySelector('input[data-ff="'+f+'"]');
       const v=el? (parseFloat(el.value)||0) : 0;
-      vals[c.f]=v; t[c.f]+=v;
+      vals[f]=v; t[f]+=v;
       if(el) el.classList.toggle('filled', el.value.trim()!=='');
     });
-    if(LK.cols.some(c=> vals[c.f])) filled++;
+    if(ffs.some(c=> vals[c])) filled++;
     const wEl=tr.querySelector('input[data-ff="w"]');
     const wRaw=wEl? wEl.value.trim() : '';
     const w = wRaw===''? null : (parseFloat(wRaw)||0);
@@ -6405,7 +6409,9 @@ function ledSoft(){
   Object.keys(t).forEach(c=>{ const el=document.getElementById('ledTot-'+c); if(el) el.textContent=fq(t[c]); });
   const taEl=document.getElementById('ledTotAmt'); if(taEl) taEl.textContent= ta? n2(ta,2):'—';
   const kw=document.getElementById('ledKpiW');
-  if(kw) kw.innerHTML=fq(t.w)+(kw.dataset.unit!==undefined?'<span>'+esc(kw.dataset.unit)+'</span>':(LK0.kg===false?'':'<span>kg</span>'));
+  if(kw) kw.innerHTML= kw.dataset.juan!==undefined   /* 意见#37：白坯布 KPI = 卷 · kg 双单位 */
+    ? fq(t.j)+'<span>卷</span> · '+fq(t.w)+'<span>kg</span>'
+    : fq(t.w)+(kw.dataset.unit!==undefined?'<span>'+esc(kw.dataset.unit)+'</span>':(LK0.kg===false?'':'<span>kg</span>'));
   const ka=document.getElementById('ledKpiAmt'); if(ka) ka.innerHTML= ta? n2(ta,2)+'<span>元</span>' : '<span class="muted">—</span>';
   const la=document.getElementById('ledKpiAvgAmt');
   if(la){
@@ -6721,7 +6727,7 @@ const MAT_TPLS = [
     cols:[{f:'w',l:'重量(kg)',w:120}], wlab:'重量', unit:'kg', unitLbl:'kg' },
   { key:'fabric', name:'白坯布', color:'#7c3aed', dateKey:'matDate',   actPre:'mat',
     srcs:[{ mod:'mat', ledger:'matLedger', match:s=>/^FB/i.test(String(s.code||'')) || /坯布/.test(String(s.name||'')) }],
-    cols:[{f:'w',l:'重量(kg)',w:120}], wlab:'重量', unit:'kg', unitLbl:'卷' },
+    cols:[{f:'j',l:'卷',w:90},{f:'w',l:'重量(kg)',w:120}], wlab:'重量', unit:'kg', unitLbl:'卷' },   /* 意见#37：照钢丝的箱/托样子加卷数列（j=卷、w=kg 两列入账） */
   { key:'steel',  name:'钢丝',   color:'#0f9d58', dateKey:'steelDate', actPre:'steel',
     srcs:[
       { mod:'steel', ledger:'steelLedger', match:null },
@@ -7043,10 +7049,16 @@ function renderMatTpl(host, T){
     </tr>`).join('');
 
   const dayKeys = Object.keys(days).sort();
+  const hasJ = T.cols.some(c=>c.f==='j');   /* 意见#37：白坯布带卷列，按日明细一格显示「卷 · kg」、当日合计分卷/重量两行 */
+  const jLbl = hasJ? ((T.cols.find(c=>c.f==='j')||{}).l || '卷') : '';   /* j 的列名随模板走：白坯布=卷、钢丝=箱/托（别把钢丝写成卷） */
   const dayDetail = dayKeys.map(d=>`<tr>
       <td class="cell-code">${d}</td>
-      ${specs.map(sp=>{ const e=(((DB[sp.__ledger]||{})[d]||{})[sp.code])||{}; const w=e.w; return `<td class="r">${(w!=null&&Number(w))?fq(Number(w)):'<span class="muted">·</span>'}</td>`; }).join('')}
-      <td class="r"><b>${fq(days[d].w)}</b></td>
+      ${specs.map(sp=>{ const e=(((DB[sp.__ledger]||{})[d]||{})[sp.code])||{}; const w=e.w, j=e.j;
+        if(!hasJ){ const w0=w; return `<td class="r">${(w0!=null&&Number(w0))?fq(Number(w0)):'<span class="muted">·</span>'}</td>`; }
+        const parts=[]; if(j!=null&&Number(j))parts.push(fq(Number(j))+jLbl); if(w!=null&&Number(w))parts.push(fq(Number(w))+'kg');
+        return `<td class="r">${parts.length?parts.join(' · '):'<span class="muted">·</span>'}</td>`; }).join('')}
+      ${hasJ?`<td class="r"><b>${days[d].j?fq(days[d].j)+jLbl+' · ':''}${fq(days[d].w)}kg</b></td>`
+            :`<td class="r"><b>${fq(days[d].w)}</b></td>`}
     </tr>`).join('')
     || `<tr><td colspan="${specs.length+2}" class="c muted" style="padding:18px">该${isWk?'周':'月'}还没有领用记录</td></tr>`;
 
@@ -7058,7 +7070,7 @@ function renderMatTpl(host, T){
     <div class="kpis" style="grid-template-columns:repeat(4,1fr)">
       <div class="kpi k3">
         <div class="kpi-label">${date} 领进${T.wlab}</div>
-        <div class="kpi-val" id="ledKpiW" data-unit="${esc(T.unitLbl||T.unit)}">${fq(tTot.w)}<span>${esc(T.unitLbl||T.unit)}</span></div>
+        <div class="kpi-val" id="ledKpiW" data-unit="${esc(T.unitLbl||T.unit)}"${T.cols.some(c=>c.f==='j')?' data-juan="1"':''}>${T.cols.some(c=>c.f==='j')? fq(tTot.j)+'<span>卷</span> · '+fq(tTot.w)+'<span>kg</span>' : fq(tTot.w)+'<span>'+esc(T.unitLbl||T.unit)+'</span>'}</div>
         <div class="kpi-sub" id="ledKpiWSub" data-mode="tab">${kpiSub} · 已填 ${filled}/${specs.length} 个规格</div>
       </div>
       <div class="kpi k2">
@@ -7135,7 +7147,7 @@ function renderMatTpl(host, T){
         </table>
       </div>
       <div class="card-head" style="flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);padding-top:12px">
-        <div class="card-title">按日明细（${T.wlab}${T.unitLbl==='kg'?' kg':'（'+esc(T.unitLbl||T.unit)+'）'}）</div>
+        <div class="card-title">按日明细（${T.wlab}${T.unitLbl==='kg'?' kg':'（'+esc(T.unitLbl||T.unit)+'）'}${jLbl==='卷'?' · 有卷的显示 卷 · kg':''}）</div>
       </div>
       <div class="tbl-scroll half">
         <table>
@@ -7165,15 +7177,23 @@ function exportMattpl(key){
   L.push([]);
   L.push([`本期指标`, tgt.mo? (tgt.mo/10000).toFixed(2)+' 万元/月'+(tgt.wk>0? '（周指标手动 '+ (tgt.wk/10000).toFixed(2)+' 万）':'') : '未设']);
   L.push([]);
-  L.push([`按日明细（${T.wlab}${T.unitLbl==='kg'?' kg':'（'+(T.unitLbl||T.unit)+'）'}）`]);
+  const hasJ = T.cols.some(c=>c.f==='j');   /* 意见#37：白坯布按日明细一格「卷 · kg」、当日合计列「卷 · kg」 */
+  const jLbl = hasJ? ((T.cols.find(c=>c.f==='j')||{}).l || '卷') : '';
+  L.push([`按日明细（${T.wlab}${T.unitLbl==='kg'?' kg':'（'+(T.unitLbl||T.unit)+'）'}${jLbl==='卷'?' · 卷 · kg':''}）`]);
   L.push(['日期'].concat(specs.map(s=>s.name)).concat(['当日合计']));
   Object.keys(days).sort().forEach(d=>{
-    L.push([d].concat(specs.map(sp=>{ const w=(((DB[sp.__ledger]||{})[d]||{})[sp.code]||{}).w; return w==null?'':Number(w); })).concat([days[d].w]));
+    L.push([d].concat(specs.map(sp=>{
+      const e=(((DB[sp.__ledger]||{})[d]||{})[sp.code])||{};
+      if(!hasJ) return e.w==null?'':Number(e.w);
+      const parts=[]; if(e.j!=null&&Number(e.j))parts.push(Number(e.j)+jLbl); if(e.w!=null&&Number(e.w))parts.push(Number(e.w)+'kg');
+      return parts.join(' · ');
+    })).concat([hasJ? ((days[d].j?days[d].j+jLbl+' · ':'')+(days[d].w||0)+'kg') : days[d].w]));
   });
   L.push(['合计'].concat(specs.map(sp=>{
-    let w=0; Object.keys(days).forEach(d=>{ w += Number((((DB[sp.__ledger]||{})[d]||{})[sp.code]||{}).w)||0; });
+    let w=0,j=0; Object.keys(days).forEach(d=>{ const e=(((DB[sp.__ledger]||{})[d]||{})[sp.code])||{}; w += Number(e.w)||0; j += Number(e.j)||0; });
+    if(hasJ){ const parts=[]; if(j)parts.push(j+jLbl); if(w)parts.push(w+'kg'); return parts.join(' · '); }
     return w||'';
-  })).concat([wsum.w]));
+  })).concat([hasJ? ((wsum.j?wsum.j+jLbl+' · ':'')+(wsum.w||0)+'kg') : wsum.w]));
   const csv = L.map(row=>row.map(csvCell).join(',')).join('\r\n');
   download(`${T.name}领用_${isWk?'周':'月'}汇总_${from}_${to}.csv`, '\ufeff'+csv, 'text/csv;charset=utf-8');
   toast(`${T.name}${isWk?'周':'月'}汇总已导出（${Object.keys(days).length} 天有记录）`);
