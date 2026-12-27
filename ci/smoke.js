@@ -19,6 +19,28 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const USER = "ci_admin";
 const PASS = "ci-pass-" + Math.random().toString(36).slice(2);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ledger-ci-"));
+// 假 OpenAI（对话大模型）：server.js 的 CHAT_BASE 指过来。判断提问（带 "行号|几号"）回固定的判断，
+// 其它回 {"code":"ok"}——正好当「测一下」的答案；/bad 路径回 401 故意失败，测报错那一路
+const CHAT_PORT = 3791;
+const chatFake = require("http").createServer((req, res) => {
+  let body = "";
+  req.on("data", (d) => { body += d; });
+  req.on("end", () => {
+    if (req.url === "/v1/bad") { res.writeHead(401, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: { message: "bad key" } })); return; }
+    res.writeHead(200, { "Content-Type": "application/json" });
+    let say = '{"code":"ok"}';
+    try {
+      const m = JSON.parse(body);
+      const text = (m.messages || []).map((x) => (typeof x.content === "string" ? x.content : "")).join("\n");
+      if (/^(-system|\d+\|\d+)/m.test("") || /{"j":\[/.test(text) || /行号\|几号/.test(text) || /要判断的格子/.test(text)) {
+        // 判断提问：把识别候选第一认成同一个（Y2），sure=true → 冒烟里这格「没见过的记号」会被确认后直接写
+        say = JSON.stringify({ j: [{ k: "2|5", code: "Y2", sure: true, why: "格子里是 Y 加 2，和示例一致" }] });
+      }
+    } catch (e) { /* 保持默认回答 */ }
+    res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: say } }], usage: { prompt_tokens: 12, completion_tokens: 8 } }));
+  });
+});
+chatFake.listen(CHAT_PORT, "127.0.0.1");
 // 除操控台本体（/）外，服务端会在 </head> 前（无 </head> 时退回 </body> 前）注入桥接脚本
 const BRIDGE_TAG = '\n<script src="/assets/shell-bridge.js"></script>\n';
 // 板块登记表（assets/modules.js）：全站的板块名称只有这一份。冒烟测试里凡是比对板块名称的地方都从它取，不再手写。
@@ -117,6 +139,8 @@ function checkComposed(name, viewFile, engineFile, body) {
         FB_DEV_ACCOUNTS: USER,   // 意见反馈里只有名单里的管理员账号是开发者；冒烟测试的管理员账号要能写确认卡、改状态
         // 考勤扫描件识别走假模式：不调 Python（CI 的机器上没有 Pillow）、不联网，识别接口按固定的假结果回答（见 lib/ocr.js）
         OCR_FAKE_IMAGE: "1", OCR_KEY_FAKE: "ci-fake-key",
+        // 对话大模型指向测试进程里现起的假 OpenAI（见下面 chatFake）：对话页签和「存疑判断」都要它才能走通
+        CHAT_KEY: "ci-chat-key", CHAT_BASE: "http://127.0.0.1:" + CHAT_PORT + "/v1", CHAT_MODEL: "ci-chat-model",
       }),
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -2242,13 +2266,16 @@ function checkComposed(name, viewFile, engineFile, body) {
         && up.ok && s1 && s1.state === "need_month" && s1.question && s1.question.kind === "month" && Array.isArray(s1.question.options)
         && s2 && s2.state === "need_team" && s2.question && s2.question.kind === "team" && s2.month === M && page && page.status === 200 && qCrop && qCrop.status === 200
         && s3 && s3.state === "done" && r3 && r3.people === 2 && r3.cells === 7 && r3.doubt === 1 && r3.nameDoubt === 2 && r3.batchId > 0 && s3.batch && s3.batch.id === r3.batchId
-        && s3.people && s3.people.length === 2 && s3.people[1].doubt.join(",") === "5" && s3.grid && s3.grid.rows === 20 && s3.grid.days === 31 && (s3.logs || []).length >= 6)
-        ok("考勤扫描件识别（假模式）：上传 → 认不出月份问人 → 认不出队伍问人 → 两遍识别、名单比对 → 走导入通道增量合并写入（批次可撤销），拿不准的 1 格写成「？」、名单里没有的 2 人按新员工带姓名存疑");
-      else fail("扫描件识别 流程", JSON.stringify({ cfg, up: up && { ok: up.ok, err: up.error }, s1: s1 && { s: s1.state, e: s1.error }, s2: s2 && { s: s2.state, e: s2.error }, s3: s3 && { s: s3.state, e: s3.error }, r3 }).slice(0, 600));
+        && s3.people && s3.people.length === 2 && s3.people[1].doubt.join(",") === "5" && s3.grid && s3.grid.rows === 20 && s3.grid.days === 31 && (s3.logs || []).length >= 6
+        && (s3.logs || []).some((l) => /大模型判断完 1 格/.test(l)))
+        ok("考勤扫描件识别（假模式）：上传 → 认不出月份问人 → 认不出队伍问人 → 两遍识别、名单比对 → 大模型判断存疑格 → 走导入通道增量合并写入（批次可撤销），拿不准的 1 格写成「？」、名单里没有的 2 人按新员工带姓名存疑");
+      else fail("扫描件识别 流程", JSON.stringify({ cfg, up: up && { ok: up.ok, err: up.error }, s1: s1 && { s: s1.state, e: s1.error }, s2: s2 && { s: s2.state, e: s2.error }, s3: s3 && { s: s3.state, e: s3.error, logs: s3.logs }, r3 }).slice(0, 800));
+      const rvYi = ((rv.items || []).find((x) => x.name === "测试乙" && x.kind === "cell" && Number(x.d) === 5) || {});
       if (kd.ok && team && team.people.length === 2 && jia && jia.days["1"] === "Y1" && jia.days["3"] === "Y1" && jia.banzu === "A" && jia.gongcheng === "压出"
-        && yi && yi.days["1"] === "Y1" && yi.days["5"] === "？" && JSON.stringify(rv).includes("测试乙") && JSON.stringify(rv).includes("测试甲"))
-        ok("写入结果：考勤统计里多了 ci识别队 2 人（1–3 号 Y1，新员工带上班组 / 工程），乙的 5 号是带原图的「？」，两人的姓名存疑进了待校准清单");
-      else fail("扫描件识别 写入结果", JSON.stringify({ people: team && team.people.map((p) => [p.name, p.bh, p.banzu, p.gongcheng, p.days]) }).slice(0, 400));
+        && yi && yi.days["1"] === "Y1" && yi.days["5"] === "？" && JSON.stringify(rv).includes("测试乙") && JSON.stringify(rv).includes("测试甲")
+        && (rvYi.suggest || [])[0] === "Y2")
+        ok("写入结果：考勤统计里多了 ci识别队 2 人（1–3 号 Y1，新员工带上班组 / 工程），乙的 5 号是带原图的「？」（大模型判断的候选排在第一），两人的姓名存疑进了待校准清单");
+      else fail("扫描件识别 写入结果", JSON.stringify({ people: team && team.people.map((p) => [p.name, p.bh, p.banzu, p.gongcheng, p.days]), rvYi }).slice(0, 400));
       if (dup.ok && dup.duplicate === true && dup.job && dup.job.id === id && s4 && s4.state === "done" && s4.team && s4.team.grp === "ci识别队" && !s4.question
         && vwRes.status === 403 && edRes.status === 400 && cnt.ok && typeof cnt.attention === "number" && list.ok && list.items.length === 2 && !("logs" in list.items[0]))
         ok("同一张照片再传指回旧任务；同一种表第二次按记住的归属自动认完；只读账号不能传（403）、录入员能传；待办数和列表正常");
@@ -2301,6 +2328,23 @@ function checkComposed(name, viewFile, engineFile, body) {
       const mBad = mCases.filter((c) => c[1] !== c[2]);
       if (typeof mr === "function" && !mBad.length) ok("两遍识别合成每一格的规则（一致才写、墨点少的不算、没出现过的记号存疑）：" + mCases.length + " 种情形都对");
       else fail("mergeRow", JSON.stringify(mBad.length ? mBad : "没有导出").slice(0, 600));
+      // 大模型判断怎么用（lib/ocr.js 的 judgeVerdict）：判定权不变——两遍一致才写的规矩不动，大模型只排候选 / 确认「没见过的」/ 补冲突候选
+      const jv = require(path.join(ROOT, "lib", "ocr.js")).judgeVerdict;
+      const J = (cell, jd, old) => JSON.stringify(jv(cell, jd, old));
+      const jCases = [
+        ["存疑 + 大模型点头确认：候选排第一", J({ doubt: true, s: ["Y3", "Y1"], why: "两遍识别不一样" }, { code: "Y3", sure: true }), JSON.stringify({ cell: { doubt: true, s: ["Y3", "Y1"], why: "两遍识别不一样" }, used: true })],
+        ["存疑 + 大模型认成另一个：它的答案插到第一", J({ doubt: true, s: ["Y3"] }, { code: "Y1", sure: false }), JSON.stringify({ cell: { doubt: true, s: ["Y1", "Y3"] }, used: true })],
+        ["「没见过这个记号」的存疑（两遍本来就一致）+ sure → 直接写、不用人点", J({ doubt: true, s: ["Y2"], why: "系统里近几个月没用过这个记号" }, { code: "Y2", sure: true, why: "格子里的 2 上有一横" }), JSON.stringify({ cell: { v: "Y2", note: "大模型确认：格子里的 2 上有一横" }, used: true })],
+        ["同上但 sure=false：还是存疑，只是候选第一", J({ doubt: true, s: ["Y2"], why: "系统里近几个月没用过这个记号" }, { code: "Y2", sure: false }), JSON.stringify({ cell: { doubt: true, s: ["Y2"], why: "系统里近几个月没用过这个记号" }, used: true })],
+        ["冲突格（系统里已有旧值）：记下大模型的答案给 stepWrite 并进候选（它认旧值也是信息）", J({ v: "Y1" }, { code: "Y3" }, "Y3"), JSON.stringify({ cell: { v: "Y1", llm: "Y3" }, used: true })],
+        ["冲突格大模型答的就是识别值自己：没有新信息，不采纳", J({ v: "Y1" }, { code: "Y1" }, "Y3"), JSON.stringify({ cell: { v: "Y1" }, used: false })],
+        ["正常格子、没有冲突：不采纳", J({ v: "Y1" }, { code: "Y1" }, undefined), JSON.stringify({ cell: { v: "Y1" }, used: false })],
+        ["大模型答了「？」或空：不采纳", J({ doubt: true, s: ["Y1"] }, { code: "？" }), JSON.stringify({ cell: { doubt: true, s: ["Y1"] }, used: false })],
+        ["没有大模型回答：原样", J({ doubt: true, s: ["Y1"] }, null, null), JSON.stringify({ cell: { doubt: true, s: ["Y1"] }, used: false })],
+      ];
+      const jBad = jCases.filter((c) => c[1] !== c[2]);
+      if (typeof jv === "function" && !jBad.length) ok("大模型判断的用法（候选排第一、没见过的确认后直接写、冲突格补候选，判定权不变）：" + jCases.length + " 种情形都对");
+      else fail("judgeVerdict", JSON.stringify(jBad.length ? jBad : "没有导出").slice(0, 700));
       // 归属按「表上的人对名单里的分组」来定：主流程里 ci识别队 已经有 测试甲 / 测试乙（压出 · A 班）。先把 测试乙 在名单里改成 B 班
       //（模拟名单登记得和表不一样），再传一张新照片：两个分组各命中 1 个人、打平 → 按上次记下的（表上的人相同）对上 压出 · A，不用问人；
       // 测试乙 进「名单待改」，管理员一键改回 A 班，只读账号不能改
@@ -2440,6 +2484,40 @@ function checkComposed(name, viewFile, engineFile, body) {
         if (Object.values(p4).every(Boolean)) ok("识别接口的后台设置：只有管理员能改，key 加密存盘、接口只回头尾；不像 key 的、主识别选到没配 key 的都拦下；「测一下」连不通会报原因；清掉 key 回到环境变量 / 默认");
         else fail("扫描件识别 接口设置", JSON.stringify({ p4, bad1, bad2, bad3, ok1, a1: A(cfg1), a2: A(cfg2), t: test1.items, back: back.error }).slice(0, 800));
       }
+      // 智能助手「对话」页签：只读不能看 / 发（403）；假 LLM 下多轮对话、历史按人存、空消息 400、清空、「测一下」；
+      // 设置里把「判断」关掉再开；保存对话节（key 加密、模型 / 地址改了马上生效）
+      {
+        const cfgC = await jget("/api/ocr/config");
+        const vwGet = await fetch(BASE + "/api/ocr/chat", { headers: vwH });
+        const vwPost = await fetch(BASE + "/api/ocr/chat", { method: "POST", headers: { "Content-Type": "application/json", Cookie: vwH.Cookie }, body: JSON.stringify({ message: "只读账号" }) });
+        const edPost = await fetch(BASE + "/api/ocr/chat", { method: "POST", headers: { "Content-Type": "application/json", Cookie: edH.Cookie }, body: JSON.stringify({ message: "录入员也能聊" }) });
+        const c1 = await opost("/api/ocr/chat", { message: "冒烟测试的第一句话" });
+        const hist = await jget("/api/ocr/chat"), histEd = await jget("/api/ocr/chat", edH);
+        const empty = await opost("/api/ocr/chat", { message: " " });
+        const cfgChat0 = (await jget("/api/ocr/config")).chat;
+        const judgeOff = await opost("/api/ocr/settings", { chat: { judge: false } });
+        const judgeOn = await opost("/api/ocr/settings", { chat: { judge: true } });
+        const chatSave = await opost("/api/ocr/settings", { chat: { key: "ci-chat-key-9876", model: "ci-chat-model-2" } });
+        const storedChat = (await jget("/api/ocr/config")).chat.admin;
+        let encChat = ""; try { encChat = fs.readFileSync(path.join(tmp, "ocr-settings.json"), "utf8"); } catch (e) { /* 没写盘 */ }
+        const chatTest = await opost("/api/ocr/test", { provider: "chat" });
+        const chatTestV = await fetch(BASE + "/api/ocr/test", { method: "POST", headers: { "Content-Type": "application/json", Cookie: vwH.Cookie }, body: JSON.stringify({ provider: "chat" }) });
+        const clear = await opost("/api/ocr/chat/clear", {});
+        const hist2 = await jget("/api/ocr/chat");
+        const clearV = await fetch(BASE + "/api/ocr/chat/clear", { method: "POST", headers: { "Content-Type": "application/json", Cookie: vwH.Cookie }, body: "{}" });
+        const pc = {
+          perm: cfgC.can.chat === true && vwGet.status === 403 && vwPost.status === 403 && edPost.ok === true,
+          chat: c1.ok === true && typeof c1.reply === "string" && c1.reply.length > 0 && c1.model === "ci-chat-model",
+          hist: hist.ok === true && hist.items.length === 2 && hist.items[0].role === "user" && histEd.items.length === 2,
+          empty: empty.ok === false,
+          toggle: judgeOff.ok === true && judgeOff.chat.judge === false && judgeOn.ok === true && judgeOn.chat.judge === true,
+          save: chatSave.ok === true && storedChat.configured === true && storedChat.model === "ci-chat-model-2" && storedChat.keyHint === "ci-ch…9876" && !encChat.includes("ci-chat-key-9876"),
+          test: chatTest.ok === true && chatTest.items[0].ok === true && chatTest.items[0].say === "ok" && chatTestV.status === 403,
+          clear: clear.ok === true && hist2.items.length === 0 && clearV.status === 403,
+        };
+        if (Object.values(pc).every(Boolean)) ok("智能助手「对话」：只读不能看 / 发（403），录入员能聊；多轮对话、历史按人存；空消息 400；设置里判断开关、对话节保存（key 加密、只回头尾）、「测一下」、清空都通");
+        else fail("对话页签", JSON.stringify({ pc, c1: c1 && { e: c1.error, r: c1.reply }, hist: hist && hist.items, judgeOff, storedChat, t: chatTest.items, e2: empty.error }).slice(0, 900));
+      }
       /* ===== 名单体检（考勤统计 › 名单体检）：只读接口 GET /api/kaoqin/checkup 把这个月的考勤名单、每日出勤名单、考勤表照片的识别结果、
          上个月名单放在一起对。要登录、只读账号能看、月份不合法按当前月份；考勤表那一类接着上面「名单待改」的任务（已按表改过的 = 已和这张表一致）；
          再造一个月（2099-05 → 2099-06）把每一类都对出来 ===== */
@@ -2547,6 +2625,7 @@ function checkComposed(name, viewFile, engineFile, body) {
     console.log("FAIL " + e.message);
   } finally {
     if (child) { child.kill(); await sleep(300); }
+    chatFake.close();
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
   }
   if (failed) console.log("--- server.js 输出（末尾） ---\n" + output.split("\n").slice(-30).join("\n"));
