@@ -324,6 +324,7 @@
    工作台外壳（console-v2）与管理后台（admin-v2）共用，一起变。
    ============================================================ */
 .rail {
+  color: var(--ink);
   --ink: #e9eef5;
   --ink-muted: #b9c4d6;
   --ink-soft: #9dabbd;
