@@ -324,6 +324,11 @@
    工作台外壳（console-v2）与管理后台（admin-v2）共用，一起变。
    ============================================================ */
 .rail {
+  /* 轨面实底直接写在 .rail 上（与下面 --rail-bg 同一条藏青渐变）：不依赖玻璃材质回退。
+     Windows 关「透明效果」时浏览器进入 prefers-reduced-transparency: reduce，
+     老的兜底规则（.m-rail → background: var(--surface-solid) 白纸面）会把轨面强制回白底，
+     轨内浅色字落白底就几乎看不见了（2026-12-28 修）。 */
+  background: linear-gradient(180deg, #17263d, #111b2c 60%, #0e1726);
   color: var(--ink);
   --ink: #e9eef5;
   --ink-muted: #b9c4d6;
