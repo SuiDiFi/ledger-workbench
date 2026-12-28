@@ -3841,12 +3841,12 @@ function sSumCsv(){
   lines.push(['合计'].concat(SCOLS.map(c=>sColCsv(tot,c))));
   dlCsv('物料统计_'+D.title+'.csv',lines);
 }
-/* ---------- 周汇总趋势：报废物料按整周的 指标 / 实际产生 / 内损表 / 综合办 ---------- */
+/* ---------- 周汇总趋势：报废物料按整周的 指标 / 实际产生（单卡片折线图，只加图不加表） ---------- */
 /* 取周口径与「按整周 · 物料统计」一致：当月覆盖到的整周（周一~周日），跨月的周按整周计入。
-   行 = 物料 × 项目、列 = 周（从左到右看趋势）；四类物料的周指标 = 日指标 × 该周录了当班产生的天数，
-   差异 = 实际产生 − 指标（红 = 超指标、绿 = 低于指标，与报废模块的红多绿少一致）。
-   剥胶钢丝 / 切换钢丝没有指标，只汇总 当班产生 / 内损表登记 / 综合办
-   （两种钢丝的当班量本身就计入内报表，所以内损表登记 = 当班产生；塑料纸不报内损表，不进这张表）。 */
+   实线 = 各物料每周实际产生（剥胶钢丝 / 切换钢丝为当班产生，单独核算不并入四类；
+   两种钢丝的当班量本身就计入内报表，内损表登记 = 当班产生；塑料纸不报内损表，不进这张图）；
+   同色虚线 = 周指标 = 日指标 × 该周录了当班产生的天数（与「每日录入」日差异 = 当班 − 日指标 同口径按天累加）；
+   钢丝没有指标，不画虚线。 */
 function sWkTrendWeeks(){
   const ym=smonth(sds(UI.smo));
   const p=ym.split('-').map(Number), lastD=new Date(p[0],p[1],0);
@@ -3858,47 +3858,11 @@ function sWkTrendWeeks(){
   }
   return {ym,weeks};
 }
-/* 一条物料行的定义：{t:项目名, tip:悬停说明, val:(agg)→数值|null, diff:差异行(红绿着色), bold:加粗}；
-   周指标 = 日指标 × 该周录了当班产生的天数（和「每日录入」里的 日差异 = 当班 − 日指标 同一口径按天累加） */
-function sWkTrendDefs(){
-  const tgtOf=(m,a)=> a.m[m.id].aN?round2(snum(SDB.targets[m.id])*a.m[m.id].aN):null;
-  const main=m=>[
-    {t:'指标',tip:'日指标 × 该周录了当班产生的天数',val:a=>tgtOf(m,a)},
-    {t:'实际产生',tip:'当班产生合计',val:a=>a.m[m.id].aN?round2(a.m[m.id].a):null,bold:true},
-    {t:'差异(实际−指标)',tip:'正数（红）= 超指标 · 负数（绿）= 低于指标',val:a=>{const t=tgtOf(m,a);return (a.m[m.id].aN&&t!==null)?round2(a.m[m.id].a-t):null;},diff:true},
-    {t:'内损表',tip:'该周内损表上报合计',val:a=>a.m[m.id].nsN?round2(a.m[m.id].ns):null},
-    {t:'综合办',tip:'综合办地磅实称合计',val:a=>a.m[m.id].zhN?round2(a.m[m.id].zh):null}
-  ];
-  const wire=x=>[
-    {t:'当班产生',tip:'当班量合计（单独核算，不并入四类合计）',val:a=>a.ext[x.id+'N']?round2(a.ext[x.id]):null,bold:true},
-    {t:'内损表登记',tip:'钢丝的当班量计入内报表，内损表登记 = 当班产生',val:a=>a.ext[x.id+'N']?round2(a.ext[x.id]):null},
-    {t:'综合办',tip:'综合办地磅实称合计',val:a=>a.ext[x.zh+'N']?round2(a.ext[x.zh]):null}
-  ];
-  return {main,wire};
-}
 function sWkTrendHtml(){
   const {ym,weeks}=sWkTrendWeeks();
   if(!weeks.length) return '';
   const aggs=weeks.map(w=>sAgg(w.days));
-  const tot=sAgg(weeks.reduce((a,w)=>a.concat(w.days),[]));
-  const D=sWkTrendDefs();
   const nav='<button class="btn sm" data-act="sMo" data-n="-1">‹</button><b style="min-width:110px;text-align:center">'+ym.replace('-','年')+'月</b><button class="btn sm" data-act="sMo" data-n="1">›</button>';
-  const dot=c=>'<i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+c+';margin-right:6px;vertical-align:1px"></i>';
-  const head='<thead><tr><th style="min-width:110px">物料</th><th>项目</th>'
-    +weeks.map(w=>'<th title="'+sWeekId(w.key)+'">'+w.label+'</th>').join('')
-    +'<th>合计</th></tr></thead>';
-  const rows=[];
-  const grp=(m,defs)=>{
-    defs.forEach((d,i)=>{
-      const c=v=> v===null?'—':(d.diff?sDiff(v):(d.bold?'<b>'+sf1(v)+'</b>':sf1(v)));
-      rows.push('<tr>'+(i===0?'<td class="c" rowspan="'+defs.length+'">'+dot(m.color)+'<b>'+m.name+'</b></td>':'')
-        +'<td class="c muted" title="'+d.tip+'">'+d.t+'</td>'
-        +aggs.map(a=>'<td class="c n">'+c(d.val(a))+'</td>').join('')
-        +'<td class="c n">'+c(d.val(tot))+'</td></tr>');
-    });
-  };
-  SMODS.forEach(m=>grp(m,D.main(m)));
-  S_WIRE.forEach(x=>grp(x,D.wire(x)));
   const chart=sLineChart(weeks.map(w=>w.label),
     SMODS.map(m=>({name:m.name+'实际产生',color:m.color,data:aggs.map(a=>a.m[m.id].aN?a.m[m.id].a:null)}))
       .concat(SMODS.map(m=>({name:m.name+'指标',color:m.color,dash:true,data:aggs.map(a=>a.m[m.id].aN?round2(snum(SDB.targets[m.id])*a.m[m.id].aN):null)})))
@@ -3906,34 +3870,11 @@ function sWkTrendHtml(){
   );
   return `
   <div class="card">
-    <div class="card-h"><div class="card-t">报废物料 · 周汇总</div>${nav}
-      <span class="muted mini">单位 kg · 周 = 周一~周日，跨月按整周计入 · 周指标 = 日指标 × 该周录入天数</span>
-      <div class="sp"></div>
-      <button class="btn sm" data-act="sWkCsv">导出CSV</button></div>
-    <div class="tblwrap"><table class="tb" id="sWkTrend">${head}<tbody>${rows.join('')}</tbody></table></div>
-  </div>
-  <div class="card">
-    <div class="card-h"><div class="card-t">周汇总趋势 · '+ym.replace('-','年')+'月</div>
-      <span class="tip-ic" title="实线 = 实际产生 / 当班产生 · 虚线 = 指标（剥胶钢丝 / 切换钢丝没有指标）">ⓘ</span></div>
+    <div class="card-h"><div class="card-t">报废物料 · 周汇总趋势</div>${nav}
+      <span class="muted mini">单位 kg · 周 = 周一~周日，跨月按整周计入 · 虚线指标 = 日指标 × 该周录入天数</span>
+      <span class="tip-ic" title="实线 = 每周实际产生（钢丝为当班产生，不并入四类合计）· 同色虚线 = 周指标 · 剥胶钢丝 / 切换钢丝没有指标，只画当班产生（其当班量即内损表登记）">ⓘ</span></div>
     <div class="card-b">${chart}</div>
   </div>`;
-}
-function sWkTrendCsv(){
-  const {ym,weeks}=sWkTrendWeeks();
-  if(!weeks.length){ toast('这个月还没有周数据'); return; }
-  const aggs=weeks.map(w=>sAgg(w.days));
-  const tot=sAgg(weeks.reduce((a,w)=>a.concat(w.days),[]));
-  const D=sWkTrendDefs();
-  const lines=[['物料','项目'].concat(weeks.map(w=>w.key),['合计'])];
-  const pushGrp=(name,defs)=>{
-    defs.forEach(d=>{
-      const v=a=>d.val(a);
-      lines.push([name,d.t].concat(aggs.map(a=>v(a)===null?'':v(a)),[v(tot)===null?'':v(tot)]));
-    });
-  };
-  SMODS.forEach(m=>pushGrp(m.name,D.main(m)));
-  S_WIRE.forEach(x=>pushGrp(x.name,D.wire(x)));
-  dlCsv('报废物料周汇总趋势_'+ym+'.csv',lines);
 }
 /* 多折线趋势图（SVG）：series=[{name,color,data:[v|null,...],dash}] */
 function sLineChart(labels,series){
@@ -4732,7 +4673,6 @@ document.addEventListener('click', e=>{
   else if(act==='sYr'){ UI.syr+=Number(el.dataset.n); renderScrap(); }
   else if(act==='sGran'){ UI.sgran=el.dataset.g; renderScrap(); }
   else if(act==='sCsv'){ sSumCsv(); }
-  else if(act==='sWkCsv'){ sWkTrendCsv(); }
   else if(act==='sStkCsv'){ sStkCsv(); }
   else if(act==='sRepMode'){ UI.srep=el.dataset.rm; renderScrap(); }
   else if(act==='sRepNav'){
