@@ -3820,6 +3820,7 @@ function sSumHtml(){
       ${th}<tbody>${bodyRows}${totRow}</tbody>
     </table></div>
   </div>
+  ${sWkTrendHtml()}
   <div class="card">
     <div class="card-h"><div class="card-t">当班产生趋势 · ${{day:'按日',week:'按周',month:'按月'}[D.g]}</div>
       <span class="tip-ic" title="每条线一种物料 · 虚线为合计">ⓘ</span></div>
@@ -3839,6 +3840,41 @@ function sSumCsv(){
   const tot=sAgg(D.rows.reduce((a,r)=>a.concat(r.days),[]));
   lines.push(['合计'].concat(SCOLS.map(c=>sColCsv(tot,c))));
   dlCsv('物料统计_'+D.title+'.csv',lines);
+}
+/* ---------- 周汇总趋势：报废物料按整周的 指标 / 实际产生（单卡片折线图，只加图不加表） ---------- */
+/* 取周口径与「按整周 · 物料统计」一致：当月覆盖到的整周（周一~周日），跨月的周按整周计入。
+   实线 = 各物料每周实际产生（剥胶钢丝 / 切换钢丝为当班产生，单独核算不并入四类；
+   两种钢丝的当班量本身就计入内报表，内损表登记 = 当班产生；塑料纸不报内损表，不进这张图）；
+   同色虚线 = 周指标 = 日指标 × 该周录了当班产生的天数（与「每日录入」日差异 = 当班 − 日指标 同口径按天累加）；
+   钢丝没有指标，不画虚线。 */
+function sWkTrendWeeks(){
+  const ym=smonth(sds(UI.smo));
+  const p=ym.split('-').map(Number), lastD=new Date(p[0],p[1],0);
+  const weeks=[]; let cur=smonday(ym+'-01');
+  while(spdate(cur)<=lastD){
+    const days=Array.from({length:7},(_,i)=>addDay(cur,i)).filter(ds=>sHasAny(SDB.days[ds]));
+    if(days.length) weeks.push({key:cur,label:cur.slice(5).replace('-','/')+'~'+addDay(cur,6).slice(5).replace('-','/'),days});
+    cur=addDay(cur,7);
+  }
+  return {ym,weeks};
+}
+function sWkTrendHtml(){
+  const {ym,weeks}=sWkTrendWeeks();
+  if(!weeks.length) return '';
+  const aggs=weeks.map(w=>sAgg(w.days));
+  const nav='<button class="btn sm" data-act="sMo" data-n="-1">‹</button><b style="min-width:110px;text-align:center">'+ym.replace('-','年')+'月</b><button class="btn sm" data-act="sMo" data-n="1">›</button>';
+  const chart=sLineChart(weeks.map(w=>w.label),
+    SMODS.map(m=>({name:m.name+'实际产生',color:m.color,data:aggs.map(a=>a.m[m.id].aN?a.m[m.id].a:null)}))
+      .concat(SMODS.map(m=>({name:m.name+'指标',color:m.color,dash:true,data:aggs.map(a=>a.m[m.id].aN?round2(snum(SDB.targets[m.id])*a.m[m.id].aN):null)})))
+      .concat(S_WIRE.map(x=>({name:x.name+'当班产生',color:x.color,data:aggs.map(a=>a.ext[x.id+'N']?a.ext[x.id]:null)})))
+  );
+  return `
+  <div class="card">
+    <div class="card-h"><div class="card-t">报废物料 · 周汇总趋势</div>${nav}
+      <span class="muted mini">单位 kg · 周 = 周一~周日，跨月按整周计入 · 虚线指标 = 日指标 × 该周录入天数</span>
+      <span class="tip-ic" title="实线 = 每周实际产生（钢丝为当班产生，不并入四类合计）· 同色虚线 = 周指标 · 剥胶钢丝 / 切换钢丝没有指标，只画当班产生（其当班量即内损表登记）">ⓘ</span></div>
+    <div class="card-b">${chart}</div>
+  </div>`;
 }
 /* 多折线趋势图（SVG）：series=[{name,color,data:[v|null,...],dash}] */
 function sLineChart(labels,series){
