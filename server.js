@@ -1113,17 +1113,20 @@ const EDITOR_WRITE_PATHS = new Set([
 const WORKHOUR_DEFAULTS = { shiftHours: { "白班": 12, "夜班": 12 }, remindDay: 5, restDay: 6, placeholders: ["停机"] };
 
 /* ---------- 每日出勤名单的「管理岗」（意见 #7，2026-12） ----------
-   担当 / 值班长两种岗位，存 workhour_mgmt_v1（ls_store）：
-     quotas  { 担当: 定员, 值班长: 定员 }
-     people  { 日期: { 担当: [姓名…], 值班长: [姓名…] } }   某天在岗的管理岗名单（用户 2026-12-09：群里不报管理岗，名单由他本人在页面上录）
-     pool    { 担当: [姓名…], 值班长: [姓名…] }            名单库：录过的名字留在这里，页面上点选
+   担当 / 值班长（白班、夜班；意见 #39 拆开）三种岗位，存 workhour_mgmt_v1（ls_store）：
+     quotas  { 担当: 定员, 值班长·白班: 定员, 值班长·夜班: 定员 }
+     people  { 日期: { 担当: [姓名…], 值班长·白班: [姓名…], 值班长·夜班: [姓名…] } }   某天在岗的管理岗名单（用户 2026-12-09：群里不报管理岗，名单由他本人在页面上录）
+     pool    { 担当: [姓名…], 值班长·白班: [姓名…], 值班长·夜班: [姓名…] }            名单库：录过的名字留在这里，页面上点选
+   旧数据的键「值班长」在读取时（whMgmtOf）内存迁移：people 按人数拆到白班 / 夜班，pool 并进两个新键，不写回存储。
      actual  { 日期: { 担当: 人数 } }                      早先按天手填的实到人数（兼容保留，页面已不再这样录）
      hours   { 日期: { 姓名: 8 } }                        这天按 8 小时计的管理岗（名单里没标的人都按 12 小时；用户 2026-12-10：管理岗有上 8 小时班的）
      def     { 姓名: 8 }                                  这个人上 8 小时班：录进哪一天的名单都默认按 8 小时，直到在卡片上改回
    给「每日出勤名单」的管理岗卡片和当日 KPI 汇报框用；工时核对页另外把它算成「标准工时核对」里的「管理岗 · 全天」一行（页面侧合成，见 workhour.html 的 mgAgg）；加班管控不算管理岗。
    某天某岗位的实到取数顺序（页面 mgmtInfo）：录了名单按名单人数 → 群名单里当天有这个岗位的记录按记录数 → 早先手填的实到。 */
-const WH_MGMT_ROLES = ["担当", "值班长"];
-const WH_MGMT_DEFAULT = { quotas: { "担当": 2, "值班长": 2 }, actual: {}, pool: { "担当": [], "值班长": [] }, people: {}, hours: {}, def: {} };   // 值班长 2 = 白夜班各 1（意见 #34，用户 2026-12-23 留言）
+const WH_MGMT_ROLES = ["担当", "值班长·白班", "值班长·夜班"];   // 意见 #39：值班长拆白班 / 夜班（各 1 人）
+const WH_MGMT_DEFAULT = { quotas: { "担当": 2, "值班长·白班": 1, "值班长·夜班": 1 }, actual: {}, pool: { "担当": [], "值班长·白班": [], "值班长·夜班": [] }, people: {}, hours: {}, def: {} };
+const WH_MGMT_LABEL = { "值班长·白班": "值班长（白班）", "值班长·夜班": "值班长（夜班）" };   // 给用户看的岗位名（存储键仍是 ·白班 / ·夜班）
+const whMgmtLabel = (r) => WH_MGMT_LABEL[r] || r;
 const WH_MGMT_SHORT = 8, WH_MGMT_DEFAULT_HOURS = 12;   // 管理岗里上 8 小时班的人按 8 小时计，其余按 12 小时（管理岗都是长白班，用户 2026-12-10）
 /* 管理岗「8 小时」标记里的姓名键：1~20 个字，不带几个人的分隔符 */
 function whMgmtShortName(nm) { return typeof nm === "string" && nm.length > 0 && nm.length <= 20 && !/[\u0000-\u001f\u007f、,，;；/|]/.test(nm); }
@@ -1153,12 +1156,25 @@ function whMgmtOf(raw) {
     if (raw.actual && typeof raw.actual === "object") out.actual = raw.actual;
     if (raw.pool && typeof raw.pool === "object" && !Array.isArray(raw.pool)) {
       for (const r of WH_MGMT_ROLES) { const a = whMgmtNames(raw.pool[r], 100); if (a) out.pool[r] = a; }
+      // 旧键「值班长」的名单库并进白班、夜班两个新名单库（去重）；只在内存里迁移，不写回存储
+      const oldPool = whMgmtNames(raw.pool["值班长"], 100);
+      if (oldPool) for (const r of ["值班长·白班", "值班长·夜班"]) for (const nm of oldPool) if (!out.pool[r].includes(nm) && out.pool[r].length < 100) out.pool[r].push(nm);
     }
     if (raw.people && typeof raw.people === "object" && !Array.isArray(raw.people)) {
       for (const [dt, day] of Object.entries(raw.people)) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || !day || typeof day !== "object" || Array.isArray(day)) continue;
         const o = {};
         for (const r of WH_MGMT_ROLES) { if (Array.isArray(day[r])) { const a = whMgmtNames(day[r], 50); if (a) o[r] = a; } }
+        // 意见 #39：旧键「值班长」按人数拆到白班 / 夜班（2 人 → 白班第 1 人、夜班第 2 人；1 人 → 白班；>2 人 → 白班前一半向上取整）
+        // 只在内存里迁移，不写回存储；那天已经有新键的岗位不动，只补缺的那个
+        if (Array.isArray(day["值班长"])) {
+          const old = whMgmtNames(day["值班长"], 50);
+          if (old && old.length) {
+            const half = Math.ceil(old.length / 2);
+            if (!Array.isArray(o["值班长·白班"])) o["值班长·白班"] = old.slice(0, half);
+            if (old.length > 1 && !Array.isArray(o["值班长·夜班"])) o["值班长·夜班"] = old.slice(half);
+          }
+        }
         if (Object.keys(o).length) out.people[dt] = o;
       }
     }
@@ -8070,36 +8086,36 @@ const server = http.createServer(async (req, res) => {
       const next = whMgmtOf(await lsJson("workhour_mgmt_v1", null));
       const what = [];
       if (b.quotas !== undefined && b.quotas !== null) {
-        if (!b.quotas || typeof b.quotas !== "object" || Array.isArray(b.quotas)) return json(res, 400, { ok: false, error: "quotas 应为 { 担当: 定员, 值班长: 定员 }" });
+        if (!b.quotas || typeof b.quotas !== "object" || Array.isArray(b.quotas)) return json(res, 400, { ok: false, error: "quotas 应为 { 担当: 定员, 值班长·白班: 定员, 值班长·夜班: 定员 }" });
         for (const [k, v] of Object.entries(b.quotas)) {
-          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长，不认「" + k + "」" });
+          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长·白班 / 值班长·夜班，不认「" + k + "」" });
           const n = numOrNaN(v);
           if (!Number.isInteger(n) || n < 0 || n > 50) return badNum(k, "定员");
           next.quotas[k] = n;
         }
-        what.push(`定员 担当 ${next.quotas["担当"]} 人 / 值班长 ${next.quotas["值班长"]} 人`);
+        what.push(`定员 ${whMgmtLabel("担当")} ${next.quotas["担当"]} 人 / ${whMgmtLabel("值班长·白班")} ${next.quotas["值班长·白班"]} 人 / ${whMgmtLabel("值班长·夜班")} ${next.quotas["值班长·夜班"]} 人`);
       }
       if (b.pool !== undefined) {
-        if (!b.pool || typeof b.pool !== "object" || Array.isArray(b.pool)) return json(res, 400, { ok: false, error: "pool 应为 { 担当: [姓名…], 值班长: [姓名…] }" });
+        if (!b.pool || typeof b.pool !== "object" || Array.isArray(b.pool)) return json(res, 400, { ok: false, error: "pool 应为 { 担当: [姓名…], 值班长·白班: [姓名…], 值班长·夜班: [姓名…] }" });
         for (const [k, v] of Object.entries(b.pool)) {
-          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长，不认「" + k + "」" });
+          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长·白班 / 值班长·夜班，不认「" + k + "」" });
           const names = whMgmtNames(v, 100);
           if (!names) return json(res, 400, { ok: false, error: "「" + k + "」的名单库应是姓名数组（每个 1~20 个字，最多 100 人；几个人要分开写，不要写成「张三、李四」）" });
           next.pool[k] = names;
         }
-        what.push(`名单库 担当 ${next.pool["担当"].length} 人 / 值班长 ${next.pool["值班长"].length} 人`);
+        what.push(`名单库 ${whMgmtLabel("担当")} ${next.pool["担当"].length} 人 / ${whMgmtLabel("值班长·白班")} ${next.pool["值班长·白班"].length} 人 / ${whMgmtLabel("值班长·夜班")} ${next.pool["值班长·夜班"].length} 人`);
       }
       if (b.people !== undefined) {
         const dt = String(b.date || "");
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || isNaN(Date.parse(dt + "T00:00:00"))) return badDate();
-        if (!b.people || typeof b.people !== "object" || Array.isArray(b.people)) return json(res, 400, { ok: false, error: "people 应为 { 担当: [姓名…], 值班长: [姓名…] }" });
+        if (!b.people || typeof b.people !== "object" || Array.isArray(b.people)) return json(res, 400, { ok: false, error: "people 应为 { 担当: [姓名…], 值班长·白班: [姓名…], 值班长·夜班: [姓名…] }" });
         const day = Object.assign({}, next.people[dt] || {});
         for (const [k, v] of Object.entries(b.people)) {
-          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长，不认「" + k + "」" });
+          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长·白班 / 值班长·夜班，不认「" + k + "」" });
           const names = whMgmtNames(v, 50);
           if (!names) return json(res, 400, { ok: false, error: "「" + k + "」这一天的名单应是姓名数组（每个 1~20 个字，最多 50 人；几个人要分开写，不要写成「张三、李四」）" });
           day[k] = names;
-          what.push(dt + " 「" + k + "」在岗：" + (names.length ? names.join("、") : "无"));
+          what.push(dt + " 「" + whMgmtLabel(k) + "」在岗：" + (names.length ? names.join("、") : "无"));
         }
         next.people[dt] = day;
         // 名单里的人：以前标过 8 小时的默认还按 8 小时；名单里已经没有的人，那天的标记一并去掉
@@ -8126,15 +8142,15 @@ const server = http.createServer(async (req, res) => {
       if (b.actual !== undefined && b.actual !== null) {
         const dt = String(b.date || "");
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dt) || isNaN(Date.parse(dt + "T00:00:00"))) return badDate();
-        if (!b.actual || typeof b.actual !== "object" || Array.isArray(b.actual)) return json(res, 400, { ok: false, error: "actual 应为 { 担当: 实到人数, 值班长: 实到人数 }" });
+        if (!b.actual || typeof b.actual !== "object" || Array.isArray(b.actual)) return json(res, 400, { ok: false, error: "actual 应为 { 担当: 实到人数, 值班长·白班: 实到人数, 值班长·夜班: 实到人数 }" });
         const day = Object.assign({}, next.actual[dt] || {});
         for (const [k, v] of Object.entries(b.actual)) {
-          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长，不认「" + k + "」" });
-          if (v === null) { day[k] = null; what.push(dt + " 担当/值班长实到：「" + k + "」已清除"); continue; }
+          if (!WH_MGMT_ROLES.includes(k)) return json(res, 400, { ok: false, error: "管理岗只有 担当 / 值班长·白班 / 值班长·夜班，不认「" + k + "」" });
+          if (v === null) { day[k] = null; what.push(dt + " 担当/值班长实到：「" + whMgmtLabel(k) + "」已清除"); continue; }
           const n = numOrNaN(v);
           if (!Number.isInteger(n) || n < 0 || n > 50) return badNum(k, "实到人数");
           day[k] = n;
-          what.push(dt + " 「" + k + "」实到 " + n + " 人");
+          what.push(dt + " 「" + whMgmtLabel(k) + "」实到 " + n + " 人");
         }
         next.actual[dt] = day;
       }

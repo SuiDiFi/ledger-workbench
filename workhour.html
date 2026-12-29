@@ -315,7 +315,9 @@ const FIXED_MACHINES={};   // 意见 #16：机台名称对照表以外也要固�
    之前（意见 #15 第二步）是压出这道工序整个辅助行标红 —— 现在收窄到只标「物流」这个岗位的岗位名和姓名 */
 const AUX_RED=['物流'];
 const ROLE_ORDER=['主手','供料','卷曲'];
-const MG_ROLES=[['担当',2],['值班长',2]];   // 每日出勤名单的管理岗（意见 #7）：[岗位, 默认定员]；怎么计工时见 mgDay / mgAgg（意见 #34：值班长白夜班各 1 人，定员 2）
+const MG_ROLES=[['担当',2],['值班长·白班',1],['值班长·夜班',1]];   // 每日出勤名单的管理岗（意见 #7 / #39）：[岗位键, 默认定员]；怎么计工时见 mgDay / mgAgg（值班长白夜班各 1 人）
+const MG_ROLE_LABEL={'值班长·白班':'值班长（白班）','值班长·夜班':'值班长（夜班）'};   // 给用户看的岗位名（存储 / 接口键仍是 ·白班 / ·夜班 形式）
+function mgRoleLabel(role){return MG_ROLE_LABEL[role]||role}
 /* 管理岗计工时（用户 2026-12-10：「管理岗真计工时」）。名单按天录、不分班次，所以算成「标准工时核对」里单独的一行「管理岗 · 全天」：
    每人每天按一个班次的时长（= 白班时长）；某天的定员 = 这天录了名单的岗位的定员之和（只录了担当就算担当的定员，没录的岗位不算，免得把「没录」算成节余）；
    只算录了名单的日子（没录的日子实际、标准、节余都不算）；区间里一天都没录就不列这一行。
@@ -1181,9 +1183,11 @@ function mgPrev(date,role){
   return best;
 }
 // 当天出勤名单里岗位正好是这个岗位的人：人数按记录数，姓名去重
+// 兜底：群名单不会报管理岗；旧数据里可能写了「值班长」，白班按新岗位或旧写法都认，夜班只认精确同名（意见 #39）
 function mgRoster(date,role){
   let n=0;const names=[];
-  for(const r of M.records)if(r.d===date&&r.r===role){n++;if(r.n&&!names.includes(r.n))names.push(r.n)}
+  const alts=role==='值班长·白班'?['值班长·白班','值班长']:[role];
+  for(const r of M.records)if(r.d===date&&alts.includes(r.r)){n++;if(r.n&&!names.includes(r.n))names.push(r.n)}
   return {n,names};
 }
 function mgmtInfo(date,role){
@@ -1206,9 +1210,9 @@ function kpiReportLines(date){
     return x.p+' '+x.s+'：定员 '+Number(q)+' / 实到 '+n+' / '+(d>=0?'多 ':'少 ')+Math.abs(d);
   });
   for(const [role] of MG_ROLES){
-    const q=mgQuota(role),info=mgmtInfo(date,role);
+    const q=mgQuota(role),info=mgmtInfo(date,role),label=mgRoleLabel(role);
     // 录了名单（或群里报了姓名）的那一行带上姓名，如「担当：定员 2 / 实到 2（张三、李四）/ 少 0」
-    lines.push(info.v==null?(role+'：定员 '+q+' / 实到未录'):(role+'：定员 '+q+' / 实到 '+info.v+(info.names.length?'（'+info.names.join('、')+'）':'')+' / '+(info.v-q>=0?'多 ':'少 ')+Math.abs(info.v-q)));
+    lines.push(info.v==null?(label+'：定员 '+q+' / 实到未录'):(label+'：定员 '+q+' / 实到 '+info.v+(info.names.length?'（'+info.names.join('、')+'）':'')+' / '+(info.v-q>=0?'多 ':'少 ')+Math.abs(info.v-q)));
   }
   return lines;
 }
@@ -1216,6 +1220,7 @@ function kpiReportLines(date){
 // 录了名单的把人名列出来（名字上的 × 当天去掉）；下面是「沿用前一天」「录入名单」
 function mgCardHtml(date){
   const block=([role])=>{
+    const label=mgRoleLabel(role);
     const q=mgQuota(role),info=mgmtInfo(date,role),prev=mgPrev(date,role);
     const diff=info.v==null?null:info.v-q;
     const diffColor=diff>0?'var(--red-text)':(diff<0?'var(--leaf-text)':'var(--ink-muted)');
@@ -1227,14 +1232,14 @@ function mgCardHtml(date){
         ?'<div style="font-size:14px;font-weight:600;color:var(--ink-faint);line-height:2.1">未录</div>'
         :'<div style="font-size:25px;font-weight:700;color:var(--ink);line-height:1.25">'+info.v+'<span style="font-size:11px;font-weight:400;color:var(--ink-faint)"> 人</span></div>')+'</div>';
     const foot='<div class="mgfoot">'
-      +(info.src==='names'?info.names.map(n=>{const h8=mgHoursOf(date,n)===MG_SHORT,hn=h8?MG_SHORT:hoursOf(MG_SHIFT);return '<span class="mgname">'+esc(n)+(M.canEditMgmt?'<button type="button" class="mgh'+(h8?' s8':'')+'" data-mg-n="'+esc(n)+'" title="点一下改成按 '+(h8?hoursOf(MG_SHIFT):MG_SHORT)+' 小时计（现在是 '+hn+' 小时）" onclick="mgHours(this)">'+hn+'小时</button>':'<span class="mgh'+(h8?' s8':'')+'">'+hn+'小时</span>')+'<button type="button" class="mgx" data-mg-r="'+role+'" data-mg-n="'+esc(n)+'" title="把「'+esc(n)+'」从 '+date+' 的'+role+'里去掉" onclick="mgRemove(this)">×</button></span>'}).join(''):'')
+      +(info.src==='names'?info.names.map(n=>{const h8=mgHoursOf(date,n)===MG_SHORT,hn=h8?MG_SHORT:hoursOf(MG_SHIFT);return '<span class="mgname">'+esc(n)+(M.canEditMgmt?'<button type="button" class="mgh'+(h8?' s8':'')+'" data-mg-n="'+esc(n)+'" title="点一下改成按 '+(h8?hoursOf(MG_SHIFT):MG_SHORT)+' 小时计（现在是 '+hn+' 小时）" onclick="mgHours(this)">'+hn+'小时</button>':'<span class="mgh'+(h8?' s8':'')+'">'+hn+'小时</span>')+'<button type="button" class="mgx" data-mg-r="'+role+'" data-mg-n="'+esc(n)+'" title="把「'+esc(n)+'」从 '+date+' 的'+esc(label)+'里去掉" onclick="mgRemove(this)">×</button></span>'}).join(''):'')
       +(info.src!=='names'&&prev?'<button type="button" class="mgact" data-mg-r="'+role+'" title="把 '+prev.d+' 录的名单带过来：'+esc(prev.names.join('、'))+'" onclick="mgCarry(this.dataset.mgR)">沿用前一天</button>':'')
       +'<button type="button" class="mgact" data-mg-r="'+role+'" onclick="mgDialog(this.dataset.mgR)">'+(info.src==='names'?'修改名单':'录入名单')+'</button></div>';
     return '<div class="mgblock" data-mg-role="'+role+'" style="padding:6px 0;border-top:1px dashed var(--line)">'
-      +'<div class="lbl"><span>'+role+'</span></div>'
+      +'<div class="lbl"><span>'+esc(label)+'</span></div>'
       +'<div style="display:flex;gap:8px;margin:6px 0 4px">'+numBox
         +'<div style="flex:1;background:'+(diff==null?'var(--amber-soft)':(diff>0?'var(--red-soft)':(diff<0?'var(--lime-soft)':'var(--amber-soft)')))+';border-radius:8px;padding:5px 6px;text-align:center"><div style="font-size:11px;color:var(--amber-text)">定员（可填）</div>'
-        +'<input class="quota" type="number" min="0" max="50" placeholder="—" value="'+q+'" data-role="'+role+'" aria-label="'+role+'定员" onchange="saveMgmtRole(this.dataset.role,this.value)" style="width:100%;border:none;background:transparent;font-size:25px;font-weight:700;color:'+(diff==null?'var(--amber-text)':diffColor)+';text-align:center;outline:none;padding:0;line-height:1.25"></div>'
+        +'<input class="quota" type="number" min="0" max="50" placeholder="—" value="'+q+'" data-role="'+role+'" aria-label="'+esc(label)+'定员" onchange="saveMgmtRole(this.dataset.role,this.value)" style="width:100%;border:none;background:transparent;font-size:25px;font-weight:700;color:'+(diff==null?'var(--amber-text)':diffColor)+';text-align:center;outline:none;padding:0;line-height:1.25"></div>'
       +'</div>'
       +'<div class="sub" style="color:'+(diff==null?'var(--ink-muted)':diffColor)+';font-weight:600;min-width:0"><span>'+summary+'</span></div>'
       +foot
@@ -1399,7 +1404,7 @@ function dayView(){
     return '<div class="card" style="cursor:default"><div class="lbl" style="display:flex;justify-content:space-between"><span><b>'+esc(proc)+'</b></span><span>'+segs.length+' 个班次</span></div>'+body+'</div>';
   }).join('')+mgCardHtml(date)+'</div>';
   // 当日 KPI 汇报框（意见 #7）：一行一个工序班次 + 担当 + 值班长，右侧一键复制整份文字
-  h+='<div class="box" style="padding:10px 14px 12px"><div class="bar" style="margin-bottom:4px"><b style="font-size:13.5px">当日 KPI 汇报 · '+date+' '+weekday(date)+'</b><span class="muted">管理岗（担当 / 值班长）在这里按岗位汇报；工时计入「标准工时核对」的「管理岗」一行（每人每天 '+hoursOf(MG_SHIFT)+' 小时，上 8 小时班的点名字旁的按钮切换）</span><span style="flex:1"></span><button type="button" class="btn sm ghost" onclick="copyKpi()">复制文案</button></div>'
+  h+='<div class="box" style="padding:10px 14px 12px"><div class="bar" style="margin-bottom:4px"><b style="font-size:13.5px">当日 KPI 汇报 · '+date+' '+weekday(date)+'</b><span class="muted">管理岗（担当 / 值班长白班、夜班）在这里按岗位汇报；工时计入「标准工时核对」的「管理岗」一行（每人每天 '+hoursOf(MG_SHIFT)+' 小时，上 8 小时班的点名字旁的按钮切换）</span><span style="flex:1"></span><button type="button" class="btn sm ghost" onclick="copyKpi()">复制文案</button></div>'
     +'<div style="font-size:13px;line-height:1.9">'+kpiReportLines(date).map(l=>esc(l)).join('<br>')+'</div></div>';
 
   // 按 Excel 样板：工序×班次 一块，组长单独一行；下面各机台行「岗位|姓名」成对横向展开，不再重复组长
@@ -1488,7 +1493,7 @@ function dayView(){
       if(!info||!info.v)continue;
       const names=info.names&&info.names.length?info.names:['—'];
       let cells='';
-      for(let i=0;i<maxCols;i++)cells+=(names[i]?'<td>'+esc(role)+'</td><td class="nm">'+esc(names[i])+(mgHoursOf(date,names[i])===MG_SHORT?' <b class="mg8" title="这个人这一天按 8 小时计">8小时</b>':'')+'</td>':'<td></td><td></td>');
+      for(let i=0;i<maxCols;i++)cells+=(names[i]?'<td>'+esc(mgRoleLabel(role))+'</td><td class="nm">'+esc(names[i])+(mgHoursOf(date,names[i])===MG_SHORT?' <b class="mg8" title="这个人这一天按 8 小时计">8小时</b>':'')+'</td>':'<td></td><td></td>');
       t+='<tr style="background:var(--blue-soft)"><td>管理岗<span style="color:var(--ink-faint);font-size:11px;margin-left:5px">全厂 · 每人每天 '+hoursOf(MG_SHIFT)+' 或 '+MG_SHORT+' 小时</span></td><td>—</td>'+cells+'<td>'+(info.src==='names'?'名单录入':(info.src==='roster'?'群名单':'手填'))+'</td></tr>';
     }
   }
@@ -1500,7 +1505,7 @@ function dayView(){
    口径：定岗 = 当天各工序班次已填定员之和（没填的不计入，在说明里单独提醒）；实际出勤 = 当天名单人数（学徒计入，说明里注明几人）；
    管理岗（担当 / 值班长）是另行汇报的岗位，不进这里的定岗和实际；受顶部工序 / 班次筛选影响。 */
 // 区间里每天 · 每个班次的定岗 / 实际加总：days[日期][班次] = {post, act, appr, combos:{工序|班次:{p,n,q,hasQ,appr}}, noQ:[没填定员的工序]}
-// 区间里每天 · 每个班次的定岗 / 实际加总：days[日期][班次] = {post, act, appr, combos:{工序|班次:{p,n,q,hasQ,appr,roles:{岗位:人数}}}, noQ:[没填定员的工序]}
+// 区间里每天 · 每个班次的定岗 / 实际加总：days[日期][班次] = {post, act, appr, combos:{工序|班次:{p,n,q,hasQ,appr,apprNames,roles:{岗位:人数}}}, noQ:[没填定员的工序]}
 function shiftDayAgg(from,to){
   const days={};
   for(const r of M.records){
@@ -1512,34 +1517,35 @@ function shiftDayAgg(from,to){
     const k=qkey(r.p,r.s);
     let c=sh.combos[k];
     if(!c){   // 定岗按工序班次加一次（不能按人头加，否则人数越多定岗越大）
-      c=sh.combos[k]={p:r.p,n:0,q:quotaNum(k),hasQ:quotaHas(k),appr:0,roles:{}};
+      c=sh.combos[k]={p:r.p,n:0,q:quotaNum(k),hasQ:quotaHas(k),appr:0,apprNames:[],roles:{}};
       if(c.hasQ)sh.post+=c.q;
     }
-    c.n++;c.roles[r.r]=(c.roles[r.r]||0)+1;   // 岗位计数：说明要把多出/少掉的人备注到岗位（意见 #32）
-    if(APPR.includes(r.r)){c.appr++;sh.appr++}
+    c.n++;c.roles[r.r]=(c.roles[r.r]||0)+1;
+    if(APPR.includes(r.r)){c.appr++;sh.appr++;if(r.n&&!c.apprNames.includes(r.n))c.apprNames.push(r.n)}   // 学徒姓名按名单顺序去重（说明里点名）
     sh.act++;
     if(!c.hasQ)sh.noQ[r.p]=(sh.noQ[r.p]||0)+1;
   }
   return days;
 }
-// 一个班次一行的数字与文字：diff = 实际 − 定岗；说明 = 定员待填提醒 + 多的 / 少的工序逐个列出（备注到岗位、学徒注明；意见 #32）
+// 一个班次一行的数字与文字：diff = 实际 − 定岗；说明 = 定员待填提醒 + 超出 / 不够的工序逐个列出
+// 口径与「每日出勤名单」卡片一致（意见 #32：只备注多的岗位）：多 → 学徒几人（姓名…）+ 其余几人请核对名单 / 没有学徒就「请核对名单」；少 → 只写少几人
 function shiftSum(sh){
   if(!sh)return null;
   const diff=sh.act-sh.post,items=[];
   for(const p of Object.keys(sh.noQ))items.push(esc(p)+' 定员待填（实际'+sh.noQ[p]+'人）');
   const ks=Object.keys(sh.combos).sort(comboCmp);
-  const roleTxt=c=>{
-    const rs=Object.keys(c.roles||{}).sort((a,b)=>c.roles[b]-c.roles[a]||a.localeCompare(b,'zh'));
-    if(!rs.length)return '';
-    const s=rs.map(r=>r+' '+c.roles[r]).join('、');
-    return '（'+s+'）';
-  };
   for(const k of ks){
     const c=sh.combos[k];
     if(!c.hasQ)continue;
     const d=c.n-c.q;
-    if(d>0)items.push(esc(c.p)+' 多'+d+'人'+roleTxt(c)+(c.appr?'，其中学徒'+c.appr+'人':''));
-    else if(d<0)items.push(esc(c.p)+' 少'+(-d)+'人'+roleTxt(c)+(c.appr?'，其中学徒'+c.appr+'人':''));
+    if(d>0){
+      let t=esc(c.p)+' 多'+d+'人';
+      if(c.appr>0){
+        t+='，其中学徒'+c.appr+'人'+(c.apprNames&&c.apprNames.length?'（'+esc(c.apprNames.join('、'))+'）':'');
+        if(d>c.appr)t+='，其余'+(d-c.appr)+'人请核对名单';
+      }else t+='，请核对名单';
+      items.push(t);
+    }else if(d<0)items.push(esc(c.p)+' 少'+(-d)+'人');
   }
   return {post:sh.post,act:sh.act,appr:sh.appr,diff,text:items.join('；'),noQN:Object.keys(sh.noQ).length};
 }
@@ -1796,7 +1802,7 @@ async function saveMgmtRole(role,v){
   try{
     const r=await fetch('/api/workhour/mgmt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(x=>x.json());
     if(!r.ok)throw new Error(r.error||'保存失败');
-    M.mgmt=r.mgmt;toast(role+'定员已保存');renderDetail();
+    M.mgmt=r.mgmt;toast(mgRoleLabel(role)+'定员已保存');renderDetail();
   }catch(e){toast('保存失败：'+e.message,true);renderDetail()}
 }
 // 管理岗（担当 / 值班长）在岗名单的录入窗口：两个岗位各一块，名单库里的人名点一下 = 这一天在岗；
@@ -1842,10 +1848,10 @@ function mgDlgRender(){
         +(on?'':'<button type="button" class="mgchipx" data-mg-r="'+role+'" data-mg-n="'+esc(n)+'" title="从名单库删掉「'+esc(n)+'」" onclick="mgDlgPoolDel(this)">×</button>');
     }).join('');
     return '<div class="mgsec" data-mg-sec="'+role+'">'
-      +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:14px">'+role+'</b><span class="muted" style="font-size:12px">已选 '+sel.length+' 人</span>'
+      +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:14px">'+esc(mgRoleLabel(role))+'</b><span class="muted" style="font-size:12px">已选 '+sel.length+' 人</span>'
         +(prev?'<button type="button" class="mgact" data-mg-r="'+role+'" style="margin-left:auto" title="'+esc(prev.names.join('、'))+'" onclick="mgDlgPrev(this.dataset.mgR)">沿用 '+prev.d+'</button>':'')+'</div>'
       +'<div class="mgchips">'+chips+'</div>'
-      +'<input id="mgInp_'+role+'" data-mg-r="'+role+'" data-nc="multi" type="text" maxlength="120" autocomplete="off" placeholder="输入'+role+'的姓名，回车添加（几个名字用顿号或空格隔开）" onkeydown="if(event.key===\'Enter\'){event.preventDefault();mgDlgAdd(this)}">'
+      +'<input id="mgInp_'+role+'" data-mg-r="'+role+'" data-nc="multi" type="text" maxlength="120" autocomplete="off" placeholder="输入'+esc(mgRoleLabel(role))+'的姓名，回车添加（几个名字用顿号或空格隔开）" onkeydown="if(event.key===\'Enter\'){event.preventDefault();mgDlgAdd(this)}">'
       +'</div>';
   }).join('');
 }
@@ -1899,7 +1905,7 @@ function mgDlgAdd(inp){
 function mgDlgPrev(role){
   const d=MG_DLG;if(!d)return;
   const prev=mgPrev(d.date,role);
-  if(!prev){toast('前面还没有录过'+role+'的名单',true);return}
+  if(!prev){toast('前面还没有录过'+mgRoleLabel(role)+'的名单',true);return}
   d.sel[role]=prev.names.slice();
   for(const n of prev.names)if(!d.pool[role].includes(n))d.pool[role].push(n);
   mgDlgRender();
@@ -1909,7 +1915,7 @@ function mgRemove(el){
   const role=el.dataset.mgR,n=el.dataset.mgN,names=mgNames(F.day,role);
   if(!names)return;
   const people={};people[role]=names.filter(x=>x!==n);
-  mgSave({date:F.day,people},'已去掉「'+n+'」');
+  mgSave({date:F.day,people},'已把「'+n+'」从'+mgRoleLabel(role)+'里去掉');
 }
 // 卡片上点某个名字旁的「12小时 / 8小时」：切换这个人这一天按几小时计；服务端记住他的选择，以后录进哪天的名单都默认照这个算
 function mgHours(el){
@@ -1922,7 +1928,7 @@ function mgCarry(role){
   const prev=mgPrev(F.day,role);
   if(!prev)return;
   const people={};people[role]=prev.names.slice();
-  mgSave({date:F.day,people},'已沿用 '+prev.d+' 的'+role+'名单');
+  mgSave({date:F.day,people},'已沿用 '+prev.d+' 的'+mgRoleLabel(role)+'名单');
 }
 // 存管理岗的名单：成功返回 null 并重画，失败返回错误信息（录入窗口据此不关）
 async function mgSave(body,okMsg){
