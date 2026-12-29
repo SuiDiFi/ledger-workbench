@@ -7533,6 +7533,74 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    /* ---------- 9b. 工作台首页四张汇总卡（意见 #40，2026-12-29） ----------
+       首页不再整包拉大库（wms_inout_v3 的包 1.4MB），三张新卡的数字在服务端算好再给：
+         lingliao 最新领料重量：wms_inout_v3.matLedger（原材料领料台账）最新有记录日期的 Σw(kg)、卷数（规格 unit=卷 的 Σj）、笔数
+         huisilv  回丝率：huangsi_ledger_v1 最新有数据月份的 成本/当班 回丝率（Σ回丝/Σ用料×100）与最大日号
+         jia      架数：发炼胶回丝 / 当班产生回丝（weights 每架一项）/ 返回胶收进（frames 字段）各自最新日期的当日架数
+       任一键读不到 / 形状不对：对应块返回 null，接口本身不报错；要登录（走上面的登录态校验）。 */
+    if (req.method === "GET" && pathname === "/api/home/cards") {
+      const out = { ok: true, lingliao: null, huisilv: null, jia: null };
+      try {
+        const wms = await lsJson("wms_inout_v3", null);
+        const ml = wms && wms.matLedger && typeof wms.matLedger === "object" ? wms.matLedger : null;
+        if (ml) {
+          const days = Object.keys(ml).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && ml[d] && typeof ml[d] === "object").sort();
+          const d = days[days.length - 1];
+          if (d) {
+            const specs = (wms.specs && wms.specs.mat) || [];
+            const unitOf = (code) => { const s = specs.find((x) => x && x.code === code); return (s && s.unit) || ""; };
+            let kg = 0, juan = 0, n = 0;
+            for (const [code, en] of Object.entries(ml[d])) {
+              if (!en || typeof en !== "object") continue;
+              n++;
+              kg += Number(en.w) || 0;
+              if (/^\s*卷\s*$/.test(unitOf(code))) juan += Number(en.j) || 0;
+            }
+            if (n) out.lingliao = { d, kg: Math.round(kg * 1000) / 1000, juan: Math.round(juan * 1000) / 1000, n };
+          }
+        }
+      } catch (e) {}
+      try {
+        const led = await lsJson("huangsi_ledger_v1", null);
+        const rowsOk = (a) => Array.isArray(a) && a.some((r) => r && (Array.isArray(r.u) || Array.isArray(r.s)));
+        if (led && rowsOk(led.cost) || led && rowsOk(led.act)) {
+          const sum = (rows, k) => rows.reduce((s, r) => s + (Array.isArray(r[k]) ? r[k].reduce((a, b) => a + (Number(b) || 0), 0) : 0), 0);
+          const rate = (rows) => { const u = sum(rows, "u"), s = sum(rows, "s"); return u > 0 ? Math.round(s / u * 10000) / 100 : null; };
+          const ds = [].concat(led.cost || [], led.act || []).map((r) => Number(r && r.d)).filter((x) => x > 0);
+          out.huisilv = { ym: typeof led.ym === "string" ? led.ym : "", cost: rate(led.cost || []), act: rate(led.act || []), last: ds.length ? Math.max.apply(null, ds) : null };
+        }
+      } catch (e) {}
+      try {
+        const jiaOf = (raw, key) => {
+          const recs = raw && Array.isArray(raw.records) ? raw.records : [];
+          const days = {};
+          for (const r of recs) {
+            if (!r || typeof r !== "object") continue;
+            let n = 0;
+            if (key === "shou") n = Number(r.frames) || 0;
+            else n = Array.isArray(r.weights) ? r.weights.length : 0;
+            if (!n) continue;
+            const d = String(r.date || "");
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+            days[d] = (days[d] || 0) + n;
+          }
+          const ds = Object.keys(days).sort();
+          return ds.length ? { d: ds[ds.length - 1], n: days[ds[ds.length - 1]] } : null;
+        };
+        const [song, ban, shou] = await Promise.all([
+          lsJson("fhj_songhuisi_v1", null), lsJson("fhj_banhuisi_v1", null), lsJson("fanhuijiao_shoujin_v1", null),
+        ]);
+        const s = jiaOf(song, "song"), b = jiaOf(ban, "ban"), h = jiaOf(shou, "shou");
+        if (s || b || h) {
+          const last = [s, b, h].filter(Boolean).map((x) => x.d).sort();
+          out.jia = { song: s, ban: b, shou: h, last: last[last.length - 1] || null };
+        }
+      } catch (e) {}
+      json(res, 200, out);
+      return;
+    }
+
     /* ---------- 10. 工时核对 · 加班管控 ---------- */
     if (req.method === "GET" && pathname === "/api/workhour/data") {
       try {
