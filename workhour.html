@@ -1500,7 +1500,7 @@ function dayView(){
    口径：定岗 = 当天各工序班次已填定员之和（没填的不计入，在说明里单独提醒）；实际出勤 = 当天名单人数（学徒计入，说明里注明几人）；
    管理岗（担当 / 值班长）是另行汇报的岗位，不进这里的定岗和实际；受顶部工序 / 班次筛选影响。 */
 // 区间里每天 · 每个班次的定岗 / 实际加总：days[日期][班次] = {post, act, appr, combos:{工序|班次:{p,n,q,hasQ,appr}}, noQ:[没填定员的工序]}
-// 区间里每天 · 每个班次的定岗 / 实际加总：days[日期][班次] = {post, act, appr, combos:{工序|班次:{p,n,q,hasQ,appr,roles:{岗位:人数}}}, noQ:[没填定员的工序]}
+// 区间里每天 · 每个班次的定岗 / 实际加总：days[日期][班次] = {post, act, appr, combos:{工序|班次:{p,n,q,hasQ,appr,apprNames,roles:{岗位:人数}}}, noQ:[没填定员的工序]}
 function shiftDayAgg(from,to){
   const days={};
   for(const r of M.records){
@@ -1512,34 +1512,35 @@ function shiftDayAgg(from,to){
     const k=qkey(r.p,r.s);
     let c=sh.combos[k];
     if(!c){   // 定岗按工序班次加一次（不能按人头加，否则人数越多定岗越大）
-      c=sh.combos[k]={p:r.p,n:0,q:quotaNum(k),hasQ:quotaHas(k),appr:0,roles:{}};
+      c=sh.combos[k]={p:r.p,n:0,q:quotaNum(k),hasQ:quotaHas(k),appr:0,apprNames:[],roles:{}};
       if(c.hasQ)sh.post+=c.q;
     }
-    c.n++;c.roles[r.r]=(c.roles[r.r]||0)+1;   // 岗位计数：说明要把多出/少掉的人备注到岗位（意见 #32）
-    if(APPR.includes(r.r)){c.appr++;sh.appr++}
+    c.n++;c.roles[r.r]=(c.roles[r.r]||0)+1;
+    if(APPR.includes(r.r)){c.appr++;sh.appr++;if(r.n&&!c.apprNames.includes(r.n))c.apprNames.push(r.n)}   // 学徒姓名按名单顺序去重（说明里点名）
     sh.act++;
     if(!c.hasQ)sh.noQ[r.p]=(sh.noQ[r.p]||0)+1;
   }
   return days;
 }
-// 一个班次一行的数字与文字：diff = 实际 − 定岗；说明 = 定员待填提醒 + 多的 / 少的工序逐个列出（备注到岗位、学徒注明；意见 #32）
+// 一个班次一行的数字与文字：diff = 实际 − 定岗；说明 = 定员待填提醒 + 超出 / 不够的工序逐个列出
+// 口径与「每日出勤名单」卡片一致（意见 #32：只备注多的岗位）：多 → 学徒几人（姓名…）+ 其余几人请核对名单 / 没有学徒就「请核对名单」；少 → 只写少几人
 function shiftSum(sh){
   if(!sh)return null;
   const diff=sh.act-sh.post,items=[];
   for(const p of Object.keys(sh.noQ))items.push(esc(p)+' 定员待填（实际'+sh.noQ[p]+'人）');
   const ks=Object.keys(sh.combos).sort(comboCmp);
-  const roleTxt=c=>{
-    const rs=Object.keys(c.roles||{}).sort((a,b)=>c.roles[b]-c.roles[a]||a.localeCompare(b,'zh'));
-    if(!rs.length)return '';
-    const s=rs.map(r=>r+' '+c.roles[r]).join('、');
-    return '（'+s+'）';
-  };
   for(const k of ks){
     const c=sh.combos[k];
     if(!c.hasQ)continue;
     const d=c.n-c.q;
-    if(d>0)items.push(esc(c.p)+' 多'+d+'人'+roleTxt(c)+(c.appr?'，其中学徒'+c.appr+'人':''));
-    else if(d<0)items.push(esc(c.p)+' 少'+(-d)+'人'+roleTxt(c)+(c.appr?'，其中学徒'+c.appr+'人':''));
+    if(d>0){
+      let t=esc(c.p)+' 多'+d+'人';
+      if(c.appr>0){
+        t+='，其中学徒'+c.appr+'人'+(c.apprNames&&c.apprNames.length?'（'+esc(c.apprNames.join('、'))+'）':'');
+        if(d>c.appr)t+='，其余'+(d-c.appr)+'人请核对名单';
+      }else t+='，请核对名单';
+      items.push(t);
+    }else if(d<0)items.push(esc(c.p)+' 少'+(-d)+'人');
   }
   return {post:sh.post,act:sh.act,appr:sh.appr,diff,text:items.join('；'),noQN:Object.keys(sh.noQ).length};
 }
