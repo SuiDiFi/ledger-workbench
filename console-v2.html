@@ -442,51 +442,8 @@ button.flow-go:hover .flow-txt, button.flow-go:hover .flow-to { color: var(--blu
                 <div class="flow-body" id="flowBody"></div>
               </div>
 
-              <div class="kpi-grid">
-                <div class="kpi-card" onclick="openModule('/kaoqin')">
-                  <div class="kpi-top">
-                    <span id="m-kq-title">在册考勤人数</span>
-                    <div class="kpi-ico" style="background:var(--red-soft);color:var(--red-text)">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                    </div>
-                  </div>
-                  <div class="kpi-val" id="m-kq">--<small>人</small></div>
-                  <div class="kpi-sub"><span class="ks-txt" id="m-kq-sub">正在读取考勤库…</span><span class="ks-link">进入考勤 →</span></div>
-                </div>
-
-                <div class="kpi-card" onclick="openModule('/kaoqin-warn')">
-                  <div class="kpi-top">
-                    <span>加班管控 · 连班预警</span>
-                    <div class="kpi-ico" style="background:var(--amber-soft);color:var(--amber-text)">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                    </div>
-                  </div>
-                  <div class="kpi-val" id="m-warn">--<small>人待处理</small></div>
-                  <div class="kpi-sub"><span class="ks-txt" id="m-warn-sub">正在读取预警快照…</span><span class="ks-link">查看 →</span></div>
-                </div>
-
-                <div class="kpi-card" onclick="openModule('/badge')">
-                  <div class="kpi-top">
-                    <span id="m-scrap-title">半制品报废记录</span>
-                    <div class="kpi-ico" style="background:var(--blue-soft);color:var(--blue)">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>
-                    </div>
-                  </div>
-                  <div class="kpi-val" id="m-scrap">--<small>条</small></div>
-                  <div class="kpi-sub"><span class="ks-txt" id="m-scrap-sub">正在统计月度数据…</span><span class="ks-link">查看 →</span></div>
-                </div>
-
-                <div class="kpi-card" onclick="openModule('/huisi-fhj')">
-                  <div class="kpi-top">
-                    <span>机台 / 回丝与称重库</span>
-                    <div class="kpi-ico" style="background:var(--lime-soft);color:var(--leaf-text)">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
-                    </div>
-                  </div>
-                  <div class="kpi-val" id="m-mach">--<small>台机台</small></div>
-                  <div class="kpi-sub"><span class="ks-txt" id="m-mach-sub">正在校验云端库…</span><span class="ks-link">查看 →</span></div>
-                </div>
-              </div>
+              <!-- 首页四张汇总卡由脚本顶部的 HOME_CARDS 配置表渲染（意见 #40：考勤不动 + 最新领料重量 / 回丝率 / 回丝架数·返回胶架数）；以后增减改卡只动那份表 -->
+              <div class="kpi-grid" id="kpiGrid"></div>
             </div>
           </div>
         </section>
@@ -1292,56 +1249,110 @@ function initFlow() {
 
 /* ===== 实时指标加载（月份自动取最新已录入数据，避免跨月后指标失真） ===== */
 function ym(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); }
-function prevYm(m) { const p = m.split("-").map(Number); return ym(new Date(p[0], p[1] - 2, 1)); }
 const getJson = (u) => fetch(u, { cache: "no-store" }).then((r) => r.json());
+function fmtNum(v) { return Number(v || 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 }); }
+
+/* ===== 首页四张汇总卡（意见 #40，2026-12-29）=====
+   考勤卡原样保留；后三张的数字走服务端 /api/home/cards（服务端算好再给，首页不再整包拉大库）。
+   四张卡由这份配置表渲染，以后增减改卡只动这里：
+     id      元素 id 前缀（m-<id> 主值、m-<id>-title 标题、m-<id>-sub 副行）
+     title   卡片标题；带月份的卡在 load 里自己改标题
+     icon    24×24 stroke svg 内容；strokeLine = 圆角线帽
+     color   图标底色 [底, 前景]，一律主题变量
+     click   openModule 的地址；unit 主值单位；link 右下角链接文字；loading 副行初始文案
+     load(el, dataP) 填数；dataP = 三张新卡共用的 /api/home/cards 请求（考勤卡自己拉数） */
+const HOME_CARDS = [
+  {
+    id: "kq", title: "在册考勤人数", unit: "人", link: "进入考勤 →", loading: "正在读取考勤库…",
+    icon: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    color: ["var(--red-soft)", "var(--red-text)"], click: "/kaoqin",
+    load: (dataP) => {
+      // 考勤人数：优先当前月份，否则取最新已录入月份
+      getJson("/api/kaoqin/months").then(async (d) => {
+        const list = (d.months || []).map((x) => x.month);
+        const cur = ym(new Date());
+        const m = list.includes(cur) ? cur : (list[0] || cur);
+        document.getElementById("m-kq-title").textContent = "在册考勤人数（" + m + "）";
+        const k = await getJson("/api/kaoqin/data?m=" + m);
+        const teams = k.teams || [];
+        const n = teams.reduce((a, t) => a + (t.people || []).length, 0);
+        document.getElementById("m-kq").innerHTML = `${n}<small>人</small>`;
+        document.getElementById("m-kq-sub").textContent = `覆盖 ${teams.length} 支班组队伍`;
+      }).catch(() => { document.getElementById("m-kq-sub").textContent = "考勤数据读取失败"; });
+    },
+  },
+  {
+    id: "ll", title: "最新领料重量", unit: "kg", link: "去物料收发存 →", loading: "正在读取领料台账…",
+    icon: '<path d="M4 8h16l-1.6 12H5.6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+    color: ["var(--amber-soft)", "var(--amber-text)"], click: "/wms",
+    load: async (dataP) => {
+      const el = document.getElementById("m-ll"), sub = document.getElementById("m-ll-sub"), tit = document.getElementById("m-ll-title");
+      try {
+        const d = await dataP;
+        if (!d || !d.lingliao) { el.innerHTML = "--<small>kg</small>"; sub.textContent = (d && d.ok) ? "暂无领料记录" : "领料数据读取失败"; return; }
+        const x = d.lingliao;
+        tit.textContent = "最新领料重量（" + x.d.slice(0, 7) + "）";
+        // 只有卷数没录重量的记录：主值换成卷数
+        el.innerHTML = x.kg ? `${fmtNum(x.kg)}<small>kg</small>` : (x.juan ? `${fmtNum(x.juan)}<small>卷</small>` : "0<small>kg</small>");
+        sub.textContent = "最新录入 " + x.d.slice(5) + (x.juan ? " · " + fmtNum(x.juan) + " 卷" : "") + " · " + x.n + " 笔";
+      } catch (e) { sub.textContent = "领料数据读取失败"; }
+    },
+  },
+  {
+    id: "hsl", title: "回丝率", unit: "%", link: "去回丝率看板 →", loading: "正在读取回丝率台账…",
+    icon: '<path d="M3 3v18h18"/><path d="m7 14 4-5 3 3 4-6"/>',
+    color: ["var(--blue-soft)", "var(--blue)"], click: "/huisi",
+    load: async (dataP) => {
+      const el = document.getElementById("m-hsl"), sub = document.getElementById("m-hsl-sub"), tit = document.getElementById("m-hsl-title");
+      try {
+        const d = await dataP;
+        if (!d || !d.huisilv) { el.innerHTML = "--<small>%</small>"; sub.textContent = (d && d.ok) ? "本月还没录回丝率" : "回丝率数据读取失败"; return; }
+        const x = d.huisilv;
+        if (x.ym) tit.textContent = "回丝率（" + x.ym + "）";
+        el.innerHTML = (x.cost == null ? "--" : fmtNum(x.cost)) + "<small>%</small>";
+        el.style.color = (x.cost > 12 || x.act > 12) ? "var(--red-text)" : "";
+        sub.textContent = `当班 ${x.act == null ? "—" : fmtNum(x.act) + "%"} · 目标 ≤12% ${(x.cost > 12 || x.act > 12) ? "超标" : "达标"}${x.last ? " · 数据到 " + x.last + "日" : ""}`;
+      } catch (e) { sub.textContent = "回丝率数据读取失败"; }
+    },
+  },
+  {
+    id: "hj", title: "回丝架数 · 返回胶架数", unit: "架", link: "去物料收发存 →", loading: "正在读取回丝台账…",
+    icon: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
+    color: ["var(--lime-soft)", "var(--leaf-text)"], click: "/wms",
+    load: async (dataP) => {
+      const el = document.getElementById("m-hj"), sub = document.getElementById("m-hj-sub");
+      try {
+        const d = await dataP;
+        if (!d || !d.jia) { el.innerHTML = "--<small>架</small>"; sub.textContent = (d && d.ok) ? "暂无回丝架数记录" : "回丝架数读取失败"; return; }
+        const j = d.jia, x = j.song || null;
+        el.innerHTML = (x ? fmtNum(x.n) : "--") + "<small>架</small>";
+        sub.textContent = `返回胶 ${j.shou ? fmtNum(j.shou.n) : "—"} 架 · 当班产生 ${j.ban ? fmtNum(j.ban.n) : "—"} 架${j.last ? " · " + j.last.slice(5) : ""}`;
+      } catch (e) { sub.textContent = "回丝架数读取失败"; }
+    },
+  },
+];
+
+function renderHomeCards() {
+  const grid = document.getElementById("kpiGrid");
+  if (!grid) return;
+  grid.innerHTML = HOME_CARDS.map((c) => `
+    <div class="kpi-card" onclick="openModule('${c.click}')">
+      <div class="kpi-top">
+        <span id="m-${c.id}-title">${esc(c.title)}</span>
+        <div class="kpi-ico" style="background:${c.color[0]};color:${c.color[1]}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ${c.icon.indexOf("path") >= 0 && c.id !== "hj" ? 'stroke-linecap="round" stroke-linejoin="round" ' : ""}aria-hidden="true">${c.icon}</svg>
+        </div>
+      </div>
+      <div class="kpi-val" id="m-${c.id}">--${c.unit ? `<small>${c.unit}</small>` : ""}</div>
+      <div class="kpi-sub"><span class="ks-txt" id="m-${c.id}-sub">${esc(c.loading)}</span><span class="ks-link">${esc(c.link)}</span></div>
+    </div>`).join("");
+}
 
 async function loadDashboardMetrics() {
-  // 考勤人数：优先当前月份，否则取最新已录入月份
-  getJson("/api/kaoqin/months").then(async (d) => {
-    const list = (d.months || []).map((x) => x.month);
-    const cur = ym(new Date());
-    const m = list.includes(cur) ? cur : (list[0] || cur);
-    document.getElementById("m-kq-title").textContent = "在册考勤人数（" + m + "）";
-    const k = await getJson("/api/kaoqin/data?m=" + m);
-    const teams = k.teams || [];
-    const n = teams.reduce((a, t) => a + (t.people || []).length, 0);
-    document.getElementById("m-kq").innerHTML = `${n}<small>人</small>`;
-    document.getElementById("m-kq-sub").textContent = `覆盖 ${teams.length} 支班组队伍`;
-  }).catch(() => { document.getElementById("m-kq-sub").textContent = "考勤数据读取失败"; });
-
-  // 加班管控：口径（第几天提醒 / 第几天安排休息）与「工时核对 · 加班管控」页面共用 /api/workhour/data
-  getJson("/api/workhour/data").then((d) => {
-    if (!d || !d.ok) { document.getElementById("m-warn-sub").textContent = (d && d.error) || "预警数据读取失败"; return; }
-    const s = d.summary || {};
-    const pending = (s.remind || 0) + (s.rest || 0) + (s.limit || 0);
-    const el = document.getElementById("m-warn");
-    el.innerHTML = `${pending}<small>人待处理</small>`;
-    el.style.color = (s.limit || s.rest) ? "#dc2626" : (s.remind ? "#d97706" : "#16a34a");
-    document.getElementById("m-warn-sub").textContent = `${s.people || 0} 人受控 · 连班峰值 ${s.maxStreak || 0} 天 · 提醒 ${s.remind || 0} / 待休息 ${s.rest || 0} / 超限 ${s.limit || 0}`;
-  }).catch(() => { document.getElementById("m-warn-sub").textContent = "预警数据读取失败"; });
-
-  // 报废记录：当月暂无数据时自动回看上月
-  (async () => {
-    let m = ym(new Date());
-    let d = await getJson("/api/month?m=" + m);
-    let recs = (d.badgeByReason || []).reduce((s, x) => s + Number(x.n || 0), 0);
-    if (!recs && m !== prevYm(m)) {
-      d = await getJson("/api/month?m=" + prevYm(m));
-      recs = (d.badgeByReason || []).reduce((s, x) => s + Number(x.n || 0), 0);
-      if (recs) m = prevYm(m);
-    }
-    const kg = (d.badgeByReason || []).reduce((s, x) => s + Number(x.kg || 0), 0);
-    document.getElementById("m-scrap-title").textContent = "半制品报废记录（" + m + "）";
-    document.getElementById("m-scrap").innerHTML = `${recs}<small>条</small>`;
-    document.getElementById("m-scrap-sub").textContent = `报废脱节累计 ${Math.round(kg).toLocaleString("zh-CN")} kg`; document.getElementById("m-scrap-sub").title = `累计报废脱节 ${kg.toFixed(1)} kg`;
-  })().catch(() => { document.getElementById("m-scrap-sub").textContent = "月度数据读取失败"; });
-
-  Promise.all([getJson("/api/init"), getJson("/api/ls/get?keys=huisi_fhj_v1")]).then(([init, ls]) => {
-    const mc = init && init.machines ? init.machines.length : 0;
-    const hsLen = ls && ls.data && ls.data.huisi_fhj_v1 ? ls.data.huisi_fhj_v1.v.length : 0;
-    document.getElementById("m-mach").innerHTML = `${mc}<small>台机台</small>`;
-    document.getElementById("m-mach-sub").textContent = `人员 ${(init && init.people ? init.people.length : 0)} 名 · 回丝库 ${Math.round(hsLen / 1024)} KB`;
-  }).catch(() => {});
+  renderHomeCards();
+  // 三张新卡共用一次 /api/home/cards 请求（服务端算好，别整包拉大库）
+  const data = getJson("/api/home/cards").catch(() => null);
+  for (const c of HOME_CARDS) c.load(data);
 }
 
 
