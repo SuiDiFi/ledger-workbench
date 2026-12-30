@@ -258,6 +258,10 @@ html.as-in-shell .as-back { display: none; }
 .as-chatin { flex: 1; resize: vertical; min-height: 44px; max-height: 180px; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; }
 .as-chatin:focus { outline: none; border-color: var(--ink-soft); }
 .as-chatin:disabled { opacity: .55; }
+.as-chattools { font-size: 11px; color: var(--ink-faint); margin-top: 3px; overflow-wrap: anywhere; }
+.as-chatmem { font-size: 12px; color: var(--ink-faint); padding: 6px 10px; border: 1px dashed var(--line); border-radius: var(--r-sm); overflow-wrap: anywhere; }
+.as-memdel { border: none; background: none; color: var(--ink-faint); cursor: pointer; padding: 0 2px; font: inherit; }
+.as-memdel:hover { color: var(--as-red-ink); }
 .as-setrow {
   display: flex; flex-direction: column; gap: 8px; padding: 10px 12px;
   border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--hover-bg);
@@ -486,8 +490,9 @@ html.as-in-shell .as-back { display: none; }
         <button type="button" class="as-btn is-ghost is-sm" id="chatClear">清空对话</button>
       </div>
       <div class="as-chatlog" id="chatLog" aria-live="polite"></div>
+      <div class="as-chatmem" id="chatMemBar" hidden></div>
       <div class="as-chatfoot">
-        <textarea class="as-chatin" id="chatIn" rows="2" placeholder="问点什么，比如：这个月考勤统计里「校」是什么意思？回车发送，Shift+回车换行"></textarea>
+        <textarea class="as-chatin" id="chatIn" rows="2" placeholder="问点什么，比如：这个月考勤怎么样、李卫民 12 月上了几天班？回车发送，Shift+回车换行"></textarea>
         <button type="button" class="as-btn is-primary" id="chatSend">发送</button>
       </div>
     </section>
@@ -769,6 +774,15 @@ html.as-in-shell .as-back { display: none; }
       CHATUI.loaded = false;
       chatPaintEmpty();
       toast("对话已清空", false, 2500);
+    });
+    // 记忆面板：删一条
+    el("chatMemBar").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-memdel]");
+      if (!b) return;
+      const i = Number(b.dataset.memdel), m = (CHATUI.memory || [])[i];
+      if (!m) return;
+      try { const r = await api("/api/ocr/chat/memory/delete", { id: m.id }); paintMemory((r && r.memory) || []); }
+      catch (e2) { toast(e2.message, true); }
     });
     document.addEventListener("visibilitychange", () => { if (!document.hidden && S.cfg) { clearTimeout(S.pollTimer); tick(true); } });
   }
@@ -1315,7 +1329,7 @@ html.as-in-shell .as-back { display: none; }
   /* ---------- 对话大模型（设置卡里的对话节） ----------
      和识别接口同一张卡、同一个「保存」按钮；key 的规矩也一样：页面永远不回填、留空不改、清除两段确认。
      判断开关是独立的一颗：关掉只停「识别存疑时的大模型判断」，对话照常。 */
-  const CHATUI = { ready: false, loaded: false, sending: false, clearArm: 0, err: "" };
+  const CHATUI = { ready: false, loaded: false, sending: false, clearArm: 0, err: "", memory: [] };
   function chatRowHTML() {
     return '<div class="as-setrow" data-chatrow>' +
       '<div class="as-setfields">' +
@@ -1551,6 +1565,24 @@ html.as-in-shell .as-back { display: none; }
     el("chatLog").scrollTop = el("chatLog").scrollHeight;
     return div;
   }
+  /* 回答气泡下面的小字：这轮查了哪些工具（你能看到它查了什么，不是黑盒） */
+  function chatToolsNote(pend, tools) {
+    if (!pend || !Array.isArray(tools) || !tools.length) return;
+    const note = document.createElement("div");
+    note.className = "as-chattools";
+    note.textContent = "查了：" + tools.map((t) => t.id + (t.truncated ? "（结果太长截了）" : "")).join("、");
+    pend.appendChild(note);
+    el("chatLog").scrollTop = el("chatLog").scrollHeight;
+  }
+  /* 记忆小面板：对话页签右上「记忆 N」展开，能删（删错了重新「记住」就行） */
+  function paintMemory(items) {
+    const bar = el("chatMemBar");
+    if (!bar) return;
+    const list = Array.isArray(items) ? items : [];
+    CHATUI.memory = list;
+    bar.hidden = !list.length;
+    bar.innerHTML = list.length ? "记忆 " + list.length + " 条：" + list.map((m, i) => esc(String(m && m.content || "").slice(0, 40)) + ' <button type="button" class="as-memdel" data-memdel="' + i + '" title="删掉这条记忆">×</button>').join(" · ") : "";
+  }
   async function chatOpen() {
     paintChatState();
     if (CHATUI.loaded) return;
@@ -1562,6 +1594,7 @@ html.as-in-shell .as-back { display: none; }
       S.cfg.chat.configured = r.configured;
       S.cfg.chat.model = r.model;
       (r.items || []).forEach((m) => chatBubble(m.role, m.content));
+      paintMemory(r.memory);
       chatPaintEmpty();
       paintChatState();
     } catch (e) { CHATUI.loaded = false; el("chatLog").innerHTML = ""; chatPaintEmpty(); }
@@ -1579,7 +1612,10 @@ html.as-in-shell .as-back { display: none; }
     try {
       const r = await api("/api/ocr/chat", { message: msg });
       pend.remove();
-      chatBubble("bot", r.reply || "");
+      const bub = chatBubble("bot", r.reply || "");
+      chatToolsNote(bub, r.tools);
+      if (r.memoryAdded) paintMemory(null);   // 新记忆进了：下次打开面板重拉（这里懒一下不立刻拉）
+      if (r.memoryAdded || /^记住[：:]/.test(msg)) { try { const m = await api("/api/ocr/chat"); paintMemory(m.memory); } catch (e2) { /* 面板不刷就不刷 */ } }
       if (r.usage && r.usage.out) el("chatState").textContent = "模型：" + (r.model || "") + " · " + (r.ms / 1000).toFixed(1) + " 秒";
     } catch (e) {
       pend.remove();

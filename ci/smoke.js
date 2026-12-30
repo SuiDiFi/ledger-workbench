@@ -31,10 +31,22 @@ const chatFake = require("http").createServer((req, res) => {
     let say = '{"code":"ok"}';
     try {
       const m = JSON.parse(body);
-      const text = (m.messages || []).map((x) => (typeof x.content === "string" ? x.content : "")).join("\n");
-      if (/^(-system|\d+\|\d+)/m.test("") || /{"j":\[/.test(text) || /行号\|几号/.test(text) || /要判断的格子/.test(text)) {
+      const msgs = m.messages || [];
+      const last = String((msgs[msgs.length - 1] || {}).content || "");
+      const all = msgs.map((x) => (typeof x.content === "string" ? x.content : "")).join("\n");
+      if (/^(-system|\d+\|\d+)/m.test("") || /{"j":\[/.test(all) || /行号\|几号/.test(all) || /要判断的格子/.test(all)) {
         // 判断提问：把识别候选第一认成同一个（Y2），sure=true → 冒烟里这格「没见过的记号」会被确认后直接写
         say = JSON.stringify({ j: [{ k: "2|5", code: "Y2", sure: true, why: "格子里是 Y 加 2，和示例一致" }] });
+      } else if (/可用的工具/.test(all) && !/\[工具 /.test(all)) {
+        // 数据问答第一轮：点菜查月汇总
+        say = JSON.stringify({ tool: "kaoqin_month", args: {} });
+      } else if (/\[工具 kaoqin_month/.test(all)) {
+        // 拿到工具结果后给最终回答（把结果里的数字带出来，验证「数字必须来自工具结果」）
+        const hit = /\b(\d+) 格/.exec(last);
+        say = "这个月有考勤格 " + (hit ? hit[1] : "N") + " 格。";
+      } else if (/值得长期记住/.test(all)) {
+        // 记忆提炼：给两条，其中一条是已有记忆的重复（测去重）
+        say = JSON.stringify({ items: ["领导认的口径：出勤以格子为准", "用户喜欢简短回答", "今天问了 12 月考勤"] });
       }
     } catch (e) { /* 保持默认回答 */ }
     res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: say } }], usage: { prompt_tokens: 12, completion_tokens: 8 } }));
@@ -2529,6 +2541,37 @@ function checkComposed(name, viewFile, engineFile, body) {
         };
         if (Object.values(pc).every(Boolean)) ok("智能助手「对话」：只读不能看 / 发（403），录入员能聊；多轮对话、历史按人存；空消息 400；设置里判断开关、对话节保存（key 加密、只回头尾）、「测一下」、清空都通");
         else fail("对话页签", JSON.stringify({ pc, c1: c1 && { e: c1.error, r: c1.reply }, hist: hist && hist.items, judgeOff, storedChat, t: chatTest.items, e2: empty.error }).slice(0, 900));
+      }
+      // 数据问答（工具循环）+ 长期记忆：假 LLM 按剧本先点菜 kaoqin_month、拿到结果后回答；「记住：…」直接写记忆；
+      // 提炼去重（重复的和一次性的不进）；记忆面板删除；只读账号 403
+      {
+        // 纯函数先单测
+        const oc = require(path.join(ROOT, "lib", "ocr.js"));
+        const cr = oc.capResult("长；".repeat(3000), 1000, 3);
+        const dm1 = oc.dedupeMemory(["领导认的口径：出勤以格子为准", "，领导认的口径：出勤以格子为准。", "记录简短回答", "12345", "x".repeat(150)], ["领导认的口径：出勤以格子为准"], 5);
+        if (cr.truncated === true && cr.text.length <= 1010 && cr.text.length < 3000 && dm1.length === 2 && dm1[0].length <= 120 && dm1.includes("记录简短回答") && !dm1.includes("12345") && !dm1.some((x) => x.length > 120))
+          ok("工具结果封顶 / 记忆去重（capResult / dedupeMemory）：超长截到限额内带截断提示；和已有记忆重复（只差标点）、全数字、太短的候选丢掉，超长截到 120 字内");
+        else fail("capResult/dedupeMemory", JSON.stringify({ cr: { t: cr.truncated, n: cr.text.length }, dm1: dm1.map((x) => x.length) }).slice(0, 400));
+        // 链路：只读 403 → 「记住」写记忆 → 数据问答（工具循环，回答带工具结果里的数字）→ GET 带 memory → 删一条
+        const vwMem = await fetch(BASE + "/api/ocr/chat/memory/delete", { method: "POST", headers: { "Content-Type": "application/json", Cookie: vwH.Cookie }, body: JSON.stringify({ id: 1 }) });
+        const memSay = await opost("/api/ocr/chat", { message: "记住：识别走天翼；判断用阿里" });
+        const q1 = await opost("/api/ocr/chat", { message: "这个月考勤怎么样？" });
+        const histM = await jget("/api/ocr/chat");
+        const q2 = await opost("/api/ocr/chat", { message: "随便聊两句" });   // 凑 chatCount 偶数触发提炼（假 LLM 回两条，一条与已有重复、一条一次性）
+        const memAfter = await jget("/api/ocr/chat");
+        const delId = ((histM.memory || [])[0] || {}).id;
+        const del = delId ? await opost("/api/ocr/chat/memory/delete", { id: delId }) : { ok: false };
+        const memGone = await jget("/api/ocr/chat");
+        const pc2 = {
+          vw: vwMem.status === 403,
+          remember: memSay.ok === true && (histM.memory || []).some((m) => m.content === "识别走天翼") && (histM.memory || []).some((m) => m.content === "判断用阿里"),
+          toolLoop: q1.ok === true && Array.isArray(q1.tools) && q1.tools.length === 1 && q1.tools[0].id === "kaoqin_month" && /有考勤格 \d+ 格/.test(q1.reply || ""),
+          memShape: histM.ok === true && (histM.memory || []).every((m) => m.id > 0 && typeof m.content === "string"),
+          distill: (memAfter.memory || []).length >= (histM.memory || []).length && (memAfter.memory || []).filter((m) => m.content === "领导认的口径：出勤以格子为准").length === 1 && (memAfter.memory || []).some((m) => m.content === "用户喜欢简短回答"),
+          del: del.ok === true && (memGone.memory || []).every((m) => m.id !== delId),
+        };
+        if (Object.values(pc2).every(Boolean)) ok("对话·数据问答与长期记忆：「记住：…」直接写记忆；数据问答走工具循环（回答用工具结果里的数字、tools 小字回给页面）；提炼去重（与已有记忆重复的不重复进、偏好类进得来）；面板删除（软删）；只读 403");
+        else fail("对话 工具/记忆", JSON.stringify({ pc2, memSay: memSay && { e: memSay.error }, q1: q1 && { e: q1.error, r: q1.reply, t: q1.tools }, n0: (histM.memory || []).length, n1: (memAfter.memory || []).length, del, err: del.error }).slice(0, 900));
       }
       /* ===== 名单体检（考勤统计 › 名单体检）：只读接口 GET /api/kaoqin/checkup 把这个月的考勤名单、每日出勤名单、考勤表照片的识别结果、
          上个月名单放在一起对。要登录、只读账号能看、月份不合法按当前月份；考勤表那一类接着上面「名单待改」的任务（已按表改过的 = 已和这张表一致）；
