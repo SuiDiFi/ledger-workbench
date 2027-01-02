@@ -3841,12 +3841,12 @@ function sSumCsv(){
   lines.push(['合计'].concat(SCOLS.map(c=>sColCsv(tot,c))));
   dlCsv('物料统计_'+D.title+'.csv',lines);
 }
-/* ---------- 周汇总趋势：报废物料按整周的 指标 / 实际产生（单卡片折线图，只加图不加表） ---------- */
+/* ---------- 周汇总趋势：报废物料按整周的 指标 / 实际产生（单卡片分组柱形图，只加图不加表） ---------- */
 /* 取周口径与「按整周 · 物料统计」一致：当月覆盖到的整周（周一~周日），跨月的周按整周计入。
-   实线 = 各物料每周实际产生（剥胶钢丝 / 切换钢丝为当班产生，单独核算不并入四类；
+   实心柱 = 各物料每周实际产生（剥胶钢丝 / 切换钢丝为当班产生，单独核算不并入四类；
    两种钢丝的当班量本身就计入内报表，内损表登记 = 当班产生；塑料纸不报内损表，不进这张图）；
-   同色虚线 = 周指标 = 日指标 × 该周录了当班产生的天数（与「每日录入」日差异 = 当班 − 日指标 同口径按天累加）；
-   钢丝没有指标，不画虚线。 */
+   同色虚框柱 = 周指标 = 日指标 × 该周录了当班产生的天数（与「每日录入」日差异 = 当班 − 日指标 同口径按天累加）；
+   钢丝没有指标，不画虚框柱。 */
 function sWkTrendWeeks(){
   const ym=smonth(sds(UI.smo));
   const p=ym.split('-').map(Number), lastD=new Date(p[0],p[1],0);
@@ -3863,16 +3863,16 @@ function sWkTrendHtml(){
   if(!weeks.length) return '';
   const aggs=weeks.map(w=>sAgg(w.days));
   const nav='<button class="btn sm" data-act="sMo" data-n="-1">‹</button><b style="min-width:110px;text-align:center">'+ym.replace('-','年')+'月</b><button class="btn sm" data-act="sMo" data-n="1">›</button>';
-  const chart=sLineChart(weeks.map(w=>w.label),
+  const chart=sBarChart(weeks.map(w=>w.label),
     SMODS.map(m=>({name:m.name+'实际产生',color:m.color,data:aggs.map(a=>a.m[m.id].aN?a.m[m.id].a:null)}))
-      .concat(SMODS.map(m=>({name:m.name+'指标',color:m.color,dash:true,data:aggs.map(a=>a.m[m.id].aN?round2(snum(SDB.targets[m.id])*a.m[m.id].aN):null)})))
+      .concat(SMODS.map(m=>({name:m.name+'指标',color:m.color,hollow:true,data:aggs.map(a=>a.m[m.id].aN?round2(snum(SDB.targets[m.id])*a.m[m.id].aN):null)})))
       .concat(S_WIRE.map(x=>({name:x.name+'当班产生',color:x.color,data:aggs.map(a=>a.ext[x.id+'N']?a.ext[x.id]:null)})))
   );
   return `
   <div class="card">
     <div class="card-h"><div class="card-t">报废物料 · 周汇总趋势</div>${nav}
-      <span class="muted mini">单位 kg · 周 = 周一~周日，跨月按整周计入 · 虚线指标 = 日指标 × 该周录入天数</span>
-      <span class="tip-ic" title="实线 = 每周实际产生（钢丝为当班产生，不并入四类合计）· 同色虚线 = 周指标 · 剥胶钢丝 / 切换钢丝没有指标，只画当班产生（其当班量即内损表登记）">ⓘ</span></div>
+      <span class="muted mini">单位 kg · 周 = 周一~周日，跨月按整周计入 · 虚框柱 = 周指标 = 日指标 × 该周录入天数</span>
+      <span class="tip-ic" title="实心柱 = 每周实际产生（钢丝为当班产生，不并入四类合计）· 同色虚框柱 = 周指标 · 剥胶钢丝 / 切换钢丝没有指标，只画当班产生（其当班量即内损表登记）· 各物料一根柱，左右并排互不混线">ⓘ</span></div>
     <div class="card-b">${chart}</div>
   </div>`;
 }
@@ -3912,6 +3912,43 @@ function sLineChart(labels,series){
   });
   return '<div class="schart"><svg viewBox="0 0 '+W+' '+H+'" width="100%" height="'+H+'" preserveAspectRatio="xMidYMid meet">'+g+'</svg></div>'
     +'<div class="slegend">'+series.map(s=>'<span><i style="background:'+s.color+'"></i>'+s.name+(s.dash?'（虚线）':'')+'</span>').join('')+'</div>';
+}
+/* 分组柱形图（SVG）：series=[{name,color,data:[v|null,...],hollow}]，每周一组、每组内各物料一根柱左右并排；
+   实心柱 = 实际产生，hollow 同色虚框柱 = 指标，各物料各是各的柱，互不连线 */
+function sBarChart(labels,series){
+  const vals=[];
+  series.forEach(s=>s.data.forEach(v=>{ if(v!=null) vals.push(v); }));
+  if(!vals.length) return '<div class="muted" style="text-align:center;padding:24px">暂无数据</div>';
+  const dmax=Math.max.apply(null,vals);
+  const maxV=dmax*1.12||1;
+  const n=labels.length, ns=series.length;
+  const W=Math.max(760,Math.min(n*ns*18+240,2400)), H=300, L=56, R=18, T=18, B=40;
+  const iw=W-L-R, ih=H-T-B;
+  const gw=iw/n;
+  const bw=Math.max(5,Math.min(28,(gw/ns)*0.8));
+  const Y=v=> T+ih-(v/maxV)*ih;
+  let g='';
+  [1,0.75,0.5,0.25].forEach(f=>{
+    const v=dmax*f;
+    g+='<line x1="'+L+'" y1="'+Y(v)+'" x2="'+(W-R)+'" y2="'+Y(v)+'" stroke="#eef2f8"/>'
+      +'<text x="'+(L-6)+'" y="'+(Y(v)+4)+'" font-size="10.5" fill="#8898aa" text-anchor="end">'+nf(v,1)+'</text>';
+  });
+  g+='<line x1="'+L+'" y1="'+(T+ih)+'" x2="'+(W-R)+'" y2="'+(T+ih)+'" stroke="#dbe4f0"/>';
+  const step=Math.max(1,Math.ceil(n/Math.floor(iw/110)||1));
+  labels.forEach((lb,i)=>{
+    if(i%step===0||i===n-1) g+='<text x="'+(L+gw*i+gw/2)+'" y="'+(H-B+16)+'" font-size="10.5" fill="#8898aa" text-anchor="middle">'+esc(lb)+'</text>';
+  });
+  series.forEach((s,si)=>{
+    s.data.forEach((v,i)=>{
+      if(v==null) return;
+      const x=L+gw*i+(gw/ns)*si+(gw/ns-bw)/2;
+      const h=Math.max(1.5,T+ih-Y(v));
+      if(s.hollow) g+='<rect x="'+x+'" y="'+(T+ih-h)+'" width="'+bw+'" height="'+h+'" fill="none" stroke="'+s.color+'" stroke-width="1.6" stroke-dasharray="4 3"/>';
+      else g+='<rect x="'+x+'" y="'+(T+ih-h)+'" width="'+bw+'" height="'+h+'" fill="'+s.color+'" rx="2"/>';
+    });
+  });
+  return '<div class="schart"><svg viewBox="0 0 '+W+' '+H+'" width="100%" height="'+H+'" preserveAspectRatio="xMidYMid meet">'+g+'</svg></div>'
+    +'<div class="slegend">'+series.map(s=>'<span><i style="'+(s.hollow?'border:1.6px dashed '+s.color+';background:none':'background:'+s.color)+'"></i>'+s.name+(s.hollow?'（虚框）':'')+'</span>').join('')+'</div>';
 }
 
 /* ---------- 子页 3：处理报废库存（每类明细与合计；带束帘布那一列 = 剥胶报废，不另列） ---------- */
